@@ -269,6 +269,8 @@ export function trackFileOps(
       )
         continue;
       const shell = extractShellFileOperations(tc.arguments);
+      // No path is known, so every earlier read may describe a different tree now.
+      if (shell.unknownWrite) readAt.clear();
       for (const file of shell.modified) {
         const existing = modMap.get(file);
         modMap.set(file, {

@@ -1548,3 +1548,42 @@ describe("harness-injected follow-ups", () => {
     ]);
   });
 });
+
+describe("trackFileOps unknown writes", () => {
+  const call = (name: string, id: string, args: unknown) =>
+    ({ role: "assistant", content: [{ type: "toolCall", name, id, arguments: args }] }) as unknown as LlmMessage;
+  const result = (id: string, name: string, content: string, isError = false) =>
+    ({ role: "toolResult", toolCallId: id, toolName: name, content, isError }) as unknown as LlmMessage;
+  const reads = (command: string, output = "done", isError = false) => [
+    call("read", "r1", { path: "src/a.ts" }), result("r1", "read", "old"),
+    call("write", "w1", { path: "src/b.ts", content: "x" }), result("w1", "write", "done"),
+    call("bash", "s1", { command }), result("s1", "bash", output, isError),
+  ];
+
+  it("clears tracked reads after a clean git reset --hard, keeping modified, deleted and referenced", () => {
+    const msgs = [
+      call("bash", "d1", { command: "rm gone.ts" }), result("d1", "bash", ""),
+      ...reads("git reset --hard"),
+      { role: "user", content: "see src/a.ts" } as LlmMessage,
+    ];
+    const ops = trackFileOps(msgs);
+    expect(ops.read).toEqual([]);
+    expect(ops.modified.map((f) => f.path)).toEqual(["src/b.ts"]);
+    expect(ops.deleted).toEqual(["gone.ts"]);
+    expect(ops.referenced).toContain("src/a.ts");
+  });
+
+  it("keeps reads made after the unknown write", () => {
+    const msgs = [...reads("git switch main"), call("read", "r2", { path: "src/c.ts" }), result("r2", "read", "new")];
+    expect(trackFileOps(msgs).read).toEqual(["src/c.ts"]);
+  });
+
+  it("keeps reads when the command fails, like known writes", () => {
+    expect(trackFileOps(reads("git pull", "Command exited with code 1", true)).read).toEqual(["src/a.ts"]);
+    expect(trackFileOps(reads("git pull", "fatal: not a git repository\nCommand exited with code 128")).read).toEqual(["src/a.ts"]);
+  });
+
+  it("keeps reads across commands that name no write", () => {
+    expect(trackFileOps(reads("git status")).read).toEqual(["src/a.ts"]);
+  });
+});
