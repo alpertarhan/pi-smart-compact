@@ -490,7 +490,7 @@ function reconcileCachedErrors(
      k < Math.min(deltaMessages.length, j + ERROR_RESOLVE_WINDOW);
      k++
     ) {
-     if (resolvesErrorResult(deltaMessages[k], retry, deltaToolCalls)) {
+     if (resolvesErrorResult(deltaMessages[k], retry, deltaToolCalls, k)) {
       resolved = true;
       break;
      }

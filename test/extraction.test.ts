@@ -141,6 +141,24 @@ describe("duplicate tool call ids", () => {
     ];
     expect(trackFileOps(msgs).modified.map((f) => f.path)).toEqual(["a.ts"]);
   });
+
+  it("keeps every binding when one id is used by three calls", () => {
+    const msgs = ["a.ts", "b.ts", "c.ts"].flatMap((path) => [
+      call("write", "id", { path, content: "x" }), result("id", "write", "done"),
+    ]);
+    expect(trackFileOps(msgs).modified.map((f) => f.path).sort()).toEqual(["a.ts", "b.ts", "c.ts"]);
+    expect(buildToolCallIndex(msgs).size).toBe(1);
+  });
+
+  it("describes an error with the call that failed, not the later call with the same id", () => {
+    const msgs = [
+      call("write", "id", { path: "a.ts", content: "x" }), result("id", "write", "EACCES: permission denied", true),
+      call("write", "id", { path: "b.ts", content: "x" }), result("id", "write", "done"),
+    ];
+    const [err] = catalogErrors(msgs);
+    expect(err.operationSignature).toContain("a.ts");
+    expect(err.operationSignature).not.toContain("b.ts");
+  });
 });
 
 describe("trackFileOps", () => {

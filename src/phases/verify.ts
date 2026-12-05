@@ -28,6 +28,7 @@ import { outputCeiling } from "../utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
 import {
  buildToolCallIndex,
+ toolCallForResult,
  extractText,
  isNonLiveConstraintText,
  collapseDecisionsByQuestion,
@@ -309,9 +310,10 @@ function successfulToolEvidence(
  if (cached) return cached;
  const toolCalls = buildToolCallIndex(messages);
  const evidence: SuccessfulToolEvidence[] = [];
- for (const message of messages) {
+ for (let i = 0; i < messages.length; i++) {
+  const message = messages[i];
   if (message.role !== "toolResult" || message.isError) continue;
-  const call = toolCalls.get(message.toolCallId ?? "");
+  const call = toolCallForResult(toolCalls, message.toolCallId ?? "", i);
   if (!call) continue;
   const result = extractText(message.content).slice(0, 8_000);
   if (!result.trim() || LIKELY_ERROR_RE.test(result)) continue;
