@@ -196,7 +196,9 @@ What to save:
   another server's state. There are at most 500 receipts. Completed, failed
   and deleted receipts are pruned oldest-first; the deleted and failed ones
   first move into a small per-document count in the same file, so a document's
-  save generation never goes backwards. Open receipts are never
+  save generation never goes backwards. Counts for receipts pruned before this
+  release cannot be recovered, so a document whose older receipts were already
+  pruned can still reuse an operation id. Open receipts are never
   evicted: new remote saves are refused until they are refreshed, and the
   refusal names the receipts file. An open receipt whose target (server or
   bank) is no longer the configured one can never be refreshed by any
