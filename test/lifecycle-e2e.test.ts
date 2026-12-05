@@ -798,7 +798,7 @@ describe("extension lifecycle end to end", () => {
       if (change === "grown-tail") usageTokens += model.contextWindow;
       if (change.startsWith("pivot")) {
         await loadTools("navigation");
-        const pivotArgs = { action: "pivot", target: "entry-11", carryover: "PIVOT_CARRYOVER keep the SQLite decision.", message: "PIVOT_NEXT_MESSAGE continue with the tests." };
+        const pivotArgs = { action: "pivot", target: "entry-11", carryover: "PIVOT_CARRYOVER keep the SQLite decision.", message: "PIVOT_NEXT_MESSAGE \u001b[2Jcontinue with the tests." };
         const pivot = await tools.get("smart_navigation").execute("pivot-call", pivotArgs, toolSignal, () => {}, ctx);
         expect(pivot.terminate).toBe(true);
         // The host records the terminating tool batch, then closes the turn.
@@ -834,6 +834,7 @@ describe("extension lifecycle end to end", () => {
           const sent = sentMessages.find(item => String(item.message.content).includes("PIVOT_NEXT_MESSAGE"));
           expect(sent?.message.customType).toBe("smart-compact-pivot-message");
           expect(sent?.message.display).toBe(true);
+          expect(String(sent?.message.content)).not.toContain("\u001b");
           expect(sent?.options.triggerTurn).toBe(true);
         }
       }
