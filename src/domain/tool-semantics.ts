@@ -135,6 +135,8 @@ export function toolCallSubject(toolName: string, args: unknown): string | undef
 export interface ShellFileOperations {
   modified: string[];
   deleted: string[];
+  /** The command changes working-tree contents without naming a file (checkout of a branch, reset --hard, pull ...). */
+  unknownWrite?: boolean;
 }
 
 interface ShellToken {
@@ -282,6 +284,27 @@ function shellOperands(words: string[], start: number): string[] {
 // Words that only introduce the command that follows them.
 const COMMAND_PREFIX_WORDS = new Set(["if", "then", "elif", "else", "do", "while", "until", "!", "{", "time", "exec"]);
 
+// Branch-creating flags take a name; the rest are start points or targets.
+const GIT_BRANCH_VALUE_FLAGS = new Set(["-b", "-B", "-c", "-C", "--orphan"]);
+const GIT_APPLY_NO_WORKTREE = new Set(["--check", "--stat", "--numstat", "--summary", "--cached"]);
+
+/** Git subcommands that rewrite the working tree with no path the parser can name. */
+function gitUnknownWrite(subcommand: string | undefined, rest: string[]): boolean {
+  switch (subcommand) {
+    case "checkout":
+    case "switch": {
+      const targets = rest.filter((word, i) => (word === "-" || !word.startsWith("-")) && !GIT_BRANCH_VALUE_FLAGS.has(rest[i - 1]));
+      return targets.length > 0;
+    }
+    case "stash": return rest[0] === "pop" || rest[0] === "apply";
+    case "apply": return !rest.some(word => GIT_APPLY_NO_WORKTREE.has(word));
+    case "reset": return rest.includes("--hard");
+    case "merge":
+    case "pull": return true;
+    default: return false;
+  }
+}
+
 function commandFileOperations(words: string[]): ShellFileOperations {
   const modified: string[] = [];
   const deleted: string[] = [];
@@ -328,6 +351,7 @@ function commandFileOperations(words: string[]): ShellFileOperations {
         if (flags.some(word => word === "--cached" || word === "--dry-run" || word === "-n")) return { modified, deleted };
         return { modified, deleted: shellOperands(rest, 0) };
       }
+      if (gitUnknownWrite(words[operandStart], rest)) return { modified, deleted, unknownWrite: true };
     }
   }
   if (command === "sed") {
@@ -782,9 +806,11 @@ export function extractShellFileOperations(args: unknown): ShellFileOperations {
   const tokens = tokenizeShell(command);
   const modified: string[] = [];
   const deleted: string[] = [];
+  let unknownWrite = false;
   let words: string[] = [];
   const flushCommand = () => {
     const operations = commandFileOperations(words);
+    if (operations.unknownWrite) unknownWrite = true;
     modified.push(...operations.modified);
     deleted.push(...operations.deleted);
     words = [];
@@ -806,6 +832,7 @@ export function extractShellFileOperations(args: unknown): ShellFileOperations {
   return {
     modified: Array.from(new Set(modified)),
     deleted: Array.from(new Set(deleted.filter(file => !modified.includes(file)))),
+    ...(unknownWrite ? { unknownWrite } : {}),
   };
 }
 

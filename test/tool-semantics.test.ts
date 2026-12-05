@@ -543,6 +543,39 @@ describe("extractShellFileOperations git working-tree writes", () => {
   });
 });
 
+describe("extractShellFileOperations unknownWrite", () => {
+  const flag = (command: string) => extractShellFileOperations({ command });
+  it.each([
+    "git checkout feature", "git checkout -", "git checkout -b new main", "git checkout -B new origin/main", "git switch main", "git switch -",
+    "git switch -c new main", "git stash pop", "git stash apply", "git stash pop stash@{1}", "git apply fix.patch", "git apply --index fix.patch",
+    "git reset --hard", "git reset --hard HEAD~1", "git merge topic", "git pull", "git pull --rebase origin main",
+    "git -C repo --no-pager switch main", "git -c core.x=1 reset --hard",
+  ])("flags %s without inventing a path", command => {
+    expect(flag(command)).toEqual({ modified: [], deleted: [], unknownWrite: true });
+    expect(isReadOnlyShellCommand(command)).toBe(false);
+  });
+  it.each([
+    "git status", "git stash list", "git stash show", "git stash", "git checkout", "git checkout -b new", "git switch -c new", "git reset --soft HEAD~1",
+    "git reset", "git apply --check fix.patch", "git apply --stat fix.patch", "git apply --cached fix.patch", "git log", "git merge-base a b", "git fetch",
+  ])("does not flag %s", command => {
+    expect(flag(command).unknownWrite).toBeUndefined();
+  });
+  it("keeps concrete-path git writers path-based", () => {
+    expect(flag("git checkout -- a")).toEqual({ modified: ["a"], deleted: [] });
+    expect(flag("git checkout HEAD -- a")).toEqual({ modified: ["a"], deleted: [] });
+    expect(flag("git restore a")).toEqual({ modified: ["a"], deleted: [] });
+    expect(flag("git rm a")).toEqual({ modified: [], deleted: ["a"] });
+  });
+  it("sees the write through wrappers, subshells, keywords and chains", () => {
+    for (const command of ["env A=1 git switch main", "sudo git reset --hard", "A=1 git pull", "(git merge x)", "if true; then git checkout dev; fi", "echo a && git stash pop", "nohup git apply p.diff"]) {
+      expect(flag(command).unknownWrite).toBe(true);
+    }
+  });
+  it("keeps known paths alongside the flag", () => {
+    expect(flag("git switch main && rm old.ts")).toEqual({ modified: [], deleted: ["old.ts"], unknownWrite: true });
+  });
+});
+
 describe("extractShellFileOperations git mv", () => {
   it("records git mv like mv: old path deleted, new path written", () => {
     const expected = extractShellFileOperations({ command: "mv src/a.ts src/b.ts" });
