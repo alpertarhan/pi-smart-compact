@@ -91,6 +91,7 @@ import { AGENT_TEXT_MAX_CHARS } from "../constants.ts";
 
 const STATUS = "smart-context-navigation";
 const APPLY_PREFIX = "context --apply=";
+const PIVOT_MESSAGE_TYPE = "smart-compact-pivot-message";
 interface Pivot {
  nonce: string;
  sessionId: string;
@@ -236,7 +237,11 @@ export function registerNavigation(pi: ExtensionAPI, options: {
    if (ctx.hasUI && expectedInjection && ctx.ui.getEditorText() === expectedInjection && expectedInjection !== previousEditor) ctx.ui.setEditorText(previousEditor ?? "");
    applying = undefined;
    footer(ctx);
-   if (operation.message) pi.sendUserMessage(operation.message, { deliverAs: "followUp" });
+   if (operation.message) {
+    // An agent-written message is labelled so it is not mistaken for the user's own words.
+    if (operation.callId) pi.sendMessage({ customType: PIVOT_MESSAGE_TYPE, content: "Next message written by the agent that requested this pivot (not typed by the user):\n\n" + operation.message, display: true }, { triggerTurn: true, deliverAs: "followUp" });
+    else pi.sendUserMessage(operation.message, { deliverAs: "followUp" });
+   }
    return { ok: true, message: "Pivot applied with carryover. Files and processes were not rolled back." };
   } finally { if (applying === operation) applying = undefined; }
  };

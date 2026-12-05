@@ -506,6 +506,7 @@ describe("extension lifecycle end to end", () => {
     const tools = new Map<string, any>();
     const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>();
     const hostPrompts: Array<Promise<void>> = [];
+    const sentMessages: Array<{ message: any; options: any }> = [];
     const events = createEventBus();
     let activeTools: string[] = [];
     const extensionApi = new Proxy(
@@ -533,6 +534,7 @@ describe("extension lifecycle end to end", () => {
           if (!command) throw new Error("unexpected user message: " + text);
           hostPrompts.push(command.handler(args.join(" "), ctx));
         },
+        sendMessage: (message: any, options: any) => { sentMessages.push({ message, options }); },
         appendEntry: () => {},
         events,
       },
@@ -796,7 +798,7 @@ describe("extension lifecycle end to end", () => {
       if (change === "grown-tail") usageTokens += model.contextWindow;
       if (change.startsWith("pivot")) {
         await loadTools("navigation");
-        const pivotArgs = { action: "pivot", target: "entry-11", carryover: "PIVOT_CARRYOVER keep the SQLite decision." };
+        const pivotArgs = { action: "pivot", target: "entry-11", carryover: "PIVOT_CARRYOVER keep the SQLite decision.", message: "PIVOT_NEXT_MESSAGE continue with the tests." };
         const pivot = await tools.get("smart_navigation").execute("pivot-call", pivotArgs, toolSignal, () => {}, ctx);
         expect(pivot.terminate).toBe(true);
         // The host records the terminating tool batch, then closes the turn.
@@ -828,6 +830,11 @@ describe("extension lifecycle end to end", () => {
           expect(session.getLeafId()).toBe(originLeaf);
         } else {
           expect(leaf?.type === "branch_summary" && leaf.parentId === "entry-11" && leaf.summary.includes("PIVOT_CARRYOVER")).toBe(true);
+          // Model-written text must not arrive as a user turn.
+          const sent = sentMessages.find(item => String(item.message.content).includes("PIVOT_NEXT_MESSAGE"));
+          expect(sent?.message.customType).toBe("smart-compact-pivot-message");
+          expect(sent?.message.display).toBe(true);
+          expect(sent?.options.triggerTurn).toBe(true);
         }
       }
       // Rejected candidates fall through to Pi's native compaction: no staged
