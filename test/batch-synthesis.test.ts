@@ -371,6 +371,55 @@ describe("summarizeBatch response validation", () => {
 	});
 });
 
+describe("prompt placeholders", () => {
+	const dollars = "echo $$ then $& and $` and $' end";
+	const singlePass = (convText: string): string => {
+		const request = buildSinglePassRequest(convText, extraction, null, "", model, 1_000);
+		const messages = request.context.messages as Array<{ content: Array<{ text: string }> }>;
+		return messages.map((message) => message.content.map((block) => block.text).join("")).join("\n");
+	};
+
+	it("keeps double-dollar literal in the filled conversation", () => {
+		expect(singlePass("price $$ total")).toContain("price $$ total");
+	});
+
+	it("keeps dollar-ampersand literal in the filled conversation", () => {
+		expect(singlePass("total $& done")).toContain("total $& done");
+	});
+
+	it("keeps apostrophe-dollar literal in the filled conversation", () => {
+		expect(singlePass("apostrophe $' tail")).toContain("apostrophe $' tail");
+	});
+
+	it("keeps backtick-dollar literal in the filled conversation", () => {
+		const text = "before " + String.fromCharCode(36, 96) + " after";
+		expect(singlePass(text)).toContain(text);
+	});
+
+	it("inserts chunk text literally in the batch prompt", () => {
+		const text = "echo $$ then $& and $` end";
+		const literal: LlmChunk = {
+			...chunk,
+			messages: [{ role: "user", content: [{ type: "text", text }], timestamp: 1 } as LlmMessage],
+		};
+		const request = buildBatchRequest([literal], extraction, model, 1_000);
+		expect(request.dynamicSuffix).toContain(text);
+	});
+
+	it("inserts previous context literally in the assembly prompt", async () => {
+		let prompt = "";
+		const services = createServices({
+			llm: { complete: async (_m, body) => {
+				prompt = JSON.stringify(body);
+				return response(assembleFallback([], extraction));
+			} },
+		});
+		await assembleLLM([], extraction, null, model, { apiKey: "test" }, 3_000, dollars, undefined, services);
+		expect(prompt).toContain(JSON.stringify(dollars).slice(1, -1));
+		expect(prompt).not.toContain("{SUMMARIES}");
+	});
+});
+
 describe("synthesis output budgets", () => {
 	it("tells a batch its output budget and required coverage", () => {
 		const request = buildBatchRequest([chunk], extraction, model, 1_000);

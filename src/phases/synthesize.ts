@@ -506,10 +506,10 @@ export function buildSinglePassRequest(
   (focus
    ? "## User Focus\nPreserve extra detail about: " + focus + "\n\n"
    : "") +
-  SINGLE_PASS_SUFFIX.replace("{PREV_CONTEXT}", prevContext)
-   .replace("{EXTRACTION_CONTEXT}", extractionCtx)
-   .replace("{EXPLORATION_CONTEXT}", explorationCtx)
-   .replace("{CONVERSATION}", convText);
+  SINGLE_PASS_SUFFIX.replace("{PREV_CONTEXT}", () => prevContext)
+   .replace("{EXTRACTION_CONTEXT}", () => extractionCtx)
+   .replace("{EXPLORATION_CONTEXT}", () => explorationCtx)
+   .replace("{CONVERSATION}", () => convText);
 
  return {
   context: {
@@ -609,8 +609,8 @@ export function buildBatchRequest(
 
  const dynamicSuffix = BATCH_PROMPT_SUFFIX.replace(
   "{EXTRACTION_CONTEXT}",
-  extractionCtx + decisionCtx,
- ).replace("{TEXT}", text);
+  () => extractionCtx + decisionCtx,
+ ).replace("{TEXT}", () => text);
  return {
   dynamicSuffix,
   context: {
@@ -825,14 +825,14 @@ export async function assembleLLM(
  const explorationCtx = report ? buildExplorationContext(report) : "";
  const dynamicSuffix = ASSEMBLY_PROMPT_SUFFIX.replace(
   "{DECISIONS}",
-  pp.decisions.join("; ") || "None",
+  () => pp.decisions.join("; ") || "None",
  )
-  .replace("{MODIFIED}", detModified.join(", ") || "None")
-  .replace("{READ}", detRead.join(", ") || "None")
-  .replace("{DELETED}", detDeleted.join(", ") || "None")
-  .replace("{EXPLORATION_CONTEXT}", explorationCtx)
-  .replace("{PREV_CONTEXT}", prevContext)
-  .replace("{SUMMARIES}", pp.text);
+  .replace("{MODIFIED}", () => detModified.join(", ") || "None")
+  .replace("{READ}", () => detRead.join(", ") || "None")
+  .replace("{DELETED}", () => detDeleted.join(", ") || "None")
+  .replace("{EXPLORATION_CONTEXT}", () => explorationCtx)
+  .replace("{PREV_CONTEXT}", () => prevContext)
+  .replace("{SUMMARIES}", () => pp.text);
 
  const resp = await trackedComplete(
   "assemble",
