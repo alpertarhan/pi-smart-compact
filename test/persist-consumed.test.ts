@@ -107,6 +107,15 @@ describe("persistAppliedState", () => {
     expect(loadCompactionState("unknown")).toBeNull();
   });
 
+  it("does not index scoped state into the shared Smart Recall graph under the unknown project id", async () => {
+    const state = { goal: "private goal", decisions: [{ id: "d1", summary: "Use zebrafish sharding", type: "explicit" }], constraints: [], modifiedFiles: [], readFiles: [], deletedFiles: [], unresolvedErrors: [], resolvedErrors: [], openLoops: [], topics: [], nextActions: [], criticalContext: [], sessionType: "implementation", compactionVersion: VERSION, updatedAt: Date.now(), scope: { schemaVersion: 2, projectId: "unknown", sessionId: "s-unknown-graph", branchHeadId: "e1" } };
+    const failures = await persistAppliedState({ runId: "run-unknown-graph", summary: "## Goal\nx", firstKeptEntryId: "e1", originBranchHeadId: "e1", tokensBefore: 100, details: {} as never, sessionId: "s-unknown-graph", projectId: "unknown", compactionState: state as never });
+    flushCompactionStateIndexes();
+    expect(failures).toEqual([]);
+    expect(loadScopedCompactionState({ projectId: "unknown", sessionId: "s-unknown-graph", branchHeadId: "e1" })?.goal).toBe("private goal");
+    expect(recallContext({ projectId: "unknown", sessionId: "other-session", branchEntryIds: ["x"] }, "zebrafish")).toEqual([]);
+  });
+
   it("indexes an applied scoped state into Smart Recall", async () => {
     const projectId = "test-project-graph";
     await persistAppliedState({
