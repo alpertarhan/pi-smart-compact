@@ -201,8 +201,8 @@ export class ReceiptLedgerFullError extends Error {
 }
 
 /**
- * Insert or update one receipt. Terminal receipts are pruned oldest-first when
- * the cap is reached; open receipts are never evicted — the write is refused.
+ * Insert or update one receipt. Completed receipts are pruned oldest-first when
+ * the cap is reached; open, deleted and failed receipts are never evicted — the write is refused.
  */
 export function upsertReceipt(
   receipt: HindsightReceipt,
@@ -217,18 +217,10 @@ export function upsertReceipt(
       receipts[index] = { ...receipt, createdAt: receipts[index].createdAt };
     } else {
       if (receipts.length >= MAX_HINDSIGHT_RECEIPTS) {
-        // The save generation counts a document's deleted and failed receipts, so pruning the newest one reuses an operation id.
-        const newestPerDocument = new Map<string, HindsightReceipt>();
-        for (const item of receipts) {
-          const id = [item.baseUrl, item.bankId, item.projectId, item.documentId].join("\u0000");
-          const seen = newestPerDocument.get(id);
-          if (!seen || item.updatedAt >= seen.updatedAt) newestPerDocument.set(id, item);
-        }
-        const newest = new Set(newestPerDocument.values());
+        // The save generation counts a document's deleted and failed receipts, so only completed ones may go.
         const terminal = receipts
           .map((item, position) => ({ item, position }))
-          .filter(({ item }) => !isOpenReceipt(item)
-            && !((item.state === "deleted" || item.state === "failed") && newest.has(item)))
+          .filter(({ item }) => item.state === "completed")
           .sort((a, b) => a.item.updatedAt - b.item.updatedAt);
         const excess = receipts.length - MAX_HINDSIGHT_RECEIPTS + 1;
         if (terminal.length < excess) throw new ReceiptLedgerFullError(file);
@@ -276,6 +268,6 @@ export function receiptCapacityAvailable(file = hindsightReceiptsFile()): boolea
   const receipts = readAll(file);
   return (
     receipts.length < MAX_HINDSIGHT_RECEIPTS ||
-    receipts.some((receipt) => !isOpenReceipt(receipt))
+    receipts.some((receipt) => receipt.state === "completed")
   );
 }

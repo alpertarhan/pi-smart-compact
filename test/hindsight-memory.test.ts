@@ -434,6 +434,21 @@ describe("hindsight memory backend", () => {
     expect(keys).not.toContain("k1");
   });
 
+  it("keeps every deleted and failed receipt of a document, since they count its generation", () => {
+    fs.mkdirSync(path.dirname(hindsightReceiptsFile()), { recursive: true });
+    const base = { baseUrl: fake.url, bankId: "bank-a", projectId: "p", revision: "r", kind: "decision", title: "t" };
+    const receipts = Array.from({ length: MAX_HINDSIGHT_RECEIPTS }, (_, index) => ({
+      ...base, key: "k" + index, documentId: index < 2 ? "d0" : "d" + index, operationId: "o" + index,
+      state: index < 2 ? "deleted" : "completed", createdAt: 1, updatedAt: index < 2 ? 1 + index : 10 + index,
+    }));
+    fs.writeFileSync(hindsightReceiptsFile(), JSON.stringify({ version: 1, receipts }));
+    upsertReceipt({ ...base, key: "new", documentId: "dnew", operationId: "onew", state: "accepted", createdAt: 99, updatedAt: 99 } as never);
+    const keys = JSON.parse(fs.readFileSync(hindsightReceiptsFile(), "utf8")).receipts.map((item: { key: string }) => item.key);
+    expect(keys).toContain("k0");
+    expect(keys).toContain("k1");
+    expect(keys).toContain("new");
+  });
+
   it("refuses resolve and save on an unreadable receipt ledger and leaves it byte-identical", async () => {
     const harness = setup(hindsightSettings());
     fake.retainStatus = "processing";
