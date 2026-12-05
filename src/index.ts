@@ -53,7 +53,7 @@ import {
 } from "./utils/damage.ts";
 import { errorDetail, flushIssues, notifyUser, recordIssue, reportIssue } from "./utils/issues.ts";
 import * as log from "./utils/logger.ts";
-import { deriveProjectIdFromCwd, isSharedProjectId } from "./utils/fingerprint.ts";
+import { deriveProjectIdFromCwd } from "./utils/fingerprint.ts";
 import {
  loadScopedCompactionState,
  renderContinuityCapsule,
@@ -288,7 +288,7 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
   }
  };
  const activateOnlineDamage = (pending: PendingCompaction): void => {
-  if (!loadConfig().onlineDamageMonitor || !pending.projectId || isSharedProjectId(pending.projectId)) return;
+  if (!loadConfig().onlineDamageMonitor || !pending.projectId) return;
   damageMonitor.activate(
    pending.sessionId,
    pending.projectId,

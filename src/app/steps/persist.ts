@@ -61,13 +61,16 @@ import * as log from "../../utils/logger.ts";
 export async function persistAppliedState(
   pending: PendingCompaction,
 ): Promise<string[]> {
-  if (!pending.projectId || isSharedProjectId(pending.projectId))
+  if (!pending.projectId)
     return pending.compactionState || pending.extraction
       ? ["project state (project identity unavailable)"]
       : [];
   const failures: string[] = [];
+  // "unknown" is shared by every HOME/root session: only session-scoped state may live under it.
+  const shared = isSharedProjectId(pending.projectId);
   if (
     pending.extraction &&
+    !shared &&
     !(await saveProjectFingerprint(
       pending.projectId,
       pending.sessionId,
@@ -76,7 +79,7 @@ export async function persistAppliedState(
   ) {
     failures.push("project fingerprint");
   }
-  if (pending.compactionState) {
+  if (pending.compactionState && !(shared && !pending.compactionState.scope)) {
     if (!saveCompactionState(pending.projectId, pending.compactionState)) {
       failures.push("continuity state");
     } else if (
