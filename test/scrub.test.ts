@@ -21,6 +21,22 @@ describe("SecretScrubber", () => {
     expect(twice).toBe(once);
   });
 
+  it("redacts a complete and a truncated private key", () => {
+    const begin = "-----BEGIN " + "RSA PRIVATE KEY-----";
+    const end = "-----END " + "RSA PRIVATE KEY-----";
+    const body = "MIIEowIBAAKCAQEAsyntheticBodyLineOne\nsyntheticBodyLineTwoAbCdEf";
+    const scrubber = new SecretScrubber(true, false);
+    const complete = scrubber.scrubText("before\n" + begin + "\n" + body + "\n" + end + "\nafter").value;
+    expect(complete).not.toContain("syntheticBody");
+    expect(complete).toContain("after");
+    const truncated = scrubber.scrubText("before\n" + begin + "\n" + body).value;
+    expect(truncated).not.toContain("syntheticBody");
+    expect(truncated).toContain("before");
+    const cut = scrubber.scrubText(begin + "\n" + body + "\n[output truncated]\nconst next = 1;").value;
+    expect(cut).not.toContain("syntheticBody");
+    expect(cut).toContain("const next = 1;");
+  });
+
   it("does not redact benign short lookalikes", () => {
     const result = new SecretScrubber(true, false).scrubText(
       "sk-example and token=userToken and version 7.20.0",
