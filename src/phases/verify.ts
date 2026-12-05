@@ -947,6 +947,9 @@ export function hasSemanticContradiction(
  * ("not yet", "until", "first") rather than banning it outright. A user who
  * set a deferral can release it with a terse later message.
  */
+/** A later directive that still waits on a condition ("only after tests pass") restates a deferral instead of releasing it. */
+const RESTATED_CONDITION_RE = /\b(?:after|once|when|as soon as)\b(.*)$/iu;
+
 const TEMPORAL_CONSTRAINT_RE =
  /\b(?:yet|until|before|first|for now|hold off|wait|henüz|şimdilik|önce)\b/iu;
 
@@ -1176,6 +1179,11 @@ export function releasesConstraint(constraint: string, release: string): boolean
  if (DENIAL_RE.test(release)) return false;
  const { anchor, negative } = semanticShape(constraint);
  const deferral = TEMPORAL_CONSTRAINT_RE.test(constraint);
+ const condition = deferral ? RESTATED_CONDITION_RE.exec(release)?.[1] : undefined;
+ if (condition) {
+  const held = new Set(semanticTokens(constraint));
+  if (semanticTokens(condition).some((token) => token !== anchor && held.has(token))) return false;
+ }
  if (hasSemanticContradiction(constraint, release)) {
   // The polarity flip must itself be a directed grant or command — a
   // policy predicate, an addressee-modal grant, a first-person grant, or

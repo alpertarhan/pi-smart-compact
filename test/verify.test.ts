@@ -1911,6 +1911,20 @@ describe("EESV audit regressions: verification evidence contract (A01-A04)", () 
 		expect(result.gaps).toEqual([]);
 	});
 
+	it("restating the deployment condition does not release the rule", () => {
+		const rule = "Do not deploy until tests pass.";
+		expect(releasesConstraint(rule, "Deploy it only after tests pass.")).toBe(false);
+		expect(releasesConstraint(rule, "Deploy once the tests pass.")).toBe(false);
+		expect(releasesConstraint(rule, "Deploy it now, tests can wait.")).toBe(true);
+		expect(
+			retireSupersededConstraints(
+				[{ text: rule, index: 0, confidence: 1 }],
+				[{ role: "user", content: rule, timestamp: 1 }, { role: "user", content: "Deploy it only after tests pass.", timestamp: 2 }] as never,
+				[],
+			),
+		).toEqual([]);
+	});
+
 	it("reports, quotes, and criticism never release; explicit grants do (A04)", () => {
 		const rule = "Do not deploy until tests pass.";
 		expect(releasesConstraint(rule, "Explain why you deployed before tests passed.")).toBe(false);
