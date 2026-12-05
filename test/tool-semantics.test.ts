@@ -443,3 +443,26 @@ describe("extractShellFileOperations line continuation", () => {
     expect(isReadOnlyShellCommand("cat a \\\n  > out.txt")).toBe(false);
   });
 });
+
+describe("extractShellFileOperations here-strings", () => {
+  it("keeps parsing the commands after a <<< here-string", () => {
+    const ops = extractShellFileOperations({ command: 'while read -r f; do echo "$f"; done <<< "$list"\nrm -rf dist\nmv a.ts b.ts' });
+    expect(ops.deleted).toEqual(["dist", "a.ts"]);
+    expect(ops.modified).toEqual(["b.ts"]);
+  });
+  it("does not record the here-string operand as a path", () => {
+    expect(extractShellFileOperations({ command: "tee out.txt <<< data" })).toEqual({ modified: ["out.txt"], deleted: [] });
+  });
+  it("still sees a redirect after a here-string", () => {
+    expect(extractShellFileOperations({ command: 'cat <<< "x" > out' }).modified).toEqual(["out"]);
+    expect(isReadOnlyShellCommand('cat <<< "x" > out')).toBe(false);
+  });
+  it("does not let an empty here-string operand hide the next command", () => {
+    expect(extractShellFileOperations({ command: 'cat <<< ""; rm x' }).deleted).toEqual(["x"]);
+    expect(extractShellFileOperations({ command: 'cat <<< "" > out' }).modified).toEqual(["out"]);
+  });
+  it("keeps a real heredoc and a quoted <<< intact", () => {
+    expect(extractShellFileOperations({ command: "cat <<EOF > out\n<<< not shell\nEOF\nrm y" })).toEqual({ modified: ["out"], deleted: ["y"] });
+    expect(extractShellFileOperations({ command: 'echo "<<<" > f' }).modified).toEqual(["f"]);
+  });
+});

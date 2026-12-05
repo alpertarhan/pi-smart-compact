@@ -167,8 +167,10 @@ function tokenizeShell(command: string): ShellToken[] {
   const heredocs: PendingHeredoc[] = [];
   let word = "";
   let quote: "'" | "\"" | null = null;
+  let hereString = false;
   const flush = () => {
-    if (word) tokens.push({ kind: "word", value: word });
+    if (word && !hereString) tokens.push({ kind: "word", value: word });
+    if (word) hereString = false;
     word = "";
   };
   for (let index = 0; index < command.length; index++) {
@@ -191,13 +193,22 @@ function tokenizeShell(command: string): ShellToken[] {
     if (/\s/.test(char)) {
       flush();
       if (char === "\n") {
+        hereString = false;
         tokens.push({ kind: "separator", value: char });
         // Heredoc bodies are data (scripts, test files), not shell: `x => y` there is no redirect.
         if (heredocs.length) index = skipHeredocBodies(command, index + 1, heredocs.splice(0)) - 1;
       }
       continue;
     }
-    if (char === "<" && command[index + 1] === "<" && command[index + 2] !== "<") {
+    if (command.startsWith("<<<", index)) {
+      // Here-string: no body follows; its one operand is data, not a path. Still not read-only.
+      flush();
+      tokens.push({ kind: "heredoc", value: "" });
+      hereString = true;
+      index += 2;
+      continue;
+    }
+    if (char === "<" && command[index + 1] === "<") {
       flush();
       let cursor = index + 2;
       const stripTabs = command[cursor] === "-";
@@ -226,6 +237,7 @@ function tokenizeShell(command: string): ShellToken[] {
     if (char === ">" || char === ";" || char === "|"
       || (char === "&" && command[index + 1] === "&")) {
       flush();
+      hereString = false;
       if (char === ">") {
         const append = command[index + 1] === ">";
         if (append) index++;
