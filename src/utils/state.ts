@@ -69,18 +69,10 @@ function getStatePath(projectId: string, state?: CompactionState): string {
  );
 }
 
-function isLegacySearchOutput(text: string): boolean {
- const firstLine = text.trim().split(/\r?\n/, 1)[0] ?? "";
- // shortcut: a path:line: prefix counts as search output only when the rest looks like source code; compiler diagnostics (path:line:col:) and prose are kept.
- const match = /^[^\s:][^:]*:\d+:(?!\d+:)(.*)$/.exec(firstLine);
- return !!match && /[;{}]|\s=\s|\/\//.test(match[1]);
-}
-
 export function sanitizeCompactionStateEvidence(
  state: CompactionState,
 ): CompactionState {
  const isNoise = (text: string) =>
-  isLegacySearchOutput(text) ||
   isTransientToolDiagnostic(text.replace(/^Unresolved error:\s*/i, ""));
  const goal =
   state.goal && !isCompactionStatusText(state.goal) ? state.goal : null;
