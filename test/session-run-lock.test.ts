@@ -81,6 +81,21 @@ describe("SessionRunLock", () => {
     }
   }, 30_000);
 
+  it("reclaims a stale lease with no recorded start time instead of locking the session out", () => withLeaseDir(dir => {
+    const owner = createSessionRunLock(2, { leaseDir: dir });
+    const other = createSessionRunLock(2, { leaseDir: dir });
+    expect(owner.acquire("a")).toBe(true);
+    const lease = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith("session-"))!);
+    const at = Date.now() - 2 * 60 * 60_000;
+    // The shape written where start times are unavailable: live PID, no start, no heartbeat for hours.
+    const { start: _start, ...record } = JSON.parse(fs.readFileSync(lease, "utf8"));
+    fs.writeFileSync(lease, JSON.stringify({ ...record, createdAt: at }));
+    fs.utimesSync(lease, at / 1000, at / 1000);
+    expect(other.acquire("a")).toBe(true);
+    owner.value = false;
+    other.value = false;
+  }));
+
   it("releases the session lease when slot creation throws", () => withLeaseDir(dir => {
     const open = fs.openSync;
     const spy = spyOn(fs, "openSync").mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {

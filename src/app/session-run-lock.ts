@@ -68,8 +68,9 @@ function acquireFileLease(file: string, staleMs: number): FileLease | null {
   // a day the PID more likely belongs to a process that reused it.
   const livePidCeiling = Math.max(24 * ONE_HOUR_MS, staleMs * 4);
   // A recorded Linux start time that no longer matches marks a reused PID, not a sleeping owner.
+  // Without a recorded start time a live PID proves nothing, so such a lease expires at staleMs.
   const liveOwner = (lease: LeaseRecord | null): boolean =>
-    lease?.pid ? ownerState(lease.pid, lease.start) !== "gone" : false;
+    lease?.pid && lease.start ? ownerState(lease.pid, lease.start) !== "gone" : false;
   if (age <= staleMs || (liveOwner(current) && age <= livePidCeiling)) return null;
 
   // Only one process at a time may reclaim, or two could each unlink the
@@ -115,7 +116,8 @@ function releaseFileLease(lease?: FileLease): void {
  * Same-session serialization plus a filesystem-backed process-global
  * semaphore. A crashed process leaves a lease that is reclaimed once its PID
  * is gone or, on Linux, belongs to another process. A live owner keeps it for
- * at most a day; an unreadable lease only until the stale ceiling.
+ * at most a day when its start time was recorded; an unreadable lease, or one
+ * without a start time, only until the stale ceiling.
  */
 export function createSessionRunLock(
   maxConcurrent = 2,
