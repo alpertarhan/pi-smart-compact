@@ -505,3 +505,22 @@ describe("extractShellFileOperations command position", () => {
     expect(extractShellFileOperations({ command: "rm then" }).deleted).toEqual(["then"]);
   });
 });
+
+describe("extractShellFileOperations git mv", () => {
+  it("records git mv like mv: old path deleted, new path written", () => {
+    const expected = extractShellFileOperations({ command: "mv src/a.ts src/b.ts" });
+    expect(expected).toEqual({ modified: ["src/b.ts"], deleted: ["src/a.ts"] });
+    expect(extractShellFileOperations({ command: "git mv src/a.ts src/b.ts" })).toEqual(expected);
+  });
+  it("skips git global options and mv flags", () => {
+    expect(extractShellFileOperations({ command: "git -C repo --no-pager mv -f a b" })).toEqual({ modified: ["b"], deleted: ["a"] });
+    expect(extractShellFileOperations({ command: "git -c core.x=1 mv -k a dir/" })).toEqual({ modified: ["dir/"], deleted: ["a"] });
+  });
+  it("records several sources moved into a directory", () => {
+    expect(extractShellFileOperations({ command: "git mv a b dir" })).toEqual({ modified: ["dir"], deleted: ["a", "b"] });
+  });
+  it("leaves read-only git subcommands without file operations and never makes git mv read-only", () => {
+    expect(extractShellFileOperations({ command: "git status src/a.ts" })).toEqual({ modified: [], deleted: [] });
+    expect(isReadOnlyShellCommand("git mv a b")).toBe(false);
+  });
+});

@@ -299,8 +299,17 @@ function commandFileOperations(words: string[]): ShellFileOperations {
     commandIndex++;
     while (commandIndex < words.length && words[commandIndex].startsWith("-")) commandIndex++;
   }
-  const command = words[commandIndex]?.split("/").pop()?.toLowerCase();
+  let command = words[commandIndex]?.split("/").pop()?.toLowerCase();
   if (!command) return { modified, deleted };
+  let operandStart = commandIndex + 1;
+  if (command === "git") {
+    // Only mv is read here; any other global option leaves git unrecognized.
+    while (words[operandStart] === "-C" || words[operandStart] === "-c" || words[operandStart] === "--no-pager") operandStart += words[operandStart] === "--no-pager" ? 1 : 2;
+    if (words[operandStart] === "mv") {
+      command = "mv";
+      operandStart++;
+    }
+  }
   if (command === "sed") {
     // In-place sed: identify the script operand so it is never recorded as
     // the edited file. The script is the first operand unless
@@ -438,7 +447,7 @@ function commandFileOperations(words: string[]): ShellFileOperations {
     }
     return { modified, deleted };
   }
-  const operands = shellOperands(words, commandIndex + 1);
+  const operands = shellOperands(words, operandStart);
   if (!operands.length) return { modified, deleted };
   if (command === "rm" || command === "unlink") {
     deleted.push(...operands);
