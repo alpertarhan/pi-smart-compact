@@ -25,7 +25,7 @@ import type {
   PendingCompaction,
   LlmMessage,
 } from "../../types.ts";
-import { saveProjectFingerprint } from "../../utils/fingerprint.ts";
+import { isSharedProjectId, saveProjectFingerprint } from "../../utils/fingerprint.ts";
 import { saveCompactionState } from "../../utils/state.ts";
 import { localGraphOpsAllowed } from "../memory-backend.ts";
 import { scheduleCompactionStateIndex } from "../../infra/context-graph.ts";
@@ -61,7 +61,7 @@ import * as log from "../../utils/logger.ts";
 export async function persistAppliedState(
   pending: PendingCompaction,
 ): Promise<string[]> {
-  if (!pending.projectId)
+  if (!pending.projectId || isSharedProjectId(pending.projectId))
     return pending.compactionState || pending.extraction
       ? ["project state (project identity unavailable)"]
       : [];

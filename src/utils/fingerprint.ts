@@ -193,6 +193,11 @@ export function deriveProjectIdFromCwd(cwd: string): string | null {
   return hashProjectId(findGitRoot(resolved) ?? resolved);
 }
 
+/** The id that stands for "no project" (HOME, root): nothing may be stored under it, or every such session shares it. */
+export function isSharedProjectId(projectId: string): boolean {
+  return projectId === "unknown";
+}
+
 export function deriveProjectId(
   cwd: string,
   extraction: StructuredExtraction,
