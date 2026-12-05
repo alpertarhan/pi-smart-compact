@@ -1580,9 +1580,15 @@ describe("trackFileOps unknown writes", () => {
     expect(trackFileOps(msgs).read).toEqual(["src/c.ts"]);
   });
 
-  it("keeps reads when the command fails, like known writes", () => {
-    expect(trackFileOps(reads("git pull", "Command exited with code 1", true)).read).toEqual(["src/a.ts"]);
-    expect(trackFileOps(reads("git pull", "fatal: not a git repository\nCommand exited with code 128")).read).toEqual(["src/a.ts"]);
+  it("clears reads even when the command fails: an earlier command of the chain may have run", () => {
+    expect(trackFileOps(reads("git checkout main && bun test", "Command exited with code 1", true)).read).toEqual([]);
+    expect(trackFileOps(reads("git pull", "fatal: not a git repository\nCommand exited with code 128")).read).toEqual([]);
+  });
+
+  it("still ignores known path writes of a failing command", () => {
+    const ops = trackFileOps(reads("rm src/b.ts && bun test", "Command exited with code 1", true));
+    expect(ops.read).toEqual(["src/a.ts"]);
+    expect(ops.deleted).toEqual([]);
   });
 
   it("keeps reads across commands that name no write", () => {

@@ -253,24 +253,26 @@ export function trackFileOps(
     )) {
       referencedAt.set(ref, i);
     }
-    if (m.role !== "toolResult" || m.isError) continue;
+    if (m.role !== "toolResult") continue;
     const tc = toolCallForResult(tcIdx, m.toolCallId ?? "", i);
     if (!tc) continue;
     const operation = classifyToolOperation(tc.arguments, tc.name);
     if (operation === "execute") {
+      const shell = extractShellFileOperations(tc.arguments);
+      // Applied even when the command failed: the first command of a chain
+      // usually ran, and a later failure cannot undo it.
+      if (shell.unknownWrite) readAt.clear();
       const resultText = extractText(m.content);
       // File tracking stays conservative: any non-zero exit means later
       // commands in the chain may never have run, so the chain's file
       // effects are unknowable. The clean-exit-1 leniency applies only to
       // error cataloging and retry resolution, never here.
       if (
+        m.isError ||
         /Command exited with code [1-9]\d*\s*$/i.test(resultText) ||
         hasCommandFailureSignal(resultText)
       )
         continue;
-      const shell = extractShellFileOperations(tc.arguments);
-      // No path is known, so every earlier read may describe a different tree now.
-      if (shell.unknownWrite) readAt.clear();
       for (const file of shell.modified) {
         const existing = modMap.get(file);
         modMap.set(file, {
@@ -287,6 +289,7 @@ export function trackFileOps(
       continue;
     }
 
+    if (m.isError) continue;
     const filePath = extractToolPath(tc.arguments);
     if (!filePath) continue;
     if (operation === "mutate") {
