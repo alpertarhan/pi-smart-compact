@@ -438,6 +438,9 @@ describe("extractShellFileOperations line continuation", () => {
   it("joins backslash-newline lines instead of recording a newline operand", () => {
     expect(extractShellFileOperations({ command: "rm -rf \\\n  node_modules \\\n  dist" }).deleted).toEqual(["node_modules", "dist"]);
   });
+  it("joins backslash-CRLF lines without a carriage-return operand", () => {
+    expect(extractShellFileOperations({ command: "rm a \\\r\nb" }).deleted).toEqual(["a", "b"]);
+  });
   it("still sees a redirect that follows a continuation", () => {
     expect(extractShellFileOperations({ command: "echo hi \\\n  > out.txt" }).modified).toEqual(["out.txt"]);
     expect(isReadOnlyShellCommand("cat a \\\n  > out.txt")).toBe(false);
