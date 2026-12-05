@@ -278,12 +278,22 @@ function shellOperands(words: string[], start: number): string[] {
   return operands;
 }
 
+// Words that only introduce the command that follows them.
+const COMMAND_PREFIX_WORDS = new Set(["if", "then", "elif", "else", "do", "while", "until", "!", "{", "time", "exec"]);
+
 function commandFileOperations(words: string[]): ShellFileOperations {
   const modified: string[] = [];
   const deleted: string[] = [];
+  if (words[0]?.startsWith("(")) {
+    // (rm x) glues the paren to its words; strip both ends so the command is seen.
+    words = words.map((word, i) => (i === 0 ? word.replace(/^\(+/, "") : i === words.length - 1 ? word.replace(/\)+$/, "") : word)).filter(Boolean);
+  }
   let commandIndex = 0;
-  while (commandIndex < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[commandIndex])) commandIndex++;
   while (commandIndex < words.length) {
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[commandIndex]) || COMMAND_PREFIX_WORDS.has(words[commandIndex])) {
+      commandIndex++;
+      continue;
+    }
     const wrapper = words[commandIndex].split("/").pop()?.toLowerCase();
     if (wrapper !== "env" && wrapper !== "sudo" && wrapper !== "command" && wrapper !== "nohup") break;
     commandIndex++;

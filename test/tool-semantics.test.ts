@@ -466,3 +466,42 @@ describe("extractShellFileOperations here-strings", () => {
     expect(extractShellFileOperations({ command: 'echo "<<<" > f' }).modified).toEqual(["f"]);
   });
 });
+
+describe("extractShellFileOperations command position", () => {
+  it.each([
+    ["then", "if [ -d build ]; then rm -rf build; fi", ["build"]],
+    ["else", "if x; then echo a; else rm -rf old; fi", ["old"]],
+    ["do", "for d in a b; do rm -rf dist; done", ["dist"]],
+    ["subshell", "( rm -rf dist )", ["dist"]],
+    ["tight subshell", "(rm -rf dist)", ["dist"]],
+    ["brace group", "{ rm -rf dist; }", ["dist"]],
+    ["negation", "! rm x", ["x"]],
+    ["if condition", "if rm x; then :; fi", ["x"]],
+    ["env wrapper assignment", "env FOO=1 rm -rf x", ["x"]],
+    ["assignment before wrapper", "FOO=1 sudo rm x", ["x"]],
+    ["assignment", "FOO=1 rm x", ["x"]],
+    ["time", "time rm x", ["x"]],
+  ])("sees a delete after %s", (_label, command, deleted) => {
+    expect(extractShellFileOperations({ command }).deleted).toEqual(deleted);
+  });
+
+  it("sees writes after a keyword too", () => {
+    expect(extractShellFileOperations({ command: "if x; then touch a; fi" }).modified).toEqual(["a"]);
+    expect(extractShellFileOperations({ command: "FOO=1 echo hi > f" }).modified).toEqual(["f"]);
+  });
+
+  it.each([
+    "echo then > f",
+    'cat <<< "x" > out',
+    "FOO=1 tee f",
+    "if x; then echo a > f; fi",
+  ])("never turns the writer %s into a read-only command", (command) => {
+    expect(isReadOnlyShellCommand(command)).toBe(false);
+  });
+
+  it("keeps a keyword used as an argument an argument", () => {
+    expect(extractShellFileOperations({ command: "echo then do else" })).toEqual({ modified: [], deleted: [] });
+    expect(extractShellFileOperations({ command: "echo then > f" })).toEqual({ modified: ["f"], deleted: [] });
+    expect(extractShellFileOperations({ command: "rm then" }).deleted).toEqual(["then"]);
+  });
+});
