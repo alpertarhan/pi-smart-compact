@@ -289,6 +289,8 @@ const GIT_BRANCH_VALUE_FLAGS = new Set(["-b", "-B", "-c", "-C", "--orphan"]);
 const GIT_APPLY_NO_WORKTREE = new Set(["--check", "--stat", "--numstat", "--summary", "--cached"]);
 
 /** Git subcommands that rewrite the working tree with no path the parser can name. */
+const GIT_STASH_READONLY = new Set(["list", "show", "drop", "clear", "store", "create"]);
+
 function gitUnknownWrite(subcommand: string | undefined, rest: string[]): boolean {
   switch (subcommand) {
     case "checkout":
@@ -296,7 +298,11 @@ function gitUnknownWrite(subcommand: string | undefined, rest: string[]): boolea
       const targets = rest.filter((word, i) => (word === "-" || !word.startsWith("-")) && !GIT_BRANCH_VALUE_FLAGS.has(rest[i - 1]));
       return targets.length > 0;
     }
-    case "stash": return rest[0] === "pop" || rest[0] === "apply";
+    case "stash": return !GIT_STASH_READONLY.has(rest.find(word => !word.startsWith("-")) ?? "");
+    case "clean": {
+      const dryRun = rest.some(word => word === "--dry-run" || /^-[A-Za-z]*n/.test(word) && !word.startsWith("--"));
+      return !dryRun && rest.some(word => word === "--force" || word === "--interactive" || /^-[A-Za-z]*[fi]/.test(word) && !word.startsWith("--"));
+    }
     case "apply": return !rest.some(word => GIT_APPLY_NO_WORKTREE.has(word));
     case "reset": return rest.includes("--hard");
     case "merge":

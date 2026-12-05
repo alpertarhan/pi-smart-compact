@@ -583,7 +583,8 @@ describe("extractShellFileOperations git working-tree writes", () => {
 describe("extractShellFileOperations unknownWrite", () => {
   const flag = (command: string) => extractShellFileOperations({ command });
   it.each([
-    "git checkout feature", "git checkout -", "git checkout -b new main", "git checkout -B new origin/main", "git switch main", "git switch -",
+    "git clean -f", "git clean -fd", "git clean -xfd", "git clean --force", "git clean -i", "git clean --interactive", "git stash", "git stash push -m x",
+    "git stash -q pop", "git stash branch b", "git stash -u", "git checkout feature", "git checkout -", "git checkout -b new main", "git checkout -B new origin/main", "git switch main", "git switch -",
     "git switch -c new main", "git stash pop", "git stash apply", "git stash pop stash@{1}", "git apply fix.patch", "git apply --index fix.patch",
     "git reset --hard", "git reset --hard HEAD~1", "git merge topic", "git pull", "git pull --rebase origin main",
     "git -C repo --no-pager switch main", "git -c core.x=1 reset --hard",
@@ -592,7 +593,8 @@ describe("extractShellFileOperations unknownWrite", () => {
     expect(isReadOnlyShellCommand(command)).toBe(false);
   });
   it.each([
-    "git status", "git stash list", "git stash show", "git stash", "git checkout", "git checkout -b new", "git switch -c new", "git reset --soft HEAD~1",
+    "git status", "git stash list", "git stash show", "git stash drop", "git stash clear", "git stash store x", "git stash create", "git stash -q list",
+    "git clean -n", "git clean -nd", "git clean -fn", "git clean --dry-run", "git clean -d", "git checkout", "git checkout -b new", "git switch -c new", "git reset --soft HEAD~1",
     "git reset", "git apply --check fix.patch", "git apply --stat fix.patch", "git apply --cached fix.patch", "git log", "git merge-base a b", "git fetch",
   ])("does not flag %s", command => {
     expect(flag(command).unknownWrite).toBeUndefined();
