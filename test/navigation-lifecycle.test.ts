@@ -9,6 +9,7 @@ import {
 import { DEFAULT_CONFIG } from "../src/constants.ts";
 import { anchorFromEntry } from "../src/app/navigation-data.ts";
 import { registerNavigation } from "../src/app/register-navigation.ts";
+import { buildSummaryAnchor } from "../src/app/summary-anchor.ts";
 
 it("keeps a human anchor and its summary when native Pi returns to it, even with agent tools off", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "human-anchor-"));
@@ -67,5 +68,53 @@ it("keeps a human anchor and its summary when native Pi returns to it, even with
     expect(kept?.type).toBe("custom_message");
     expect(kept && anchorFromEntry(kept)?.summary).toBe("ANCHOR_FACT_913\nNext validate flags.");
     expect(branch.find(entry => entry.type === "branch_summary")?.summary).toContain("LATER_FACT_824");
+  } finally { session?.dispose(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+it("pivots to a compaction summary anchor posted without a label", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "summary-anchor-"));
+  let session: AgentSession | undefined;
+  try {
+    const authPath = path.join(root, "auth.json");
+    fs.writeFileSync(authPath, JSON.stringify({ anthropic: { type: "api_key", key: "SYNTHETIC-NO-REQUEST" } }));
+    const runtime = await ModelRuntime.create({ authPath, modelsPath: path.join(root, "models.json"), modelsStorePath: path.join(root, "models-cache.json"), allowModelNetwork: false, refreshOnCreate: false });
+    const model = { ...runtime.getModel("anthropic", "claude-opus-5-5")!, baseUrl: "http://127.0.0.1:1" };
+    const settings = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false }, cacheWarming: "off" });
+    const manager = SessionManager.inMemory(root);
+    manager.appendMessage({ role: "user", content: "Completed work before the anchor.", timestamp: 1 });
+    let failure: unknown;
+    const errors: unknown[] = [];
+    const loader = new DefaultResourceLoader({
+      cwd: root, agentDir: root, settingsManager: settings,
+      noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
+      extensionFactories: [pi => {
+        const navigation = registerNavigation(pi, { config: () => ({ ...DEFAULT_CONFIG, toolLoading: "off" }), onContextEdit: () => {} });
+        pi.registerCommand("exercise-summary-anchor", {
+          handler: async (_args, ctx) => {
+            try {
+              const entry = buildSummaryAnchor(manager, { summary: "Parser work done." })!;
+              pi.sendMessage({ customType: entry.customType, content: entry.content, display: entry.display, details: entry.details }, { triggerTurn: false });
+              pi.sendMessage({ customType: "later-fixture", content: "LATER_FACT_824", display: false }, { triggerTurn: false });
+              const result = await navigation.panel(ctx).pivot(entry.details.anchor.name, "Keep LATER_FACT_824.");
+              expect(result.ok).toBe(true);
+            } catch (error) { failure = error; }
+          }
+        });
+      }],
+    });
+    await loader.reload();
+    expect(loader.getExtensions().errors).toEqual([]);
+    ({ session } = await createAgentSession({ cwd: root, agentDir: root, model, modelRuntime: runtime, settingsManager: settings, resourceLoader: loader, sessionManager: manager, thinkingLevel: "off" }));
+    const active = session;
+    await active.bindExtensions({
+      onError: error => errors.push(error), commandContextActions: {
+        waitForIdle: () => active.waitForIdle(),
+        navigateTree: (target, options) => active.navigateTree(target, options),
+        newSession: async () => ({ cancelled: true }), fork: async () => ({ cancelled: true }), switchSession: async () => ({ cancelled: true }), reload: () => active.reload(),
+      }
+    });
+    await active.prompt("/exercise-summary-anchor");
+    if (failure) throw failure;
+    expect(errors).toEqual([]);
   } finally { session?.dispose(); fs.rmSync(root, { recursive: true, force: true }); }
 });
