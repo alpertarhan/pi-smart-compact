@@ -396,6 +396,14 @@ describe("prompt placeholders", () => {
 		expect(singlePass(text)).toContain(text);
 	});
 
+	it("does not re-substitute placeholders found inside inserted values", () => {
+		const request = buildSinglePassRequest("the conversation", extraction, null, "see {CONVERSATION} here", model, 1_000);
+		const messages = request.context.messages as Array<{ content: Array<{ text: string }> }>;
+		const prompt = messages.map((message) => message.content.map((block) => block.text).join("")).join("\n");
+		expect(prompt).toContain("see {CONVERSATION} here");
+		expect(prompt.split("the conversation").length - 1).toBe(1);
+	});
+
 	it("inserts chunk text literally in the batch prompt", () => {
 		const text = "echo $$ then $& and $` end";
 		const literal: LlmChunk = {
