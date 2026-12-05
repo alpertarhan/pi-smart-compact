@@ -15,7 +15,9 @@ import {
   isHarnessInjectedText,
 } from "../src/utils/extraction.ts";
 import type { LlmMessage, ProfileConfig } from "../src/types.ts";
-import { EXTRACTION_LIMITS, PROFILES } from "../src/constants.ts";
+import { EXTRACTION_LIMITS, PROFILES, VERSION } from "../src/constants.ts";
+import { selectCachedExtraction } from "../src/app/steps/extract.ts";
+import { hashMessages } from "../src/utils/id-fingerprint.ts";
 
 const PC: ProfileConfig = {
   summaryBudgetTokens: 6000,
@@ -1585,5 +1587,35 @@ describe("trackFileOps unknown writes", () => {
 
   it("keeps reads across commands that name no write", () => {
     expect(trackFileOps(reads("git status")).read).toEqual(["src/a.ts"]);
+  });
+});
+
+describe("incremental extraction after an unknown write", () => {
+  const call = (name: string, id: string, args: unknown) =>
+    ({ role: "assistant", content: [{ type: "toolCall", name, id, arguments: args }] }) as unknown as LlmMessage;
+  const result = (id: string, name: string, content: string) =>
+    ({ role: "toolResult", toolCallId: id, toolName: name, content }) as unknown as LlmMessage;
+  const prefix = [call("read", "r1", { path: "src/a.ts" }), result("r1", "read", "old")];
+  const select = (command: string) => {
+    const messages = [...prefix, call("bash", "s1", { command }), result("s1", "bash", "ok")];
+    const ids = messages.map((_, i) => "m-" + i);
+    const prefixIds = ids.slice(0, prefix.length);
+    return selectCachedExtraction({
+      llmMessages: messages, profileCfg: PROFILES.balanced, currentEntryIds: ids, currentKeptEntryIds: ids,
+      cachedExt: { lastMessageIndex: prefix.length - 1, extraction: extractStructured(prefix, PROFILES.balanced), messageCount: prefix.length,
+        timestamp: 1, generation: VERSION, entryIds: prefixIds, keptEntryIds: prefixIds, messagePrefixHash: hashMessages(prefix) },
+    });
+  };
+
+  it("re-extracts instead of merging cached reads that a new unknown write may have changed", () => {
+    const selection = select("git checkout feature");
+    expect(selection.cache).toBe("miss");
+    expect(selection.extraction.readFiles).toEqual([]);
+  });
+
+  it("still merges incrementally when the new commands write nothing unknown", () => {
+    const selection = select("git status");
+    expect(selection.cache).toBe("incremental");
+    expect(selection.extraction.readFiles).toEqual(["src/a.ts"]);
   });
 });
