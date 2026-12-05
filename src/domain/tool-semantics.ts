@@ -298,7 +298,12 @@ function gitUnknownWrite(subcommand: string | undefined, rest: string[]): boolea
       const targets = rest.filter((word, i) => (word === "-" || !word.startsWith("-")) && !GIT_BRANCH_VALUE_FLAGS.has(rest[i - 1]));
       return targets.length > 0;
     }
-    case "stash": return !GIT_STASH_READONLY.has(rest.find(word => !word.startsWith("-")) ?? "");
+    case "stash": {
+      // A message flag before any subcommand makes this an implicit push; its value is not a subcommand.
+      const first = rest.find(word => !word.startsWith("-") || word === "-m" || word === "--message");
+      if (first === "-m" || first === "--message") return true;
+      return !GIT_STASH_READONLY.has(first ?? "") && !rest.slice(0, first === undefined ? rest.length : rest.indexOf(first)).some(word => word === "-h" || word === "--help");
+    }
     case "clean": {
       const dryRun = rest.some(word => word === "--dry-run" || /^-[A-Za-z]*n/.test(word) && !word.startsWith("--"));
       return !dryRun && rest.some(word => word === "--force" || word === "--interactive" || /^-[A-Za-z]*[fi]/.test(word) && !word.startsWith("--"));
