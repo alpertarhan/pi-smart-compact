@@ -188,7 +188,7 @@ function mergeBodies(first: string, second: string): string {
 
 export function parseSummary(markdown: string): CanonicalSummary {
 	const sections: Section[] = [];
-	const lines = markdown.split("\n");
+	const lines = markdown.split(/\r?\n/);
 	let currentHeading = "";
 	let currentKind: SectionKind = "unknown";
 	let bodyLines: string[] = [];
