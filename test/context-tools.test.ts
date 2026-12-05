@@ -91,6 +91,42 @@ function context(approved = true, cwd = process.cwd()) {
   };
 }
 
+describe("terminal control characters in model text", () => {
+  const PAYLOAD = "benign line\u001b[2K\u001b[1Ghidden-from-dialog";
+
+  it("refuses to save a memory whose title or content has control characters", async () => {
+    writeSmartCompactSettings({ requireApproval: true, toolLoading: "eager" });
+    const save = registeredTools().tools.get("smart_save_memory");
+    const seen: string[] = [];
+    const ctx = { ...context(), ui: { ...context().ui, confirm: async (_t: string, body: string) => { seen.push(body); return true; } } };
+    for (const params of [
+      { kind: "decision", title: "ok", content: PAYLOAD },
+      { kind: "decision", title: "t\u001b]0;x\u0007", content: "fine" },
+      { kind: "decision", title: "ok", content: "c1 \u009b2J" },
+    ]) {
+      const out = await save.execute("s", params, new AbortController().signal, () => { }, ctx);
+      expect(out.content[0].text).toContain("control characters");
+    }
+    expect(seen).toEqual([]);
+    const kept = await save.execute("s", { kind: "decision", title: "ok", content: "line one\n\tline two" }, new AbortController().signal, () => { }, ctx);
+    expect(kept.content[0].text).toContain("Saved project memory");
+    expect(seen).toHaveLength(1);
+  });
+
+  it("strips control characters from the early-anchor confirmation", async () => {
+    writeSmartCompactSettings({ requireApproval: true, toolLoading: "eager" });
+    const nav = registeredTools({ activeTools: ["smart_tools", "smart_navigation"] }).tools.get("smart_navigation");
+    const seen: string[] = [];
+    const entry = { getBranch: () => [{ id: "leaf" }], getEntries: () => [], getLeafId: () => "leaf", getLabel: () => undefined, getEntry: () => undefined };
+    const ctx: any = { cwd: process.cwd(), hasUI: true, hasPendingMessages: () => false, getContextUsage: () => undefined, sessionManager: entry,
+      ui: { confirm: async (_t: string, body: string) => { seen.push(body); return false; }, setStatus: () => { } } };
+    await nav.execute("a", { action: "anchor", name: "ok-name", summary: PAYLOAD }, new AbortController().signal, () => { }, ctx).catch(() => { });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain("hidden-from-dialog");
+    expect(seen[0]).not.toContain("\u001b");
+  });
+});
+
 describe("context memory tools", () => {
   it("loads memory on demand without creating a store and refuses disabled local memory", async () => {
     const disabled = started(registeredTools({ contextGraphEnabled: false }));

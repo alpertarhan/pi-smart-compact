@@ -5,6 +5,7 @@ import type {
  Theme,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { hasControlChars, stripControlChars } from "../utils/helpers.ts";
 import { Type } from "typebox";
 import { SecretScrubber } from "../domain/scrub.ts";
 import type { CompactConfig } from "../types.ts";
@@ -611,6 +612,11 @@ export async function executeRecall(
  });
 }
 
+// Model-written or stored text must not move the cursor or erase lines in an approval dialog.
+function confirmClean(ctx: ExtensionContext, title: string, body: string): Promise<boolean> {
+ return ctx.ui.confirm(stripControlChars(title), stripControlChars(body));
+}
+
 interface SaveParams {
  kind?: "decision" | "constraint" | "preference" | "warning" | "procedure" | "context";
  status?: "active" | "resolved";
@@ -643,6 +649,9 @@ async function executeSaveMemory(
    "Project memory not changed: saving requires kind and non-empty content (resolving a saved fact requires status=resolved with its ref).",
   );
  }
+ if ([params.title, params.content, ...(params.related_paths ?? [])].some((text) => text !== undefined && hasControlChars(text))) {
+  return textResult("Project memory not changed: title, content and related paths must not contain control characters (only newline and tab are allowed).");
+ }
  const scrubber = new SecretScrubber(config.scrubSecrets, config.scrubPii);
  const title = scrubber.scrubText(params.title?.trim() || "Saved " + params.kind).value;
  const content = scrubber.scrubText(params.content).value;
@@ -672,7 +681,7 @@ async function executeSaveMemory(
     "Saving project memory must run from a project directory and needs a persisted session id.",
    );
   }
-  const approved = config.requireApproval ? await ctx.ui.confirm("Save Project Memory", confirmBody) : true;
+  const approved = config.requireApproval ? await confirmClean(ctx, "Save Project Memory", confirmBody) : true;
   if (!approved || signal?.aborted) {
    return textResult("Project memory not changed: user did not approve.", {
     approved: false,
@@ -693,7 +702,7 @@ async function executeSaveMemory(
  if (config.memoryBackend === "mnemopi") {
   const target = mnemopiTarget(config, projectId);
   const memoryId = manualMemoryId(projectId, kind, content);
-  const approved = config.requireApproval ? await ctx.ui.confirm(
+  const approved = config.requireApproval ? await confirmClean(ctx, 
    "Save Project Memory",
    confirmBody +
    "\n\nDestination:\n- Local Mnemopi database " + target.dbPath +
@@ -731,7 +740,7 @@ async function executeSaveMemory(
  const digest = hindsightTargetDigest(
   hindsight.target.baseUrl, hindsight.target.bankId, projectId, memoryId,
  );
- const approved = config.requireApproval ? await ctx.ui.confirm(
+ const approved = config.requireApproval ? await confirmClean(ctx, 
   "Save Project Memory",
   confirmBody +
   "\n\nDestination:\n- Remote Hindsight server " + describeHindsightTarget(hindsight.target) +
@@ -839,7 +848,7 @@ async function resolveMemoryByRef(
     { ref: params.ref },
    );
   }
-  const approved = config.requireApproval ? await ctx.ui.confirm(
+  const approved = config.requireApproval ? await confirmClean(ctx, 
    "Resolve Project Memory",
    "Ref: " + params.ref +
    "\nSource: local context graph " + contextGraphFile() + " (project " + projectId + ")" +
@@ -893,7 +902,7 @@ async function resolveMemoryByRef(
     { ref: fullRef, mnemopi: inspect },
    );
   }
-  const approved = config.requireApproval ? await ctx.ui.confirm(
+  const approved = config.requireApproval ? await confirmClean(ctx, 
    "Resolve Project Memory",
    "Ref: " +
    fullRef +
@@ -945,7 +954,7 @@ async function resolveMemoryByRef(
  }
  const fullRef = "hindsight:" + ref.id + "@" + digest;
  const documentId = hindsightDocumentId(ref.id);
- const approved = config.requireApproval ? await ctx.ui.confirm(
+ const approved = config.requireApproval ? await confirmClean(ctx, 
   "Resolve Project Memory",
   "Ref: " +
   fullRef +

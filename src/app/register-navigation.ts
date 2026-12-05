@@ -8,7 +8,7 @@ import { SecretScrubber } from "../domain/scrub.ts";
 import { resolveSessionId } from "../infra/session-identity.ts";
 import type { CompactConfig } from "../types.ts";
 import { loadConfig } from "../utils/config.ts";
-import { boundText } from "../utils/helpers.ts";
+import { boundText, stripControlChars } from "../utils/helpers.ts";
 import { notifyUser } from "../utils/issues.ts";
 import { readContextGuide } from "./context-guide.ts";
 import { contextPressure } from "./background-preparation.ts";
@@ -305,7 +305,7 @@ export function registerNavigation(pi: ExtensionAPI, options: {
       const approvalEpoch = epoch;
       const sessionId = resolveSessionId(ctx);
       const approved = await ctx.ui.confirm("Save anchor and request early cleanup?",
-       `Anchor: ${data.name}\n\n${data.summary}\n\nAllow this anchor and one safe cleanup without context pressure? Only eligible old tool outputs may be shortened; recent turns, protected prefixes and safety checks stay. No full compaction or file/process rollback. Cleanup can be blocked by prepared work or safety checks. This does not change your settings or authorize future calls.`,
+       `Anchor: ${stripControlChars(data.name)}\n\n${stripControlChars(data.summary)}\n\nAllow this anchor and one safe cleanup without context pressure? Only eligible old tool outputs may be shortened; recent turns, protected prefixes and safety checks stay. No full compaction or file/process rollback. Cleanup can be blocked by prepared work or safety checks. This does not change your settings or authorize future calls.`,
        { signal });
       if (approved !== true || signal?.aborted) throw new Error("Anchor not approved or cancelled; no anchor or cleanup requested. Do not retry without a new user request.");
       if (approvalEpoch !== epoch || sessionId !== resolveSessionId(ctx) || data.targetId !== ctx.sessionManager.getLeafId()
