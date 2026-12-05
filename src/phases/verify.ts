@@ -393,7 +393,9 @@ function successfulToolSupportsClaim(
    return true;
   if (
    category === "build" &&
-   /\b(?:succeeded|successful|passed|exit(?:ed)?\s+(?:code\s+)?0)\b/.test(lower)
+   /\b(?:succeeded|successful|passed|finished|exit(?:ed)?\s+(?:code\s+)?0)\b/.test(
+    lower,
+   )
   )
    return true;
   if (

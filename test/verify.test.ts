@@ -1221,6 +1221,36 @@ Build
 			expect(unsupportedFor(command, output)).toBe(false);
 		});
 	});
+	describe("build and lint outcome lines", () => {
+		const unsupportedFor = (done: string, command: string, output: string) =>
+			verifySummary(
+				`## Goal\nValidate release\n## Progress\n### Done\n- ${done}\n### In Progress\n- None\n### Blocked\n- None\n## Key Decisions\n- None\n## Critical Context\n- Stable`,
+				makeExtraction({ mainGoal: "Validate release" }),
+				null,
+				{
+					sourceMessages: [
+						{
+							role: "assistant" as const,
+							content: [{ type: "toolCall", id: "t", name: "bash", arguments: { command } }],
+						},
+						{ role: "toolResult" as const, toolCallId: "t", content: output, isError: false },
+					],
+				},
+			).gaps.some((gap) => gap.kind === "unsupported-claim");
+		it.each([
+			["Build succeeded", "cargo build", "   Compiling app v0.1.0\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.42s"],
+			["Lint passed", "eslint .", ""],
+			["Lint passed", "oxlint", "Found 0 warnings and 0 errors."],
+			["Lint passed", "ruff check", "All checks passed!"],
+			["Lint passed", "cargo clippy", "    Checking app v0.1.0\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.30s"],
+		])("keeps the true claim %p after %p", (done, command, output) => {
+			expect(unsupportedFor(done, command, output)).toBe(false);
+		});
+		it("still flags a build claim after a lint run or a read-only command", () => {
+			expect(unsupportedFor("Build succeeded", "eslint .", "")).toBe(true);
+			expect(unsupportedFor("Build succeeded", "cat Cargo.toml", "Finished")).toBe(true);
+		});
+	});
 });
 
 describe("verifyAndPatch", () => {
