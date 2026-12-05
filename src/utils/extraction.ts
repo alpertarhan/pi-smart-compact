@@ -85,11 +85,13 @@ export function flattenToolCallBlock(b: unknown): FlatToolCall[] {
     Array.isArray(b.arguments?.tool_uses)
   ) {
     return (b.arguments.tool_uses as Record<string, unknown>[]).map((u) => {
-      const recipient = (u?.recipient_name as string) ?? "";
+      // A malformed nested call is unsupported evidence, never a crash.
+      const recipient = typeof u?.recipient_name === "string" ? u.recipient_name : "";
+      const params = u?.parameters;
       return {
         name: recipient.replace(/^functions\./, ""),
-        id: (u?.id as string) ?? undefined,
-        arguments: (u?.parameters as Record<string, unknown>) ?? {},
+        id: typeof u?.id === "string" ? u.id : undefined,
+        arguments: params !== null && typeof params === "object" ? (params as Record<string, unknown>) : {},
       };
     });
   }
@@ -711,10 +713,8 @@ export function extractDecisions(
   for (const [id, tc] of tcIdx) {
     if (tc.name !== "ask_user") continue;
     const args = tc.arguments;
-    const question =
-      typeof args === "string"
-        ? args
-        : ((args?.question ?? args?.prompt ?? "") as string);
+    const asked = typeof args === "string" ? args : (args?.question ?? args?.prompt);
+    const question = typeof asked === "string" ? asked : "";
     if (!question) continue;
     // Bind the dialog answer by tool-call id: parallel calls in the same
     // assistant message (or any later traffic) must not detach the answer

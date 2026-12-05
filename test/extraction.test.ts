@@ -99,6 +99,35 @@ describe("extractMediaAttachments", () => {
   });
 });
 
+describe("malformed tool arguments", () => {
+  const call = (name: string, id: string, args: unknown) =>
+    ({ role: "assistant", content: [{ type: "toolCall", name, id, arguments: args }] }) as unknown as LlmMessage;
+  const result = (id: string, name: string, content: string, isError = false) =>
+    ({ role: "toolResult", toolCallId: id, toolName: name, content, isError }) as unknown as LlmMessage;
+
+  it("does not throw on a non-string ask_user question", () => {
+    const msgs = [call("ask_user", "a", { question: { text: "x" } }), result("a", "ask_user", "answer")];
+    expect(() => extractDecisions(msgs)).not.toThrow();
+    expect(extractDecisions(msgs)).toEqual([]);
+  });
+
+  it("does not throw on a non-string nested recipient or id", () => {
+    const msgs = [
+      call("multi_tool_use.parallel", "w", { tool_uses: [{ recipient_name: 17, parameters: {} }, { recipient_name: "functions.read", id: 5, parameters: { path: "a.ts" } }] }),
+    ];
+    expect(() => buildToolCallIndex(msgs)).not.toThrow();
+    expect(() => trackFileOps(msgs)).not.toThrow();
+  });
+
+  it("keeps later extraction working after a malformed call", () => {
+    const msgs = [
+      call("ask_user", "a", { question: 7 }), result("a", "ask_user", "x"),
+      call("write", "b", { path: "ok.ts", content: "c" }), result("b", "write", "done"),
+    ];
+    expect(trackFileOps(msgs).modified.map((f) => f.path)).toEqual(["ok.ts"]);
+  });
+});
+
 describe("trackFileOps", () => {
   it("records no file effects for an exit-1 chain: later commands never ran", () => {
     // A non-zero exit means the chain stopped early; the rm/sed may never have
