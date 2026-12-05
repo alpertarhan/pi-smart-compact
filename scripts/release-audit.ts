@@ -103,9 +103,9 @@ try {
     "package/package.json", "package/dist/index.js", "package/dist/index.d.ts",
     "package/dist/rtk.js", "package/dist/rtk.d.ts", "package/dist/mnemopi-worker.js",
     "package/README.md", "package/CHANGELOG.md",
-    "package/LICENSE", "package/SECURITY.md", "package/SUPPORT.md", "package/ARCHITECTURE.md",
-    "package/docs/MIGRATING_TO_V8.md", "package/docs/RELEASE.md",
-    "package/assets/DejaVuSansMono.ttf", "package/assets/DejaVu-LICENSE.txt", "package/assets/README.md",
+    "package/LICENSE", "package/SECURITY.md", "package/SUPPORT.md",
+    "package/assets/skills/context-management/SKILL.md",
+    "package/assets/DejaVuSansMono.ttf", "package/assets/DejaVu-LICENSE.txt",
   ];
   for (const file of required) if (!files.includes(file)) throw new Error("packed artifact missing " + file);
   // The installed package ships only the runtime: extension, RTK companion
@@ -116,10 +116,10 @@ try {
   if (packedJs.join("\n") !== runtimeJs.join("\n")) {
     throw new Error("packed dist JavaScript must be exactly " + runtimeJs.join(", ") + "; got " + packedJs.join(", "));
   }
-  // Historical reports and external review findings are repository documentation, never shipped.
+  // Repository documentation (docs/, reports, findings) is never shipped; README links resolve through the repository URL.
   const forbidden = files.filter(file =>
     file.startsWith("package/src/") || file.startsWith("package/test/") || file.includes("node_modules")
-    || file.startsWith("package/docs/reports/") || file.startsWith("package/docs/findings/")
+    || file.startsWith("package/docs/") || file === "package/ARCHITECTURE.md"
     || /(?:^|\/)(?:\.env|auth\.json|context-graph\.sqlite|.*\.jsonl)$/.test(file),
   );
   if (forbidden.length) throw new Error("forbidden packed files: " + forbidden.join(", "));
