@@ -12,6 +12,7 @@ import {
   type SelectItem,
 } from "@earendil-works/pi-tui";
 import { TRUNC } from "../constants.ts";
+import { sanitizeVisible } from "./tool-rows.ts";
 import type { BackupEntry } from "../utils/backups.ts";
 
 /** Picker for `/smart-compact restore` — list backups, return the chosen path. */
@@ -88,7 +89,7 @@ export async function showBackupViewer(
 ): Promise<void> {
   await ctx.ui.custom<void>(
     (tui, theme, keybindings, done) => {
-      const lines = content.split("\n");
+      const lines = sanitizeVisible(content).split("\n");
       const pageSize = 40;
       let scroll = 0;
       const maxScroll = Math.max(0, lines.length - pageSize);

@@ -43,6 +43,7 @@ import {
  getMetricsSummary,
 } from "../utils/cache.ts";
 import { getProviderCaps } from "../utils/tokens.ts";
+import { sanitizeVisible } from "./tool-rows.ts";
 import {
  planManualPreflight,
  preflightDamageMedian,
@@ -593,7 +594,7 @@ export async function showResultScreen(
    let showDetails = false;
    const body = new Container();
    const line = (text: string, color: ThemeColor = "dim") =>
-    body.addChild(new Text(theme.fg(color, text), 2, 0));
+    body.addChild(new Text(theme.fg(color, sanitizeVisible(text)), 2, 0));
    const heading = (text: string) =>
     body.addChild(new Text(theme.fg("accent", theme.bold(text)), 1, 0));
    const blank = () => body.addChild(new Text("", 0, 0));
@@ -828,7 +829,7 @@ export async function showResultScreen(
     if (opts.summary) {
      blank();
      heading(opts.approval ? "Summary to apply" : "Summary");
-     body.addChild(new Text(theme.fg("text", opts.summary), 2, 0));
+     body.addChild(new Text(theme.fg("text", sanitizeVisible(opts.summary)), 2, 0));
     }
    };
    build();

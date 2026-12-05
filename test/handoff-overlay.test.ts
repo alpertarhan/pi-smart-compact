@@ -68,6 +68,20 @@ function prepareFrom(sm: SessionManager): HandoffPanelSource {
 }
 
 describe("handoff panel", () => {
+  it("does not emit a terminal escape sequence from the seed", async () => {
+    const sm = SessionManager.inMemory(cwd);
+    const userId = sm.appendMessage({ role: "user", content: "Completed work.", timestamp: 1 });
+    const summary = "ANCHOR_FACT\x1b]0;pwned\x07_913";
+    sm.appendCustomMessageEntry(ANCHOR_CUSTOM_TYPE, `Anchor: reviewed\n\n${summary}`, true, { anchor: { name: "reviewed", summary, targetId: userId } });
+    const h = harness(prepareFrom(sm));
+    h.key(ENTER); // empty note
+    await settle();
+    h.key(DOWN);
+    h.key(ENTER); // Read the full seed
+    expect(h.text()).toContain("ANCHOR_FACT");
+    expect(h.text()).not.toContain("\x1b]0;pwned");
+  });
+
   it("previews the seed with Go back as default and resolves only on Open", async () => {
     const h = harness(prepareFrom(session(true)));
     expect(h.text()).toContain("Add a note for the next session");
