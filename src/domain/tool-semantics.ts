@@ -305,6 +305,15 @@ function gitUnknownWrite(subcommand: string | undefined, rest: string[]): boolea
   }
 }
 
+/** Literal pathspecs of a git checkout/restore; unknownWrite when the scope is the whole tree or no entry is literal. */
+function gitPathspecOperations(words: string[], start: number): ShellFileOperations {
+  const operands = words.slice(start).filter(word => word !== "--" && !word.startsWith("-"));
+  const modified = shellOperands(words, start);
+  const wholeTree = operands.some(word => word === "." || word === "..");
+  const allDropped = operands.length > 0 && modified.length === 0;
+  return { modified, deleted: [], ...(wholeTree || allDropped ? { unknownWrite: true } : {}) };
+}
+
 function commandFileOperations(words: string[]): ShellFileOperations {
   const modified: string[] = [];
   const deleted: string[] = [];
@@ -337,7 +346,7 @@ function commandFileOperations(words: string[]): ShellFileOperations {
       const dashes = rest.indexOf("--");
       const flags = dashes < 0 ? rest : rest.slice(0, dashes);
       if (words[operandStart] === "checkout" && dashes >= 0) {
-        return { modified: shellOperands(rest, dashes), deleted };
+        return gitPathspecOperations(rest, dashes);
       }
       if (words[operandStart] === "restore") {
         const index = flags.some(word => word === "--staged" || /^-[A-Za-z]*S/.test(word));
@@ -345,7 +354,7 @@ function commandFileOperations(words: string[]): ShellFileOperations {
         if (index && !tree) return { modified, deleted };
         // A separate source value ("-s main", "--source main") is no path.
         const paths = rest.filter((word, i) => !(i > 0 && (rest[i - 1] === "-s" || rest[i - 1] === "--source")));
-        return { modified: shellOperands(paths, 0), deleted };
+        return gitPathspecOperations(paths, 0);
       }
       if (words[operandStart] === "rm") {
         if (flags.some(word => word === "--cached" || word === "--dry-run" || /^-[^-]*n/.test(word))) return { modified, deleted };

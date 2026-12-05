@@ -551,14 +551,25 @@ describe("extractShellFileOperations git working-tree writes", () => {
     expect(ops("git rm -r x")).toEqual({ modified: [], deleted: ["x"] });
   });
   it("records no . or .. or pathspec magic as a path", () => {
-    expect(ops("git checkout -- .")).toEqual(none);
-    expect(ops("git restore .")).toEqual(none);
-    expect(ops("git checkout -- ':/'")).toEqual(none);
+    const whole = { modified: [], deleted: [], unknownWrite: true };
+    expect(ops("git checkout -- .")).toEqual(whole);
+    expect(ops("git restore .")).toEqual(whole);
+    expect(ops("git checkout -- ':/'")).toEqual(whole);
     for (const command of ["mv a .", "cp x .", "cp x .."]) {
       const { modified, deleted } = ops(command);
       expect([...modified, ...deleted]).not.toContain(".");
       expect([...modified, ...deleted]).not.toContain("..");
     }
+  });
+  it("flags whole-tree or non-literal git checkout and restore pathspecs", () => {
+    expect(ops("git checkout -- . a.ts")).toEqual({ modified: ["a.ts"], deleted: [], unknownWrite: true });
+    expect(ops("git checkout HEAD -- ..")).toEqual({ modified: [], deleted: [], unknownWrite: true });
+    expect(ops("git restore -W .")).toEqual({ modified: [], deleted: [], unknownWrite: true });
+    expect(ops("git restore --staged --worktree .")).toEqual({ modified: [], deleted: [], unknownWrite: true });
+    expect(ops("git restore ':(glob)*.ts'")).toEqual({ modified: [], deleted: [], unknownWrite: true });
+    expect(ops("git checkout -- a.ts")).toEqual({ modified: ["a.ts"], deleted: [] });
+    expect(ops("git restore --staged .")).toEqual(none);
+    for (const command of ["git checkout -- .", "git restore .", "git checkout -- ':/'", "git checkout -- . a.ts"]) expect(isReadOnlyShellCommand(command)).toBe(false);
   });
   it("never makes a git writer read-only", () => {
     for (const command of [
