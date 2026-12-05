@@ -63,10 +63,11 @@ export async function resolveStageAuth(
    () => rc.ctx.modelRegistry.getApiKeyAndHeaders(model),
    rc.cancellation.signal,
   );
-  if (!auth.ok || !auth.apiKey) {
+  if (!auth.ok) {
    throw new Error("Authentication unavailable for " + stage + " route " + model.provider + "/" + model.id);
   }
-  const resolved = { apiKey: auth.apiKey, headers: auth.headers };
+  // Header-only providers have no key; llm-client drops it and lets the runtime authenticate.
+  const resolved = { apiKey: auth.apiKey ?? "", headers: auth.headers };
   // A resolution racing an abort belongs to a run that already unwound as
   // cancelled: do not cache it into the stage for a later resurrection.
   rc.cancellation.signal.throwIfAborted();

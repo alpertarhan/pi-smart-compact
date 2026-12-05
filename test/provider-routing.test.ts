@@ -70,4 +70,23 @@ describe("stage-aware provider routing", () => {
     expect(prepared).not.toBeNull();
     await expect(resolveStageAuth(prepared!, "verify")).rejects.toThrow("Authentication unavailable");
   });
+
+  it("accepts a header-only provider that has no api key", async () => {
+    const controller = new AbortController();
+    const model = { provider: "gateway", id: "gpt-x", contextWindow: 200_000 } as any;
+    const prepared = await prepareRun({
+      ctx: {
+        cwd: process.cwd(),
+        modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true, headers: { "x-gateway-key": "k" } }) },
+        ui: { notify: () => {} },
+      },
+      summaryModel: model, segModel: model, verifyModel: model,
+      modelLabel: "gateway/gpt-x", mode: "fast", requestedMode: "fast", profile: "balanced",
+      services: createServices(), timeoutMs: 0,
+      cancellation: { controller, signal: controller.signal, timedOut: false, timeoutId: null },
+      notify: () => {}, flags: { autoTriggered: false },
+    } as any);
+    const auth = await resolveStageAuth(prepared!, "summary");
+    expect(auth.headers).toEqual({ "x-gateway-key": "k" });
+  });
 });
