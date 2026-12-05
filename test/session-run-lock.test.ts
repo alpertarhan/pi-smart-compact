@@ -2,6 +2,7 @@ import { describe, expect, it, spyOn } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { acquireRunLock, createSessionRunLock, releaseRunLock } from "../src/app/session-run-lock.ts";
 
 function withLeaseDir(run: (dir: string) => void): void {
@@ -58,6 +59,27 @@ describe("SessionRunLock", () => {
     owner.value = false;
     other.value = false;
   }));
+
+  it("never gives one session's lock to two processes that reclaim the same stale lease", async () => {
+    const hash = (id: string) => createHash("sha256").update(id).digest("hex").slice(0, 24);
+    const child = path.join(import.meta.dir, "lock-contender.ts");
+    for (let round = 0; round < 6; round++) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "psc-run-lock-race-"));
+      try {
+        const file = path.join(dir, "session-" + hash("s") + ".lock");
+        const old = Date.now() - 2 * 3_600_000;
+        fs.writeFileSync(file, JSON.stringify({ pid: 999999, createdAt: old, token: "dead" }) + "\n");
+        fs.utimesSync(file, old / 1000, old / 1000);
+        const startAt = String(Date.now() + 600);
+        const outputs = await Promise.all(Array.from({ length: 8 }, async () => {
+          const proc = Bun.spawn([process.execPath, child, dir, "s", startAt], { stdout: "pipe", stderr: "ignore" });
+          const [text] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+          return text.trim();
+        }));
+        expect(outputs.filter((line) => line === "acquired").length).toBeLessThanOrEqual(1);
+      } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    }
+  }, 30_000);
 
   it("releases the session lease when slot creation throws", () => withLeaseDir(dir => {
     const open = fs.openSync;

@@ -19,6 +19,8 @@ interface RunLease { session?: FileLease; slot?: FileLease; }
 /** What a lease file records: its owner's pid, Linux start time and token. */
 interface LeaseRecord { pid?: number; createdAt?: number; token?: string; start?: string; }
 
+const RECLAIM_GUARD_MS = 10_000;
+
 function readLease(file: string): LeaseRecord | null {
   try { return JSON.parse(fs.readFileSync(file, "utf8")) as LeaseRecord; }
   catch { return null; }
@@ -70,6 +72,19 @@ function acquireFileLease(file: string, staleMs: number): FileLease | null {
     lease?.pid ? ownerState(lease.pid, lease.start) !== "gone" : false;
   if (age <= staleMs || (liveOwner(current) && age <= livePidCeiling)) return null;
 
+  // Only one process at a time may reclaim, or two could each unlink the
+  // other's fresh lease and both hold it. A guard left by a crash expires.
+  const guard = file + ".reclaim";
+  try { fs.closeSync(fs.openSync(guard, "wx", 0o600)); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    try { if (Date.now() - fs.statSync(guard).mtimeMs > RECLAIM_GUARD_MS) fs.unlinkSync(guard); } catch { /* gone or taken */ }
+    return null;
+  }
+  try { return reclaimStale(); }
+  finally { try { fs.unlinkSync(guard); } catch { /* best effort */ } }
+
+  function reclaimStale(): FileLease | null {
   // Re-read both logical ownership and inode metadata immediately before
   // reclaim. A release/reacquire that changed either must never be unlinked.
   const latest = readLease(file);
@@ -84,6 +99,7 @@ function acquireFileLease(file: string, staleMs: number): FileLease | null {
       || latestStat.size !== observedStat.size || latestStat.mtimeMs !== observedStat.mtimeMs) return null;
   try { fs.unlinkSync(file); } catch { return null; }
   return create();
+  }
 }
 
 function releaseFileLease(lease?: FileLease): void {
