@@ -20,7 +20,6 @@ updates:
       semver-major-days: 14
     labels:
       - dependencies
-      - npm
     open-pull-requests-limit: 5
     # Pi core is host-provided. Daily compatibility CI tests its latest release
     # without turning every synchronized Pi publish into a manifest bump PR.
