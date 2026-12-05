@@ -175,6 +175,26 @@ export function extractMediaAttachments(msgs: LlmMessage[]): MediaAttachment[] {
   return out;
 }
 
+type IndexedToolCall = { name: string; arguments: Record<string, unknown>; msgIndex: number };
+
+/** A repeated id keeps the earlier call under a suffixed key so each result can find the call before it. */
+function setToolCall(idx: ToolCallIndex, id: string, call: IndexedToolCall): void {
+  const earlier = idx.get(id);
+  if (earlier) {
+    let n = 1;
+    while (idx.has(id + "\u0000" + n)) n++;
+    idx.set(id + "\u0000" + n, earlier);
+  }
+  idx.set(id, call);
+}
+
+/** The call a result belongs to: the nearest one with its id that precedes the result. */
+export function toolCallForResult(idx: ToolCallIndex, id: string, resultIndex: number): IndexedToolCall | undefined {
+  let found = idx.get(id);
+  for (let n = 1; found && found.msgIndex > resultIndex; n++) found = idx.get(id + "\u0000" + n);
+  return found;
+}
+
 export function buildToolCallIndex(msgs: readonly LlmMessage[]): ToolCallIndex {
   const idx = new Map<
     string,
@@ -187,7 +207,7 @@ export function buildToolCallIndex(msgs: readonly LlmMessage[]): ToolCallIndex {
     for (const b of blocks) {
       if (!isToolCallBlock(b)) continue;
       if (b.id) {
-        idx.set(b.id, { name: b.name, arguments: b.arguments, msgIndex: i });
+        setToolCall(idx, b.id, { name: b.name, arguments: b.arguments, msgIndex: i });
       }
       // Flatten multi_tool_use.parallel into synthetic tool-call entries.
       // Prefer the real tool_use id if present (matches downstream toolResult.toolCallId),
@@ -235,7 +255,7 @@ export function trackFileOps(
       referencedAt.set(ref, i);
     }
     if (m.role !== "toolResult" || m.isError) continue;
-    const tc = tcIdx.get(m.toolCallId ?? "");
+    const tc = toolCallForResult(tcIdx, m.toolCallId ?? "", i);
     if (!tc) continue;
     const operation = classifyToolOperation(tc.arguments, tc.name);
     if (operation === "execute") {

@@ -128,6 +128,21 @@ describe("malformed tool arguments", () => {
   });
 });
 
+describe("duplicate tool call ids", () => {
+  const call = (name: string, id: string, args: unknown) =>
+    ({ role: "assistant", content: [{ type: "toolCall", name, id, arguments: args }] }) as unknown as LlmMessage;
+  const result = (id: string, name: string, content: string, isError = false) =>
+    ({ role: "toolResult", toolCallId: id, toolName: name, content, isError }) as unknown as LlmMessage;
+
+  it("binds each result to the nearest preceding call with that id", () => {
+    const msgs = [
+      call("write", "id", { path: "a.ts", content: "real change" }), result("id", "write", "done"),
+      call("write", "id", { path: "b.ts", content: "attempted change" }), result("id", "write", "failed", true),
+    ];
+    expect(trackFileOps(msgs).modified.map((f) => f.path)).toEqual(["a.ts"]);
+  });
+});
+
 describe("trackFileOps", () => {
   it("records no file effects for an exit-1 chain: later commands never ran", () => {
     // A non-zero exit means the chain stopped early; the rm/sed may never have
