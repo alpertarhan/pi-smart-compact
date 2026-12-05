@@ -217,9 +217,18 @@ export function upsertReceipt(
       receipts[index] = { ...receipt, createdAt: receipts[index].createdAt };
     } else {
       if (receipts.length >= MAX_HINDSIGHT_RECEIPTS) {
+        // The save generation counts a document's deleted and failed receipts, so pruning the newest one reuses an operation id.
+        const newestPerDocument = new Map<string, HindsightReceipt>();
+        for (const item of receipts) {
+          const id = [item.baseUrl, item.bankId, item.projectId, item.documentId].join("\u0000");
+          const seen = newestPerDocument.get(id);
+          if (!seen || item.updatedAt >= seen.updatedAt) newestPerDocument.set(id, item);
+        }
+        const newest = new Set(newestPerDocument.values());
         const terminal = receipts
           .map((item, position) => ({ item, position }))
-          .filter(({ item }) => !isOpenReceipt(item))
+          .filter(({ item }) => !isOpenReceipt(item)
+            && !((item.state === "deleted" || item.state === "failed") && newest.has(item)))
           .sort((a, b) => a.item.updatedAt - b.item.updatedAt);
         const excess = receipts.length - MAX_HINDSIGHT_RECEIPTS + 1;
         if (terminal.length < excess) throw new ReceiptLedgerFullError(file);
