@@ -174,7 +174,8 @@ function tokenizeShell(command: string): ShellToken[] {
   for (let index = 0; index < command.length; index++) {
     const char = command[index];
     if (char === "\\" && quote !== "'" && index + 1 < command.length) {
-      word += command[++index];
+      if (command[index + 1] === "\n") index++; // line continuation joins lines; it is no operand
+      else word += command[++index];
       continue;
     }
     if (char === "'" || char === "\"") {
