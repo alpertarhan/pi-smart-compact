@@ -172,7 +172,7 @@ function hasListedPath(
 
 /** Labels the deterministic renderers and the continuity ledger put in front of evidence. */
 const EVIDENCE_LINE_LABEL_RE =
- /^(?:(?:constraint|goal|decision|critical|open loop|unresolved error|resolved error|\[focus\]|\[note\]):?\s*)+/i;
+ /^(?:(?:constraint|goal|latest user direction|previously tracked goal|carried goal evidence|decision|critical|open loop|unresolved error|resolved error|\[focus\]|\[note\]):?\s*)+/i;
 /** Shortest rendered prefix of an evidence text that still counts as a quotation of it. */
 const EVIDENCE_QUOTE_MIN_CHARS = 80;
 
@@ -197,8 +197,10 @@ function isRequiredEvidenceLine(line: string, corpus: readonly string[]): boolea
 function requiredEvidenceCorpus(
  collected: CollectedVerificationEvidence,
  continuity: CompactionState | null,
+ goalEvidence?: GoalEvidence,
 ): string[] {
  const texts = [
+  ...(goalEvidence?.prior ? [goalEvidence.prior] : []),
   ...collected.constraints.map((item) => item.text),
   ...collected.unresolved.map((item) => item.message),
   ...collected.resolved.map((item) => item.message),
@@ -2051,7 +2053,7 @@ function verifyOpenLoopsAndClaims(
  }
  if (!evidence.sourceMessages) return;
  const tools = successfulToolEvidence(evidence.sourceMessages);
- const evidenceCorpus = requiredEvidenceCorpus(collected, continuity);
+ const evidenceCorpus = requiredEvidenceCorpus(collected, continuity, evidence.goalEvidence);
  for (const claim of outcomeClaims(summary, paths.rendered, evidenceCorpus)) {
   if (!successfulToolSupportsClaim(claim, tools, extraction)) {
    addGap(accumulator, { kind: "unsupported-claim", claim }, 20);
