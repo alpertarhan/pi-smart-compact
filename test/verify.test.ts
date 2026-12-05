@@ -1189,6 +1189,38 @@ Build
 			),
 		).toBe(false);
 	});
+	describe("test-count outcome lines", () => {
+		const claim =
+			"## Goal\nValidate release\n## Progress\n### Done\n- All tests passed\n### In Progress\n- None\n### Blocked\n- None\n## Key Decisions\n- None\n## Critical Context\n- Stable";
+		const unsupportedFor = (command: string, output: string) =>
+			verifySummary(claim, makeExtraction({ mainGoal: "Validate release" }), null, {
+				sourceMessages: [
+					{
+						role: "assistant" as const,
+						content: [{ type: "toolCall", id: "t", name: "bash", arguments: { command } }],
+					},
+					{ role: "toolResult" as const, toolCallId: "t", content: output, isError: false },
+				],
+			}).gaps.some((gap) => gap.kind === "unsupported-claim");
+		it.each([
+			["bun test", "Tests  1 failed | 9 passed"],
+			["jest", "Tests: 1 failed, 9 passed, 10 total"],
+			["bun test", "9 pass\n1 fail"],
+			["pytest", "1 failed, 9 passed in 0.12s"],
+			["cargo test", "test result: FAILED. 9 passed; 1 failed; 0 ignored"],
+			["go test ./... # test", "ok  \tpkg/a\t0.1s\nFAIL\tpkg/b\t0.2s\n9 passed"],
+		])("does not support \"All tests passed\" over a failing run: %s", (command, output) => {
+			expect(unsupportedFor(command, output)).toBe(true);
+		});
+		it.each([
+			["vitest", "Tests  0 failed | 10 passed"],
+			["bun test", "10 pass\n0 fail"],
+			["pytest", "10 passed in 0.12s"],
+			["cargo test", "test result: ok. 10 passed; 0 failed; 0 ignored"],
+		])("still supports it over a zero-failure run: %s", (command, output) => {
+			expect(unsupportedFor(command, output)).toBe(false);
+		});
+	});
 });
 
 describe("verifyAndPatch", () => {

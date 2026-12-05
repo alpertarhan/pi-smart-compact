@@ -376,12 +376,19 @@ function successfulToolSupportsClaim(
         tool.operation !== "search" &&
         tool.operation !== "list";
   if (!operationSupports) continue;
-  if (hasSemanticEvidence(claim, tool.result)) return true;
   const lower = tool.result.toLowerCase();
+  const failing =
+   /\b(?:fail(?:ed|ures?)?|errors?)\s*[:=]?\s*[1-9]\d*\b|\b[1-9]\d*\s+(?:tests?\s+)?fail|^fail\b/m.test(
+    lower,
+   );
+  // A failure count vetoes a positive test claim even when the wording matches.
+  if (category === "test" && failing && !/\bfail|\berror/i.test(claim))
+   continue;
+  if (hasSemanticEvidence(claim, tool.result)) return true;
   if (
    category === "test" &&
    /\b\d+\s+(?:tests?\s+)?pass(?:ed)?\b/.test(lower) &&
-   !/\b(?:fail(?:ed|ures?)?|errors?)\s*[:=]?\s*[1-9]\d*\b/.test(lower)
+   !failing
   )
    return true;
   if (
