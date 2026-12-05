@@ -171,6 +171,18 @@ describe("fileOperationPaths", () => {
   });
 });
 
+describe("fileOperationPaths unknownWrite", () => {
+  it("passes the flag through with no pseudo-path", () => {
+    expect(fileOperationPaths("bash", { command: "git switch main" })).toEqual({ reads: [], writes: [], unknownWrite: true });
+    expect(fileOperationPaths("bash", { command: "git switch main && rm old.ts" })).toEqual({ reads: [], writes: ["old.ts"], unknownWrite: true });
+  });
+  it("omits the flag otherwise", () => {
+    expect(fileOperationPaths("bash", { command: "git status" })).toEqual({ reads: [], writes: [] });
+    expect(fileOperationPaths("bash", { command: "git checkout -- a" })).toEqual({ reads: [], writes: ["a"] });
+    expect(fileOperationPaths("read", { path: "src/a.ts" }).unknownWrite).toBeUndefined();
+  });
+});
+
 describe("extractShellFileOperations sed in place", () => {
   it("never records the sed script as the edited file", () => {
     // The real 15:34 compaction recorded "s/\\u2192/→/g" as a modified file:

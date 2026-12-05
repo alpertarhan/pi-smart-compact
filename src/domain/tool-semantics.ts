@@ -841,19 +841,22 @@ export function extractShellFileOperations(args: unknown): ShellFileOperations {
  * tools by `classifyToolOperation`, plus literal shell targets). `path.normalize` only:
  * relative and absolute forms never match, so an unknown relation stays unsuperseded.
  */
-export function fileOperationPaths(name: string, args: unknown): { reads: string[]; writes: string[] } {
+export function fileOperationPaths(name: string, args: unknown): { reads: string[]; writes: string[]; unknownWrite?: boolean } {
   const input = args && typeof args === "object" ? args as Args : {};
   const path = extractToolPath(input);
   const writes: string[] = [];
+  let unknownWrite = false;
   if (isShellTool(name)) {
     const shell = extractShellFileOperations(input);
     writes.push(...shell.modified, ...shell.deleted);
+    unknownWrite = shell.unknownWrite === true;
   } else if (path && ["mutate", "delete"].includes(classifyToolOperation(input, name))) {
     writes.push(path);
   }
   return {
     reads: path && !writes.length && isReadOnlyResearchTool(name, input) ? [normalize(path)] : [],
     writes: Array.from(new Set(writes.map(item => normalize(item)))),
+    ...(unknownWrite ? { unknownWrite } : {}),
   };
 }
 
