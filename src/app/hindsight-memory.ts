@@ -27,6 +27,7 @@ import {
  type HindsightReceipt,
  type HindsightReceiptScope,
  type HindsightReceiptState,
+ documentLedger,
  isOpenReceipt,
  listAllReceipts,
  listReceipts,
@@ -250,20 +251,14 @@ export async function saveHindsightMemory(
  const content = hindsightRetainContent(memory);
  let receipts: HindsightReceipt[];
  let capacityAvailable: boolean;
+ let generation: string;
  try {
-  receipts = listReceipts(scope, documentId);
+  ({ receipts, generation } = documentLedger(scope, documentId));
   capacityAvailable = receiptCapacityAvailable();
  } catch (error) {
   if (error instanceof ReceiptLedgerUnreadableError) return { state: "failed", reason: error.message };
   throw error;
  }
- // Confirmed deletions and definite failures advance the generation so a
- // re-save after resolve gets a fresh operation id; unknown/accepted attempts
- // keep it (idempotent retry).
- const generation =
-  receipts.filter((item) => item.state === "deleted").length +
-  ":" +
-  receipts.filter((item) => item.state === "failed").length;
  const revision = createHash("sha256")
   .update(content + "\u0000" + generation)
   .digest("hex")

@@ -193,9 +193,10 @@ What to save:
 - **Receipts:** stored at `~/.pi/agent/.cache/smart-compact/hindsight-receipts.json`
   (next to the context graph). They are keyed by origin, bank, project,
   document and revision, so changing the target can never resolve or report
-  another server's state. There are at most 500 receipts. Only completed
-  receipts are pruned, oldest-first: failed and deleted receipts count a
-  document's save generation, so they stay. Open receipts are never
+  another server's state. There are at most 500 receipts. Completed, failed
+  and deleted receipts are pruned oldest-first; the deleted and failed ones
+  first move into a small per-document count in the same file, so a document's
+  save generation never goes backwards. Open receipts are never
   evicted: new remote saves are refused until they are refreshed, and the
   refusal names the receipts file. An open receipt whose target (server or
   bank) is no longer the configured one can never be refreshed by any
@@ -289,7 +290,7 @@ for the selected store only. It is read-only and sends nothing:
 | URL rejected | Use HTTPS. Plain `http` works only for `localhost`, `127.x` and `::1`; credentials, query and fragment are not allowed, and redirects are refused. |
 | Save reports "accepted, NOT yet searchable" | Hindsight extracts asynchronously. Background tracking posts completion/failure without starting a turn. If tracking expires or is unavailable, `smart_recall` refreshes up to 3 open receipts. |
 | Save reports "outcome unknown … safe to retry" | A timeout or network error after sending. Retrying the same confirmed save is idempotent (the server answers 409 for an operation it already accepted). |
-| New saves refused, naming the receipts file | 500 receipts are open. Run `smart_recall` so open receipts are refreshed; receipts the server has reported missing for 24 hours are marked `failed` and stop being open, but a failed receipt keeps its slot. |
+| New saves refused, naming the receipts file | All 500 receipts are open. Run `smart_recall` so open receipts are refreshed; receipts the server has reported missing for 24 hours are marked `failed`, which frees their slot. |
 | Resolve refused because a retain is still open | A submitted, accepted or unknown save of that document could recreate it. Retry later; verify the operation on the server if its status was lost. |
 | Resolve refused with "Switch Memory store to …" | The ref belongs to another store. Select that store to act on it. |
 | `scope: "session"` recall returns nothing | Not supported on Hindsight; use project scope. |
