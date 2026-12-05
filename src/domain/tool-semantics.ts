@@ -304,11 +304,30 @@ function commandFileOperations(words: string[]): ShellFileOperations {
   if (!command) return { modified, deleted };
   let operandStart = commandIndex + 1;
   if (command === "git") {
-    // Only mv is read here; any other global option leaves git unrecognized.
+    // Only mv and explicit-path working-tree writers are read here; any other global option leaves git unrecognized.
     while (words[operandStart] === "-C" || words[operandStart] === "-c" || words[operandStart] === "--no-pager") operandStart += words[operandStart] === "--no-pager" ? 1 : 2;
     if (words[operandStart] === "mv") {
       command = "mv";
       operandStart++;
+    } else {
+      const rest = words.slice(operandStart + 1);
+      const dashes = rest.indexOf("--");
+      const flags = dashes < 0 ? rest : rest.slice(0, dashes);
+      if (words[operandStart] === "checkout" && dashes >= 0) {
+        return { modified: shellOperands(rest, dashes), deleted };
+      }
+      if (words[operandStart] === "restore") {
+        const index = flags.some(word => word === "--staged" || /^-[A-Za-z]*S/.test(word));
+        const tree = flags.some(word => word === "--worktree" || /^-[A-Za-z]*W/.test(word));
+        if (index && !tree) return { modified, deleted };
+        // A separate source value ("-s main", "--source main") is no path.
+        const paths = rest.filter((word, i) => !(i > 0 && (rest[i - 1] === "-s" || rest[i - 1] === "--source")));
+        return { modified: shellOperands(paths, 0), deleted };
+      }
+      if (words[operandStart] === "rm") {
+        if (flags.some(word => word === "--cached" || word === "--dry-run" || word === "-n")) return { modified, deleted };
+        return { modified, deleted: shellOperands(rest, 0) };
+      }
     }
   }
   if (command === "sed") {

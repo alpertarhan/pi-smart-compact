@@ -509,6 +509,40 @@ describe("extractShellFileOperations command position", () => {
   });
 });
 
+describe("extractShellFileOperations git working-tree writes", () => {
+  const ops = (command: string) => extractShellFileOperations({ command });
+  const none = { modified: [], deleted: [] };
+  it("records paths after -- of git checkout as modified", () => {
+    expect(ops("git checkout -- a b")).toEqual({ modified: ["a", "b"], deleted: [] });
+    expect(ops("git -C repo checkout HEAD~1 -- src/a.ts")).toEqual({ modified: ["src/a.ts"], deleted: [] });
+  });
+  it("records git restore paths as modified, skipping the source value", () => {
+    expect(ops("git restore a b")).toEqual({ modified: ["a", "b"], deleted: [] });
+    expect(ops("git restore --source=HEAD~2 a")).toEqual({ modified: ["a"], deleted: [] });
+    expect(ops("git restore -s main -- a")).toEqual({ modified: ["a"], deleted: [] });
+    expect(ops("git restore --source main a")).toEqual({ modified: ["a"], deleted: [] });
+  });
+  it("records git restore --staged only when the working tree is also restored", () => {
+    expect(ops("git restore --staged a")).toEqual(none);
+    expect(ops("git restore -S a")).toEqual(none);
+    expect(ops("git restore --staged --worktree a")).toEqual({ modified: ["a"], deleted: [] });
+    expect(ops("git restore -SW a")).toEqual({ modified: ["a"], deleted: [] });
+  });
+  it("records git rm paths as deleted, but not --cached or a dry run", () => {
+    expect(ops("git rm -r src/old a.ts")).toEqual({ modified: [], deleted: ["src/old", "a.ts"] });
+    expect(ops("git rm --cached a")).toEqual(none);
+    expect(ops("git rm -r --cached -- a")).toEqual(none);
+    expect(ops("git rm -n a")).toEqual(none);
+  });
+  it("never makes a git writer read-only", () => {
+    for (const command of [
+      "git checkout -- a", "git checkout HEAD -- a", "git restore a", "git restore --source=X a", "git restore --staged a",
+      "git rm a", "git rm --cached a", "git checkout main", "git switch main", "git stash pop", "git stash apply",
+      "git apply p.diff", "git reset --hard", "git merge x", "git pull",
+    ]) expect(isReadOnlyShellCommand(command)).toBe(false);
+  });
+});
+
 describe("extractShellFileOperations git mv", () => {
   it("records git mv like mv: old path deleted, new path written", () => {
     const expected = extractShellFileOperations({ command: "mv src/a.ts src/b.ts" });
