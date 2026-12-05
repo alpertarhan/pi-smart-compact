@@ -1294,6 +1294,18 @@ describe("superseded outputs", () => {
     expect(markerOf(plan, plan.references.indexOf(stale.result))).toContain("superseded: edited later");
   });
 
+  it("treats every earlier read as edited by a later unknown write, not reads after it", () => {
+    const session = manager();
+    const before = toolBatch(session, "read", "b".repeat(600), false, { path: "src/before.ts" });
+    toolBatch(session, "bash", "Switched to branch 'main'", false, { command: "git switch main" });
+    const after = toolBatch(session, "read", "a".repeat(600), false, { path: "src/after.ts" });
+    tail(session);
+    const plan = planContextTrim(session.getBranch());
+    expect(plan.references).toContain(before.result);
+    expect(plan.references).not.toContain(after.result);
+    expect(markerOf(plan, plan.references.indexOf(before.result))).toContain("superseded: edited later");
+  });
+
   it("never matches relative against absolute paths", () => {
     const session = manager();
     const [a, b, c] = ["a", "b", "c"].map(name => toolBatch(session, "read", name.repeat(5_000), false, { path: `src/${name}.ts` }));

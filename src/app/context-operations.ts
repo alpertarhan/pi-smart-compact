@@ -344,14 +344,16 @@ const SUPERSEDED_NOTE: Record<Superseded, string> = { edited: "(superseded: edit
 function supersededResults(projection: ProjectedSessionEntry[], candidates: Map<string, ToolCall>): Map<string, Superseded> {
   const lastWrite = new Map<string, number>();
   const lastRead = new Map<string, number>();
+  let lastUnknownWrite = -1;
   projection.forEach(({ messages }, index) => {
     const message = messages[0];
     if (message?.role !== "assistant") return;
     for (const block of message.content) {
       if (block.type !== "toolCall") continue;
       for (const flat of flattenToolCallBlock(block)) {
-        const { reads, writes } = fileOperationPaths(flat.name, flat.arguments);
+        const { reads, writes, unknownWrite } = fileOperationPaths(flat.name, flat.arguments);
         for (const path of writes) lastWrite.set(path, index);
+        if (unknownWrite) lastUnknownWrite = index;
         const full = normalizeToolName(flat.name) === "read" && flat.arguments.offset == null && flat.arguments.limit == null;
         if (full) for (const path of reads) lastRead.set(path, index);
       }
@@ -361,7 +363,8 @@ function supersededResults(projection: ProjectedSessionEntry[], candidates: Map<
   projection.forEach(({ sourceEntry }, index) => {
     const call = candidates.get(sourceEntry.id);
     const reads = call ? flattenToolCallBlock(call).flatMap(flat => fileOperationPaths(flat.name, flat.arguments).reads) : [];
-    if (reads.some(path => (lastWrite.get(path) ?? -1) > index)) result.set(sourceEntry.id, "edited");
+    if (reads.length && lastUnknownWrite > index) result.set(sourceEntry.id, "edited");
+    else if (reads.some(path => (lastWrite.get(path) ?? -1) > index)) result.set(sourceEntry.id, "edited");
     else if (reads.some(path => (lastRead.get(path) ?? -1) > index)) result.set(sourceEntry.id, "reread");
   });
   return result;
