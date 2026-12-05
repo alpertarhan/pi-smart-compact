@@ -742,6 +742,26 @@ describe("continuity state", () => {
     expect(clean.criticalContext).toEqual(["Keep this invariant"]);
   });
 
+  it("keeps compiler and test errors that start with a path and line", () => {
+    const messages = [
+      "./cmd/app/main.go:23:2: undefined: foo",
+      "tests/test_x.py:12: AssertionError: assert 1 == 2",
+    ];
+    const clean = sanitizeCompactionStateEvidence(
+      makeFullState({
+        unresolvedErrors: messages.map((message, i) => ({
+          id: "error-" + i,
+          message,
+          tool: "bash",
+          files: [],
+        })),
+        criticalContext: ["src/auth.ts:42: rotate tokens"],
+      }),
+    );
+    expect(clean.unresolvedErrors.map((error) => error.message)).toEqual(messages);
+    expect(clean.criticalContext).toEqual(["src/auth.ts:42: rotate tokens"]);
+  });
+
   it("records a newer goal without claiming carried diagnostics were resolved", () => {
     const previous = makeFullState({
       goal: "Ship the old release",
