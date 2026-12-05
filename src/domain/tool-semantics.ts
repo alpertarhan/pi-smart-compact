@@ -260,7 +260,7 @@ function tokenizeShell(command: string): ShellToken[] {
 }
 
 function literalShellPath(token: string | undefined): string | undefined {
-  if (!token || token.startsWith("-") || token === "/dev/null") return undefined;
+  if (!token || token.startsWith("-") || token === "/dev/null" || token === "." || token === ".." || token.startsWith(":")) return undefined;
   if (/[\u0000$*?\[\]{}()<>|;&]/.test(token) || /^\d+$/.test(token)) return undefined;
   return token;
 }
@@ -348,7 +348,7 @@ function commandFileOperations(words: string[]): ShellFileOperations {
         return { modified: shellOperands(paths, 0), deleted };
       }
       if (words[operandStart] === "rm") {
-        if (flags.some(word => word === "--cached" || word === "--dry-run" || word === "-n")) return { modified, deleted };
+        if (flags.some(word => word === "--cached" || word === "--dry-run" || /^-[^-]*n/.test(word))) return { modified, deleted };
         return { modified, deleted: shellOperands(rest, 0) };
       }
       if (gitUnknownWrite(words[operandStart], rest)) return { modified, deleted, unknownWrite: true };

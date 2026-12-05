@@ -546,6 +546,20 @@ describe("extractShellFileOperations git working-tree writes", () => {
     expect(ops("git rm -r --cached -- a")).toEqual(none);
     expect(ops("git rm -n a")).toEqual(none);
   });
+  it("treats a short bundle containing n as a git rm dry run", () => {
+    expect(ops("git rm -rn x")).toEqual(none);
+    expect(ops("git rm -r x")).toEqual({ modified: [], deleted: ["x"] });
+  });
+  it("records no . or .. or pathspec magic as a path", () => {
+    expect(ops("git checkout -- .")).toEqual(none);
+    expect(ops("git restore .")).toEqual(none);
+    expect(ops("git checkout -- ':/'")).toEqual(none);
+    for (const command of ["mv a .", "cp x .", "cp x .."]) {
+      const { modified, deleted } = ops(command);
+      expect([...modified, ...deleted]).not.toContain(".");
+      expect([...modified, ...deleted]).not.toContain("..");
+    }
+  });
   it("never makes a git writer read-only", () => {
     for (const command of [
       "git checkout -- a", "git checkout HEAD -- a", "git restore a", "git restore --source=X a", "git restore --staged a",
