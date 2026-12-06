@@ -628,7 +628,9 @@ Malformed or still-truncated responses continue to use deterministic fallback.
 | `mode: "aggressive"` | Converted to `fast` with a warning |
 | `hindsightLocalFallback` | Removed; reported as stale and ignored |
 | `memoryBackend: "local"` | The local context graph was removed; reported and treated as `mnemopi`. Its facts are not migrated and its files stay on disk |
-| `contextGraphEnabled` | Removed; ignored without a notice |
+| `compactionEngines` | Removed; ignored, with a notice unless the value is the old default (`["eesv"]`) |
+| `telemetryChannel` | Removed; ignored, with a notice unless the value is the old default (`"stable"`) |
+| `contextGraphEnabled` | Removed; ignored, with a notice unless the value is the old default (`true`) |
 
 ## Examples
 

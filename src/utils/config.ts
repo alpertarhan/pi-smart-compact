@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
  CONFIG_NUMERIC_LIMITS,
  CONFIG_KEY,
@@ -743,10 +744,25 @@ export function validateSmartCompactConfig(sc: Record<string, unknown>): void {
  validatePrepareContextPercent(sc);
  validateMemoryBackend(sc);
  validateMnemopiDataDir(sc);
- // Removed settings: old settings files may still hold them; ignore silently.
- delete sc.compactionEngines;
- delete sc.telemetryChannel;
- delete sc.contextGraphEnabled;
+ dropRemovedKeys(sc);
+}
+
+/** Removed settings and the default each had. Add one row per removal; stored copies are ignored. */
+const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown]> = [
+ ["compactionEngines", ["eesv"]],
+ ["telemetryChannel", "stable"],
+ ["contextGraphEnabled", true],
+];
+
+/** Silent for the old default; a different value is user intent that is now lost, so say so. */
+function dropRemovedKeys(sc: Record<string, unknown>): void {
+ for (const [key, lastDefault] of REMOVED_KEYS) {
+  if (!(key in sc)) continue;
+  if (!isDeepStrictEqual(sc[key], lastDefault)) {
+   configIssue(key, key + " was removed and is ignored.");
+  }
+  delete sc[key];
+ }
 }
 
 /**

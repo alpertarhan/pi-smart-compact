@@ -37,26 +37,27 @@ function writeSettings(value: unknown): void {
 }
 
 describe("loadConfig", () => {
-  it("ignores the removed compactionEngines setting", () => {
-    writeSettings({ smartCompact: { compactionEngines: ["native", "eesv"], mode: "fast" } });
-    const config = loadConfig() as unknown as Record<string, unknown>;
-    expect(config.mode).toBe("fast");
-    expect("compactionEngines" in config).toBe(false);
-  });
+  // [key, a stored value that differs from the removed key's last default, that default]
+  const REMOVED_KEYS: Array<[string, unknown, unknown]> = [
+    ["compactionEngines", ["native", "eesv"], ["eesv"]],
+    ["telemetryChannel", "canary", "stable"],
+    ["contextGraphEnabled", false, true],
+  ];
 
-  it("ignores the removed telemetryChannel setting", () => {
-    writeSettings({ smartCompact: { telemetryChannel: "canary", mode: "fast" } });
-    const config = loadConfig() as unknown as Record<string, unknown>;
-    expect(config.mode).toBe("fast");
-    expect("telemetryChannel" in config).toBe(false);
-  });
-
-  it("ignores the removed contextGraphEnabled setting", () => {
-    writeSettings({ smartCompact: { contextGraphEnabled: false, mode: "fast" } });
-    const config = loadConfig() as unknown as Record<string, unknown>;
-    expect(config.mode).toBe("fast");
-    expect("contextGraphEnabled" in config).toBe(false);
-  });
+  for (const [key, changed, original] of REMOVED_KEYS) {
+    it(`drops the removed ${key} setting, warning only for a non-default value`, () => {
+      for (const [value, warns] of [[changed, true], [original, false]] as const) {
+        resetIssuesForTests();
+        writeSettings({ smartCompact: { [key]: value, mode: "fast" } });
+        const before = fs.readFileSync(settings, "utf8");
+        const config = loadConfig() as unknown as Record<string, unknown>;
+        expect(config.mode).toBe("fast");
+        expect(key in config).toBe(false);
+        expect(fs.readFileSync(settings, "utf8")).toBe(before);
+        expect(recentIssues().filter((i) => i.key === "config." + key)).toHaveLength(warns ? 1 : 0);
+      }
+    });
+  }
 
   it("defaults the memory backend to mnemopi", () => {
     expect(DEFAULT_CONFIG.memoryBackend).toBe("mnemopi");
