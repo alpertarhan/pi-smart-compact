@@ -278,6 +278,11 @@ describe("SecretScrubber", () => {
       expect(scrub("cd /tmp; echo $PWD=/home/x")).toBe("cd /tmp; echo $PWD=/home/x");
     });
 
+    it("redacts a JSON-quoted Cookie header and keeps the quotes", () => {
+      expect(scrub('{"Cookie": "sid=' + cookieSecret + '"}')).toBe('{"Cookie": "sid=[REDACTED:cookie]"}'.replace("sid=[REDACTED:cookie]", "[REDACTED:cookie]"));
+      expect(scrub('{"Cookie": "consent banner"}')).toBe('{"Cookie": "consent banner"}');
+    });
+
     it("redacts PGPASSWORD and MYSQL_PWD", () => {
       expect(scrub("PGPASSWORD=hunter2 psql")).not.toContain("hunter2");
       expect(scrub("PGPASSWORD=hunter2 psql")).toContain(" psql");
