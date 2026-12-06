@@ -25,7 +25,7 @@ export interface MemoryRef {
  target: string;
 }
 
-/** Local graph node ids and manual memory ids are both `cg-` + 24 hex chars. */
+/** Manual memory ids are `cg-` + 24 hex chars (the prefix predates the removed local graph). */
 const REF_ID = "cg-[0-9a-f]{24}";
 const MEMORY_REF_PATTERN = new RegExp(
  "^(local|mnemopi|hindsight):(" + REF_ID + ")@([0-9a-f]{24})$",
@@ -37,13 +37,6 @@ export function manualMemoryId(projectId: string, kind: string, content: string)
  const factKey = normalizeFactKey(text) || text.trim().toLowerCase();
  return "cg-" + createHash("sha256")
   .update([projectId, "manual", kind, factKey].join("\u0000"))
-  .digest("hex")
-  .slice(0, 24);
-}
-
-export function localTargetDigest(graphFile: string): string {
- return createHash("sha256")
-  .update("local\u0000" + graphFile)
   .digest("hex")
   .slice(0, 24);
 }
