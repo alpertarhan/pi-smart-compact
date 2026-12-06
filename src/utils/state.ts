@@ -150,6 +150,10 @@ function freshState(
  }
  // The merge and sanitize steps dereference these; a damaged file is no state.
  if (!STATE_ARRAY_FIELDS.every((key) => Array.isArray(data[key]))) return null;
+ if (data.goal != null && typeof data.goal !== "string") return null;
+ for (const key of ["loopOverrides", "factOverrides"] as const) {
+  if (data[key] !== undefined && !Array.isArray(data[key])) return null;
+ }
  return sanitizeCompactionStateEvidence(data);
 }
 

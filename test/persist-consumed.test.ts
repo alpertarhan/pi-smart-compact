@@ -276,4 +276,14 @@ describe("commitAppliedCompaction vs overrides saved after staging", () => {
     expect(after?.factOverrides?.map((o) => o.summaryKey)).toEqual(["no net"]);
     expect(after?.openLoops[0]?.status).toBe("resolved");
   });
+
+  it("does not throw when the newer snapshot carries a non-array loopOverrides", async () => {
+    const candidate = staged();
+    expect(saveCompactionState("p-override", state({ loopOverrides: 7, updatedAt: Date.now() + 2000 }))).toBe(true);
+    const failures = await commitAppliedCompaction(candidate);
+    console.log("commit failures with damaged snapshot:", JSON.stringify(failures));
+    expect(failures).toEqual([]);
+    const after = loadScopedCompactionState({ projectId: "p-override", sessionId: "s-override", branchHeadId: "H" }, ["H"]);
+    expect(after?.goal).toBe("g");
+  });
 });

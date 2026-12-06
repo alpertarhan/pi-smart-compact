@@ -1708,4 +1708,29 @@ describe("loading a state file with a missing array field", () => {
       for (const file of files) fs.rmSync(file, { force: true });
     }
   });
+
+  it.each([
+    ["goal", { goal: 123 }],
+    ["loopOverrides", { loopOverrides: 7 }],
+    ["factOverrides", { factOverrides: "x" }],
+  ])("treats a non-conforming %s as no state", (name, extra) => {
+    const projectId = "test-bad-" + name + "-" + Date.now();
+    const sessionId = "session-bad-" + name;
+    const damaged = makeFullState({
+      goal: "x",
+      scope: { schemaVersion: 2, projectId, sessionId, branchHeadId: "head-0", branchAncestryIds: ["head-0"] },
+      ...extra,
+    } as never);
+    const files = [scopedCompactionStateFile(projectId, sessionId, "head-0"), compactionStateFile(projectId)];
+    for (const file of files) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(damaged));
+    }
+    try {
+      expect(loadScopedCompactionState({ projectId, sessionId, branchHeadId: "head-0" }, ["head-0"])).toBeNull();
+      expect(loadCompactionState(projectId)).toBeNull();
+    } finally {
+      for (const file of files) fs.rmSync(file, { force: true });
+    }
+  });
 });
