@@ -324,6 +324,15 @@ describe("owned pair verification and repair", () => {
 		expect(result.gaps.filter((g) => g.kind === "missing-goal" || g.kind === "inconsistency" || g.kind === "missing-prior-goal")).toEqual([]);
 	});
 
+	it("a goal that reports a passing outcome survives repair on the fallback path", () => {
+		const outcomeGe: GoalEvidence = { prior: "Make the unit tests pass", direction: "ok, all tests passed, please release it", directionSource: "user-turn", pair: true, ownedFallback: true };
+		const evidence = { sourceMessages: [{ role: "assistant" as const, content: "x" }], goalEvidence: outcomeGe } as any;
+		const summary = assembleFallback([], makeExtraction({ mainGoal: null }), {}, 6_000, null, [], outcomeGe);
+		const result = verifySummary(summary, makeExtraction({ mainGoal: null }), null, evidence);
+		const repaired = repairSummaryDeterministically(summary, result, makeExtraction({ mainGoal: null }), null, evidence);
+		expect(repaired.result.ok).toBe(true);
+	});
+
 	it("missing historical prior line fails (deleting A cannot pass on B alone)", () => {
 		const summary = assembleFallback([], extraction, {}, 6_000, null, [], ge)
 			.replace(PRIOR_GOAL_LABEL + A + "\n", "");

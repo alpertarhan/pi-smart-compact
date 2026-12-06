@@ -207,8 +207,9 @@ export function registerNavigation(pi: ExtensionAPI, options: {
   if (targetEntry?.type === "custom_message" && anchorFromEntry(targetEntry)) {
    // Native Pi edits custom-message targets from their parent. Land on the
    // anchor's immediate native label instead, keeping its message in context.
+   // A summary anchor is posted without a label: it marks the entry it was written after.
    targetId = ctx.sessionManager.getEntries().find(entry => entry.type === "label"
-    && entry.parentId === targetEntry.id && entry.targetId === targetEntry.id)?.id ?? null;
+    && entry.parentId === targetEntry.id && entry.targetId === targetEntry.id)?.id ?? anchorFromEntry(targetEntry)!.targetId;
   }
   if (!targetId) throw new Error("Pivot target not found. Inspect anchors with view first.");
   const originId = ctx.sessionManager.getLeafId();
