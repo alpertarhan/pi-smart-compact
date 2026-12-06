@@ -27,7 +27,6 @@
 - BREAKING CHANGE: the `contextGraphEnabled` setting. Settings files that
   still hold it load normally; the key is ignored. Memory tools now follow the
   selected backend only.
-
 - The provider-eval package script and the release channel in metrics and
   telemetry; old rows that carry a channel still load.
 - The package no longer ships `docs/`, `ARCHITECTURE.md` or

@@ -38,7 +38,6 @@ import { DEFAULT_CONFIG, METRICS_BUFFER_MAX, ONE_HOUR_MS } from "../constants.ts
 import { TokenCalibrationStore } from "../utils/tokens.ts";
 import { SecretScrubber } from "../domain/scrub.ts";
 
-
 /**
  * Bounded in-memory cache for "does this provider/model support tools?".
  * Production services share it across runs so explicit unsupported-capability
@@ -299,7 +298,6 @@ const processToolSupport = new ToolSupportCache();
 const processTokenCalibration = new TokenCalibrationStore();
 
 /** Production run services: per-run metrics/budgets, shared bounded provider knowledge. */
-
 
 export function createProductionServices(overrides: ServiceOverrides = {}): SmartCompactServices {
   return createServices({
