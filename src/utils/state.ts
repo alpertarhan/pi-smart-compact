@@ -109,22 +109,33 @@ export function sanitizeCompactionStateEvidence(
  };
 }
 
+/**
+ * The one expiry clock for loader and sweep: a present updatedAt decides (a
+ * non-number gives NaN, so the state is kept); only a missing one uses mtime.
+ */
+function isExpiredState(
+ updatedAt: unknown,
+ mtimeMs: () => number,
+ now = Date.now(),
+): boolean {
+ return now - ((updatedAt || mtimeMs()) as number) > SEVEN_DAYS_MS;
+}
+
 function freshState(
  fp: string,
  data: CompactionState | null,
  readOnly = false,
 ): CompactionState | null {
  if (!data) return null;
- let updatedAt = data.updatedAt;
- if (!updatedAt) {
+ const mtimeMs = () => {
   try {
-   updatedAt = fs.statSync(fp).mtimeMs;
+   return fs.statSync(fp).mtimeMs;
   } catch (e) {
    log.debug("statSync failed for state file", e);
-   updatedAt = 0;
+   return 0;
   }
- }
- if (Date.now() - updatedAt > SEVEN_DAYS_MS) {
+ };
+ if (isExpiredState(data.updatedAt, mtimeMs)) {
   if (readOnly) return null;
   try {
    fs.unlinkSync(fp);
@@ -207,9 +218,7 @@ export function sweepStateStore(keep?: string): void {
   }
   if (!entry.name.endsWith(".json")) return;
   const updatedAt = readJsonSync<{ updatedAt?: unknown }>(file)?.updatedAt;
-  const stamp =
-   typeof updatedAt === "number" && updatedAt > 0 ? updatedAt : stat.mtimeMs;
-  if (now - stamp <= SEVEN_DAYS_MS) return;
+  if (!isExpiredState(updatedAt, () => stat.mtimeMs, now)) return;
   // A save may have renamed fresh content onto the path since we read it.
   if (fs.lstatSync(file).mtimeMs !== stat.mtimeMs) return;
   fs.unlinkSync(file);
