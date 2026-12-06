@@ -38,6 +38,10 @@ Operational guidance:
 - Redact private logs before attaching them to issues.
 - Treat compaction summaries, backups and saved tool output as potentially
   sensitive project context.
+- The Mnemopi worker runs with only `PATH`, `HOME`, `USERPROFILE`, `TMPDIR`,
+  `TEMP`, `TMP` and `SystemRoot`; `MNEMOPI_*` variables and API keys in Pi's
+  environment are not forwarded to it. Recalled Mnemopi facts are scrubbed with
+  the current privacy settings, in the result and in the stored details.
 - Review provider and model configuration before enabling automatic
   compaction; summaries are produced by the configured model provider.
 - Memory uses exactly one selected backend. The default backend,

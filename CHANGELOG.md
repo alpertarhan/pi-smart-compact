@@ -16,6 +16,65 @@
   evidence wrapper as Hindsight recall.
 - The published runtime JavaScript is minified: the build passes `--minify`
   for the extension, the RTK companion and the Mnemopi worker.
+- The Mnemopi worker starts with a minimal environment (`PATH`, `HOME`,
+  `USERPROFILE`, `TMPDIR`, `TEMP`, `TMP`, `SystemRoot`). `MNEMOPI_*` variables
+  and API keys in Pi's environment are no longer forwarded to it.
+- `smart_recall` scrubs recalled Mnemopi facts, in the result and in the stored
+  tool details, with the privacy settings in force at recall time. Facts saved
+  before a privacy setting was turned on are redacted too; refs are unchanged.
+- Mnemopi recall marks excerpts and omitted results, and prints a ref only for
+  an id that can be resolved. The Mnemopi resolve dialog closes its kind bracket.
+- The Mnemopi and Bun install hint is one command.
+- `backupDir` must be an absolute path or start with `~/`, which is expanded.
+  A relative path is rejected with a settings issue and the default folder is used.
+- Balanced mode batches up to 40,000 tokens per synthesis request, which needs
+  fewer synthesis calls on long histories.
+
+### Fixed
+
+- Saved state, snapshots and caches: expired state snapshots and empty
+  directories are swept, snapshots the loader still treats as fresh are kept,
+  and orphaned extraction-cache temp files are pruned.
+- Pivoting to a compaction summary anchor works, and an agent-requested pivot
+  message is labelled as not written by the user, with control characters removed.
+- Overlays, approval dialogs and memory text strip terminal escape sequences
+  from session text.
+- Secret scrubbing redacts private keys cut off before their end line (including
+  key headers), cookies and `Cookie` headers, token auth, environment variable
+  and connection-string passwords (including uppercase `PWD`), and the
+  `SharedAccessKey` colon form. The private-key rule no longer rescans to the
+  end of long input.
+- Compiler and test errors, and diagnostics that look like search output, stay in
+  saved state; errors that were resolved no longer appear in `lastErrors`.
+- Providers that authenticate with headers only can run compaction.
+- Verification accepts a fallback goal line as required evidence, rejects an
+  all-tests-passed claim over a failing run, accepts cargo `Finished` as build
+  success, and keeps a deferral rule that a later message restates.
+- Extraction binds each tool result to the nearest preceding call with the same
+  id, ignores malformed tool arguments, and no longer fails on CRLF summaries
+  with code fences.
+- File tracking understands more shell commands: backslash line continuations,
+  here-strings, `git mv`, `git checkout`, `restore` and `rm`, a lone `&`
+  separator, `cd` paths and abbreviated `sort` options. Reads taken before a
+  write the tracker cannot see (for example `git clean`, `git stash` or a
+  whole-tree `git checkout`) are dropped, and the extraction re-runs when new
+  messages hold such a write or the delta deletes a file.
+- A goal shift is not recorded when the goal text is unchanged.
+- Prompt templates are filled in a single pass, so placeholders inside inserted
+  text stay literal; a blank chunk summary followed by a field is rejected; the
+  user note reaches the single-pass and assembly prompts.
+- Project memory and state are not written under the shared id used for your
+  home directory and the filesystem root; session-scoped state is kept.
+- A session lease is released when slot creation fails, only one process reclaims
+  a stale lease, and a lease without a start time expires at the stale ceiling.
+- Hindsight receipt pruning keeps open receipts, save generations and the newest
+  deleted receipt per document.
+- Overrides saved while a compaction is staged survive; state files with a
+  missing array or a bad goal or override list are rejected instead of loaded.
+- Batch synthesis cache keys include the model API and base URL; archived reads
+  are counted at commit, not at staging; a log cut keeps the first line when it
+  lands on a line start; recovery reads only the entries it needs to restore.
+- Cancelling a repair stops before hints are written.
 
 ### Removed
 
@@ -58,8 +117,11 @@
 - The pilot scripts (context compatibility, native host, RTK and session
   pilots). They are in the repository at tags v10.0.0 through v10.9.0 but were
   never in the npm package, and no release, CI or test step called them.
-- The provider-eval package script and the release channel in metrics and
-  telemetry; old rows that carry a channel still load.
+- BREAKING CHANGE: the `telemetryChannel` setting and the release channel in
+  metrics and telemetry. A stored value is ignored and, when it differs from the
+  old default (`"stable"`), reported as a settings issue; old rows that carry a
+  channel still load.
+- The provider-eval package script.
 - The package no longer ships `docs/`, `ARCHITECTURE.md` or
   `assets/README.md`; read them on the repository.
 

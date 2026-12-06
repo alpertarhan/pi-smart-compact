@@ -727,6 +727,10 @@ are left on disk (see [Migrating from the local graph](#migrating-from-the-local
   shared OMP/Mnemopi default bank. The worker starts with only `PATH`, `HOME`
   and the temp-directory variables, so engine tuning variables (`MNEMOPI_*`)
   and API keys in Pi's environment are not forwarded to it.
+- `smart_recall` scrubs recalled Mnemopi facts, in the result text and in the
+  stored tool details, with the privacy settings in force when you recall, so a
+  fact saved before you turned on `Scrub personal data` is redacted too. Refs
+  are not changed.
 - Each project can hold at most 500 active manually saved facts in the local
   store.
 
@@ -953,6 +957,8 @@ summaries. It covers common API keys and tokens, JWTs, bearer tokens, private
 keys, credential assignments and passwords in connection URIs. `Scrub personal
 data` (off by default) adds email, phone and card-shaped values. Scrubbing is
 defense in depth, not a DLP system; see the [security policy](../SECURITY.md).
+Recalled memory facts are scrubbed again with the current settings; see
+[Memory store](#memory-store-memorybackend).
 
 What is not covered:
 
