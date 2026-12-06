@@ -17,10 +17,10 @@
  */
 
 import { contentText, type Message } from "@earendil-works/pi-ai";
-import type { LlmMessage, SessionMessageEntry } from "../types.ts";
+import type { LlmMessage, SessionMessageEntry } from "../../packages/shared/src/types.ts";
 import { buildSessionProjection, convertToLlm, serializeConversation, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import type { SecretScrubber } from "../domain/scrub.ts";
-import { EXTENSION_MESSAGE_LABEL, RESTORE_CUSTOM_TYPE } from "../constants.ts";
+import type { SecretScrubber } from "../../packages/shared/src/domain/scrub.ts";
+import { EXTENSION_MESSAGE_LABEL, RESTORE_CUSTOM_TYPE } from "../../packages/shared/src/constants.ts";
 
 /** Project a full selected branch, preserving source IDs and intentional edits. */
 export function contextMessageEntries(entries: readonly unknown[]): SessionMessageEntry[] {

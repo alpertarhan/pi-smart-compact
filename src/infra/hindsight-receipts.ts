@@ -7,10 +7,10 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { errorDetail, reportIssue } from "../utils/issues.ts";
-import { isRecord } from "../utils/type-guards.ts";
-import { acquireLockSync, ensureDir, writeJsonSync } from "./fs.ts";
-import { smartCompactCacheDir } from "./paths.ts";
+import { errorDetail, reportIssue } from "../../packages/shared/src/utils/issues.ts";
+import { isRecord } from "../../packages/shared/src/utils/type-guards.ts";
+import { acquireLockSync, ensureDir, writeJsonSync } from "../../packages/shared/src/infra/fs.ts";
+import { smartCompactCacheDir } from "../../packages/shared/src/infra/paths.ts";
 
 export type HindsightReceiptState =
   /** Request sent, no response yet (process died mid-flight). */

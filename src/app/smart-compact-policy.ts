@@ -2,10 +2,10 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import type { CompactConfig } from "../types.ts";
-import { loadConfig } from "../utils/config.ts";
-import { errorDetail, reportIssue } from "../utils/issues.ts";
-import * as log from "../utils/logger.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
+import { loadConfig } from "../../packages/shared/src/utils/config.ts";
+import { errorDetail, reportIssue } from "../../packages/shared/src/utils/issues.ts";
+import * as log from "../../packages/shared/src/utils/logger.ts";
 
 const SMART_COMPACT_TOOL_NAME = "smart_compact";
 const SMART_COMPACT_POLICY_ENTRY = "smart-compact-policy";

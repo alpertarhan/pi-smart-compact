@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { readerSignature, revalidatePending } from "../src/app/pending-slot.ts";
-import type { PendingCompaction } from "../src/types.ts";
+import type { PendingCompaction } from "../packages/shared/src/types.ts";
 
 // Spot 4 characterization: revalidatePending refuses a staged compaction
 // whose saving ratio falls below MIN_COMPACTION_SAVING_RATIO (0.1) and

@@ -25,7 +25,7 @@ import type {
  LlmChunk,
  StructuredExtraction,
  TopicBoundary,
-} from "../../types.ts";
+} from "../../../packages/shared/src/types.ts";
 import { showProgressOverlay } from "../../ui/overlays.ts";
 import { exploreConversation, shouldExplore, SYNTHESIS_CALL_RESERVE } from "../../phases/explore.ts";
 import {
@@ -39,7 +39,7 @@ import {
  assembleFallback,
  fallbackChunkSummary,
 } from "../../phases/synthesize.ts";
-import { MAX_EXPLORATION_ROUNDS } from "../../constants.ts";
+import { MAX_EXPLORATION_ROUNDS } from "../../../packages/shared/src/constants.ts";
 import {
  batchOutputLimit,
  continuityRisk,
@@ -50,7 +50,7 @@ import {
  resolveMode,
 } from "../mode-policy.ts";
 import { createBatches } from "../../utils/helpers.ts";
-import { errorDetail, reportIssue } from "../../utils/issues.ts";
+import { errorDetail, reportIssue } from "../../../packages/shared/src/utils/issues.ts";
 import type { ExtractedRc, SynthesizedRc } from "../run-context.ts";
 import { advance, markMeasuredPhase } from "../run-context.ts";
 import {
@@ -62,7 +62,7 @@ import { resolveStageAuth } from "../stage-auth.ts";
 import { formatGenerationFailureForUi } from "../../ui/error-format.ts";
 import { modelRequestCapacityReason, clampCompletionMaxTokens } from "../../domain/model-capacity.ts";
 import { ModelCapacityError } from "../../domain/error-classes.ts";
-import { estimateTokens } from "../../utils/tokens.ts";
+import { estimateTokens } from "../../../packages/shared/src/utils/tokens.ts";
 import type { SmartCompactServices } from "../../infra/services.ts";
 
 /**
@@ -105,7 +105,7 @@ export function repackBatchesForCallBudget(
  providerMaxOutputTokens: number,
  services: SmartCompactServices,
  allowedBatchCalls: number,
-): import("../../types.ts").LlmChunk[][] {
+): import("../../../packages/shared/src/types.ts").LlmChunk[][] {
  if (allowedBatchCalls < 1 || batches.length <= allowedBatchCalls) return batches;
  const batchOutput = MODE_POLICIES[mode].batchOutput;
  const perChunk = batchOutput.perChunk;
@@ -288,7 +288,7 @@ export async function summarizeConversation(
  let finalSummary: string;
  let method: "eesv" | "single-pass" | "heuristic";
  const summaries: ChunkSummary[] = [];
- let explorationReport: import("../../types.ts").ExplorationReport | null =
+ let explorationReport: import("../../../packages/shared/src/types.ts").ExplorationReport | null =
   null;
  let explorationRounds = 0;
  let chunkCount = 0;

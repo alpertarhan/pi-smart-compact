@@ -6,8 +6,8 @@ import {
   createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager,
   type AgentSession,
 } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
-import { anchorFromEntry } from "../src/app/navigation-data.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
+import { anchorFromEntry } from "../packages/shared/src/app/navigation-data.ts";
 import { registerNavigation } from "../src/app/register-navigation.ts";
 import { buildSummaryAnchor } from "../src/app/summary-anchor.ts";
 

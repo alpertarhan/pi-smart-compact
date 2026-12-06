@@ -15,8 +15,8 @@ import {
   CONFIG_NUMERIC_LIMITS,
   PROFILE_NUMERIC_BOUNDS,
   PROFILES,
-} from "../constants.ts";
-import type { CompactConfig, CompressionProfile, EffectiveCompactionMode } from "../types.ts";
+} from "../../packages/shared/src/constants.ts";
+import type { CompactConfig, CompressionProfile, EffectiveCompactionMode } from "../../packages/shared/src/types.ts";
 import {
   type GlobalConfigPath,
   type GlobalConfigValue,
@@ -24,8 +24,8 @@ import {
   loadConfig,
   readGlobalConfigValue,
   writeGlobalConfigValue,
-} from "../utils/config.ts";
-import { CHANGED_MARK, SmartSettingsList } from "./settings-list.ts";
+} from "../../packages/shared/src/utils/config.ts";
+import { CHANGED_MARK, SmartSettingsList } from "../../packages/shared/src/ui/settings-list.ts";
 import type { ModelFeasibility } from "../app/model-feasibility.ts";
 import { MODE_POLICIES } from "../app/mode-policy.ts";
 import {

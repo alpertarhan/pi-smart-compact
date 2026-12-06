@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { showResultScreen } from "../src/ui/overlays.ts";
 import { createServices } from "../src/infra/services.ts";
-import type { SmartCompactDetails, StructuredExtraction } from "../src/types.ts";
+import type { SmartCompactDetails, StructuredExtraction } from "../packages/shared/src/types.ts";
 
 const details: SmartCompactDetails = {
   method: "eesv", chunkCount: 1, topics: ["auth"], readFiles: [], modifiedFiles: ["src/auth.ts"],

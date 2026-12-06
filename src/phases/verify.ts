@@ -20,10 +20,10 @@ import type {
  VerificationGap,
  VerificationResult,
  LlmMessage,
-} from "../types.ts";
-import { COMPACT_SYSTEM_PREFIX, LIKELY_ERROR_RE, TRUNC } from "../constants.ts";
+} from "../../packages/shared/src/types.ts";
+import { COMPACT_SYSTEM_PREFIX, LIKELY_ERROR_RE, TRUNC } from "../../packages/shared/src/constants.ts";
 import { trackedComplete } from "../utils/cache.ts";
-import { outputCeiling } from "../utils/tokens.ts";
+import { outputCeiling } from "../../packages/shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
 import {
  buildToolCallIndex,
@@ -40,7 +40,7 @@ import {
  isKnownPathReferenceInIndex,
  normalizePath,
 } from "../utils/file-needles.ts";
-import * as log from "../utils/logger.ts";
+import * as log from "../../packages/shared/src/utils/logger.ts";
 import {
  buildSummaryPathEvidence,
  parseSummary,
@@ -53,14 +53,14 @@ import {
  renderGoalEvidence,
  PRIOR_GOAL_LABEL,
 } from "../domain/summary-parse.ts";
-import type { CanonicalSummary } from "../domain/summary-schema.ts";
+import type { CanonicalSummary } from "../../packages/shared/src/domain/summary-schema.ts";
 import {
  classifyToolOperation,
  extractToolPath,
  normalizeToolName,
  type ToolOperation,
 } from "../domain/tool-semantics.ts";
-import { lruGet, lruSet } from "../utils/lru.ts";
+import { lruGet, lruSet } from "../../packages/shared/src/utils/lru.ts";
 import type { SmartCompactServices } from "../infra/services.ts";
 export interface VerificationEvidence {
  sourceMessages?: readonly LlmMessage[];

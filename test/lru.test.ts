@@ -11,7 +11,7 @@
  *   - `lruSet` overwrites without doubling the entry count.
  */
 import { describe, it, expect } from "bun:test";
-import { lruGet, lruSet } from "../src/utils/lru.ts";
+import { lruGet, lruSet } from "../packages/shared/src/utils/lru.ts";
 
 describe("lruGet", () => {
   it("returns undefined for an absent key", () => {

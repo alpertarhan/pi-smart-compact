@@ -18,7 +18,7 @@ import type {
  CacheAwareOptions,
  CompactMetricsEntry,
  LlmMessage,
-} from "../types.ts";
+} from "../../packages/shared/src/types.ts";
 import {
  flattenToolCallBlock,
  isTransientToolDiagnostic,
@@ -29,21 +29,21 @@ import {
  estimateTokens,
  calibrateFromResponse,
  getProviderCaps,
-} from "./tokens.ts";
-import { errorDetail, recordIssue, reportIssue } from "./issues.ts";
-import * as log from "./logger.ts";
+} from "../../packages/shared/src/utils/tokens.ts";
+import { errorDetail, recordIssue, reportIssue } from "../../packages/shared/src/utils/issues.ts";
+import * as log from "../../packages/shared/src/utils/logger.ts";
 import type {
  Model,
  Api,
  AssistantMessage,
  Context,
 } from "@earendil-works/pi-ai";
-import { extractionCacheFile, metricsLogFile } from "../infra/paths.ts";
+import { extractionCacheFile, metricsLogFile } from "../../packages/shared/src/infra/paths.ts";
 import {
  appendLineLockedAsync,
  readJsonSync,
  writeJsonSync,
-} from "../infra/fs.ts";
+} from "../../packages/shared/src/infra/fs.ts";
 import {
  SEVEN_DAYS_MS,
  EXTRACTION_CACHE_PREFIX,
@@ -52,7 +52,7 @@ import {
  ERROR_RESOLVE_WINDOW,
  EXTRACTION_LIMITS,
  VERSION,
-} from "../constants.ts";
+} from "../../packages/shared/src/constants.ts";
 import { buildEntryIdFingerprint, hashMessages } from "./id-fingerprint.ts";
 import {
  getDefaultServices,

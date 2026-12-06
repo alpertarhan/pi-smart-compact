@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Sync the version literal embedded in `src/constants.ts` with the canonical
+ * Sync the version literal embedded in `packages/shared/src/constants.ts` with the canonical
  * value in `package.json`.
  *
  * The version used to live in three different places (constants.ts, package.json,
@@ -25,7 +25,7 @@ import { isValidSemver, rewriteVersionLiteral } from "./sync-version-lib.ts";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
 const pkgPath = resolve(root, "package.json");
-const constantsPath = resolve(root, "src/constants.ts");
+const constantsPath = resolve(root, "packages/shared/src/constants.ts");
 
 let packageData: unknown;
 try {
@@ -61,14 +61,14 @@ const { found, changed, result } = rewriteVersionLiteral(src, version);
 
 if (!found) {
  console.error(
-  'sync-version: could not locate the `export const VERSION = "...";` line in src/constants.ts',
+  'sync-version: could not locate the `export const VERSION = "...";` line in packages/shared/src/constants.ts',
  );
  process.exit(1);
 }
 
 if (changed) {
  writeFileSync(constantsPath, result);
- console.log(`sync-version: updated src/constants.ts to ${version}`);
+ console.log(`sync-version: updated packages/shared/src/constants.ts to ${version}`);
 } else {
  console.log(`sync-version: already in sync at ${version}`);
 }

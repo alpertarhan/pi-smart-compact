@@ -3,16 +3,16 @@ import {
   buildSessionProjection, type ProjectedSessionEntry, type SessionBoundaryDraft, type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import type { ModelCostRates, ToolCall } from "@earendil-works/pi-ai";
-import { AUTO_TRIM_BREAK_EVEN_REQUESTS, TRIM_MARKER_MAX_CHARS, TRIM_MARKER_MAX_LINES, TRIM_RISK_LINE_RE } from "../constants.ts";
+import { AUTO_TRIM_BREAK_EVEN_REQUESTS, TRIM_MARKER_MAX_CHARS, TRIM_MARKER_MAX_LINES, TRIM_RISK_LINE_RE } from "../../packages/shared/src/constants.ts";
 import {
   fileOperationPaths, isArchivableToolResult, isProcessReadTool, isReadOnlyResearchTool, isRemovableResearchCall, isShellTool, normalizeToolName, toolCallSubject,
 } from "../domain/tool-semantics.ts";
 import { contextMessageEntries } from "../infra/ai-messages.ts";
 import { extractText, flattenToolCallBlock, type FlatToolCall } from "../utils/extraction.ts";
-import type { LlmMessage } from "../types.ts";
-import { makeTokenEstimator } from "../utils/tokens.ts";
+import type { LlmMessage } from "../../packages/shared/src/types.ts";
+import { makeTokenEstimator } from "../../packages/shared/src/utils/tokens.ts";
 import { fingerprintContext } from "./pending-slot.ts";
-import { lastAnchorBoundary } from "./navigation-data.ts";
+import { lastAnchorBoundary } from "../../packages/shared/src/app/navigation-data.ts";
 import { digest } from "./tool-artifacts.ts";
 
 export const CONTEXT_CONTROL_TYPE = "smart-compact-context";

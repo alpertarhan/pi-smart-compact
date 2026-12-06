@@ -11,7 +11,7 @@
  *      `export const VERSION = "...";` line.
  *
  *   2. `rewriteVersionLiteral` — surgical regex replacement of the version
- *      line in `src/constants.ts`. Returns `{ found, changed, result }` so
+ *      line in `packages/shared/src/constants.ts`. Returns `{ found, changed, result }` so
  *      the CLI wrapper can report idempotent vs updated states without
  *      reading the file twice.
  */

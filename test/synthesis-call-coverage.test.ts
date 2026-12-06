@@ -28,10 +28,10 @@ import { exploreConversation, SYNTHESIS_CALL_RESERVE } from "../src/phases/explo
 import { BudgetGuard, createServices } from "../src/infra/services.ts";
 import { clearSynthesisCache } from "../src/infra/synthesis-cache.ts";
 import { setLlmClient, resetLlmClient } from "../src/infra/llm-client.ts";
-import { makeTokenEstimator, estimateTokens } from "../src/utils/tokens.ts";
+import { makeTokenEstimator, estimateTokens } from "../packages/shared/src/utils/tokens.ts";
 import { buildBatchRequest } from "../src/phases/synthesize.ts";
 import { clampCompletionMaxTokens } from "../src/domain/model-capacity.ts";
-import type { LlmChunk, LlmMessage, StructuredExtraction } from "../src/types.ts";
+import type { LlmChunk, LlmMessage, StructuredExtraction } from "../packages/shared/src/types.ts";
 import type { TieredRc } from "../src/app/run-context.ts";
 
 const LLM_SUMMARY_MARKER = "LLM_SUMMARY_SENTINEL_";

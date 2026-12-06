@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { batchOutputLimit, deterministicExtractionConfidence, modeFromLegacyProfile, MODE_POLICIES, resolveMode, resolveCallBudget, resolveOutputBudget, effectiveBudget } from "../src/app/mode-policy.ts";
-import { REASONING_OUTPUT_HEADROOM_TOKENS } from "../src/constants.ts";
-import type { StructuredExtraction } from "../src/types.ts";
+import { REASONING_OUTPUT_HEADROOM_TOKENS } from "../packages/shared/src/constants.ts";
+import type { StructuredExtraction } from "../packages/shared/src/types.ts";
 
 const extraction = (partial: Partial<StructuredExtraction> = {}): StructuredExtraction => ({
   modifiedFiles: [], readFiles: [], deletedFiles: [], errors: [], decisions: [], constraints: [], topics: [], timeline: [],

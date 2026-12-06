@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { resolveCompactionMessages, hasTruncatedMessages } from "../src/utils/session-log.ts";
-import type { SessionMessageEntry } from "../src/types.ts";
+import type { SessionMessageEntry } from "../packages/shared/src/types.ts";
 import { contextMessageEntries } from "../src/infra/ai-messages.ts";
 
 let prevHome: string | undefined;

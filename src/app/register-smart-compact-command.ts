@@ -4,35 +4,35 @@ import type {
  ExtensionCommandContext,
  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { VERSION } from "../constants.ts";
+import { VERSION } from "../../packages/shared/src/constants.ts";
 import {
  buildRestoreMessage,
  listBackups,
  readConversationBackup,
 } from "../utils/backups.ts";
 import { readMetricsLog } from "../utils/cache.ts";
-import { loadConfig, writeGlobalConfigValues } from "../utils/config.ts";
+import { loadConfig, writeGlobalConfigValues } from "../../packages/shared/src/utils/config.ts";
 import { createModelFeasibilityResolver, type ModelFeasibility } from "./model-feasibility.ts";
 import type { DeferredTrim, ManualTrimRequest } from "./register-smart-context-tool.ts";
 import { inspectArtifactStorage } from "./artifact-storage.ts";
 import { formatStorageReport } from "../ui/storage-report.ts";
 import { type HomeAction, showSmartCompactHome } from "../ui/home-overlay.ts";
-import { deriveProjectIdFromCwd } from "../utils/fingerprint.ts";
-import { errorDetail, flushIssues, formatRecentIssues, notifyUser, recordIssue } from "../utils/issues.ts";
-import * as log from "../utils/logger.ts";
+import { deriveProjectIdFromCwd } from "../../packages/shared/src/utils/fingerprint.ts";
+import { errorDetail, flushIssues, formatRecentIssues, notifyUser, recordIssue } from "../../packages/shared/src/utils/issues.ts";
+import * as log from "../../packages/shared/src/utils/logger.ts";
 import {
  applyLoopOverrides,
  loadScopedCompactionState,
  saveCompactionState,
 } from "../utils/state.ts";
-import { effectiveContextWindow, estimateTokens, safeContextPercent } from "../utils/tokens.ts";
+import { effectiveContextWindow, estimateTokens, safeContextPercent } from "../../packages/shared/src/utils/tokens.ts";
 import {
  branchEntryIds,
  isUnresolvedSessionId,
  resolveSessionId,
-} from "../infra/session-identity.ts";
-import { metricsDashboardFile } from "../infra/paths.ts";
-import type { CompactConfig } from "../types.ts";
+} from "../../packages/shared/src/infra/session-identity.ts";
+import { metricsDashboardFile } from "../../packages/shared/src/infra/paths.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import {
  buildLocalDashboardInsights,
  buildMetricsReport,
@@ -51,11 +51,11 @@ import { findModelById, resolveModels } from "./model-routing.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import { runSmartCompact } from "./run-smart-compact.ts";
 import { openHandoff, prepareHandoff, runHandoff, type CompactStateReader, type HandoffRecall } from "./session-handoff.ts";
-import type { SessionRunLock } from "./session-run-lock.ts";
+import type { SessionRunLock } from "../../packages/shared/src/app/session-run-lock.ts";
 import { parseSmartCompactCommand } from "./smart-compact-input.ts";
 import type { SmartCompactPolicy } from "./smart-compact-policy.ts";
 import { describeEffectiveState, describeReadiness, type EffectiveRuntimeState } from "./effective-state.ts";
-import type { GlobalConfigPath } from "../utils/config.ts";
+import type { GlobalConfigPath } from "../../packages/shared/src/utils/config.ts";
 import { showNavigationPanel } from "../ui/navigation-overlay.ts";
 import { showHandoffPanel } from "../ui/handoff-overlay.ts";
 import type { NavigationController } from "./register-navigation.ts";

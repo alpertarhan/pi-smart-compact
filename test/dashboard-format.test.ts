@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { CompactMetricsEntry } from "../src/types.ts";
+import type { CompactMetricsEntry } from "../packages/shared/src/types.ts";
 import {
   dashboardPageSize,
   formatCurrentSession,

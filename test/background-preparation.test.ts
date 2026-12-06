@@ -4,13 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { readMetricsLog } from "../src/utils/cache.ts";
 import { SessionManager, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { createBackgroundPreparation, contextPressure, preparationStartTokens, preparationWindow } from "../src/app/background-preparation.ts";
 import { createSettledAutoTrigger } from "../src/app/settled-auto-trigger.ts";
-import { MIN_TOKEN_THRESHOLD } from "../src/constants.ts";
+import { MIN_TOKEN_THRESHOLD } from "../packages/shared/src/constants.ts";
 import { fingerprintContext, pendingMatchesBranch, readerSignature } from "../src/app/pending-slot.ts";
 import { contextMessageEntries } from "../src/infra/ai-messages.ts";
-import type { CompactConfig, PendingCompaction } from "../src/types.ts";
+import type { CompactConfig, PendingCompaction } from "../packages/shared/src/types.ts";
 
 const config: CompactConfig = { ...DEFAULT_CONFIG, autoTrigger: true, autoTriggerStrategy: "background", minContextPercent: 80 };
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));

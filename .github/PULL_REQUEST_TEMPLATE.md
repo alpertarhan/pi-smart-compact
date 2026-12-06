@@ -18,7 +18,7 @@ The same steps as the CI `verify` job (see `CONTRIBUTING.md`):
 ## Checklist
 
 - [ ] User-facing behavior is documented on the page that owns the topic (see `CONTRIBUTING.md`)
-- [ ] Release-worthy changes update `CHANGELOG.md`, `package.json`, and `src/constants.ts`
+- [ ] Release-worthy changes update `CHANGELOG.md`, `package.json`, and `packages/shared/src/constants.ts`
 - [ ] Tests cover changed behavior or the PR explains why tests are not needed
 - [ ] Generated output in `dist/` was not edited by hand
 - [ ] Dated reports and review findings were not rewritten (addenda only)

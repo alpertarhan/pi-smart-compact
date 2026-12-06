@@ -12,7 +12,7 @@ import os from "node:os";
 import {
   atomicWriteFile, atomicWriteFileSync, appendLineLockedAsync, readJsonSync, writeJsonSync,
   ensureDir, acquireLockSync, reclaimStaleLock,
-} from "../src/infra/fs.ts";
+} from "../packages/shared/src/infra/fs.ts";
 
 let tmp: string;
 
@@ -184,7 +184,7 @@ describe("appendLineLockedAsync", () => {
     const target = path.join(tmp, "racing.jsonl");
     const go = path.join(tmp, "go");
     const cap = 8 * 1024;
-    const modulePath = path.resolve(import.meta.dir, "../src/infra/fs.ts");
+    const modulePath = path.resolve(import.meta.dir, "../packages/shared/src/infra/fs.ts");
     const workers = Array.from({ length: 8 }, (_, worker) => {
       const script = [
         `import fs from "node:fs";`,

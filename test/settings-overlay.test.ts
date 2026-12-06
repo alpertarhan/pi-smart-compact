@@ -29,7 +29,7 @@ import {
   readGlobalConfigValue,
   resetConfigCache,
   writeGlobalConfigValue,
-} from "../src/utils/config.ts";
+} from "../packages/shared/src/utils/config.ts";
 
 function policyHarness() {
   let overrides: Partial<DesiredSmartCompactPolicy> = {};

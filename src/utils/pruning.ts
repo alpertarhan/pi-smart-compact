@@ -4,10 +4,10 @@
  */
 
 import { createHash } from "node:crypto";
-import type { LlmMessage } from "../types.ts";
-import { isToolCallBlock } from "../utils/type-guards.ts";
+import type { LlmMessage } from "../../packages/shared/src/types.ts";
+import { isToolCallBlock } from "../../packages/shared/src/utils/type-guards.ts";
 import { commandFailureEvidence, extractText, buildToolCallIndex, nestedToolCallId, toolCallForResult, type ToolCallIndex } from "./extraction.ts";
-import { estimateTokens } from "./tokens.ts";
+import { estimateTokens } from "../../packages/shared/src/utils/tokens.ts";
 
 export interface PruningResult {
   messages: LlmMessage[];
@@ -20,7 +20,7 @@ export interface PruningResult {
 
 
 // Maximum chars to keep from a tool result output
-import { MAX_TOOL_OUTPUT_CHARS, LIKELY_ERROR_RE } from "../constants.ts";
+import { MAX_TOOL_OUTPUT_CHARS, LIKELY_ERROR_RE } from "../../packages/shared/src/constants.ts";
 import { classifyToolOperation, isInstructionSource, isReadOnlyResearchTool, normalizeToolName } from "../domain/tool-semantics.ts";
 
 function textOnly(content: unknown): boolean {

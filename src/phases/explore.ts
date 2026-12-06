@@ -17,27 +17,27 @@ import type {
  StructuredExtraction,
  ExplorationReport,
  TopicBoundary,
-} from "../types.ts";
-import { getToolCallNames, filterToolCalls } from "../utils/type-guards.ts";
+} from "../../packages/shared/src/types.ts";
+import { getToolCallNames, filterToolCalls } from "../../packages/shared/src/utils/type-guards.ts";
 import {
  COMPACT_SYSTEM_PREFIX,
  EXPLORER_SYSTEM_PROMPT,
  MAX_EXPLORATION_ROUNDS,
  MAX_EXPLORER_OUTPUT_CHARS,
  TRUNC,
-} from "../constants.ts";
+} from "../../packages/shared/src/constants.ts";
 import { extractText, extractMainGoal, isInjectedMessage, textBlocks } from "../utils/extraction.ts";
 import { classifyTool, type JsonCompatibleValue } from "../domain/tool-semantics.ts";
 import { trackedComplete } from "../utils/cache.ts";
-import { outputCeiling } from "../utils/tokens.ts";
-import { errorDetail, recordIssue } from "../utils/issues.ts";
-import * as log from "../utils/logger.ts";
+import { outputCeiling } from "../../packages/shared/src/utils/tokens.ts";
+import { errorDetail, recordIssue } from "../../packages/shared/src/utils/issues.ts";
+import * as log from "../../packages/shared/src/utils/logger.ts";
 import type { SmartCompactServices } from "../infra/services.ts";
 import { getDefaultServices } from "../infra/services.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";
 import { buildExtractionContext } from "../utils/helpers.ts";
 import { classifyTelemetryFailure } from "../domain/telemetry.ts";
-import { SecretScrubber } from "../domain/scrub.ts";
+import { SecretScrubber } from "../../packages/shared/src/domain/scrub.ts";
 
 // Production services share bounded provider/model capability knowledge across
 // runs; tests keep isolated service bags. Only an explicit provider rejection

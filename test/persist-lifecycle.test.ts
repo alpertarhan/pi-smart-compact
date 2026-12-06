@@ -33,7 +33,7 @@ afterEach(() => {
 });
 import type { RunContext } from "../src/app/run-context.ts";
 import { createPendingSlot } from "../src/app/pending-slot.ts";
-import type { PendingCompaction } from "../src/types.ts";
+import type { PendingCompaction } from "../packages/shared/src/types.ts";
 
 function makeFakeCtx(behaviour: "complete" | "error") {
  let onCompleteFn: (() => void) | undefined;

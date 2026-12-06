@@ -1,13 +1,13 @@
 /** One bounded retrieval surface for native-history references, visual excerpts, and spill files. */
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import type { SecretScrubber } from "../domain/scrub.ts";
+import type { SecretScrubber } from "../../packages/shared/src/domain/scrub.ts";
 import { extractToolPath } from "../domain/tool-semantics.ts";
 import { extractText } from "../utils/extraction.ts";
 import { inspectContext, readContextReference } from "./context-operations.ts";
-import type { LineageSession } from "./session-lineage.ts";
+import type { LineageSession } from "../../packages/shared/src/app/session-lineage.ts";
 import { activeVisualArchive } from "./visual-archive.ts";
 import { artifactId, branchToolArtifacts, readToolArtifact, type ToolArtifact } from "./tool-artifacts.ts";
-import type { VisualArchive } from "../types.ts";
+import type { VisualArchive } from "../../packages/shared/src/types.ts";
 
 /** Read-back counter: how often archived evidence is actually re-read. The
  * number that decides whether trim/offload limits can rise; flushed into the

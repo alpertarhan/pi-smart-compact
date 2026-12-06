@@ -19,13 +19,13 @@ import {
 	summaryEvidenceLine,
 } from "../src/domain/summary-parse.ts";
 import { createServices } from "../src/infra/services.ts";
-import { makeTokenEstimator, makeReaderTokenEstimator } from "../src/utils/tokens.ts";
+import { makeTokenEstimator, makeReaderTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
 import type {
 	CompactionState,
 	GoalEvidence,
 	LlmMessage,
 	StructuredExtraction,
-} from "../src/types.ts";
+} from "../packages/shared/src/types.ts";
 
 function makeExtraction(
 	partial: Partial<StructuredExtraction> = {},

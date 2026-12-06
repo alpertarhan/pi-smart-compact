@@ -1,18 +1,18 @@
 // pi-lens-ignore: ts:2307
 import { describe, expect, it } from "bun:test";
-import { PROFILES } from "../src/constants.ts";
+import { PROFILES } from "../packages/shared/src/constants.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
 import {
 	repairSummaryDeterministically,
 	verifySummary,
 } from "../src/phases/verify.ts";
 import { extractStructured } from "../src/utils/extraction.ts";
-import { estimateTokens } from "../src/utils/tokens.ts";
+import { estimateTokens } from "../packages/shared/src/utils/tokens.ts";
 import type {
 	CompactionState,
 	LlmMessage,
 	StructuredExtraction,
-} from "../src/types.ts";
+} from "../packages/shared/src/types.ts";
 
 function extraction(
 	partial: Partial<StructuredExtraction> = {},

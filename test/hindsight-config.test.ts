@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { validateSmartCompactConfig } from "../src/utils/config.ts";
+import { validateSmartCompactConfig } from "../packages/shared/src/utils/config.ts";
 
 describe("hindsight config validation", () => {
   it("keeps valid values and removes the stale local-fallback key", () => {

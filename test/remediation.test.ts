@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { writeRemediationHints, readRemediationHints, writeVerificationGapHints, readVerificationGapHints, logDamageReport, readRecentDamageScores } from "../src/utils/damage.ts";
-import { damageReportsFile, remediationHintsFile } from "../src/infra/paths.ts";
+import { damageReportsFile, remediationHintsFile } from "../packages/shared/src/infra/paths.ts";
 
 // Per-test HOME swap so remediation hint files never touch the user's real
 // ~/.pi/agent/.cache (mirrors backup-prune.test.ts / fingerprint.test.ts).

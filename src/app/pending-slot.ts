@@ -4,10 +4,10 @@ import { contextUsage, estimateReaderMessageTokens } from "./context-usage.ts";
 import { contextMessageEntries } from "../infra/ai-messages.ts";
 import { createHash } from "node:crypto";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { MIN_COMPACTION_SAVING_RATIO } from "../constants.ts";
+import { MIN_COMPACTION_SAVING_RATIO } from "../../packages/shared/src/constants.ts";
 import { exceedsYieldTarget } from "../domain/yield-gate.ts";
-import type { PendingCompaction, SessionMessageEntry } from "../types.ts";
-import { branchEntryIds, resolveSessionId, type SessionIdentityContext } from "../infra/session-identity.ts";
+import type { PendingCompaction, SessionMessageEntry } from "../../packages/shared/src/types.ts";
+import { branchEntryIds, resolveSessionId, type SessionIdentityContext } from "../../packages/shared/src/infra/session-identity.ts";
 
 export function fingerprintContext(messages: readonly SessionMessageEntry[]): NonNullable<PendingCompaction["contextSnapshot"]> {
   const hash = createHash("sha256");

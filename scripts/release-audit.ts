@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { getNpmPackFilename } from "./release-audit-lib.ts";
-import { OPTIONAL_COMPONENTS } from "../src/constants.ts";
+import { OPTIONAL_COMPONENTS } from "../packages/shared/src/constants.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const workspace = mkdtempSync(join(tmpdir(), "pi-smart-compact-release-"));
@@ -63,9 +63,9 @@ try {
   if (sourceManifest.type !== "module") {
     throw new Error("package.json must declare type=module for the ESM artifact");
   }
-  const constants = readFileSync(join(root, "src/constants.ts"), "utf8");
+  const constants = readFileSync(join(root, "packages/shared/src/constants.ts"), "utf8");
   if (!constants.includes(`export const VERSION = "${sourceManifest.version}";`)) {
-    throw new Error("package.json and src/constants.ts versions differ");
+    throw new Error("package.json and packages/shared/src/constants.ts versions differ");
   }
   const packageMajor = Number(sourceManifest.version.split(".")[0]);
   if (!Number.isSafeInteger(packageMajor) || packageMajor < 0) {
@@ -85,7 +85,7 @@ try {
   // is downloaded for everyone, and Readiness hands the user the install command.
   if (sourceManifest.optionalDependencies) throw new Error("optional components must be optional peers, not optionalDependencies");
   for (const { name, version } of Object.values(OPTIONAL_COMPONENTS)) {
-    if (sourceManifest.peerDependencies[name] !== version) throw new Error(name + " must be pinned as peer " + version + " (src/constants.ts OPTIONAL_COMPONENTS)");
+    if (sourceManifest.peerDependencies[name] !== version) throw new Error(name + " must be pinned as peer " + version + " (packages/shared/src/constants.ts OPTIONAL_COMPONENTS)");
     if (sourceManifest.peerDependenciesMeta?.[name]?.optional !== true) throw new Error(name + " must be an optional peer");
   }
   // Host peers arrive through Pi's loader aliases; the smokes link them in.
@@ -100,8 +100,8 @@ try {
   const tarball = join(workspace, filename);
   const files = run(["tar", "-tzf", tarball]).trim().split("\n");
   const required = [
-    "package/package.json", "package/dist/index.js", "package/dist/index.d.ts",
-    "package/dist/rtk.js", "package/dist/rtk.d.ts", "package/dist/mnemopi-worker.js",
+    "package/package.json", "package/dist/index.js", "package/dist/src/index.d.ts",
+    "package/dist/rtk.js", "package/dist/src/rtk.d.ts", "package/dist/mnemopi-worker.js",
     "package/README.md", "package/CHANGELOG.md",
     "package/LICENSE", "package/SECURITY.md", "package/SUPPORT.md",
     "package/assets/skills/context-management/SKILL.md",
@@ -118,7 +118,7 @@ try {
   }
   // Repository documentation (docs/, reports, findings) is never shipped; README links resolve through the repository URL.
   const forbidden = files.filter(file =>
-    file.startsWith("package/src/") || file.startsWith("package/test/") || file.includes("node_modules")
+    file.startsWith("package/src/") || file.startsWith("package/packages/") || file.startsWith("package/test/") || file.includes("node_modules")
     || file.startsWith("package/docs/") || file === "package/ARCHITECTURE.md"
     || /(?:^|\/)(?:\.env|auth\.json|context-graph\.sqlite|.*\.jsonl)$/.test(file),
   );

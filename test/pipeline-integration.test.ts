@@ -29,7 +29,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
-import { resetIssuesForTests } from "../src/utils/issues.ts";
+import { resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -38,7 +38,7 @@ import { prepareRun } from "../src/app/steps/prepare.ts";
 import { buildState } from "../src/app/steps/state.ts";
 import { verifyAndPatch } from "../src/app/steps/verify.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
-import { AUTO_TRIGGER_MAX_LLM_CALLS, DEFAULT_CONFIG, PROFILES, REASONING_OUTPUT_HEADROOM_TOKENS } from "../src/constants.ts";
+import { AUTO_TRIGGER_MAX_LLM_CALLS, DEFAULT_CONFIG, PROFILES, REASONING_OUTPUT_HEADROOM_TOKENS } from "../packages/shared/src/constants.ts";
 import { aggregateProviderRoutes } from "../src/domain/provider-evaluation.ts";
 import { summarizeConversation } from "../src/app/steps/synthesize.ts";
 import { explorationToolSupportKey } from "../src/phases/explore.ts";
@@ -46,14 +46,14 @@ import { setLlmClient, resetLlmClient } from "../src/infra/llm-client.ts";
 import type { LlmClient } from "../src/infra/llm-client.ts";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { TieredRc } from "../src/app/run-context.ts";
-import type { LlmMessage } from "../src/types.ts";
+import type { LlmMessage } from "../packages/shared/src/types.ts";
 import { BudgetGuard, createServices } from "../src/infra/services.ts";
-import { makeReaderTokenEstimator, makeTokenEstimator } from "../src/utils/tokens.ts";
-import { resetConfigCache } from "../src/utils/config.ts";
-import { MAX_TOOL_OUTPUT_CHARS } from "../src/constants.ts";
+import { makeReaderTokenEstimator, makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
+import { MAX_TOOL_OUTPUT_CHARS } from "../packages/shared/src/constants.ts";
 import { commitPreparedConversationBackup } from "../src/utils/backups.ts";
 import { saveCachedExtraction } from "../src/utils/cache.ts";
-import { extractionCacheFile } from "../src/infra/paths.ts";
+import { extractionCacheFile } from "../packages/shared/src/infra/paths.ts";
 
 /**
  * Build a TieredRc with the minimum fields synthesizeConversation +

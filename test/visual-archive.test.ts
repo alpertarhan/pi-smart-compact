@@ -1,17 +1,17 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { SessionManager, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
-import { SecretScrubber } from "../src/domain/scrub.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
+import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
 import { createServices } from "../src/infra/services.ts";
-import { makeReaderTokenEstimator, makeTokenEstimator, TokenCalibrationStore } from "../src/utils/tokens.ts";
+import { makeReaderTokenEstimator, makeTokenEstimator, TokenCalibrationStore } from "../packages/shared/src/utils/tokens.ts";
 import { contextMessageEntries } from "../src/infra/ai-messages.ts";
 import { estimateVisualTokens, renderVisualPages, VISUAL_COLUMNS, VISUAL_ROWS, visualPageSize } from "../src/infra/visual-renderer.ts";
 import { activeVisualArchive, injectVisualArchive, selectVisualSources, validVisualArchive, visualEconomics, visualPages, VISUAL_CONTEXT_TYPE } from "../src/app/visual-archive.ts";
 import { attachVisualArchive } from "../src/app/steps/visual.ts";
 import { registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";
 import type { StatedRc } from "../src/app/run-context.ts";
-import type { VisualArchive } from "../src/types.ts";
+import type { VisualArchive } from "../packages/shared/src/types.ts";
 
 const model = { provider: "anthropic", api: "anthropic-messages", id: "claude-sonnet-5", input: ["text", "image"], contextWindow: 200_000, maxTokens: 8_192 } as Model<Api>;
 const evidence = "Türkçe çğıöşü ÇĞİÖŞÜ; const expired = now >= expiry; auth.ts:42\n".repeat(40);

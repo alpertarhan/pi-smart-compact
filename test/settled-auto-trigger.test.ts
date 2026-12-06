@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { createSettledAutoTrigger } from "../src/app/settled-auto-trigger.ts";
-import { DEFAULT_CONFIG, MIN_TOKEN_THRESHOLD, SETTLED_TRIGGER_COOLDOWN_MS } from "../src/constants.ts";
-import type { CompactConfig } from "../src/types.ts";
+import { DEFAULT_CONFIG, MIN_TOKEN_THRESHOLD, SETTLED_TRIGGER_COOLDOWN_MS } from "../packages/shared/src/constants.ts";
+import type { CompactConfig } from "../packages/shared/src/types.ts";
 
 function config(overrides: Partial<CompactConfig> = {}): CompactConfig {
   return {

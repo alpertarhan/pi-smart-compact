@@ -1,6 +1,6 @@
 import type {
   LLMCallMetric, ProviderRouteMetric, ProviderRouteStage,
-} from "../types.ts";
+} from "../../packages/shared/src/types.ts";
 
 export function providerStage(phase: LLMCallMetric["phase"]): ProviderRouteStage {
   if (phase === "patch") return "verify";

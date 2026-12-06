@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
-import { resetConfigCache } from "../src/utils/config.ts";
-import { recentIssues, resetIssuesForTests } from "../src/utils/issues.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
+import { recentIssues, resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 
 const originalHome = process.env.HOME;
 let home: string;

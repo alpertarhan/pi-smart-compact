@@ -6,15 +6,15 @@
  * controls downstream strategy. `ActiveTier` proves an admitted run is never "none".
  */
 
-import { notifyUser } from "../../utils/issues.ts";
+import { notifyUser } from "../../../packages/shared/src/utils/issues.ts";
 import type { RecoveredRc, TieredRc, ActiveTier } from "../run-context.ts";
 import { advance } from "../run-context.ts";
-import { MIN_TOKEN_THRESHOLD } from "../../constants.ts";
+import { MIN_TOKEN_THRESHOLD } from "../../../packages/shared/src/constants.ts";
 import {
  computeToolCharPercentage,
  selectCompactionTier,
 } from "../../utils/helpers.ts";
-import { effectiveContextWindow, safeContextPercent } from "../../utils/tokens.ts";
+import { effectiveContextWindow, safeContextPercent } from "../../../packages/shared/src/utils/tokens.ts";
 
 export function selectTier(rc: RecoveredRc): TieredRc | null {
  const toolPercent = computeToolCharPercentage(rc.msgs);

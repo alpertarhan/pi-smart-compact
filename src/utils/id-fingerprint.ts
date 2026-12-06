@@ -24,7 +24,7 @@
  */
 
 import crypto from "node:crypto";
-import type { EntryIdFingerprint, LlmMessage } from "../types.ts";
+import type { EntryIdFingerprint, LlmMessage } from "../../packages/shared/src/types.ts";
 
 /** Content proof for projected/recovered messages whose source IDs can stay unchanged. */
 export function hashMessages(messages: readonly LlmMessage[], count = messages.length): string {

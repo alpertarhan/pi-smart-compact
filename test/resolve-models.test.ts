@@ -1,8 +1,8 @@
 import { describe, it, expect } from "bun:test";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Model, Api } from "@earendil-works/pi-ai";
-import type { CompactConfig } from "../src/types.ts";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
+import type { CompactConfig } from "../packages/shared/src/types.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { findModelById, resolveModels } from "../src/index.ts";
 
 // Minimal mock: resolveModels only touches modelRegistry.find,

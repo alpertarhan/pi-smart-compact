@@ -13,7 +13,7 @@ import type {
  CompactionState,
  ContinuityOverride,
  GoalEvidence,
-} from "../types.ts";
+} from "../../packages/shared/src/types.ts";
 import {
  COMPACT_SYSTEM_PREFIX,
  SINGLE_PASS_PREFIX,
@@ -24,20 +24,20 @@ import {
  ASSEMBLY_PROMPT_SUFFIX,
  SESSION_TYPE_INSTRUCTIONS,
  TRUNC,
-} from "../constants.ts";
+} from "../../packages/shared/src/constants.ts";
 import {
  getProviderCaps,
  makeTokenEstimator,
  outputCeiling,
  type TokenEstimator,
-} from "../utils/tokens.ts";
+} from "../../packages/shared/src/utils/tokens.ts";
 import { trackedComplete } from "../utils/cache.ts";
 import { clampCompletionMaxTokens } from "../domain/model-capacity.ts";
 import { collectVerificationEvidence, patchResponseIsTruncated, pathSets } from "../phases/verify.ts";
-import * as log from "../utils/logger.ts";
+import * as log from "../../packages/shared/src/utils/logger.ts";
 import { extractText, ACK_ONLY_RE, textBlocks } from "../utils/extraction.ts";
 import type { JsonCompatibleValue } from "../domain/tool-semantics.ts";
-import { filterToolCalls } from "../utils/type-guards.ts";
+import { filterToolCalls } from "../../packages/shared/src/utils/type-guards.ts";
 import {
  buildExtractionContext,
  buildExplorationContext,
@@ -348,7 +348,7 @@ function splitOversizedChunk(
 
 export function chunkLlmMessages(
  msgs: LlmMessage[],
- boundaries: import("../types.ts").TopicBoundary[],
+ boundaries: import("../../packages/shared/src/types.ts").TopicBoundary[],
  pc: ProfileConfig,
  estimator: TokenEstimator = makeTokenEstimator(),
  focus?: string,

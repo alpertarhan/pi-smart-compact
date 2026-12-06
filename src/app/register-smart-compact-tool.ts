@@ -2,16 +2,16 @@ import { readerUsage } from "./context-usage.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { MIN_TOKEN_THRESHOLD } from "../constants.ts";
+import { MIN_TOKEN_THRESHOLD } from "../../packages/shared/src/constants.ts";
 import {
   buildMetricsReport,
   writeMetricsDashboard,
 } from "../ui/metrics-report.ts";
 import { formatCompactErrorForUi } from "../ui/error-format.ts";
-import { loadConfig } from "../utils/config.ts";
-import { errorDetail, formatRecentIssues, recordIssue } from "../utils/issues.ts";
-import { effectiveContextWindow, safeContextPercent } from "../utils/tokens.ts";
-import { resolveSessionId } from "../infra/session-identity.ts";
+import { loadConfig } from "../../packages/shared/src/utils/config.ts";
+import { errorDetail, formatRecentIssues, recordIssue } from "../../packages/shared/src/utils/issues.ts";
+import { effectiveContextWindow, safeContextPercent } from "../../packages/shared/src/utils/tokens.ts";
+import { resolveSessionId } from "../../packages/shared/src/infra/session-identity.ts";
 import { resolveModels } from "./model-routing.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import { runSmartCompact } from "./run-smart-compact.ts";
@@ -24,8 +24,8 @@ import {
  statusLabel,
  summarizeLine,
  tryRow,
-} from "../ui/tool-rows.ts";
-import type { SessionRunLock } from "./session-run-lock.ts";
+} from "../../packages/shared/src/ui/tool-rows.ts";
+import type { SessionRunLock } from "../../packages/shared/src/app/session-run-lock.ts";
 import { parseSmartCompactTool } from "./smart-compact-input.ts";
 import type { SmartCompactPolicy } from "./smart-compact-policy.ts";
 

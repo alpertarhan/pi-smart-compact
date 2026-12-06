@@ -1,5 +1,5 @@
 import { performance } from "node:perf_hooks";
-import { PROFILES } from "../src/constants.ts";
+import { PROFILES } from "../packages/shared/src/constants.ts";
 import {
   buildToolCallIndex,
   extractStructured,
@@ -15,11 +15,11 @@ import { extractFileRefs } from "../src/utils/file-ref-detect.ts";
 import { chunkLlmMessages } from "../src/phases/synthesize.ts";
 import { verifySummary } from "../src/phases/verify.ts";
 import { resolveProviderWatchdogMs } from "../src/infra/llm-client.ts";
-import { makeTokenEstimator } from "../src/utils/tokens.ts";
-import type { LlmMessage, StructuredExtraction } from "../src/types.ts";
+import { makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
+import type { LlmMessage, StructuredExtraction } from "../packages/shared/src/types.ts";
 import { serializeConversationText } from "../src/infra/ai-messages.ts";
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { ANCHOR_CUSTOM_TYPE, lastAnchorBoundary } from "../src/app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, lastAnchorBoundary } from "../packages/shared/src/app/navigation-data.ts";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { clearInspectContextMemo, inspectContext, planContextTrim, trimTokens } from "../src/app/context-operations.ts";
 

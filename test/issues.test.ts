@@ -10,9 +10,9 @@ import {
   recordIssue,
   reportIssue,
   resetIssuesForTests,
-} from "../src/utils/issues.ts";
-import { loadConfig, resetConfigCache } from "../src/utils/config.ts";
-import { readJsonSync } from "../src/infra/fs.ts";
+} from "../packages/shared/src/utils/issues.ts";
+import { loadConfig, resetConfigCache } from "../packages/shared/src/utils/config.ts";
+import { readJsonSync } from "../packages/shared/src/infra/fs.ts";
 
 function sink(sessionId = "s1", hasUI = true) {
   const notices: Array<{ message: string; type?: string }> = [];

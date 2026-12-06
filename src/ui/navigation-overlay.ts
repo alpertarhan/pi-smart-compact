@@ -28,10 +28,10 @@ import type {
   AnchorRecallPage,
   AnchorRecord,
   NavigationPanelActions,
-} from "../app/navigation-types.ts";
-import { TextPanel } from "./text-panel.ts";
-import { SmartSettingsList } from "./settings-list.ts";
-import { sanitizeVisible } from "./tool-rows.ts";
+} from "../../packages/shared/src/app/navigation-types.ts";
+import { TextPanel } from "../../packages/shared/src/ui/text-panel.ts";
+import { SmartSettingsList } from "../../packages/shared/src/ui/settings-list.ts";
+import { sanitizeVisible } from "../../packages/shared/src/ui/tool-rows.ts";
 
 const PAGE_SIZE = 8;
 // Summaries can be long; rows and confirmation show a readable excerpt.

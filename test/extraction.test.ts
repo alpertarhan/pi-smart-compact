@@ -15,8 +15,8 @@ import {
   isHarnessInjectedText,
   textBlocks,
 } from "../src/utils/extraction.ts";
-import type { LlmMessage, ProfileConfig } from "../src/types.ts";
-import { EXTRACTION_LIMITS, PROFILES, VERSION } from "../src/constants.ts";
+import type { LlmMessage, ProfileConfig } from "../packages/shared/src/types.ts";
+import { EXTRACTION_LIMITS, PROFILES, VERSION } from "../packages/shared/src/constants.ts";
 import { selectCachedExtraction } from "../src/app/steps/extract.ts";
 import { hashMessages } from "../src/utils/id-fingerprint.ts";
 

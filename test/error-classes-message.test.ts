@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { VerificationGateError, verificationFailureMessage } from "../src/domain/error-classes.ts";
-import type { VerificationGap, VerificationResult } from "../src/types.ts";
+import type { VerificationGap, VerificationResult } from "../packages/shared/src/types.ts";
 
 // Pin the exact user-visible message (regression guard for 1bf1ea2): the
 // seam move dropped the opening parenthesis and the three formatted gap

@@ -2,7 +2,7 @@ import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { Api, Model, TextContent } from "@earendil-works/pi-ai";
 import { createModelRuntimeLlmClient } from "../src/infra/llm-client.ts";
 import { verifySummary } from "../src/phases/verify.ts";
-import type { StructuredExtraction } from "../src/types.ts";
+import type { StructuredExtraction } from "../packages/shared/src/types.ts";
 
 interface Scenario {
   name: string;

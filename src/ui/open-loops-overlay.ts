@@ -1,6 +1,6 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { TRUNC } from "../constants.ts";
-import type { LoopOverride, OpenLoop } from "../types.ts";
+import { TRUNC } from "../../packages/shared/src/constants.ts";
+import type { LoopOverride, OpenLoop } from "../../packages/shared/src/types.ts";
 import { applyLoopOverrides, upsertLoopOverride } from "../utils/state.ts";
 
 export async function showOpenLoopsUI(

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { estimateTokens, calibrateFromResponse, getProviderCaps, makeTokenEstimator, safeContextPercent, TokenCalibrationStore } from "../src/utils/tokens.ts";
+import { estimateTokens, calibrateFromResponse, getProviderCaps, makeTokenEstimator, safeContextPercent, TokenCalibrationStore } from "../packages/shared/src/utils/tokens.ts";
 
 describe("estimateTokens", () => {
   it("estimates based on char length", () => {

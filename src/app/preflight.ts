@@ -1,15 +1,15 @@
 import { contextUsage, createUsagePricing, estimateReaderMessageTokens } from "./context-usage.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { PROFILES } from "../constants.ts";
+import { PROFILES } from "../../packages/shared/src/constants.ts";
 import type {
   CompactConfig,
   EffectiveCompactionMode,
   ProfileConfig,
   ProviderCapabilities,
   SessionMessageEntry,
-} from "../types.ts";
-import { deriveProjectIdFromCwd } from "../utils/fingerprint.ts";
+} from "../../packages/shared/src/types.ts";
+import { deriveProjectIdFromCwd } from "../../packages/shared/src/utils/fingerprint.ts";
 import { computeToolCharPercentage } from "../utils/helpers.ts";
 import { readRecentDamageScores } from "../utils/damage.ts";
 import {
@@ -19,7 +19,7 @@ import {
   safeContextPercent,
   type TokenCalibrationStore,
   type TokenEstimator,
-} from "../utils/tokens.ts";
+} from "../../packages/shared/src/utils/tokens.ts";
 import { MODE_POLICIES } from "./mode-policy.ts";
 import { contextMessageEntries } from "../infra/ai-messages.ts";
 import type { CompactionWindowPlan } from "./run-context.ts";

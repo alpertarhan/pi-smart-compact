@@ -1,4 +1,4 @@
-import type { CompactMetricsEntry, PreparationDiscardReason, SummarySource, TelemetryFailureKind } from "../types.ts";
+import type { CompactMetricsEntry, PreparationDiscardReason, SummarySource, TelemetryFailureKind } from "../../packages/shared/src/types.ts";
 
 const SUMMARY_SOURCES: ReadonlySet<string> = new Set<SummarySource>(["llm", "fallback", "zero-call"]);
 

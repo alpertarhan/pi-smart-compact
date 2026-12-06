@@ -6,10 +6,10 @@ import { SessionManager, type ExtensionContext } from "@earendil-works/pi-coding
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { runSmartCompact, type ExternalCancellation } from "../src/app/run-smart-compact.ts";
 import { createPendingSlot } from "../src/app/pending-slot.ts";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
 import { readMetricsLog } from "../src/utils/cache.ts";
-import { resetConfigCache } from "../src/utils/config.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 
 const originalHome = process.env.HOME;
 let home: string;

@@ -5,9 +5,9 @@
  * identity stays single across packages.
  */
 
-import type { LLMCallMetric, VerificationGap, VerificationGateStage, VerificationResult } from "../types.ts";
-import { TRUNC } from "../constants.ts";
-import { canonicalHeading } from "./summary-schema.ts";
+import type { LLMCallMetric, VerificationGap, VerificationGateStage, VerificationResult } from "../../packages/shared/src/types.ts";
+import { TRUNC } from "../../packages/shared/src/constants.ts";
+import { canonicalHeading } from "../../packages/shared/src/domain/summary-schema.ts";
 
 export type RelaxedSoftBoundary = "recent-user-turn" | "anchor" | "topical";
 

@@ -14,10 +14,10 @@ import type {
  MetricsSnapshot,
  VerificationGap,
  VerificationGateStage,
-} from "../../types.ts";
+} from "../../../packages/shared/src/types.ts";
 import { aggregateProviderRoutes } from "../../domain/provider-evaluation.ts";
 import { classifyTelemetryFailure, summarySourceOf } from "../../domain/telemetry.ts";
-import { VERSION } from "../../constants.ts";
+import { VERSION } from "../../../packages/shared/src/constants.ts";
 import { takeArchivedReads } from "../context-evidence.ts";
 import {
  appendMetricsLog,

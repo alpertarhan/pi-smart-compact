@@ -1,4 +1,4 @@
-import type { CompactMetricsEntry, PipelinePhaseTiming } from "../types.ts";
+import type { CompactMetricsEntry, PipelinePhaseTiming } from "../../packages/shared/src/types.ts";
 
 /** Dashboard lines per page: fits the 85%-high overlay minus its 6 chrome lines; 24 without a known height. */
 export function dashboardPageSize(rows: number | undefined = process.stdout.rows): number {

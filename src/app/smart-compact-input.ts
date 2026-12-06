@@ -1,5 +1,5 @@
-import type { CompactionMode } from "../types.ts";
-import { BUDGET_LIMITS } from "../constants.ts";
+import type { CompactionMode } from "../../packages/shared/src/types.ts";
+import { BUDGET_LIMITS } from "../../packages/shared/src/constants.ts";
 import { modeFromLegacyProfile } from "./mode-policy.ts";
 
 export interface SmartCompactInput {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { showOpenLoopsUI } from "../src/ui/open-loops-overlay.ts";
 import { applyLoopOverrides } from "../src/utils/state.ts";
-import type { OpenLoop } from "../src/types.ts";
+import type { OpenLoop } from "../packages/shared/src/types.ts";
 
 const loop: OpenLoop = {
   id: "loop-1", type: "follow-up", priority: "normal", status: "open",

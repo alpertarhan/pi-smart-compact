@@ -25,7 +25,7 @@ import type {
  CachedExtraction,
  LlmMessage,
  ProfileConfig,
-} from "../../types.ts";
+} from "../../../packages/shared/src/types.ts";
 import { pruneRedundant } from "../../utils/pruning.ts";
 import { extractShellFileOperations, isShellTool } from "../../domain/tool-semantics.ts";
 import {
@@ -46,7 +46,7 @@ import {
  deriveProjectId,
  loadProjectFingerprint,
  buildProjectContext,
-} from "../../utils/fingerprint.ts";
+} from "../../../packages/shared/src/utils/fingerprint.ts";
 import { getPreviousCompactionContext } from "../../utils/helpers.ts";
 import { hashMessages, isPrefixOf, legacyPrefixMatch } from "../../utils/id-fingerprint.ts";
 import {
@@ -66,8 +66,8 @@ import {
 import {
  boundedBranchLineageIds,
  branchEntryIds,
-} from "../../infra/session-identity.ts";
-import { EXTRACTION_LIMITS, VERSION } from "../../constants.ts";
+} from "../../../packages/shared/src/infra/session-identity.ts";
+import { EXTRACTION_LIMITS, VERSION } from "../../../packages/shared/src/constants.ts";
 
 /** Shared continuity input; previews must request a read-only state load. */
 export function loadExtractionContinuity(

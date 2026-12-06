@@ -1,7 +1,7 @@
 /** Optional, lazy Node-compatible rasterization. No raw SVG, paths, or URLs from users. */
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { VisualArchive } from "../types.ts";
+import type { VisualArchive } from "../../packages/shared/src/types.ts";
 
 export const VISUAL_WIDTH = 1280;
 export const VISUAL_COLUMNS = 138;

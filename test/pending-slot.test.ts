@@ -17,8 +17,8 @@ import {
   createPendingSlot,
   type ConsumeResult,
 } from "../src/app/pending-slot.ts";
-import type { PendingCompaction } from "../src/types.ts";
-import type { SessionIdentityContext } from "../src/infra/session-identity.ts";
+import type { PendingCompaction } from "../packages/shared/src/types.ts";
+import type { SessionIdentityContext } from "../packages/shared/src/infra/session-identity.ts";
 
 let runCounter = 0;
 function makePayload(
@@ -150,7 +150,7 @@ describe("PendingSlot — cross-session leak guard", () => {
 
     // Producer: set a payload whose sessionId was minted in session A.
     // We have to simulate that by importing resolveSessionId for the producer side too.
-    const { resolveSessionId } = require("../src/infra/session-identity.ts");
+    const { resolveSessionId } = require("../packages/shared/src/infra/session-identity.ts");
     const producerId = resolveSessionId(unresolvedCtx());
     slot.set({
       runId: "pending-unresolved-run",

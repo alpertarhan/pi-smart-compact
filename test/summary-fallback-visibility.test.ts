@@ -4,7 +4,7 @@ import {
   formatSummarySplit, summarySourceOf, summarySourceSplit,
 } from "../src/domain/telemetry.ts";
 import { createServices } from "../src/infra/services.ts";
-import type { CompactMetricsEntry } from "../src/types.ts";
+import type { CompactMetricsEntry } from "../packages/shared/src/types.ts";
 import { buildMetricsReport } from "../src/ui/metrics-report.ts";
 import { notifyAppliedCompaction, notifySummaryFallback, resetSummaryFallbackNoticesForTests } from "../src/ui/overlays.ts";
 

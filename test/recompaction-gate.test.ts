@@ -13,14 +13,14 @@ import { formatVerificationGap } from "../src/domain/error-classes.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
 import { buildState } from "../src/app/steps/state.ts";
 import { createServices } from "../src/infra/services.ts";
-import { makeReaderTokenEstimator, makeTokenEstimator } from "../src/utils/tokens.ts";
+import { makeReaderTokenEstimator, makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
 import { normalizeFactKey } from "../src/utils/helpers.ts";
 import type {
 	CompactionState,
 	ContinuityOverride,
 	LlmMessage,
 	StructuredExtraction,
-} from "../src/types.ts";
+} from "../packages/shared/src/types.ts";
 
 function user(text: string): LlmMessage {
 	return { role: "user", content: text } as LlmMessage;

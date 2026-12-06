@@ -1,13 +1,13 @@
 /** Opt-in speculative preparation. Application stays in Pi's native compaction lifecycle. */
 import { readerUsage } from "./context-usage.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { LONG_CONTEXT_PRICING_THRESHOLD_TOKENS, MIN_TOKEN_THRESHOLD, SETTLED_TRIGGER_COOLDOWN_MS } from "../constants.ts";
-import { resolveSessionId, isUnresolvedSessionId } from "../infra/session-identity.ts";
-import type { CompactConfig, MetricsSnapshot, PendingCompaction, PreparationDiscardReason } from "../types.ts";
+import { LONG_CONTEXT_PRICING_THRESHOLD_TOKENS, MIN_TOKEN_THRESHOLD, SETTLED_TRIGGER_COOLDOWN_MS } from "../../packages/shared/src/constants.ts";
+import { resolveSessionId, isUnresolvedSessionId } from "../../packages/shared/src/infra/session-identity.ts";
+import type { CompactConfig, MetricsSnapshot, PendingCompaction, PreparationDiscardReason } from "../../packages/shared/src/types.ts";
 import { pendingMatchesBranch, revalidatePending } from "./pending-slot.ts";
-import { errorDetail, recordIssue } from "../utils/issues.ts";
+import { errorDetail, recordIssue } from "../../packages/shared/src/utils/issues.ts";
 import { appendMetricsSnapshot } from "../utils/cache.ts";
-import { effectiveContextWindow } from "../utils/tokens.ts";
+import { effectiveContextWindow } from "../../packages/shared/src/utils/tokens.ts";
 
 /**
  * Default discard recorder: one bounded local metrics entry per discarded

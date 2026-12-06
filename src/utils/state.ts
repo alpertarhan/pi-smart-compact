@@ -16,7 +16,7 @@ import type {
  ContinuityScope,
  LlmMessage,
  GoalEvidence,
-} from "../types.ts";
+} from "../../packages/shared/src/types.ts";
 import {
  VERSION,
  SEVEN_DAYS_MS,
@@ -24,7 +24,7 @@ import {
  TRUNC,
  ID_PREFIX,
  MAX_STATE_OPEN_LOOPS,
-} from "../constants.ts";
+} from "../../packages/shared/src/constants.ts";
 import { inferSessionType, normalizeFactKey } from "./helpers.ts";
 import {
  isCompactionStatusText,
@@ -37,13 +37,13 @@ import {
  type RawGoalEvidence,
 } from "./extraction.ts";
 import { releasesConstraint, supersedesConstraint } from "../phases/verify.ts";
-import { errorDetail, recordIssue } from "./issues.ts";
-import * as log from "./logger.ts";
+import { errorDetail, recordIssue } from "../../packages/shared/src/utils/issues.ts";
+import * as log from "../../packages/shared/src/utils/logger.ts";
 import {
  compactionStateFile,
  scopedCompactionStateFile,
-} from "../infra/paths.ts";
-import { writeJsonSync, readJsonSync } from "../infra/fs.ts";
+} from "../../packages/shared/src/infra/paths.ts";
+import { writeJsonSync, readJsonSync } from "../../packages/shared/src/infra/fs.ts";
 import {
  parseSummary,
  findSection,

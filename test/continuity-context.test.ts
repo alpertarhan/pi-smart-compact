@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { getPreviousCompactionContext } from "../src/utils/helpers.ts";
-import { TRUNC } from "../src/constants.ts";
+import { TRUNC } from "../packages/shared/src/constants.ts";
 
 describe("previous compaction continuity context", () => {
   it("uses the newest compaction by timestamp even when active entries are reordered", () => {

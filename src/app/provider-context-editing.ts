@@ -9,10 +9,10 @@
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { CompactConfig } from "../types.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import { isReadOnlyResearchTool, isShellTool } from "../domain/tool-semantics.ts";
 import { contextPressure } from "./background-preparation.ts";
-import { isRecord } from "../utils/type-guards.ts";
+import { isRecord } from "../../packages/shared/src/utils/type-guards.ts";
 import { KEEP_RECENT_TURNS } from "./context-operations.ts";
 
 export const CONTEXT_MANAGEMENT_BETA = "context-management-2025-06-27";

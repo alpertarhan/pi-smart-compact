@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { TokenCalibrationStore, estimateTokens, makeReaderTokenEstimator, makeTokenEstimator } from "../src/utils/tokens.ts";
+import { TokenCalibrationStore, estimateTokens, makeReaderTokenEstimator, makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
 import { estimateReaderMessageTokens } from "../src/app/context-usage.ts";
 
 const ANTHROPIC = { provider: "anthropic", id: "claude-opus-5-5", api: "anthropic-messages" } as const;

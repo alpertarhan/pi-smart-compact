@@ -4,8 +4,8 @@ import { registerSmartCompactTool } from "../src/app/register-smart-compact-tool
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resetConfigCache } from "../src/utils/config.ts";
-import { recordIssue, resetIssuesForTests } from "../src/utils/issues.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
+import { recordIssue, resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 
 describe("smart_compact tool cancellation", () => {
   it("keeps fullness numbers out of the agent's text and points it to the manual option", async () => {

@@ -5,7 +5,7 @@ import { createServices } from "../src/infra/services.ts";
 import { showBackupViewer } from "../src/ui/backup-overlays.ts";
 import { createNavigationPanel } from "../src/ui/navigation-overlay.ts";
 import { showResultScreen } from "../src/ui/overlays.ts";
-import type { SmartCompactDetails, StructuredExtraction } from "../src/types.ts";
+import type { SmartCompactDetails, StructuredExtraction } from "../packages/shared/src/types.ts";
 
 beforeAll(() => initTheme("dark", false));
 const ENTER = "\r";

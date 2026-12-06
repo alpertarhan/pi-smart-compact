@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { prepareRun } from "../src/app/steps/prepare.ts";
 import { createServices } from "../src/infra/services.ts";
 import { resolveStageAuth } from "../src/app/stage-auth.ts";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 
 describe("stage-aware provider routing", () => {
   it("resolves auth once per distinct route and keeps equivalent models deduplicated", async () => {

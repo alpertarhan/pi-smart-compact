@@ -5,11 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import { SessionManager, type ExtensionAPI, type ExtensionContext, type SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { planContextTrim, trimEntries } from "../src/app/context-operations.ts";
 import { registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";
-import { loadLineage } from "../src/app/session-lineage.ts";
-import { resetConfigCache } from "../src/utils/config.ts";
+import { loadLineage } from "../packages/shared/src/app/session-lineage.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 
 const previousHome = process.env.HOME;
 let home: string;

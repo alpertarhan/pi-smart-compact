@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { registerNavigation } from "../src/app/register-navigation.ts";
 
 function harness(provider?: (ctx: any) => any, extra = {}) {

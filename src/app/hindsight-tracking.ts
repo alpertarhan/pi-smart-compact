@@ -1,9 +1,9 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isOpenReceipt, listReceipts, type HindsightReceipt } from "../infra/hindsight-receipts.ts";
 import { hindsightTargetDigest } from "../infra/memory-ref.ts";
-import { loadConfig } from "../utils/config.ts";
-import { deriveProjectIdFromCwd } from "../utils/fingerprint.ts";
-import { errorDetail, reportIssue } from "../utils/issues.ts";
+import { loadConfig } from "../../packages/shared/src/utils/config.ts";
+import { deriveProjectIdFromCwd } from "../../packages/shared/src/utils/fingerprint.ts";
+import { errorDetail, reportIssue } from "../../packages/shared/src/utils/issues.ts";
 import { describeRemoteSave, refreshReceipt, resolveHindsightTarget, type RemoteSaveOutcome } from "./hindsight-memory.ts";
 import { MEMORY_STATUS_TYPE } from "../ui/message-renderers.ts";
 

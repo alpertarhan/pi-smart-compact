@@ -3,7 +3,7 @@
  * No RTK source or filtering rules are bundled. https://github.com/rtk-ai/rtk/tree/master/hooks/pi
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { reportIssue } from "./utils/issues.ts";
+import { reportIssue } from "../packages/shared/src/utils/issues.ts";
 
 export default function rtkCompanion(pi: Pick<ExtensionAPI, "on" | "exec">): void {
   let generation = 0;

@@ -1,15 +1,15 @@
-import { StringEnum } from "../infra/string-enum.ts";
+import { StringEnum } from "../../packages/shared/src/infra/string-enum.ts";
 import type {
  ExtensionAPI,
  ExtensionContext,
  Theme,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { hasControlChars, stripControlChars } from "../utils/text.ts";
+import { hasControlChars, stripControlChars } from "../../packages/shared/src/utils/text.ts";
 import { Type } from "typebox";
-import { SecretScrubber } from "../domain/scrub.ts";
-import { HINDSIGHT_RECALL_MAX_TOKENS } from "../constants.ts";
-import type { CompactConfig } from "../types.ts";
+import { SecretScrubber } from "../../packages/shared/src/domain/scrub.ts";
+import { HINDSIGHT_RECALL_MAX_TOKENS } from "../../packages/shared/src/constants.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import { describeHindsightTarget } from "../infra/hindsight-client.ts";
 import {
  hindsightTargetDigest,
@@ -28,7 +28,7 @@ import {
  statusLabel,
  summarizeLine,
  tryRow,
-} from "../ui/tool-rows.ts";
+} from "../../packages/shared/src/ui/tool-rows.ts";
 import {
  describeRemoteResolve,
  describeRemoteSave,
@@ -46,10 +46,10 @@ import {
 import { registerHindsightTracking } from "./hindsight-tracking.ts";
 import { inactiveBackendRefusal } from "./memory-backend.ts";
 import { formatMnemopiOutcome, mnemopiTarget, runMnemopi } from "./mnemopi-memory.ts";
-import { resolveSessionScope } from "../infra/session-identity.ts";
-import { loadConfig } from "../utils/config.ts";
-import { deriveProjectIdFromCwd } from "../utils/fingerprint.ts";
-import * as log from "../utils/logger.ts";
+import { resolveSessionScope } from "../../packages/shared/src/infra/session-identity.ts";
+import { loadConfig } from "../../packages/shared/src/utils/config.ts";
+import { deriveProjectIdFromCwd } from "../../packages/shared/src/utils/fingerprint.ts";
+import * as log from "../../packages/shared/src/utils/logger.ts";
 
 const RECALL_KINDS = [
  "goal",

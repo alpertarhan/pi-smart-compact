@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { describeReadiness } from "../src/app/effective-state.ts";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
-import type { CompactConfig } from "../src/types.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
+import type { CompactConfig } from "../packages/shared/src/types.ts";
 
 function ctx(contextWindow: number): ExtensionContext {
   const model = { provider: "openai", id: "reader", api: "openai-responses", contextWindow, maxTokens: 8_192 };

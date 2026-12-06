@@ -28,7 +28,7 @@ import type {
   ProviderStreamOptions,
   SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import { getProviderCaps } from "../utils/tokens.ts";
+import { getProviderCaps } from "../../packages/shared/src/utils/tokens.ts";
 
 export type LlmCompleteOptions = SimpleStreamOptions & {
   codexWatchdogMs?: number;

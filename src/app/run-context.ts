@@ -13,13 +13,13 @@ import type {
   CompactConfig, ProfileConfig, ProviderCapabilities, SmartCompactDetails,
   CompactionState, ContinuityOverride, ContinuityScope, OpenLoop, Cell, PreparedConversationBackup, GoalEvidence,
   UsagePricing,
-} from "../types.ts";
+} from "../../packages/shared/src/types.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import type { PruningResult } from "../utils/pruning.ts";
 import type { CompactionTier } from "../utils/helpers.ts";
-import type { TokenEstimator } from "../utils/tokens.ts";
+import type { TokenEstimator } from "../../packages/shared/src/utils/tokens.ts";
 import type { SmartCompactServices } from "../infra/services.ts";
-import type { SessionRunLock } from "./session-run-lock.ts";
+import type { SessionRunLock } from "../../packages/shared/src/app/session-run-lock.ts";
 
 // ── Shared infra types (unchanged) ───────────────────────────────────────────
 
@@ -252,7 +252,7 @@ export interface VerifiedExt extends SynthesizedExt {
   readonly _verified: true;
   verificationScore: number;
   verificationGaps: string[];
-  verificationProvenance: import("../types.ts").VerificationProvenance;
+  verificationProvenance: import("../../packages/shared/src/types.ts").VerificationProvenance;
   verified: boolean;
 }
 export type VerifiedRc = RcBase & VerifiedExt;

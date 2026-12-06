@@ -1,6 +1,6 @@
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { calculateCost } from "@earendil-works/pi-ai";
-import type { MetricsSnapshot } from "../types.ts";
+import type { MetricsSnapshot } from "../../packages/shared/src/types.ts";
 
 export type RouteModelResolver = (provider: string, model: string) => Model<Api> | undefined;
 

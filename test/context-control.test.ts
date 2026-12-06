@@ -8,10 +8,10 @@ import {
   buildSessionProjection, type AgentSession, type ExtensionContext, type SessionBoundaryDraft,
 } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
-import { AUTO_TRIM_BREAK_EVEN_REQUESTS, DEFAULT_CONFIG, FIVE_MINUTES_MS, ONE_HOUR_MS, TRIM_MARKER_MAX_CHARS, TRIM_MARKER_MAX_LINES } from "../src/constants.ts";
+import { AUTO_TRIM_BREAK_EVEN_REQUESTS, DEFAULT_CONFIG, FIVE_MINUTES_MS, ONE_HOUR_MS, TRIM_MARKER_MAX_CHARS, TRIM_MARKER_MAX_LINES } from "../packages/shared/src/constants.ts";
 import { contextMessageEntries } from "../src/infra/ai-messages.ts";
-import { makeTokenEstimator } from "../src/utils/tokens.ts";
-import type { LlmMessage } from "../src/types.ts";
+import { makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
+import type { LlmMessage } from "../packages/shared/src/types.ts";
 import { fingerprintContext } from "../src/app/pending-slot.ts";
 import { formatDeferredTrim, registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";
 import {
@@ -20,10 +20,10 @@ import {
 } from "../src/app/context-operations.ts";
 import { contextEvidence } from "../src/app/context-evidence.ts";
 import { registerNavigation } from "../src/app/register-navigation.ts";
-import { anchorFromEntry, lastAnchorBoundary } from "../src/app/navigation-data.ts";
+import { anchorFromEntry, lastAnchorBoundary } from "../packages/shared/src/app/navigation-data.ts";
 import { createSettledAutoTrigger } from "../src/app/settled-auto-trigger.ts";
 import { contextPressure } from "../src/app/background-preparation.ts";
-import { SecretScrubber } from "../src/domain/scrub.ts";
+import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
 import { ATTENTION_CUSTOM_TYPE } from "../src/app/context-operations.ts";
 function assistant(content: AssistantMessage["content"] = [], stopReason: AssistantMessage["stopReason"] = "stop"): AssistantMessage {
   return {

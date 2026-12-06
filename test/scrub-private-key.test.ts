@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { SecretScrubber } from "../src/domain/scrub.ts";
+import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
 
 // Characterization of the private-key scrub (spot 1): BEGIN+END blocks in
 // RSA/EC/OPENSSH/DSA/PGP (multi-line) are redacted as one unit.

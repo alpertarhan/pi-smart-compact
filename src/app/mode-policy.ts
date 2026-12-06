@@ -1,7 +1,7 @@
 import type {
   CompactionMode, CompactionState, CompressionProfile, EffectiveCompactionMode, StructuredExtraction,
-} from "../types.ts";
-import { AUTO_TRIGGER_MAX_LLM_CALLS, REASONING_OUTPUT_HEADROOM_TOKENS } from "../constants.ts";
+} from "../../packages/shared/src/types.ts";
+import { AUTO_TRIGGER_MAX_LLM_CALLS, REASONING_OUTPUT_HEADROOM_TOKENS } from "../../packages/shared/src/constants.ts";
 
 export interface ModePolicy {
   profile: CompressionProfile;

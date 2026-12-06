@@ -21,14 +21,14 @@ import {
   sanitizeCompactionStateEvidence,
   upsertContinuityOverride,
 } from "../src/utils/state.ts";
-import { scopedCompactionStateFile } from "../src/infra/paths.ts";
+import { scopedCompactionStateFile } from "../packages/shared/src/infra/paths.ts";
 import type {
   LlmMessage,
   StructuredExtraction,
   OpenLoop,
   CompactionState,
-} from "../src/types.ts";
-import { STATE_SNAPSHOT_MAX_FILES } from "../src/constants.ts";
+} from "../packages/shared/src/types.ts";
+import { STATE_SNAPSHOT_MAX_FILES } from "../packages/shared/src/constants.ts";
 import { normalizeFactKey } from "../src/utils/helpers.ts";
 
 function makeExtraction(

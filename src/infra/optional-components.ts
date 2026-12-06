@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { OPTIONAL_COMPONENTS } from "../constants.ts";
+import { OPTIONAL_COMPONENTS } from "../../packages/shared/src/constants.ts";
 
 export type OptionalComponent = keyof typeof OPTIONAL_COMPONENTS;
 

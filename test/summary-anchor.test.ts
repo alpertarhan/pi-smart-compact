@@ -5,7 +5,7 @@
 // recall shows all of them, which is the handoff value.
 import { describe, expect, it } from "bun:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { ANCHOR_CUSTOM_TYPE, anchorFromEntry, getAnchors, listAnchors } from "../src/app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, anchorFromEntry, getAnchors, listAnchors } from "../packages/shared/src/app/navigation-data.ts";
 import { buildSummaryAnchor } from "../src/app/summary-anchor.ts";
 
 /** Apply the built entry through the writable session manager, like index.ts does via sendMessage. */

@@ -3,13 +3,13 @@ import {
   selectCompactionTier,
   computeToolCharPercentage,
 } from "../src/utils/helpers.ts";
-import { validateSmartCompactConfig } from "../src/utils/config.ts";
+import { validateSmartCompactConfig } from "../packages/shared/src/utils/config.ts";
 import {
   AUTO_TRIGGER_TIMEOUT_CAP_MS,
   DEFAULT_CONFIG,
   VERSION,
   MIN_TOKEN_THRESHOLD,
-} from "../src/constants.ts";
+} from "../packages/shared/src/constants.ts";
 import pkg from "../package.json";
 
 describe("validateSmartCompactConfig", () => {

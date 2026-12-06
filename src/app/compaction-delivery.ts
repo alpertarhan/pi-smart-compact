@@ -1,6 +1,6 @@
 import type { CompactOptions, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { runSmartCompact, type SmartCompactOptions, type CompactOutcome } from "./run-smart-compact.ts";
-import { notifyUser, reportIssue } from "../utils/issues.ts";
+import { notifyUser, reportIssue } from "../../packages/shared/src/utils/issues.ts";
 
 /** Optional synchronous protocol; participating senders retain their normal delivery semantics. */
 interface DeliveryRequest {

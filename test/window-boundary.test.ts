@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import { estimateFinalSummaryAllowance, planCompactionWindow, resolveCompactionWindow } from "../src/app/steps/window.ts";
 import type { PreparedRc } from "../src/app/run-context.ts";
-import type { SessionMessageEntry } from "../src/types.ts";
+import type { SessionMessageEntry } from "../packages/shared/src/types.ts";
 import { getProviderCaps, makeReaderTokenEstimator,
-  makeTokenEstimator, TokenCalibrationStore } from "../src/utils/tokens.ts";
-import { POST_SUMMARY_RESERVE_RATIO } from "../src/constants.ts";
+  makeTokenEstimator, TokenCalibrationStore } from "../packages/shared/src/utils/tokens.ts";
+import { POST_SUMMARY_RESERVE_RATIO } from "../packages/shared/src/constants.ts";
 import { verifyCompactionYield } from "../src/domain/yield-gate.ts";
 import { buildSessionContext, convertToLlm, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { prepareManualPreflightContext } from "../src/app/preflight.ts";

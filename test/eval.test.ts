@@ -16,12 +16,12 @@ import {
 import { buildCompactionState, computeDelta } from "../src/utils/state.ts";
 import { verifySummary } from "../src/phases/verify.ts";
 import { formatVerificationGap } from "../src/domain/error-classes.ts";
-import { PROFILES } from "../src/constants.ts";
+import { PROFILES } from "../packages/shared/src/constants.ts";
 import type {
   LlmMessage,
   StructuredExtraction,
   CompactionState,
-} from "../src/types.ts";
+} from "../packages/shared/src/types.ts";
 
 // ─── Helpers ───
 
