@@ -607,7 +607,7 @@ Malformed or still-truncated responses continue to use deterministic fallback.
 ## Experimental settings
 
 These settings may change or be removed. The settings overlay marks their rows
-`(experimental)`; settings without a row are listed here only.
+with the prefix `Exp ·`; settings without a row are listed here only.
 
 | Key | Purpose |
 | --- | --- |

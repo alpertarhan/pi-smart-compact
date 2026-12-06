@@ -308,7 +308,7 @@ describe("validated input settings", () => {
 describe("experimental limit marks", () => {
   it("marks the stuck-call timeout only", () => {
     const label = (id: string) => LIMIT_SETTINGS.find((setting) => setting.id === id)!.label;
-    expect(label("codexMaxCallMs")).toEndWith(" (experimental)");
-    expect(label("pendingTtlMs")).not.toContain("experimental");
+    expect(label("codexMaxCallMs")).toStartWith("Exp · ");
+    expect(label("pendingTtlMs")).not.toStartWith("Exp · ");
   });
 });

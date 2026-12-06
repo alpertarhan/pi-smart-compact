@@ -280,13 +280,19 @@ describe("experimental setting marks", () => {
     ))!.label;
 
   it("marks experimental rows and leaves core rows unmarked", () => {
-    expect(labelOf("hygiene", "visualArchiveEnabled")).toEndWith(" (experimental)");
-    expect(labelOf("hygiene", "providerContextEditing")).toEndWith(" (experimental)");
-    expect(labelOf("hygiene", "contextPressureOnly")).toEndWith(" (experimental)");
-    expect(labelOf("hygiene", "artifactOffloadEnabled")).toEndWith(" (experimental)");
-    expect(labelOf("advanced", "focusWeighting")).toEndWith(" (experimental)");
-    expect(labelOf("advanced", "adaptiveDamageFeedback")).toEndWith(" (experimental)");
-    expect(labelOf("advanced", "onlineDamageMonitor")).toEndWith(" (experimental)");
-    expect(labelOf("hygiene", "contextHygieneEnabled")).not.toContain("experimental");
+    expect(labelOf("hygiene", "visualArchiveEnabled")).toStartWith("Exp · ");
+    expect(labelOf("hygiene", "providerContextEditing")).toStartWith("Exp · ");
+    expect(labelOf("hygiene", "contextPressureOnly")).toStartWith("Exp · ");
+    expect(labelOf("hygiene", "artifactOffloadEnabled")).toStartWith("Exp · ");
+    expect(labelOf("advanced", "focusWeighting")).toStartWith("Exp · ");
+    expect(labelOf("advanced", "adaptiveDamageFeedback")).toStartWith("Exp · ");
+    expect(labelOf("advanced", "onlineDamageMonitor")).toStartWith("Exp · ");
+    expect(labelOf("hygiene", "contextHygieneEnabled")).not.toStartWith("Exp · ");
+  });
+
+  it("keeps the prefix when a narrow width truncates the label", () => {
+    const { list } = openRow("hygiene", "artifactOffloadEnabled");
+    const rows = list.render(40).join("\n");
+    expect(rows).toContain("Exp · ");
   });
 });
