@@ -64,7 +64,7 @@ function batchFieldPattern(name: string): RegExp {
  if (!pattern) {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   pattern = new RegExp(
-   "(?:^|\\n)\\*\\*" + escaped + "\\*\\*:\\s*(.+?)(?:\\n|$)",
+   "(?:^|\\n)\\*\\*" + escaped + "\\*\\*:[ \\t]*(.+?)(?:\\n|$)",
    "i",
   );
   batchFieldPatterns.set(name, pattern);
