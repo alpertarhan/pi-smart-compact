@@ -68,6 +68,17 @@ describe("smart compact input parsing", () => {
     }
   });
 
+  it("parses dry-run and the legacy light command mode", () => {
+    const dry = parseSmartCompactCommand("dry-run", () => false);
+    expect(dry.ok && dry.value.dryRun).toBe(true);
+    const light = parseSmartCompactCommand("light", () => false);
+    expect(light.ok && light.value.mode).toBe("thorough");
+  });
+
+  it("rejects the legacy light mode from the tool", () => {
+    expect(parseSmartCompactTool({ mode: "light" }).ok).toBe(false);
+  });
+
   it("rejects an invalid tool mode and ignores keys the tool schema dropped", () => {
     expect(parseSmartCompactTool({ mode: "turbo" })).toEqual({
       ok: false,
