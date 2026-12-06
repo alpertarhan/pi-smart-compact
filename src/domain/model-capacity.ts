@@ -38,9 +38,4 @@ export function modelRequestCapacityReason(
   return `${model.provider}/${model.id}: estimated request needs ${input.toLocaleString()} input + ${output.toLocaleString()} output + ${SDK_CONTEXT_HEADROOM.toLocaleString()} SDK headroom tokens; context limit ${window.toLocaleString()}. Choose a larger stage model or a smaller compaction plan.`;
 }
 
-export class ModelCapacityError extends Error {
-  constructor(readonly phase: LLMCallMetric["phase"], reason: string) {
-    super(reason);
-    this.name = "ModelCapacityError";
-  }
-}
+export { ModelCapacityError } from "./error-classes.ts";

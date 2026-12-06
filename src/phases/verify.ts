@@ -494,30 +494,8 @@ export function verificationFailureMessage(
  );
 }
 
-/** Content-free diagnostics survive the throw without leaking evidence to telemetry. */
-export class VerificationGateError extends Error {
- readonly score: number;
- readonly initialScore: number;
- readonly gapKinds: VerificationGap["kind"][];
- readonly stage: VerificationGateStage;
- readonly gapCount: number;
+export { VerificationGateError } from "../domain/error-classes.ts";
 
- constructor(
-  result: VerificationResult,
-  initialScore: number,
-  stage: VerificationGateStage,
- ) {
-  super(
-   verificationFailureMessage(result) ?? "Verification gate rejected summary",
-  );
-  this.name = "VerificationGateError";
-  this.score = result.score;
-  this.initialScore = initialScore;
-  this.stage = stage;
-  this.gapKinds = Array.from(new Set(result.gaps.map((gap) => gap.kind)));
-  this.gapCount = result.gaps.length;
- }
-}
 
 const NEGATION_MARKERS = new Set([
  "no",
