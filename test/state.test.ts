@@ -21,7 +21,7 @@ import {
   sanitizeCompactionStateEvidence,
   upsertContinuityOverride,
 } from "../src/utils/state.ts";
-import { scopedCompactionStateFile } from "../packages/shared/src/infra/paths.ts";
+import { compactionStateFile, scopedCompactionStateFile } from "../packages/shared/src/infra/paths.ts";
 import type {
   LlmMessage,
   StructuredExtraction,
@@ -1685,5 +1685,52 @@ describe("goal identity when only the goal's text source changed", () => {
       mergeCompactionStates(first, shifted).criticalContext,
     ).toContain("Previous goal: " + carried);
     expect(computeDelta(first, shifted).goalChanged).toBe(true);
+  });
+});
+
+describe("loading a state file with a missing array field", () => {
+  it("treats it as no state instead of throwing", () => {
+    const projectId = "test-missing-array-" + Date.now();
+    const sessionId = "session-missing-array";
+    const { constraints: _dropped, ...damaged } = makeFullState({
+      goal: "x",
+      scope: { schemaVersion: 2, projectId, sessionId, branchHeadId: "head-0", branchAncestryIds: ["head-0"] },
+    });
+    const files = [scopedCompactionStateFile(projectId, sessionId, "head-0"), compactionStateFile(projectId)];
+    for (const file of files) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(damaged));
+    }
+    try {
+      expect(loadScopedCompactionState({ projectId, sessionId, branchHeadId: "head-0" }, ["head-0"])).toBeNull();
+      expect(loadCompactionState(projectId)).toBeNull();
+    } finally {
+      for (const file of files) fs.rmSync(file, { force: true });
+    }
+  });
+
+  it.each([
+    ["goal", { goal: 123 }],
+    ["loopOverrides", { loopOverrides: 7 }],
+    ["factOverrides", { factOverrides: "x" }],
+  ])("treats a non-conforming %s as no state", (name, extra) => {
+    const projectId = "test-bad-" + name + "-" + Date.now();
+    const sessionId = "session-bad-" + name;
+    const damaged = makeFullState({
+      goal: "x",
+      scope: { schemaVersion: 2, projectId, sessionId, branchHeadId: "head-0", branchAncestryIds: ["head-0"] },
+      ...extra,
+    } as never);
+    const files = [scopedCompactionStateFile(projectId, sessionId, "head-0"), compactionStateFile(projectId)];
+    for (const file of files) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(damaged));
+    }
+    try {
+      expect(loadScopedCompactionState({ projectId, sessionId, branchHeadId: "head-0" }, ["head-0"])).toBeNull();
+      expect(loadCompactionState(projectId)).toBeNull();
+    } finally {
+      for (const file of files) fs.rmSync(file, { force: true });
+    }
   });
 });

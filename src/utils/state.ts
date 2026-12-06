@@ -120,6 +120,11 @@ function isExpiredState(
  return now - ((updatedAt || mtimeMs()) as number) > SEVEN_DAYS_MS;
 }
 
+const STATE_ARRAY_FIELDS = [
+ "constraints", "decisions", "unresolvedErrors", "resolvedErrors", "openLoops",
+ "criticalContext", "modifiedFiles", "readFiles", "deletedFiles", "topics", "nextActions",
+] as const;
+
 function freshState(
  fp: string,
  data: CompactionState | null,
@@ -142,6 +147,12 @@ function freshState(
    log.debug("stale state cleanup failed", error);
   }
   return null;
+ }
+ // The merge and sanitize steps dereference these; a damaged file is no state.
+ if (!STATE_ARRAY_FIELDS.every((key) => Array.isArray(data[key]))) return null;
+ if (data.goal != null && typeof data.goal !== "string") return null;
+ for (const key of ["loopOverrides", "factOverrides"] as const) {
+  if (data[key] !== undefined && !Array.isArray(data[key])) return null;
  }
  return sanitizeCompactionStateEvidence(data);
 }
@@ -280,6 +291,48 @@ export function saveCompactionState(
   recordIssue({ key: "state.save", message: "Continuity state could not be saved (" + errorDetail(error) + ").", error });
   return false;
  }
+}
+
+/**
+ * Carry overrides saved at the same branch head after `state` was built (the
+ * open-loop manager writes them directly) into `state`; the newer snapshot wins
+ * per key. Synchronous, so no write can interleave between this and the save.
+ */
+export function carryNewerOverrides(
+ projectId: string,
+ state: CompactionState,
+): CompactionState {
+ const scope = state.scope;
+ if (!scope?.branchHeadId) return state;
+ const saved = loadScopedCompactionState(
+  { projectId, sessionId: scope.sessionId, branchHeadId: scope.branchHeadId },
+  [scope.branchHeadId],
+  { readOnly: true },
+ );
+ if (
+  saved?.scope?.branchHeadId !== scope.branchHeadId ||
+  !((saved.updatedAt ?? 0) > (state.updatedAt ?? 0))
+ )
+  return state;
+ const loopOverrides = mergeBy(
+  saved.loopOverrides ?? [],
+  state.loopOverrides ?? [],
+  (item) => item.summaryKey,
+  100,
+ );
+ const factOverrides = mergeBy(
+  saved.factOverrides ?? [],
+  state.factOverrides ?? [],
+  (item) => item.kind + ":" + item.summaryKey,
+  50,
+ );
+ const active = applyContinuityOverrides(state, factOverrides);
+ return {
+  ...active,
+  openLoops: applyLoopOverrides(active.openLoops, loopOverrides),
+  ...(loopOverrides.length ? { loopOverrides } : {}),
+  ...(factOverrides.length ? { factOverrides } : {}),
+ };
 }
 
 /**

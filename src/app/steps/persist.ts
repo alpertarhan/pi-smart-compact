@@ -25,7 +25,7 @@ import type {
   LlmMessage,
 } from "../../../packages/shared/src/types.ts";
 import { isSharedProjectId, saveProjectFingerprint } from "../../../packages/shared/src/utils/fingerprint.ts";
-import { saveCompactionState } from "../../utils/state.ts";
+import { carryNewerOverrides, saveCompactionState } from "../../utils/state.ts";
 import { appendMetricsSnapshot } from "../../utils/cache.ts";
 import { commitPreparedConversationBackup } from "../../utils/backups.ts";
 import {
@@ -76,7 +76,7 @@ export async function persistAppliedState(
     failures.push("project fingerprint");
   }
   if (pending.compactionState && !(shared && !pending.compactionState.scope)) {
-    if (!saveCompactionState(pending.projectId, pending.compactionState)) {
+    if (!saveCompactionState(pending.projectId, carryNewerOverrides(pending.projectId, pending.compactionState))) {
       failures.push("continuity state");
     }
   }
