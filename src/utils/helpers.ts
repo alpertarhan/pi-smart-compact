@@ -16,12 +16,6 @@ import { extractToolPath } from "../domain/tool-semantics.ts";
 import { isRecord } from "./type-guards.ts";
 import { reportIssue } from "./issues.ts";
 
-export {
-  loadConfig,
-  resetConfigCache,
-  validateSmartCompactConfig,
-} from "./config.ts";
-
 const CONTROL_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
 
 /** C0 and C1 controls except newline and tab; a lone CR is a control, CRLF counts as a newline. */

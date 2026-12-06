@@ -8,7 +8,7 @@ import { branchEntryIds } from "../src/infra/session-identity.ts";
 import { resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
 import { __resetProcessCalibrationForTests } from "../src/infra/services.ts";
 import { loadProjectFingerprint } from "../src/utils/fingerprint.ts";
-import { resetConfigCache } from "../src/utils/helpers.ts";
+import { resetConfigCache } from "../src/utils/config.ts";
 import { loadScopedCompactionState } from "../src/utils/state.ts";
 import { readMetricsLog } from "../src/utils/cache.ts";
 import { resetIssuesForTests } from "../src/utils/issues.ts";

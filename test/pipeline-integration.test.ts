@@ -49,7 +49,7 @@ import type { TieredRc } from "../src/app/run-context.ts";
 import type { LlmMessage } from "../src/types.ts";
 import { BudgetGuard, createServices } from "../src/infra/services.ts";
 import { makeReaderTokenEstimator, makeTokenEstimator } from "../src/utils/tokens.ts";
-import { resetConfigCache } from "../src/utils/helpers.ts";
+import { resetConfigCache } from "../src/utils/config.ts";
 import { MAX_TOOL_OUTPUT_CHARS } from "../src/constants.ts";
 import { commitPreparedConversationBackup } from "../src/utils/backups.ts";
 import { saveCachedExtraction } from "../src/utils/cache.ts";
