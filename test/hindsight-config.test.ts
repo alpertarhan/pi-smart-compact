@@ -10,7 +10,6 @@ describe("hindsight config validation", () => {
       hindsightApiKeyEnv: "HINDSIGHT_API_TOKEN",
       hindsightLocalFallback: "on-failure",
       hindsightTimeoutMs: 1_000,
-      hindsightRecallMaxTokens: 4_096,
     };
     validateSmartCompactConfig(sc);
     expect(sc).toEqual({
@@ -19,7 +18,6 @@ describe("hindsight config validation", () => {
       hindsightBankId: "team.agents-1",
       hindsightApiKeyEnv: "HINDSIGHT_API_TOKEN",
       hindsightTimeoutMs: 1_000,
-      hindsightRecallMaxTokens: 4_096,
     });
     const loopback: Record<string, unknown> = { hindsightBaseUrl: "http://127.0.0.1:8888" };
     validateSmartCompactConfig(loopback);
@@ -36,7 +34,6 @@ describe("hindsight config validation", () => {
       hindsightBankId: "../all",
       hindsightApiKeyEnv: "hs-live-actual-secret-value",
       hindsightTimeoutMs: 999,
-      hindsightRecallMaxTokens: 10_000,
     };
     validateSmartCompactConfig(sc);
     expect(sc).toEqual({});

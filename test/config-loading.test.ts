@@ -45,6 +45,7 @@ describe("loadConfig", () => {
     ["profile", "aggressive", "balanced"],
     ["autoTrimBreakEvenRequests", 10, 24],
     ["autoTrimMinSavingChars", 0, 16_384],
+    ["hindsightRecallMaxTokens", 512, 2048],
   ];
 
   for (const [key, changed, original] of REMOVED_KEYS) {

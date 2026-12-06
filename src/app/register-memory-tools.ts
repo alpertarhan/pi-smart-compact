@@ -8,6 +8,7 @@ import { Text } from "@earendil-works/pi-tui";
 import { hasControlChars, stripControlChars } from "../utils/helpers.ts";
 import { Type } from "typebox";
 import { SecretScrubber } from "../domain/scrub.ts";
+import { HINDSIGHT_RECALL_MAX_TOKENS } from "../constants.ts";
 import type { CompactConfig } from "../types.ts";
 import { describeHindsightTarget } from "../infra/hindsight-client.ts";
 import {
@@ -455,7 +456,7 @@ export async function executeRecall(
   hindsight.target,
   projectId,
   query,
-  config.hindsightRecallMaxTokens,
+  HINDSIGHT_RECALL_MAX_TOKENS,
   signal,
  );
  const pending = refreshed.filter((receipt) => receipt.state !== "completed");

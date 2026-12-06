@@ -533,12 +533,6 @@ const NUMERIC_RULES: readonly NumericRule[] = [
    "smart-compact config: hindsightTimeoutMs must be 1000–60000; using default.",
  },
  {
-  key: "hindsightRecallMaxTokens",
-  valid: (value) => validNumericLimit("hindsightRecallMaxTokens", value),
-  message: () =>
-   "smart-compact config: hindsightRecallMaxTokens must be 128–4096; using default.",
- },
- {
   key: "minContextPercent",
   valid: (value) => validNumericLimit("minContextPercent", value),
   message: (value) =>
@@ -736,6 +730,7 @@ const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, h
  ["profile", "balanced", "Set mode instead."],
  ["autoTrimBreakEvenRequests", 24],
  ["autoTrimMinSavingChars", 16_384],
+ ["hindsightRecallMaxTokens", 2048],
 ];
 
 /** Silent for the old default; a different value is user intent that is now lost, so say so. */

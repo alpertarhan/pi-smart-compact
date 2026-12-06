@@ -108,8 +108,6 @@ export interface CompactConfig {
  hindsightApiKeyEnv: string | null;
  /** Hindsight request timeout. */
  hindsightTimeoutMs: number;
- /** Server-side recall budget. */
- hindsightRecallMaxTokens: number;
  /**
   * Mnemopi data directory: absolute or `~/` path. null = the dedicated
   * Smart Compact-owned directory under Pi's agent directory.

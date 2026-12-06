@@ -58,6 +58,8 @@ export const LONG_CONTEXT_PRICING_THRESHOLD_TOKENS = 200_000;
  * prefix rewrite; sessions rarely run that many requests without another prefix change.
  */
 export const AUTO_TRIM_BREAK_EVEN_REQUESTS = 24;
+/** Server-side budget for one Hindsight recall; rendered output is also capped locally. */
+export const HINDSIGHT_RECALL_MAX_TOKENS = 2048;
 /**
  * Expected savings (USD) a prompt-cache refresh must reach to be worth sending;
  * Pi warms when `continuationProbability * missCost - warmCost >= 0.05` (Pi docs/settings.md).
@@ -145,7 +147,6 @@ export const CONFIG_NUMERIC_LIMITS = {
  pendingTtlMs: { min: 1_000, max: 3_600_000, integer: true },
  pendingFingerprintTtlMs: { min: 60_000, max: 3_600_000, integer: true, zeroOrRange: true },
  hindsightTimeoutMs: { min: 1_000, max: 60_000, integer: true },
- hindsightRecallMaxTokens: { min: 128, max: 4_096, integer: true },
 } as const;
 
 export const DEFAULT_CONFIG = {
@@ -183,7 +184,6 @@ export const DEFAULT_CONFIG = {
  hindsightBankId: null as string | null,
  hindsightApiKeyEnv: null as string | null,
  hindsightTimeoutMs: 12000,
- hindsightRecallMaxTokens: 2048,
  mnemopiDataDir: null as string | null,
  visualArchiveEnabled: false,
  artifactOffloadEnabled: false,

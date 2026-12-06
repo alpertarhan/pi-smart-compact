@@ -480,7 +480,6 @@ with Pi's `/tools` stay hidden until you show them again.
 | `hindsightBankId` | `Memory bank` | `null` | Required; 1–128 letters, digits, `.`, `_`, `-`, starting with a letter or digit; never guessed |
 | `hindsightApiKeyEnv` | `API key variable` | `null` | Name of the environment variable holding the key, not the key: 1–128 uppercase letters, digits and `_`, not starting with a digit |
 | `hindsightTimeoutMs` | `Request timeout (ms)` | `12000` | 1,000–60,000 |
-| `hindsightRecallMaxTokens` | `Recall size (tokens)` | `2048` | 128–4,096; output is also capped locally |
 | `mnemopiDataDir` | `Mnemopi data folder` | `null` | Absolute or `~/` path; relative paths rejected. Default `~/.pi/agent/smart-compact-memory/mnemopi/<projectId>/` |
 
 Selection rules:
@@ -559,7 +558,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `hindsightBankId` | string \| `null` | `null` | `Memory bank` |
 | `hindsightApiKeyEnv` | env var name \| `null` | `null` | `API key variable` |
 | `hindsightTimeoutMs` | integer 1,000–60,000 | `12000` | `Request timeout (ms)` |
-| `hindsightRecallMaxTokens` | integer 128–4,096 | `2048` | `Recall size (tokens)` |
 | `mnemopiDataDir` | absolute or `~/` path \| `null` | `null` | `Mnemopi data folder` |
 | `focusWeighting` | boolean | `true` | `Prioritize current task` |
 | `zeroCallEnabled` | boolean | `true` | `Local summaries` |
@@ -618,6 +616,7 @@ Malformed or still-truncated responses continue to use deterministic fallback.
 | `telemetryChannel` | Removed; ignored, with a notice unless the value is the old default (`"stable"`) |
 | `autoTrimBreakEvenRequests` | Removed; fixed at 24 requests. Ignored, with a notice unless the value is `24` |
 | `autoTrimMinSavingChars` | Removed; fixed at 16384 characters. Ignored, with a notice unless the value is `16384` |
+| `hindsightRecallMaxTokens` | Removed; fixed at 2048 tokens per recall (rendered output is also capped locally at about 3000 characters). Ignored, with a notice unless the value is `2048` |
 | `profile` | Removed. While `mode` is absent from `settings.json`, a stored `light`, `balanced` or `aggressive` still selects `thorough`, `balanced` or `fast`; the `Mode` row notes this. Once `mode` is saved, `profile` has no effect. Ignored with a notice unless the value is the old default (`"balanced"`) |
 | `contextGraphEnabled` | Removed; ignored, with a notice unless the value is the old default (`true`) |
 

@@ -102,7 +102,6 @@ describe("complex settings coverage", () => {
       "hindsightBankId",
       "hindsightApiKeyEnv",
       "hindsightTimeoutMs",
-      "hindsightRecallMaxTokens",
       "profiles.light.summaryBudgetTokens",
       "profiles.light.keepRecentTokens",
       "profiles.light.minChunkTokens",
