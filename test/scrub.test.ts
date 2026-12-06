@@ -322,6 +322,14 @@ describe("SecretScrubber", () => {
     });
   });
 
+  it("stays fast on repeated BEGIN markers without an END line", () => {
+    const run = "-----BEGIN PRIVATE KEY-----\n".repeat(20_000);
+    const started = performance.now();
+    const scrubbed = new SecretScrubber(true, false).scrubText(run);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(scrubbed.value).not.toContain("BEGIN PRIVATE KEY");
+  });
+
   it("payment-card counts only Luhn-valid numbers", () => {
     const timestamp = new SecretScrubber(false, true).scrubText(
       "at 1739570400000 ms",
