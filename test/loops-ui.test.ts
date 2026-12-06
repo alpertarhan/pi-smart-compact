@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { showOpenLoopsUI } from "../src/ui/overlays.ts";
+import { showOpenLoopsUI } from "../src/ui/open-loops-overlay.ts";
 import { applyLoopOverrides } from "../src/utils/state.ts";
 import type { OpenLoop } from "../src/types.ts";
 
