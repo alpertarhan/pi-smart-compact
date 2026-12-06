@@ -15,7 +15,9 @@ import {
   isHarnessInjectedText,
 } from "../src/utils/extraction.ts";
 import type { LlmMessage, ProfileConfig } from "../src/types.ts";
-import { EXTRACTION_LIMITS, PROFILES } from "../src/constants.ts";
+import { EXTRACTION_LIMITS, PROFILES, VERSION } from "../src/constants.ts";
+import { selectCachedExtraction } from "../src/app/steps/extract.ts";
+import { hashMessages } from "../src/utils/id-fingerprint.ts";
 
 const PC: ProfileConfig = {
   summaryBudgetTokens: 6000,
@@ -1546,5 +1548,80 @@ describe("harness-injected follow-ups", () => {
     expect(constraints.map((c) => c.text)).toEqual([
       "Do not restart the daemon.",
     ]);
+  });
+});
+
+describe("trackFileOps unknown writes", () => {
+  const call = (name: string, id: string, args: unknown) =>
+    ({ role: "assistant", content: [{ type: "toolCall", name, id, arguments: args }] }) as unknown as LlmMessage;
+  const result = (id: string, name: string, content: string, isError = false) =>
+    ({ role: "toolResult", toolCallId: id, toolName: name, content, isError }) as unknown as LlmMessage;
+  const reads = (command: string, output = "done", isError = false) => [
+    call("read", "r1", { path: "src/a.ts" }), result("r1", "read", "old"),
+    call("write", "w1", { path: "src/b.ts", content: "x" }), result("w1", "write", "done"),
+    call("bash", "s1", { command }), result("s1", "bash", output, isError),
+  ];
+
+  it("clears tracked reads after a clean git reset --hard, keeping modified, deleted and referenced", () => {
+    const msgs = [
+      call("bash", "d1", { command: "rm gone.ts" }), result("d1", "bash", ""),
+      ...reads("git reset --hard"),
+      { role: "user", content: "see src/a.ts" } as LlmMessage,
+    ];
+    const ops = trackFileOps(msgs);
+    expect(ops.read).toEqual([]);
+    expect(ops.modified.map((f) => f.path)).toEqual(["src/b.ts"]);
+    expect(ops.deleted).toEqual(["gone.ts"]);
+    expect(ops.referenced).toContain("src/a.ts");
+  });
+
+  it("keeps reads made after the unknown write", () => {
+    const msgs = [...reads("git switch main"), call("read", "r2", { path: "src/c.ts" }), result("r2", "read", "new")];
+    expect(trackFileOps(msgs).read).toEqual(["src/c.ts"]);
+  });
+
+  it("clears reads even when the command fails: an earlier command of the chain may have run", () => {
+    expect(trackFileOps(reads("git checkout main && bun test", "Command exited with code 1", true)).read).toEqual([]);
+    expect(trackFileOps(reads("git pull", "fatal: not a git repository\nCommand exited with code 128")).read).toEqual([]);
+  });
+
+  it("still ignores known path writes of a failing command", () => {
+    const ops = trackFileOps(reads("rm src/b.ts && bun test", "Command exited with code 1", true));
+    expect(ops.read).toEqual(["src/a.ts"]);
+    expect(ops.deleted).toEqual([]);
+  });
+
+  it("keeps reads across commands that name no write", () => {
+    expect(trackFileOps(reads("git status")).read).toEqual(["src/a.ts"]);
+  });
+});
+
+describe("incremental extraction after an unknown write", () => {
+  const call = (name: string, id: string, args: unknown) =>
+    ({ role: "assistant", content: [{ type: "toolCall", name, id, arguments: args }] }) as unknown as LlmMessage;
+  const result = (id: string, name: string, content: string) =>
+    ({ role: "toolResult", toolCallId: id, toolName: name, content }) as unknown as LlmMessage;
+  const prefix = [call("read", "r1", { path: "src/a.ts" }), result("r1", "read", "old")];
+  const select = (command: string) => {
+    const messages = [...prefix, call("bash", "s1", { command }), result("s1", "bash", "ok")];
+    const ids = messages.map((_, i) => "m-" + i);
+    const prefixIds = ids.slice(0, prefix.length);
+    return selectCachedExtraction({
+      llmMessages: messages, profileCfg: PROFILES.balanced, currentEntryIds: ids, currentKeptEntryIds: ids,
+      cachedExt: { lastMessageIndex: prefix.length - 1, extraction: extractStructured(prefix, PROFILES.balanced), messageCount: prefix.length,
+        timestamp: 1, generation: VERSION, entryIds: prefixIds, keptEntryIds: prefixIds, messagePrefixHash: hashMessages(prefix) },
+    });
+  };
+
+  it("re-extracts instead of merging cached reads that a new unknown write may have changed", () => {
+    const selection = select("git checkout feature");
+    expect(selection.cache).toBe("miss");
+    expect(selection.extraction.readFiles).toEqual([]);
+  });
+
+  it("still merges incrementally when the new commands write nothing unknown", () => {
+    const selection = select("git status");
+    expect(selection.cache).toBe("incremental");
+    expect(selection.extraction.readFiles).toEqual(["src/a.ts"]);
   });
 });

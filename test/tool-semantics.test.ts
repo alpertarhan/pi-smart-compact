@@ -171,6 +171,18 @@ describe("fileOperationPaths", () => {
   });
 });
 
+describe("fileOperationPaths unknownWrite", () => {
+  it("passes the flag through with no pseudo-path", () => {
+    expect(fileOperationPaths("bash", { command: "git switch main" })).toEqual({ reads: [], writes: [], unknownWrite: true });
+    expect(fileOperationPaths("bash", { command: "git switch main && rm old.ts" })).toEqual({ reads: [], writes: ["old.ts"], unknownWrite: true });
+  });
+  it("omits the flag otherwise", () => {
+    expect(fileOperationPaths("bash", { command: "git status" })).toEqual({ reads: [], writes: [] });
+    expect(fileOperationPaths("bash", { command: "git checkout -- a" })).toEqual({ reads: [], writes: ["a"] });
+    expect(fileOperationPaths("read", { path: "src/a.ts" }).unknownWrite).toBeUndefined();
+  });
+});
+
 describe("extractShellFileOperations sed in place", () => {
   it("never records the sed script as the edited file", () => {
     // The real 15:34 compaction recorded "s/\\u2192/→/g" as a modified file:
@@ -534,12 +546,72 @@ describe("extractShellFileOperations git working-tree writes", () => {
     expect(ops("git rm -r --cached -- a")).toEqual(none);
     expect(ops("git rm -n a")).toEqual(none);
   });
+  it("treats a short bundle containing n as a git rm dry run", () => {
+    expect(ops("git rm -rn x")).toEqual(none);
+    expect(ops("git rm -r x")).toEqual({ modified: [], deleted: ["x"] });
+  });
+  it("records no . or .. or pathspec magic as a path", () => {
+    const whole = { modified: [], deleted: [], unknownWrite: true };
+    expect(ops("git checkout -- .")).toEqual(whole);
+    expect(ops("git restore .")).toEqual(whole);
+    expect(ops("git checkout -- ':/'")).toEqual(whole);
+    for (const command of ["mv a .", "cp x .", "cp x .."]) {
+      const { modified, deleted } = ops(command);
+      expect([...modified, ...deleted]).not.toContain(".");
+      expect([...modified, ...deleted]).not.toContain("..");
+    }
+  });
+  it("flags whole-tree or non-literal git checkout and restore pathspecs", () => {
+    expect(ops("git checkout -- . a.ts")).toEqual({ modified: ["a.ts"], deleted: [], unknownWrite: true });
+    expect(ops("git checkout HEAD -- ..")).toEqual({ modified: [], deleted: [], unknownWrite: true });
+    expect(ops("git restore -W .")).toEqual({ modified: [], deleted: [], unknownWrite: true });
+    expect(ops("git restore --staged --worktree .")).toEqual({ modified: [], deleted: [], unknownWrite: true });
+    expect(ops("git restore ':(glob)*.ts'")).toEqual({ modified: [], deleted: [], unknownWrite: true });
+    expect(ops("git checkout -- a.ts")).toEqual({ modified: ["a.ts"], deleted: [] });
+    expect(ops("git restore --staged .")).toEqual(none);
+    for (const command of ["git checkout -- .", "git restore .", "git checkout -- ':/'", "git checkout -- . a.ts"]) expect(isReadOnlyShellCommand(command)).toBe(false);
+  });
   it("never makes a git writer read-only", () => {
     for (const command of [
       "git checkout -- a", "git checkout HEAD -- a", "git restore a", "git restore --source=X a", "git restore --staged a",
       "git rm a", "git rm --cached a", "git checkout main", "git switch main", "git stash pop", "git stash apply",
       "git apply p.diff", "git reset --hard", "git merge x", "git pull",
     ]) expect(isReadOnlyShellCommand(command)).toBe(false);
+  });
+});
+
+describe("extractShellFileOperations unknownWrite", () => {
+  const flag = (command: string) => extractShellFileOperations({ command });
+  it.each([
+    "git clean -f", "git clean -fd", "git clean -xfd", "git clean --force", "git clean -i", "git clean --interactive", "git stash", "git stash push -m x",
+    "git stash -q pop", "git stash -m list", "git stash --message list", "git stash -m x list", "git stash branch b", "git stash -u", "git checkout feature", "git checkout -", "git checkout -b new main", "git checkout -B new origin/main", "git switch main", "git switch -",
+    "git switch -c new main", "git stash pop", "git stash apply", "git stash pop stash@{1}", "git apply fix.patch", "git apply --index fix.patch",
+    "git reset --hard", "git reset --hard HEAD~1", "git merge topic", "git pull", "git pull --rebase origin main",
+    "git -C repo --no-pager switch main", "git -c core.x=1 reset --hard",
+  ])("flags %s without inventing a path", command => {
+    expect(flag(command)).toEqual({ modified: [], deleted: [], unknownWrite: true });
+    expect(isReadOnlyShellCommand(command)).toBe(false);
+  });
+  it.each([
+    "git status", "git stash list", "git stash show", "git stash drop", "git stash clear", "git stash store x", "git stash create", "git stash -q list", "git stash -h", "git stash --help",
+    "git clean -n", "git clean -nd", "git clean -fn", "git clean --dry-run", "git clean -d", "git checkout", "git checkout -b new", "git switch -c new", "git reset --soft HEAD~1",
+    "git reset", "git apply --check fix.patch", "git apply --stat fix.patch", "git apply --cached fix.patch", "git log", "git merge-base a b", "git fetch",
+  ])("does not flag %s", command => {
+    expect(flag(command).unknownWrite).toBeUndefined();
+  });
+  it("keeps concrete-path git writers path-based", () => {
+    expect(flag("git checkout -- a")).toEqual({ modified: ["a"], deleted: [] });
+    expect(flag("git checkout HEAD -- a")).toEqual({ modified: ["a"], deleted: [] });
+    expect(flag("git restore a")).toEqual({ modified: ["a"], deleted: [] });
+    expect(flag("git rm a")).toEqual({ modified: [], deleted: ["a"] });
+  });
+  it("sees the write through wrappers, subshells, keywords and chains", () => {
+    for (const command of ["env A=1 git switch main", "sudo git reset --hard", "A=1 git pull", "(git merge x)", "if true; then git checkout dev; fi", "echo a && git stash pop", "nohup git apply p.diff"]) {
+      expect(flag(command).unknownWrite).toBe(true);
+    }
+  });
+  it("keeps known paths alongside the flag", () => {
+    expect(flag("git switch main && rm old.ts")).toEqual({ modified: [], deleted: ["old.ts"], unknownWrite: true });
   });
 });
 

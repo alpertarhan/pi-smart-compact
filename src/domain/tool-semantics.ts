@@ -135,6 +135,8 @@ export function toolCallSubject(toolName: string, args: unknown): string | undef
 export interface ShellFileOperations {
   modified: string[];
   deleted: string[];
+  /** The command changes working-tree contents without naming a file (checkout of a branch, reset --hard, pull ...). */
+  unknownWrite?: boolean;
 }
 
 interface ShellToken {
@@ -258,7 +260,7 @@ function tokenizeShell(command: string): ShellToken[] {
 }
 
 function literalShellPath(token: string | undefined): string | undefined {
-  if (!token || token.startsWith("-") || token === "/dev/null") return undefined;
+  if (!token || token.startsWith("-") || token === "/dev/null" || token === "." || token === ".." || token.startsWith(":")) return undefined;
   if (/[\u0000$*?\[\]{}()<>|;&]/.test(token) || /^\d+$/.test(token)) return undefined;
   return token;
 }
@@ -281,6 +283,47 @@ function shellOperands(words: string[], start: number): string[] {
 
 // Words that only introduce the command that follows them.
 const COMMAND_PREFIX_WORDS = new Set(["if", "then", "elif", "else", "do", "while", "until", "!", "{", "time", "exec"]);
+
+// Branch-creating flags take a name; the rest are start points or targets.
+const GIT_BRANCH_VALUE_FLAGS = new Set(["-b", "-B", "-c", "-C", "--orphan"]);
+const GIT_APPLY_NO_WORKTREE = new Set(["--check", "--stat", "--numstat", "--summary", "--cached"]);
+
+/** Git subcommands that rewrite the working tree with no path the parser can name. */
+const GIT_STASH_READONLY = new Set(["list", "show", "drop", "clear", "store", "create"]);
+
+function gitUnknownWrite(subcommand: string | undefined, rest: string[]): boolean {
+  switch (subcommand) {
+    case "checkout":
+    case "switch": {
+      const targets = rest.filter((word, i) => (word === "-" || !word.startsWith("-")) && !GIT_BRANCH_VALUE_FLAGS.has(rest[i - 1]));
+      return targets.length > 0;
+    }
+    case "stash": {
+      // A message flag before any subcommand makes this an implicit push; its value is not a subcommand.
+      const first = rest.find(word => !word.startsWith("-") || word === "-m" || word === "--message");
+      if (first === "-m" || first === "--message") return true;
+      return !GIT_STASH_READONLY.has(first ?? "") && !rest.slice(0, first === undefined ? rest.length : rest.indexOf(first)).some(word => word === "-h" || word === "--help");
+    }
+    case "clean": {
+      const dryRun = rest.some(word => word === "--dry-run" || /^-[A-Za-z]*n/.test(word) && !word.startsWith("--"));
+      return !dryRun && rest.some(word => word === "--force" || word === "--interactive" || /^-[A-Za-z]*[fi]/.test(word) && !word.startsWith("--"));
+    }
+    case "apply": return !rest.some(word => GIT_APPLY_NO_WORKTREE.has(word));
+    case "reset": return rest.includes("--hard");
+    case "merge":
+    case "pull": return true;
+    default: return false;
+  }
+}
+
+/** Literal pathspecs of a git checkout/restore; unknownWrite when the scope is the whole tree or no entry is literal. */
+function gitPathspecOperations(words: string[], start: number): ShellFileOperations {
+  const operands = words.slice(start).filter(word => word !== "--" && !word.startsWith("-"));
+  const modified = shellOperands(words, start);
+  const wholeTree = operands.some(word => word === "." || word === "..");
+  const allDropped = operands.length > 0 && modified.length === 0;
+  return { modified, deleted: [], ...(wholeTree || allDropped ? { unknownWrite: true } : {}) };
+}
 
 function commandFileOperations(words: string[]): ShellFileOperations {
   const modified: string[] = [];
@@ -314,7 +357,7 @@ function commandFileOperations(words: string[]): ShellFileOperations {
       const dashes = rest.indexOf("--");
       const flags = dashes < 0 ? rest : rest.slice(0, dashes);
       if (words[operandStart] === "checkout" && dashes >= 0) {
-        return { modified: shellOperands(rest, dashes), deleted };
+        return gitPathspecOperations(rest, dashes);
       }
       if (words[operandStart] === "restore") {
         const index = flags.some(word => word === "--staged" || /^-[A-Za-z]*S/.test(word));
@@ -322,12 +365,13 @@ function commandFileOperations(words: string[]): ShellFileOperations {
         if (index && !tree) return { modified, deleted };
         // A separate source value ("-s main", "--source main") is no path.
         const paths = rest.filter((word, i) => !(i > 0 && (rest[i - 1] === "-s" || rest[i - 1] === "--source")));
-        return { modified: shellOperands(paths, 0), deleted };
+        return gitPathspecOperations(paths, 0);
       }
       if (words[operandStart] === "rm") {
-        if (flags.some(word => word === "--cached" || word === "--dry-run" || word === "-n")) return { modified, deleted };
+        if (flags.some(word => word === "--cached" || word === "--dry-run" || /^-[^-]*n/.test(word))) return { modified, deleted };
         return { modified, deleted: shellOperands(rest, 0) };
       }
+      if (gitUnknownWrite(words[operandStart], rest)) return { modified, deleted, unknownWrite: true };
     }
   }
   if (command === "sed") {
@@ -782,9 +826,11 @@ export function extractShellFileOperations(args: unknown): ShellFileOperations {
   const tokens = tokenizeShell(command);
   const modified: string[] = [];
   const deleted: string[] = [];
+  let unknownWrite = false;
   let words: string[] = [];
   const flushCommand = () => {
     const operations = commandFileOperations(words);
+    if (operations.unknownWrite) unknownWrite = true;
     modified.push(...operations.modified);
     deleted.push(...operations.deleted);
     words = [];
@@ -806,6 +852,7 @@ export function extractShellFileOperations(args: unknown): ShellFileOperations {
   return {
     modified: Array.from(new Set(modified)),
     deleted: Array.from(new Set(deleted.filter(file => !modified.includes(file)))),
+    ...(unknownWrite ? { unknownWrite } : {}),
   };
 }
 
@@ -814,19 +861,22 @@ export function extractShellFileOperations(args: unknown): ShellFileOperations {
  * tools by `classifyToolOperation`, plus literal shell targets). `path.normalize` only:
  * relative and absolute forms never match, so an unknown relation stays unsuperseded.
  */
-export function fileOperationPaths(name: string, args: unknown): { reads: string[]; writes: string[] } {
+export function fileOperationPaths(name: string, args: unknown): { reads: string[]; writes: string[]; unknownWrite?: boolean } {
   const input = args && typeof args === "object" ? args as Args : {};
   const path = extractToolPath(input);
   const writes: string[] = [];
+  let unknownWrite = false;
   if (isShellTool(name)) {
     const shell = extractShellFileOperations(input);
     writes.push(...shell.modified, ...shell.deleted);
+    unknownWrite = shell.unknownWrite === true;
   } else if (path && ["mutate", "delete"].includes(classifyToolOperation(input, name))) {
     writes.push(path);
   }
   return {
     reads: path && !writes.length && isReadOnlyResearchTool(name, input) ? [normalize(path)] : [],
     writes: Array.from(new Set(writes.map(item => normalize(item)))),
+    ...(unknownWrite ? { unknownWrite } : {}),
   };
 }
 

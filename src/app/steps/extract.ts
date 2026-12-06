@@ -27,9 +27,11 @@ import type {
  ProfileConfig,
 } from "../../types.ts";
 import { pruneRedundant } from "../../utils/pruning.ts";
+import { extractShellFileOperations, isShellTool } from "../../domain/tool-semantics.ts";
 import {
  extractStructured,
  buildToolCallIndex,
+ flattenToolCallBlock,
  injectedCarriedFacts,
  extractGoalEvidence,
 } from "../../utils/extraction.ts";
@@ -127,6 +129,12 @@ export function loadExtractionContinuity(
  };
 }
 
+/** A merge cannot tell which cached reads an unknown write (branch switch, reset --hard) invalidated. */
+function hasUnknownShellWrite(messages: LlmMessage[]): boolean {
+ return messages.some(message => message.role === "assistant" && Array.isArray(message.content)
+  && message.content.some(block => flattenToolCallBlock(block).some(call => isShellTool(call.name) && extractShellFileOperations(call.arguments).unknownWrite)));
+}
+
 /** Pure cache selection, including branch/content validation and delta extraction. */
 export function selectCachedExtraction(input: {
  llmMessages: LlmMessage[]; profileCfg: ProfileConfig;
@@ -182,6 +190,9 @@ export function selectCachedExtraction(input: {
  }
  if (cacheExact) return { extraction: dropInjectedConstraints(cachedExt.extraction, llmMessages), cache: "exact" };
  const newMsgs = llmMessages.slice(cachedExt.messageCount);
+ if (hasUnknownShellWrite(newMsgs)) {
+  return { extraction: extractStructured(llmMessages, profileCfg, buildToolCallIndex(llmMessages)), cache: "miss", missReason: "unknown-write-in-delta" };
+ }
  const deltaTcIdx = buildToolCallIndex(newMsgs);
  const delta = extractStructured(newMsgs, profileCfg, deltaTcIdx);
  const merged = mergeExtractions(cachedExt.extraction, delta, cachedExt.messageCount, newMsgs, deltaTcIdx);
