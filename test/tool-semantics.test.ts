@@ -183,6 +183,13 @@ describe("fileOperationPaths unknownWrite", () => {
   });
 });
 
+describe("extractShellFileOperations with a single &", () => {
+  it("splits a backgrounded command from the next one", () => {
+    expect(extractShellFileOperations({ command: "touch a & rm b" })).toEqual({ modified: ["a"], deleted: ["b"] });
+    expect(extractShellFileOperations({ command: "sleep 1 & rm x" })).toEqual({ modified: [], deleted: ["x"] });
+  });
+});
+
 describe("extractShellFileOperations sed in place", () => {
   it("never records the sed script as the edited file", () => {
     // The real 15:34 compaction recorded "s/\\u2192/→/g" as a modified file:
@@ -429,6 +436,11 @@ describe("isReadOnlyShellCommand", () => {
     ["heredocs", "cat <<EOF\nhello\nEOF"],
     ["interpreters", "python3 -c 'print(1)'"],
     ["background jobs", "rg foo src &"],
+    ["a command glued to it with &", "cat a.txt& rm -rf dist"],
+    ["a git write glued with &", "cat a.txt& git checkout -- ."],
+    ["a build glued with &", "grep -q pat f& node build.js"],
+    ["sort compress programs", "sort --compress-program=evil x"],
+    ["sort compress programs with a separate word", "sort --compress-program evil x"],
     ["paths as commands", "./rg foo"],
     ["assignments", "LC_ALL=C sort a.txt"],
     ["sort output files", "sort -o out.txt a.txt"],

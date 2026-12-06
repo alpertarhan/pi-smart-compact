@@ -238,7 +238,9 @@ function tokenizeShell(command: string): ShellToken[] {
       continue;
     }
     if (char === ">" || char === ";" || char === "|"
-      || (char === "&" && command[index + 1] === "&")) {
+      || (char === "&" && command[index + 1] === "&")
+      // A lone & separates commands (`a& b`), unless it belongs to `&>`, `>&` or `<&`.
+      || (char === "&" && command[index + 1] !== ">" && command[index - 1] !== ">" && command[index - 1] !== "<")) {
       flush();
       hereString = false;
       if (char === ">") {
@@ -583,7 +585,7 @@ function readOnlyShellSegment(words: string[]): boolean {
   switch (head) {
     case "find": return !args.some(arg => FIND_UNSAFE_RE.test(arg));
     case "rg": return !args.some(arg => arg.startsWith("--pre"));
-    case "sort": return !args.some(arg => /^-[A-Za-z]*o/.test(arg) || arg.startsWith("--output"));
+    case "sort": return !args.some(arg => /^-[A-Za-z]*o/.test(arg) || arg.startsWith("--output") || arg.startsWith("--compress-program"));
     case "uniq": return args.filter(arg => !arg.startsWith("-")).length < 2; // a second operand is an output file
     case "sed": return readOnlySedArgs(args);
     case "git": return readOnlyGitArgs(args);
@@ -608,7 +610,7 @@ export function isReadOnlyShellCommand(command: string): boolean {
       if (target?.kind !== "word" || !(target.value === "/dev/null" || /^&[\d-]$/.test(target.value))) return false;
       index++;
     } else if (token.kind === "separator") {
-      if (!readOnlyShellSegment(words)) return false;
+      if (token.value === "&" || !readOnlyShellSegment(words)) return false;
       words = [];
     } else {
       words.push(token.value);
