@@ -253,7 +253,7 @@ describe("persistAppliedState", () => {
   });
 
   it("is a no-op without projectId (legacy payloads) and never throws", async () => {
-    await persistAppliedState({
+    const failures = await persistAppliedState({
       runId: "run-applied-3",
       summary: "x",
       firstKeptEntryId: "e",
@@ -262,6 +262,21 @@ describe("persistAppliedState", () => {
       details: {} as never,
       sessionId: "s",
     });
+    expect(failures).toEqual([]);
+  });
+
+  it("reports project state it cannot persist without projectId", async () => {
+    const failures = await persistAppliedState({
+      runId: "run-applied-4",
+      summary: "x",
+      firstKeptEntryId: "e",
+      originBranchHeadId: "e",
+      tokensBefore: 0,
+      details: {} as never,
+      sessionId: "s",
+      compactionState: { scope: "session" } as never,
+    });
+    expect(failures).toEqual(["project state (project identity unavailable)"]);
   });
 });
 

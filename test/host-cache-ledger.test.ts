@@ -163,6 +163,14 @@ describe("host prompt-cache ledger", () => {
     expect(ledger.observe({ usage: usage(0, 0, 90_000) }, 30 * MINUTE + FIVE_MINUTES_MS + 1)?.cause).toBe("idle-expiry");
   });
 
+  it("dates the prefix again from a real response that follows a refresh", () => {
+    const ledger = warm();
+    ledger.noteCacheWarm(4 * MINUTE);
+    ledger.observe({ usage: usage(0, 0, 90_000) }, 2 * MINUTE);
+    // Five minutes past the response: the refresh two minutes newer must not keep it alive.
+    expect(ledger.observe({ usage: usage(0, 0, 90_000) }, 2 * MINUTE + FIVE_MINUTES_MS + 1)?.cause).toBe("idle-expiry");
+  });
+
   it("warns exactly once, on the third foreign rebuild", () => {
     const ledger = warm();
     const warns = Array.from({ length: 5 }, (_, i) => ledger.observe({ usage: usage(0, 0, 90_000) }, (i + 1) * MINUTE)?.warn);
