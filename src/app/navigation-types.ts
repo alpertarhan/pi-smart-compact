@@ -45,6 +45,15 @@ export interface AnchorRecallQuery extends AnchorQuery {
   signal?: AbortSignal;
 }
 
+/** What navigation needs from context-pressure policy; the host supplies it. */
+export interface ContextPressure {
+  percent: number | null;
+  cleanup: boolean;
+  compaction: boolean;
+}
+
+export type ContextPressureProvider = (ctx: ExtensionContext) => ContextPressure | undefined;
+
 export type NavigationSession = ExtensionContext["sessionManager"];
 
 /** Human UI operations. Agent pivots use a separate, origin-checked queue. */

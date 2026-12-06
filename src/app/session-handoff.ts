@@ -11,7 +11,6 @@ import type { CompactConfig, CompactionState } from "../types.ts";
 import { loadConfig } from "../utils/config.ts";
 import { deriveProjectIdFromCwd } from "../utils/fingerprint.ts";
 import { errorDetail, notifyUser } from "../utils/issues.ts";
-import { loadScopedCompactionState, renderContinuityCapsule, isCompactionStateRecord } from "../utils/state.ts";
 import { isRecord } from "../utils/type-guards.ts";
 import { lastAnchorBoundary } from "./navigation-data.ts";
 import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry } from "./navigation-data.ts";
@@ -20,13 +19,27 @@ import { showHandoffPanel } from "../ui/handoff-overlay.ts";
 const QUERY_MAX_CHARS = 500;
 const TRUNCATED = "[truncated]";
 const RECALL_UNAVAILABLE = "Memory recall unavailable: no recall provider is installed.";
+const LEDGER_UNAVAILABLE = "## Continuity Ledger\nUnavailable: no compaction state reader is installed.";
 
 /** Memory search supplied by the composition root; handoff does not know where memory lives. */
 export type HandoffRecall = (query: string) => Promise<string>;
 
+/** Compaction state access supplied by the composition root; handoff does not know where state lives. */
+export interface CompactStateReader {
+ loadScoped(
+  scope: { projectId: string; sessionId: string; branchHeadId?: string },
+  branchEntryIds: readonly string[],
+  options: { readOnly?: boolean },
+ ): CompactionState | null;
+ renderCapsule(state: CompactionState): string;
+ isStateRecord(value: unknown): value is CompactionState;
+}
+
 export interface HandoffSources {
  anchor?: { name: string; summary: string };
  ledger?: string;
+ /** Set instead of ledger when no state reader is installed, so the seed says why the ledger is missing. */
+ ledgerUnavailable?: string;
  pinPaths: string[];
  /** `query` is absent when nothing could be asked; `text` then says so. */
  recall?: { query?: string; text: string };
@@ -40,11 +53,11 @@ export interface Handoff {
  summary: string;
 }
 
-function branchCompactionState(branch: SessionEntry[]): CompactionState | null {
+function branchCompactionState(branch: SessionEntry[], reader: CompactStateReader): CompactionState | null {
  for (let index = branch.length - 1; index >= 0; index--) {
   const entry = branch[index];
   if (entry.type !== "compaction" || !isRecord(entry.details)) continue;
-  if (isCompactionStateRecord(entry.details.compactionState)) return entry.details.compactionState;
+  if (reader.isStateRecord(entry.details.compactionState)) return entry.details.compactionState;
  }
  return null;
 }
@@ -53,7 +66,7 @@ function branchCompactionState(branch: SessionEntry[]): CompactionState | null {
 export async function collectHandoffSources(
  ctx: Pick<ExtensionContext, "cwd" | "sessionManager">,
  config: Pick<CompactConfig, "pinPaths">,
- options: { note?: string; recall?: HandoffRecall; when?: Date },
+ options: { note?: string; recall?: HandoffRecall; state?: CompactStateReader; when?: Date },
 ): Promise<HandoffSources> {
  const sm = ctx.sessionManager;
  const branch = sm.getBranch();
@@ -65,16 +78,21 @@ export async function collectHandoffSources(
  const anchorData = anchorId ? anchorFromEntry(sm.getEntry(anchorId)) : null;
  const anchor = anchorData ? { name: anchorData.name, summary: anchorData.summary } : undefined;
 
+ const reader = options.state;
  const render = (state: CompactionState | null) => {
   // A hand-edited or foreign record must not turn the command into an internal error.
-  try { return state ? renderContinuityCapsule(state) || undefined : undefined; } catch { return undefined; }
+  try { return state && reader ? reader.renderCapsule(state) || undefined : undefined; } catch { return undefined; }
  };
- let state = branchCompactionState(branch);
- let ledger = render(state);
- if (!ledger) {
-  const projectId = deriveProjectIdFromCwd(ctx.cwd);
-  state = projectId ? loadScopedCompactionState({ projectId, sessionId, branchHeadId }, lineageIds, { readOnly: true }) : null;
+ let state: CompactionState | null = null;
+ let ledger: string | undefined;
+ if (reader) {
+  state = branchCompactionState(branch, reader);
   ledger = render(state);
+  if (!ledger) {
+   const projectId = deriveProjectIdFromCwd(ctx.cwd);
+   state = projectId ? reader.loadScoped({ projectId, sessionId, branchHeadId }, lineageIds, { readOnly: true }) : null;
+   ledger = render(state);
+  }
  }
 
  const note = options.note?.trim() || undefined;
@@ -89,7 +107,7 @@ export async function collectHandoffSources(
 
  return {
   ...(anchor ? { anchor } : {}),
-  ...(ledger ? { ledger } : {}),
+  ...(ledger ? { ledger } : reader ? {} : { ledgerUnavailable: LEDGER_UNAVAILABLE }),
   pinPaths: [...config.pinPaths],
   recall,
   lineage: { sessionId, ...(branchHeadId ? { branchHeadId } : {}), cwd: ctx.cwd, when: (options.when ?? new Date()).toISOString() },
@@ -123,7 +141,7 @@ export function buildHandoff(sources: HandoffSources, scrubber: SecretScrubber):
  };
  add("note", sources.note && `## Note\n${sources.note}`);
  add("anchor", sources.anchor && `## Last anchor: ${sources.anchor.name}\n${sources.anchor.summary}`);
- add("ledger", sources.ledger);
+ add("ledger", sources.ledger ?? sources.ledgerUnavailable);
  add("pinned", sources.pinPaths.length ? `## Always-kept files\n${sources.pinPaths.map(item => `- ${item}`).join("\n")}` : undefined);
  add("recall", sources.recall && `## Memory recall\n${sources.recall.query ? `Query: ${sources.recall.query}\n\n` : ""}${sources.recall.text}`);
  add("evidence", `## Earlier evidence\nRaw history stays in session ${sessionId}; \`smart_context action=search scope=lineage\` and \`read\` reach its archived evidence from here, \`smart_navigation action=recall\` finds its anchors, and \`smart_recall\` queries project memory.`);
@@ -169,9 +187,10 @@ export async function prepareHandoff(
  ctx: Pick<ExtensionContext, "cwd" | "sessionManager">,
  note: string | undefined,
  recall?: HandoffRecall,
+ state?: CompactStateReader,
 ): Promise<PreparedHandoff | null> {
  const config = loadConfig();
- const sources = await collectHandoffSources(ctx, config, { note, recall });
+ const sources = await collectHandoffSources(ctx, config, { note, recall, state });
  if (!sources.anchor && !sources.ledger && !sources.note && !sources.recall?.query) return null;
  return {
   sources,
@@ -213,12 +232,12 @@ export async function openHandoff(ctx: ExtensionCommandContext, prepared: Prepar
  * `/smart-compact handoff [dry-run] [-- note]`: open a new session seeded with
  * the handoff anchor, or with `dryRun` only show the seed.
  */
-export async function runHandoff(ctx: ExtensionCommandContext, note: string | undefined, options: { dryRun?: boolean; recall?: HandoffRecall } = {}): Promise<void> {
+export async function runHandoff(ctx: ExtensionCommandContext, note: string | undefined, options: { dryRun?: boolean; recall?: HandoffRecall; state?: CompactStateReader } = {}): Promise<void> {
  if (options.dryRun && !ctx.hasUI) {
   notifyUser(ctx, "Handoff preview needs a UI; run without dry-run to open the session.", "warning");
   return;
  }
- const prepared = await prepareHandoff(ctx, note, options.recall);
+ const prepared = await prepareHandoff(ctx, note, options.recall, options.state);
  if (!prepared) {
   notifyUser(ctx, "Nothing to hand off yet. Mark this point (Home › History & recovery › Session navigation) or add a note: /smart-compact handoff -- <note>", "warning");
   return;

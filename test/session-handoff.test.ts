@@ -7,13 +7,14 @@ import smartCompactExtension from "../src/index.ts";
 import { HANDOFF_MAX_CHARS } from "../src/constants.ts";
 import { SecretScrubber } from "../src/domain/scrub.ts";
 import { ANCHOR_CUSTOM_TYPE, listAnchors, resolveAnchorTarget } from "../src/app/navigation-data.ts";
-import { buildHandoff, collectHandoffSources, type HandoffSources } from "../src/app/session-handoff.ts";
+import { buildHandoff, collectHandoffSources, type CompactStateReader, type HandoffSources } from "../src/app/session-handoff.ts";
 import type { CompactionState } from "../src/types.ts";
 import { resetConfigCache } from "../src/utils/config.ts";
 import { resetIssuesForTests } from "../src/utils/issues.ts";
 import { deriveProjectIdFromCwd } from "../src/utils/fingerprint.ts";
-import { saveCompactionState } from "../src/utils/state.ts";
+import { isCompactionStateRecord, loadScopedCompactionState, renderContinuityCapsule, saveCompactionState } from "../src/utils/state.ts";
 
+const reader: CompactStateReader = { loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord };
 const previousHome = process.env.HOME;
 let home: string;
 let cwd: string;
@@ -123,7 +124,7 @@ describe("collectHandoffSources", () => {
     const queries: string[] = [];
     const recall = async (query: string) => { queries.push(query); return "RECALLED"; };
 
-    const noted = await collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: ["a.ts"] }, { note: " continue parser ", recall });
+    const noted = await collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: ["a.ts"] }, { note: " continue parser ", recall, state: reader });
     expect(noted.anchor).toEqual({ name: "reviewed", summary: "ANCHOR_FACT_913\nNext validate flags." });
     expect(noted.ledger).toBe("## Continuity Ledger\n- Goal: Ship the handoff");
     expect(noted.recall).toEqual({ query: "continue parser", text: "RECALLED" });
@@ -131,7 +132,7 @@ describe("collectHandoffSources", () => {
     expect(noted.lineage.sessionId).toBe(sm.getSessionId());
     expect(noted.lineage.branchHeadId).toBe(sm.getLeafId()!);
 
-    await collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: [] }, { recall });
+    await collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: [] }, { recall, state: reader });
     expect(queries).toEqual(["continue parser", "reviewed ANCHOR_FACT_913"]);
   });
 
@@ -143,12 +144,24 @@ describe("collectHandoffSources", () => {
     expect(handoff.content).toContain("## Memory recall\nQuery: continue parser\n\nMemory recall unavailable:");
   });
 
+  it("reports the ledger as unavailable when no state reader is wired", async () => {
+    const sm = SessionManager.inMemory(cwd);
+    const userId = withAnchor(sm);
+    sm.appendCompaction("latest", userId, 1_000, { compactionState: state("Ship the handoff") });
+    const collected = await collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: [] }, { note: "continue parser" });
+    expect(collected.ledger).toBeUndefined();
+    expect(collected.ledgerUnavailable).toBe("## Continuity Ledger\nUnavailable: no compaction state reader is installed.");
+    const handoff = buildHandoff(collected, scrubber());
+    expect(handoff.content).toContain("## Continuity Ledger\nUnavailable: no compaction state reader is installed.");
+    expect(handoff.content).not.toContain("Ship the handoff");
+  });
+
   it("skips a branch record it cannot render instead of failing the command", async () => {
     const sm = SessionManager.inMemory(cwd);
     withAnchor(sm);
     // A hand-edited record: array fields present, item shapes wrong.
     sm.appendCompaction("edited", sm.getLeafId(), 1_000, { compactionState: state("Broken", { constraints: ["not an object" as never] }) });
-    const collected = await collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: [] }, { recall: async () => "none" });
+    const collected = await collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: [] }, { recall: async () => "none", state: reader });
     expect(collected.anchor?.name).toBe("reviewed");
     expect(collected.ledger).toBeUndefined();
   });
@@ -163,6 +176,7 @@ describe("collectHandoffSources", () => {
     const queries: string[] = [];
 
     const collected = await collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: [] }, {
+      state: reader,
       recall: async query => { queries.push(query); return "none"; },
     });
     expect(collected.anchor).toBeUndefined();
