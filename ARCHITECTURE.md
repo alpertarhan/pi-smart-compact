@@ -89,8 +89,7 @@ Registered in [`src/index.ts`](https://github.com/alpertarhan/pi-smart-compact/b
 | `session_shutdown` | Cancels speculative work and awaits late preparation plus discard-metric writes; never applies an unconfirmed candidate. |
 | `context` | Optionally rehydrates validated bitmap evidence beside the matching text summary; does not mutate session history. |
 | `tool_result` | Opt-in early spill of large safe read-only text: verify persistence, then replace content with a preview and reference; errors leave the original result intact. |
-| `before_provider_request` | Replays provider-native compaction state on a matching route; no I/O until the session has native state. |
-| `before_provider_request` (anchor cache) | `app/anchor-cache.ts`: on Anthropic Messages routes, moves one `cache_control` marker to the newest anchor on the branch so the prefix before it stays cacheable while later turns change. |
+| `before_provider_request` | `app/anchor-cache.ts`: on Anthropic Messages routes, moves one `cache_control` marker to the newest anchor on the branch so the prefix before it stays cacheable while later turns change. |
 | `session_before_tree` / `session_tree` | Own pivots supply the branch summary (carryover) for the exact prepared target; a foreign navigation cancels a queued pivot. Boundaries re-decide lazy tool exposure and refresh the anchor footer. |
 | `smart_tools` tool | Agent-callable loader (`app/lazy-tools.ts`): `load`/`unload` one tool group (`navigation`, `history`, `memory`, `compaction`), `status`, or `guide` (reads `assets/skills/context-management/SKILL.md` on demand; never injected). |
 | `smart_navigation` tool | `view`/`recall` anchors, `anchor` this point, or `pivot` to an anchor with required carryover; a pivot terminates the turn and is applied by the host only after the batch settles and revalidation passes. |
@@ -153,9 +152,8 @@ settings.
 `ui/profiles.ts` derives presets from exact persisted flags. Behavior presets
 are **Manual only**, **Manual + agent**, **Cleanup only** and **Fully
 automatic**; the built-in defaults, which match none of them, are labeled
-**Pressure-first (default)**. Summary formats are **Verified text**, **Text +
-images** and **Provider (experimental)**; provider output needs a second
-confirming Enter, and capacity-ineligible models cannot be selected. Fully
+**Pressure-first (default)**. Summary formats are **Verified text** and **Text +
+images**; capacity-ineligible models cannot be selected. Fully
 automatic selects the `settled` strategy. Presets atomically patch existing
 keys; existing settings are never migrated, and branch overrides stay separate.
 
@@ -819,50 +817,10 @@ verification and damage detection.
   regressions for extraction, pruning, chunking, summary parsing and path
   matching.
 
-### Provider-native compaction engine
+### Model requests from the extension
 
-Provider-native compaction is an optional engine on stock Pi, using public
-extension APIs only. Pi 0.87.1's adapters do not parse or replay signed
-Anthropic blocks or opaque OpenAI items, so this extension does both:
-
-- `run-smart-compact.ts` runs the `compactionEngines` list after the window
-  step. Each engine is `applied`, `skipped` or `failed` (`EngineAttempt`); all
-  share one provider-call budget; if none applies, `EngineChainError` lists
-  every outcome and nothing is staged. The default list is `["eesv"]`.
-- `app/native-compaction.ts` gates on `isNativeApi(ctx.model.api)` and uses only
-  the current session model. It moves the cut back to a clean turn boundary
-  (kept tail starts at a user message, prefix ends with a completed assistant
-  reply, no open tool call).
-- Request: one nested `ctx.modelRegistry.streamSimple(model, { systemPrompt,
-  messages, tools }, { fetch, transport: "sse", maxRetries: 0, signal,
-  sessionId })`. Active tools are included because Anthropic rejects tool_use
-  history without them. Pi's adapter builds the ordinary request; the `fetch`
-  from `infra/native-protocol.ts` (`createCompactionFetch`) rewrites it into the
-  provider's compaction request, sends it once and answers Pi with a
-  non-retryable 400. Without a result no request was sent and Pi's error is
-  reported literally. A prefix that starts with an earlier native compaction of
-  the same route replays that state (`prior`); failure to replay aborts before
-  the provider call.
-- Codex `response.incomplete` is a failure even if an item and usage arrived.
-  Results and persisted state require a signed Anthropic compaction block or
-  OpenAI compaction items with encrypted content; the opaque bytes are
-  preserved, not cryptographically verified locally. Results are also rejected
-  for another route or when not smaller than the prefix estimate. Accepted
-  state is staged in the ordinary pending slot and stored only in
-  `details.native` (`NativeState`, validated with `isNativeState` on every
-  read).
-- Replay: `before_provider_request` takes the latest compaction entry on the
-  branch; if its `details.native` matches the current api/provider/model,
-  `replayNativeState` returns a payload copy replacing only Pi's exact wrapped
-  summary. A bare substring match never authorizes replay. When replay is
-  impossible on a matching route, OpenAI routes get a one-time warning per entry
-  and Anthropic is recorded only. The hook does no I/O and does not walk the
-  branch until the session has native state (a flag recomputed from in-memory
-  entries at `session_start`, `session_tree` and `session_compact`).
-- Details record `method: "native"`, `nativeApi` and the engine attempts;
-  notices never claim EESV verification for native state.
-- Requests made by the extension itself (EESV stages and the native
-  compaction body) go through the requesting session's public model runtime
+- Requests made by the extension itself (EESV stages) go through the
+  requesting session's public model runtime
   (`ctx.modelRegistry.stream`/`streamSimple`, `infra/llm-client.ts`), never
   pi-ai's standalone completers. The runtime applies request-time auth and any
   provider registered by another extension with `pi.registerProvider`.
@@ -874,14 +832,7 @@ Anthropic blocks or opaque OpenAI items, so this extension does both:
   skipped hook ([upstream PR #10](https://github.com/minzique/pi-claude-oauth-adapter/pull/10));
   those results do not validate other adapters.
   Caller `apiKey`/`headers` are stripped so an explicit key never bypasses
-  stored OAuth; `app/stage-auth.ts` is an availability preflight only. The
-  Anthropic prior-state replay runs in the caller's `onPayload` before any
-  adapter normalization, and the final on-demand request drops
-  `context_management` because Anthropic prohibits combining it with
-  on-demand compaction.
-
-`test/native-compaction-compat.test.ts` pins what stock adapters drop by
-themselves.
+  stored OAuth; `app/stage-auth.ts` is an availability preflight only.
 
 ### Experimental visual evidence
 
@@ -1205,7 +1156,6 @@ stores by default.
 | `app/host-cache-ledger.ts` | session-local ledger of Pi's own requests: rebuild detection, cause attribution, cache lifetime |
 | `app/artifact-storage.ts` | read-only storage inventory and lineage classification |
 | `app/visual-archive.ts` | bounded evidence selection, persisted archive validation, request-local image rehydration |
-| `app/native-compaction.ts` | native engine: nested-request compaction, clean-turn cut, route/size checks, replay |
 | `app/native-continuity-bridge.ts` | one-shot continuity handoff keyed by project, session and branch head |
 | `app/memory-backend.ts` | exclusive memory-backend policy, read-only readiness, Mnemopi runtime evidence and Bun resolution |
 | `app/hindsight-memory.ts` | confirmed Hindsight save/resolve/recall flow and honest outcome reporting |
@@ -1283,7 +1233,6 @@ All external-world interaction.
 | `infra/ai-messages.ts` | validated message upcasts and recursive pre-serialization redaction |
 | `infra/context-graph.ts` | local SQLite FTS5 context graph |
 | `infra/synthesis-cache.ts` | behavior-keyed synthesis cache |
-| `infra/native-protocol.ts` | provider wire formats for native compaction and replay; no Pi imports |
 | `infra/hindsight-client.ts` | four fixed Hindsight routes; no generic request |
 | `infra/hindsight-receipts.ts` | origin/bank/project-scoped submission receipts; never evicts unconfirmed ones |
 | `infra/optional-components.ts` | read-only presence checks and exact install commands for optional peers (Mnemopi, Bun, resvg); no shell or network |

@@ -66,7 +66,7 @@ default.
 | --- | --- |
 | On by default | Pressure-gated batched cleanup, idle compaction at 80%, stable permitted agent tools, **Compact now**, `/smart-compact trim`, session navigation, local project memory, backups, secret scrubbing |
 | Optional, off until selected | **Offload huge outputs**, economic/cold-cache cleanup, `Prepare in background`, the Hindsight and Mnemopi memory stores, personal-data scrubbing |
-| Experimental | [Provider compaction, image snapshots](#summary-format-provider-compaction-and-images) and the [RTK companion](#rtk-companion-optional-experimental) |
+| Experimental | [Image snapshots](#summary-format-images) and the [RTK companion](#rtk-companion-optional-experimental) |
 
 Settings and defaults are listed in the
 [configuration reference](./configuration.md#all-settings).
@@ -146,9 +146,9 @@ and stored paths keep their names; do not rename existing data directories.
    the default local memory store does not.
 
 By default, cleanup is pressure-gated and enabled. Early
-offload, background preparation, provider-native compaction and images remain opt-in. Existing compaction permissions
+offload, background preparation and images remain opt-in. Existing compaction permissions
 are preserved. Claude subscription routes still need a compatible separate
-adapter; see [provider compaction](#summary-format-provider-compaction-and-images).
+adapter; see [image snapshots and Claude routes](#summary-format-images).
 
 ## The Home screen
 
@@ -770,7 +770,7 @@ runs. When something other than Smart Compact applies the compaction:
   over through the capsule.
 
 Provider usage of the summary Smart Compact applies (its own explore,
-synthesize and verify calls, or the provider-native compaction request) is
+synthesize and verify calls) is
 returned to Pi with the compaction, so Pi's session totals and cost include
 that work at the route model's catalog rates. Runs that reused a cached
 summary report no usage; work whose usage a provider did not report is left
@@ -853,7 +853,7 @@ package's `dist/rtk.js` by file path. Keep the core extension loaded as well.
   disables it; `command git status` bypasses it for one call.
 - RTK's own recall store is separate: Smart Compact neither reads nor scrubs it.
 
-### Summary format: provider compaction and images
+### Summary format: images
 
 Settings → **Summary format**:
 
@@ -861,29 +861,14 @@ Settings → **Summary format**:
 | --- | --- |
 | `Verified text` (default) | Checked text summary |
 | `Text + images` | Adds PNG snapshots of old read-only output when the chat model passes the image-cost check; otherwise text only |
-| `Provider (experimental)` | Tries your provider's own compaction first, then verified text. Needs a second `Enter` to confirm. |
 
-Provider (native) compaction:
-
-- Supported routes: Anthropic Messages (API key or Claude subscription),
-  OpenAI Codex subscription and the OpenAI Responses API with an API key.
-  Other routes are skipped with a notice.
-- The provider state is opaque and **not verified** by Smart Compact. It is
-  replayed only to the same provider and model. With another model, or when
-  replay is not possible, the model reads the text summary instead; on OpenAI
-  routes that is only the retained user messages.
-- Claude subscription requests that Smart Compact makes itself (summaries and
-  provider compaction) go through Pi's model runtime and the compatible OAuth
-  provider registered there. No specific adapter package is required.
-  The adapter must normalize the final payload inside its provider and preserve
-  caller `onPayload` and `fetch` hooks; Pi does not run `before_provider_request`
-  for these nested requests. Adapter-specific results remain scoped to the
-  builds used in the [recorded pilots](./evaluation.md#pilots-and-dated-reports).
-  Anthropic may bill the compaction as extra usage.
-- A native boundary changes the request prefix, so the provider's prompt cache
-  is not reused across it.
-- In sessions smaller than Pi's `compaction.keepRecentTokens`, Pi refuses to
-  apply the result; the conversation stays unchanged.
+Claude subscription requests that Smart Compact makes itself (summaries) go
+through Pi's model runtime and the compatible OAuth provider registered there.
+No specific adapter package is required. The adapter must normalize the final
+payload inside its provider and preserve caller `onPayload` and `fetch` hooks;
+Pi does not run `before_provider_request` for these nested requests.
+Adapter-specific results remain scoped to the builds used in the
+[recorded pilots](./evaluation.md#pilots-and-dated-reports).
 
 Image snapshots:
 
@@ -985,8 +970,7 @@ What is not covered:
 | Settings do not save; `settings.json.lock` exists | A Pi process died while writing. Verify no Pi process is writing settings, then remove the lock directory by hand. |
 | Edited `settings.json` by hand, tool list or footer not updated | External edits are read on the next operation; tool and footer state refresh on `/reload` or session restore. |
 | Warning line at the top of Settings | Some `settings.json` values were invalid or converted and are being ignored; the line names them. |
-| Provider compaction was skipped | The chat model's API is not a supported native route; verified text was used. In sessions smaller than Pi's `compaction.keepRecentTokens`, Pi refuses the result and the conversation stays unchanged. |
-| `Text + images` produced text only | Expected unless the chat model is direct Anthropic `claude-sonnet-5` and the optional `@resvg/resvg-js` component is installed; see [image snapshots](#summary-format-provider-compaction-and-images). |
+| `Text + images` produced text only | Expected unless the chat model is direct Anthropic `claude-sonnet-5` and the optional `@resvg/resvg-js` component is installed; see [image snapshots](#summary-format-images). |
 | Synthesis fallback in progress or metrics | Intermediate recovery, not an apply result. The final `Smart compact applied` notice discloses fallback use. Generation error details remain in `/smart-compact metrics` and verbose output. |
 | `Smart Compact: summary fell back to deterministic text (cause: …; summary model …)` | The applied summary is the deterministic fallback, not an LLM summary; its `100/100` is coverage, not LLM quality. An isolated fallback is noted once per session and summary model; consecutive fallbacks warn every time. The effective state shows `LLM summaries x/y this session`; Recent issues in `/smart-compact metrics` show the literal error. A Fast zero-call summary is planned, not a fallback. |
 | Timeout or verification failure | No Smart Compact summary was applied. During host-triggered compaction, Pi may then produce its own summary; that is a separate outcome. A single `Smart Compact: ...` line explains the failure. Details: `/smart-compact metrics`. Stack traces: `DEBUG=smart-compact`. |

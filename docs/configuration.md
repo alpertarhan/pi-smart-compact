@@ -18,7 +18,6 @@ to compare it with your installed version.
 - [Automatic strategies](#automatic-strategies)
 - [Modes and budgets](#modes-and-budgets)
 - [Models and reasoning](#models-and-reasoning)
-- [Compaction engines](#compaction-engines)
 - [Context hygiene and archives](#context-hygiene-and-archives)
 - [Agent tools and session navigation](#agent-tools-and-session-navigation)
 - [Memory](#memory)
@@ -125,15 +124,13 @@ Cleanup timing defaults to pressure-only. Other combinations are shown as `Custo
 
 ### Summary format
 
-| Preset | `compactionEngines` | `visualArchiveEnabled` |
-| --- | --- | --- |
-| `Verified text` | default (`["eesv"]`) | default (`false`) |
-| `Text + images` | default (`["eesv"]`) | `true` |
-| `Provider (experimental)` | `["native", "eesv"]` | default (`false`) |
+| Preset | `visualArchiveEnabled` |
+| --- | --- |
+| `Verified text` | default (`false`) |
+| `Text + images` | `true` |
 
-`Provider (experimental)` needs a second `Enter` to confirm. A row shows
-`text only now` when the current chat model cannot use images or provider
-compaction; you can still select it.
+A row shows `text only now` when the current chat model cannot use images;
+you can still select it.
 
 ### Models
 
@@ -347,27 +344,6 @@ exploration and repair request; stated output targets do not change.
 Choosing a route based on evidence is covered in
 [provider routing evidence](./evaluation.md#provider-routing-evidence).
 
-## Compaction engines
-
-`compactionEngines` is an ordered, non-empty list of unique engines. Engines are
-tried in order; the first success applies. If none succeeds, the conversation is
-unchanged and one message lists every outcome.
-
-| `Engine` label | `compactionEngines` |
-| --- | --- |
-| `Smart summary` (default) | `["eesv"]` |
-| `Provider, then smart summary` | `["native", "eesv"]` |
-| `Provider only` | `["native"]` |
-| `Smart summary, then provider` | `["eesv", "native"]` |
-
-`eesv` is the verified text summary. `native` is the provider's own compaction
-(Anthropic Messages, OpenAI Codex subscription and OpenAI Responses API key
-only). It is unverified and replayed only to the same provider and model;
-summarizer routing does not apply to it. See the
-[user guide](./guide.md#summary-format-provider-compaction-and-images) for
-limits. For subscription users, `Provider, then smart summary` is the safer
-choice because a rejected provider request falls back to the smart summary.
-
 ## Context hygiene and archives
 
 Pressure-gated automatic trimming is on by default; offload and image snapshots
@@ -483,8 +459,7 @@ pressure-only cancels unconsumed economic plans. Prices and cache lifetimes
 here are heuristics, not measured provider cache behavior.
 
 Trim/rewind refuse edits that would invalidate retained signed Anthropic
-thinking. Keeping thinking bytes unchanged alone is insufficient. Use a
-supported provider-native compaction route instead; native support remains opt-in.
+thinking. Keeping thinking bytes unchanged alone is insufficient.
 A new anchor can request one safe cleanup of its new region before first replay;
 previous anchor prefixes and recent turns remain protected. Anchor creation alone
 does not invalidate an append-only background snapshot.
@@ -568,7 +543,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `prepareContextPercent` | `null` or 0–100, below `minContextPercent` | `null` | `Cleanup / prepare at context %` |
 | `maxContextTokens` | `0` (off) or integer 16,384–2,000,000 | `0` | `Context cap for start % (tokens)` |
 | `autoTriggerTimeoutMs` | integer 1,000–300,000 | `300000` | `Automatic run time limit (ms)`; capped at 300 s |
-| `compactionEngines` | ordered list of `eesv`, `native` | `["eesv"]` | `Engine` |
 | `requireApproval` | boolean | `true` | `Ask before applying` |
 | `showStatus` | boolean | `true` | `Footer status` |
 | `maxLlmCalls` | integer 0–100 | `8` | `Max model calls per run` |

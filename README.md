@@ -97,7 +97,7 @@ transcript upload is performed.
 ### Let notifications wait for a safe boundary
 
 Participating extensions can queue messages during summary preparation and
-native compaction. Delivery waits for a safe boundary; cancelled compaction
+compaction. Delivery waits for a safe boundary; cancelled compaction
 keeps messages for a natural continuation or successful retry. Healthy senders
 are not blocked by a failed sender.
 
@@ -164,13 +164,13 @@ not in a global npm install.
 - **A smaller prompt is not proof of savings.** Retrieval, cache rebuilds and
   discarded summary preparation can cost. [Evaluation limits](./docs/evaluation.md)
 - **Verification is not semantic proof.** Review important constraints and
-  decisions. Provider-native summaries are experimental and not EESV-verified.
+  decisions.
 - **Privacy has limits.** Secret scrubbing reduces exposure; it is not a DLP
   system. Raw session logs and debug output may contain sensitive content.
   [Security](./SECURITY.md) · [Storage](./docs/guide.md#storage-and-privacy)
 - **Provider integrations differ.** Claude OAuth needs a compatible adapter
   for nested requests; image snapshots need a supported reader and cost check.
-  [Compatibility details](./docs/guide.md#summary-format-provider-compaction-and-images)
+  [Compatibility details](./docs/guide.md#summary-format-images)
 
 ## Documentation and development
 
