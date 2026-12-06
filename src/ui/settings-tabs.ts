@@ -106,7 +106,7 @@ export class SettingsTabs implements Component {
       "",
       ...list.render(width),
     ];
-    if (!this.submenuOpen) lines.push("", theme.fg("dim", "←→/Tab tab · ↑↓ move · Enter change/open · r reset · Esc " + this.escLabel));
+    if (!this.submenuOpen) lines.push(theme.fg("dim", "←→/Tab tab · ↑↓ move · Enter change/open · r reset · Esc " + this.escLabel));
     return lines.map((line) => truncateToWidth(line, width, ""));
   }
 

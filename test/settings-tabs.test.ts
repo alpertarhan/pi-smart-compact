@@ -202,6 +202,20 @@ describe("width", () => {
   });
 });
 
+describe("footer spacing", () => {
+  it("has exactly one blank line above the footer on every tab", () => {
+    const { tabs } = open();
+    for (let index = 0; index < 8; index++) {
+      const lines = tabs.render(80).map((line) => stripTerminalSequences(line));
+      const footer = lines.findIndex((line) => line.startsWith("←→/Tab tab"));
+      expect(footer).toBeGreaterThan(1);
+      expect(lines[footer - 1]).toBe("");
+      expect(lines[footer - 2]).not.toBe("");
+      tabs.handleInput(RIGHT);
+    }
+  });
+});
+
 describe("ignored-settings warning", () => {
   it("wraps at 80 columns so every key stays visible", () => {
     const { tabs } = open();
