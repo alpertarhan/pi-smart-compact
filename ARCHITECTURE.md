@@ -382,7 +382,7 @@ bytes, and hold the per-origin caps without losing earlier evidence.
 
 `app/register-navigation.ts` owns anchors, cross-session recall, pivots, the
 anchor footer and the Anthropic anchor cache marker (`app/anchor-cache.ts`).
-`app/navigation-data.ts` reads both owned anchors (`custom_message` entries of
+`packages/shared/src/app/navigation-data.ts` reads both owned anchors (`custom_message` entries of
 type `smart-context-anchor`, plus `smart_navigation` tool results) and legacy
 `context` tool anchors; recall scans other sessions' JSONL read-only.
 
@@ -567,7 +567,7 @@ with no non-null assertions: the type system proves `buildState` has run.
 `register-smart-compact-tool.ts`, `smart-compact-input.ts` and `model-routing.ts`
 validate input, resolve models and route work into `runSmartCompact()`. Before
 expensive work, context size is checked against the thresholds in
-`src/constants.ts`. Auto and tool runs are skipped while context is small;
+`packages/shared/src/constants.ts`. Auto and tool runs are skipped while context is small;
 manual `/smart-compact` uses an absolute adaptive safety tail rather than a
 percentage of large model windows.
 
@@ -946,7 +946,7 @@ At commit, a summary whose `summarySource` is `fallback` gets its own notice
 with the first generation fallback and the summary route: info once per session
 and route, a warning on every consecutive repeat (counted from the session's
 metrics records).
-`utils/issues.ts` deduplicates user-facing problems once per session.
+`packages/shared/src/utils/issues.ts` deduplicates user-facing problems once per session.
 
 | Concern | Where | Notes |
 | --- | --- | --- |
@@ -958,7 +958,7 @@ metrics records).
 | Incremental extraction cache | `utils/cache.ts` + `utils/id-fingerprint.ts` | bounded entry-ID fingerprint plus projected/recovered content hash and the writing build's package version; reuse requires both prefix proofs and a matching extractor generation |
 | Synthesis cache | `infra/synthesis-cache.ts` | key includes normalized focus, route, mode, profile limits, run-level call/input/latency limits and reasoning |
 | Session-log recovery | `utils/session-log.ts` | async bounded-memory JSONL scan; recovers only truncated, unedited messages by entry ID without resurrecting intentional replacements or omissions |
-| Project fingerprint | `utils/fingerprint.ts` | locked read/merge/write; bounded language/framework/key dirs; `sessionCount` tracks distinct hashed sessions |
+| Project fingerprint | `packages/shared/src/utils/fingerprint.ts` | locked read/merge/write; bounded language/framework/key dirs; `sessionCount` tracks distinct hashed sessions |
 | Damage detection | `utils/damage.ts` | best-effort post-compaction regression signals |
 
 **Retention limits:** pending in-memory compaction `pendingTtlMs` (default 5 min) · exploration
@@ -987,7 +987,7 @@ loop). `consume()` returns a discriminated result:
 | `mismatch` | staged by a different session, project, or non-ancestor branch head |
 
 Session identity comes from
-[`infra/session-identity.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/src/infra/session-identity.ts): a real ID when
+[`packages/shared/src/infra/session-identity.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/packages/shared/src/infra/session-identity.ts): a real ID when
 the host exposes one, otherwise a per-call unforgeable `unresolved:<uuid>`, so
 two unresolved sessions never collide. Apply also requires the staged branch
 head to be the current head or one of its visible ancestors, so navigation to a
@@ -1009,7 +1009,7 @@ cancelled stage or allowing staging/apply to resume.
 
 ### Filesystem and locks
 
-JSON/text cache writes use [`src/infra/fs.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/src/infra/fs.ts): private
+JSON/text cache writes use [`packages/shared/src/infra/fs.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/packages/shared/src/infra/fs.ts): private
 artifact directories are 0700 and files 0600; atomic temp-file + rename
 prevents half-truncated readers but does not claim fsync/power-loss
 durability. Append/trim operations run asynchronously, yield before
@@ -1018,7 +1018,7 @@ the whole transaction. Lock ownership is reclaimed by atomic rename, never by
 deleting a possibly renewed lease in place. SQLite supplies its own WAL
 durability.
 
-The session run lock (`app/session-run-lock.ts`) uses file leases reclaimed
+The session run lock (`packages/shared/src/app/session-run-lock.ts`) uses file leases reclaimed
 when the owning PID dies or, on Linux, belongs to another process (a lease
 records its owner's start time). Reclaim has a deliberate, documented TOCTOU window:
 two processes reclaiming the same stale lease within milliseconds can, in one
@@ -1030,7 +1030,7 @@ the lock cannot be acquired.
 
 ## Provider awareness
 
-[`src/utils/tokens.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/src/utils/tokens.ts) keeps a per-provider capability
+[`packages/shared/src/utils/tokens.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/packages/shared/src/utils/tokens.ts) keeps a per-provider capability
 table (Anthropic, OpenAI, Google, DeepSeek, MiniMax, Xiaomi, Mistral, xAI, …)
 with a safe default and fuzzy alias matching for unknowns:
 
@@ -1098,8 +1098,6 @@ stores by default.
 | --- | --- |
 | `src/index.ts` | extension composition root and host lifecycle hooks |
 | `src/rtk.ts` | optional RTK companion entry point (not in `pi.extensions`) |
-| `src/constants.ts` | version, thresholds, prompts, config keys |
-| `src/types.ts` | shared types and discriminated unions |
 
 ### Orchestration layer (`src/app/`)
 
@@ -1114,7 +1112,6 @@ stores by default.
 | `app/context-operations.ts` | pure checkpoint validation, pair-safe edit planning, branch-scoped archived-output access |
 | `app/tool-artifacts.ts` | safe early tool-output spill, private storage quotas/integrity, branch-owned references |
 | `app/context-evidence.ts` | common bounded listing/search/read for session output, visual excerpts and artifacts, active branch first then loaded lineage |
-| `app/session-lineage.ts` | read-only in-memory load of `parentSession` ancestors (depth, size and cycle bounds) |
 | `app/session-handoff.ts` | handoff seed from recorded state only; preview and `ctx.newSession` seeding |
 | `app/host-cache-ledger.ts` | session-local ledger of Pi's own requests: rebuild detection, cause attribution, cache lifetime |
 | `app/artifact-storage.ts` | read-only storage inventory and lineage classification |
@@ -1128,9 +1125,7 @@ stores by default.
 | `app/model-feasibility.ts` | lazy local estimate of planned stage requests for model rows |
 | `app/lazy-tools.ts` | tool exposure: on-demand groups, eager and off modes, user `/tools` precedence, reachability for offload |
 | `app/register-navigation.ts` | anchors, recall, queued/revalidated pivots, footer status and the `smart_navigation` tool |
-| `app/navigation-data.ts` / `navigation-types.ts` | anchor and recall data over owned and legacy `context` anchors; read-only session scans |
 | `app/anchor-cache.ts` | Anthropic prompt-cache marker on the newest anchor |
-| `app/context-guide.ts` | on-demand read of the context-management guide |
 | `app/model-routing.ts` | stage model resolution and explicit-model precedence |
 | `app/stage-auth.ts` | per-stage credential availability preflight; the session runtime resolves auth per request |
 | `app/smart-compact-policy.ts` | branch-scoped agent visibility and auto-trigger policy; owns active-tool updates |
@@ -1140,7 +1135,6 @@ stores by default.
 | `app/mode-policy.ts` | Auto selector and finite Fast/Balanced/Thorough policies; legacy Aggressive maps to Fast |
 | `app/pending-slot.ts` | encapsulated pending-compaction state cell |
 | `app/compaction-commit-store.ts` | holds summaries between `session_before_compact` and `session_compact` |
-| `app/session-run-lock.ts` | same-session serialization plus process-global file lease |
 | `app/settled-auto-trigger.ts` | guarded proactive host compact requests; no EESV or pending-state ownership |
 | `app/background-preparation.ts` | early snapshots, invalidation, validated handoff, discard accounting and shutdown drain |
 | `app/steps/prepare.ts` | resolve config, provider caps, budgets and cancellation |
@@ -1161,11 +1155,9 @@ Pure semantics: no I/O, no async, no globals.
 
 | File | Responsibility |
 | --- | --- |
-| `domain/summary-schema.ts` | canonical section kinds + heading classification |
 | `domain/summary-parse.ts` | parse/render canonical H1/H2/H3 sections; merge duplicates; placement |
 | `domain/tool-semantics.ts` | fine tool operation taxonomy with broad compatibility wrapper; file-operation paths for superseded ordering |
 | `domain/compaction-usage.ts` | applied run's provider usage in Pi's `Usage` shape, priced per route |
-| `domain/scrub.ts` | pure secret/PII redaction primitives and run-scoped scrubber |
 | `domain/keywords.ts` | salient-keyword extraction shared by verify and damage detection |
 | `domain/model-capacity.ts` | per-request output clamping and capacity reasons |
 | `domain/yield-gate.ts` | final yield proof |
@@ -1187,13 +1179,9 @@ All external-world interaction.
 
 | File | Responsibility |
 | --- | --- |
-| `infra/fs.ts` | atomic writes, advisory locks, yielding async append/trim |
-| `infra/paths.ts` | canonical cache/session/backup paths |
-| `infra/git.ts` | cached git-root discovery |
 | `infra/clock.ts` | injectable wall clock |
 | `infra/llm-client.ts` | LLM seam over the session's public model runtime, custom-Codex wire cap, ChatGPT Codex stream watchdog |
 | `infra/services.ts` | per-run services container |
-| `infra/session-identity.ts` | session-ID resolution with opaque `unresolved:` fallback |
 | `infra/ai-messages.ts` | validated message upcasts and recursive pre-serialization redaction |
 | `infra/synthesis-cache.ts` | behavior-keyed synthesis cache |
 | `infra/hindsight-client.ts` | four fixed Hindsight routes; no generic request |
@@ -1209,21 +1197,14 @@ All external-world interaction.
 | `utils/extraction.ts` | deterministic fact extraction (files, errors, decisions) |
 | `utils/pruning.ts` | redundancy removal on the message list |
 | `utils/state.ts` | structured state, open loops, delta, pinned-path preservation |
-| `utils/config.ts` | validated config loading and mtime-keyed cache |
 | `utils/helpers.ts` | batching, compaction boundaries, extraction rendering helpers |
 | `utils/backups.ts` | backup persistence, listing and restore message construction |
 | `utils/cache.ts` | metrics log + extraction prefix cache |
-| `utils/fingerprint.ts` | project fingerprinting (language, framework, deps) |
 | `utils/damage.ts` | post-compaction regression signals + remediation hints |
 | `utils/id-fingerprint.ts` | compact SHA-256 fingerprint of entry-ID arrays |
 | `utils/file-needles.ts` | path-suffix needles for error→file attribution |
 | `utils/file-ref-detect.ts` | fabricated file-reference detection (SemVer-rejecting) |
 | `utils/session-log.ts` | streaming JSONL parser for the Pi session log |
-| `utils/tokens.ts` | per-(provider, model) token estimation with EMA calibration |
-| `utils/type-guards.ts` | runtime validators for cross-version compatibility |
-| `utils/logger.ts` | debug-only trace shim |
-| `utils/issues.ts` | user-facing problem reporting: once-per-session dedupe, scrubbed one-line messages, recent-issue history |
-| `utils/lru.ts` | small bounded LRU primitive |
 
 ### UI layer (`src/ui/`)
 
@@ -1240,12 +1221,41 @@ All external-world interaction.
 | `ui/handoff-overlay.ts` | Home handoff panel: note, seed preview, open |
 | `ui/settings-overlay.ts` | settings TUI: task-grouped categories, named values, dependency rules, branch overrides |
 | `ui/settings-complex.ts` | input, model and profile-budget rows with inline validation |
-| `ui/settings-list.ts` | settings list with per-row `r` reset and dimmed inactive rows |
 | `ui/error-format.ts` | one-line failure text with the scrubbed first provider error line |
 | `ui/dashboard-format.ts` | shared pure formatters for metrics surfaces |
 | `ui/dashboard-insights.ts` | Data Confidence, quality/provider drilldowns |
 | `ui/metrics-report.ts` | text report + local HTML metrics dashboard |
 | `ui/message-renderers.ts` | plain transcript rows for memory-status and anchor custom messages |
+
+### Shared source (`packages/shared/src/`)
+
+Unpublished source shared by the packages, mirroring the `src/` layout. It has no
+package of its own: the build bundles it into the root `dist` through relative imports,
+and its declarations are emitted under `dist/packages/shared/src/`. Files here import
+only each other and external packages.
+
+| File | Responsibility |
+| --- | --- |
+| `constants.ts` | version, thresholds, prompts, config keys |
+| `types.ts` | shared types and discriminated unions |
+| `app/session-lineage.ts` | read-only in-memory load of `parentSession` ancestors (depth, size and cycle bounds) |
+| `app/navigation-data.ts` / `navigation-types.ts` | anchor and recall data over owned and legacy `context` anchors; read-only session scans |
+| `app/context-guide.ts` | on-demand read of the context-management guide |
+| `app/session-run-lock.ts` | same-session serialization plus process-global file lease |
+| `domain/summary-schema.ts` | canonical section kinds + heading classification |
+| `domain/scrub.ts` | pure secret/PII redaction primitives and run-scoped scrubber |
+| `infra/fs.ts` | atomic writes, advisory locks, yielding async append/trim |
+| `infra/paths.ts` | canonical cache/session/backup paths |
+| `infra/git.ts` | cached git-root discovery |
+| `infra/session-identity.ts` | session-ID resolution with opaque `unresolved:` fallback |
+| `utils/config.ts` | validated config loading and mtime-keyed cache |
+| `utils/fingerprint.ts` | project fingerprinting (language, framework, deps) |
+| `utils/tokens.ts` | per-(provider, model) token estimation with EMA calibration |
+| `utils/type-guards.ts` | runtime validators for cross-version compatibility |
+| `utils/logger.ts` | debug-only trace shim |
+| `utils/issues.ts` | user-facing problem reporting: once-per-session dedupe, scrubbed one-line messages, recent-issue history |
+| `utils/lru.ts` | small bounded LRU primitive |
+| `ui/settings-list.ts` | settings list with per-row `r` reset and dimmed inactive rows |
 
 ## Host dependency boundary
 

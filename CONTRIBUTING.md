@@ -120,7 +120,7 @@ SVG and regenerate its exports using [the identity guide](./docs/identity.md#reg
 A release-worthy change keeps these in step:
 
 - `package.json`
-- `src/constants.ts` (`VERSION`, rewritten by `scripts/sync-version.ts` at build time)
+- `packages/shared/src/constants.ts` (`VERSION`, rewritten by `scripts/sync-version.ts` at build time)
 - `CHANGELOG.md`
 
 ### 3. Keep docs aligned
@@ -197,7 +197,7 @@ server evaluations without explicit approval of their cost and data exposure.
 
 ## Release hygiene
 
-1. Sync `package.json` and `src/constants.ts` (`bun run sync-version`).
+1. Sync `package.json` and `packages/shared/src/constants.ts` (`bun run sync-version`).
 2. Update `CHANGELOG.md`.
 3. Run `bun run release:check`, the locked compatibility check and `bun audit`.
 4. Spot-check docs for drift.
