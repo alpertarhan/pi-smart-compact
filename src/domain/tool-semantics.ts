@@ -167,14 +167,18 @@ function tokenizeShell(command: string): ShellToken[] {
   const heredocs: PendingHeredoc[] = [];
   let word = "";
   let quote: "'" | "\"" | null = null;
+  let hereString = false;
   const flush = () => {
-    if (word) tokens.push({ kind: "word", value: word });
+    if (word && !hereString) tokens.push({ kind: "word", value: word });
+    if (word) hereString = false;
     word = "";
   };
   for (let index = 0; index < command.length; index++) {
     const char = command[index];
     if (char === "\\" && quote !== "'" && index + 1 < command.length) {
-      word += command[++index];
+      if (command[index + 1] === "\n") index++; // line continuation joins lines; it is no operand
+      else if (command[index + 1] === "\r" && command[index + 2] === "\n") index += 2;
+      else word += command[++index];
       continue;
     }
     if (char === "'" || char === "\"") {
@@ -190,13 +194,22 @@ function tokenizeShell(command: string): ShellToken[] {
     if (/\s/.test(char)) {
       flush();
       if (char === "\n") {
+        hereString = false;
         tokens.push({ kind: "separator", value: char });
         // Heredoc bodies are data (scripts, test files), not shell: `x => y` there is no redirect.
         if (heredocs.length) index = skipHeredocBodies(command, index + 1, heredocs.splice(0)) - 1;
       }
       continue;
     }
-    if (char === "<" && command[index + 1] === "<" && command[index + 2] !== "<") {
+    if (command.startsWith("<<<", index)) {
+      // Here-string: no body follows; its one operand is data, not a path. Still not read-only.
+      flush();
+      tokens.push({ kind: "heredoc", value: "" });
+      hereString = true;
+      index += 2;
+      continue;
+    }
+    if (char === "<" && command[index + 1] === "<") {
       flush();
       let cursor = index + 2;
       const stripTabs = command[cursor] === "-";
@@ -225,6 +238,7 @@ function tokenizeShell(command: string): ShellToken[] {
     if (char === ">" || char === ";" || char === "|"
       || (char === "&" && command[index + 1] === "&")) {
       flush();
+      hereString = false;
       if (char === ">") {
         const append = command[index + 1] === ">";
         if (append) index++;
@@ -265,19 +279,57 @@ function shellOperands(words: string[], start: number): string[] {
   return operands;
 }
 
+// Words that only introduce the command that follows them.
+const COMMAND_PREFIX_WORDS = new Set(["if", "then", "elif", "else", "do", "while", "until", "!", "{", "time", "exec"]);
+
 function commandFileOperations(words: string[]): ShellFileOperations {
   const modified: string[] = [];
   const deleted: string[] = [];
+  if (words[0]?.startsWith("(")) {
+    // (rm x) glues the paren to its words; strip both ends so the command is seen.
+    words = words.map((word, i) => (i === 0 ? word.replace(/^\(+/, "") : i === words.length - 1 ? word.replace(/\)+$/, "") : word)).filter(Boolean);
+  }
   let commandIndex = 0;
-  while (commandIndex < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[commandIndex])) commandIndex++;
   while (commandIndex < words.length) {
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[commandIndex]) || COMMAND_PREFIX_WORDS.has(words[commandIndex])) {
+      commandIndex++;
+      continue;
+    }
     const wrapper = words[commandIndex].split("/").pop()?.toLowerCase();
     if (wrapper !== "env" && wrapper !== "sudo" && wrapper !== "command" && wrapper !== "nohup") break;
     commandIndex++;
     while (commandIndex < words.length && words[commandIndex].startsWith("-")) commandIndex++;
   }
-  const command = words[commandIndex]?.split("/").pop()?.toLowerCase();
+  let command = words[commandIndex]?.split("/").pop()?.toLowerCase();
   if (!command) return { modified, deleted };
+  let operandStart = commandIndex + 1;
+  if (command === "git") {
+    // Only mv and explicit-path working-tree writers are read here; any other global option leaves git unrecognized.
+    while (words[operandStart] === "-C" || words[operandStart] === "-c" || words[operandStart] === "--no-pager") operandStart += words[operandStart] === "--no-pager" ? 1 : 2;
+    if (words[operandStart] === "mv") {
+      command = "mv";
+      operandStart++;
+    } else {
+      const rest = words.slice(operandStart + 1);
+      const dashes = rest.indexOf("--");
+      const flags = dashes < 0 ? rest : rest.slice(0, dashes);
+      if (words[operandStart] === "checkout" && dashes >= 0) {
+        return { modified: shellOperands(rest, dashes), deleted };
+      }
+      if (words[operandStart] === "restore") {
+        const index = flags.some(word => word === "--staged" || /^-[A-Za-z]*S/.test(word));
+        const tree = flags.some(word => word === "--worktree" || /^-[A-Za-z]*W/.test(word));
+        if (index && !tree) return { modified, deleted };
+        // A separate source value ("-s main", "--source main") is no path.
+        const paths = rest.filter((word, i) => !(i > 0 && (rest[i - 1] === "-s" || rest[i - 1] === "--source")));
+        return { modified: shellOperands(paths, 0), deleted };
+      }
+      if (words[operandStart] === "rm") {
+        if (flags.some(word => word === "--cached" || word === "--dry-run" || word === "-n")) return { modified, deleted };
+        return { modified, deleted: shellOperands(rest, 0) };
+      }
+    }
+  }
   if (command === "sed") {
     // In-place sed: identify the script operand so it is never recorded as
     // the edited file. The script is the first operand unless
@@ -415,7 +467,7 @@ function commandFileOperations(words: string[]): ShellFileOperations {
     }
     return { modified, deleted };
   }
-  const operands = shellOperands(words, commandIndex + 1);
+  const operands = shellOperands(words, operandStart);
   if (!operands.length) return { modified, deleted };
   if (command === "rm" || command === "unlink") {
     deleted.push(...operands);

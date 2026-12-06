@@ -1217,6 +1217,7 @@ Build
 			["bun test", "10 pass\n0 fail"],
 			["pytest", "10 passed in 0.12s"],
 			["cargo test", "test result: ok. 10 passed; 0 failed; 0 ignored"],
+			["bun test", "handled 2 failed requests\n10 pass\n0 fail"],
 		])("still supports it over a zero-failure run: %s", (command, output) => {
 			expect(unsupportedFor(command, output)).toBe(false);
 		});

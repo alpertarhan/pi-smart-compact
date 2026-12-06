@@ -433,3 +433,131 @@ describe("isReadOnlyShellCommand", () => {
     expect(isRemovableResearchCall("edit", { path: "src/a.ts" })).toBe(false);
   });
 });
+
+describe("extractShellFileOperations line continuation", () => {
+  it("joins backslash-newline lines instead of recording a newline operand", () => {
+    expect(extractShellFileOperations({ command: "rm -rf \\\n  node_modules \\\n  dist" }).deleted).toEqual(["node_modules", "dist"]);
+  });
+  it("joins backslash-CRLF lines without a carriage-return operand", () => {
+    expect(extractShellFileOperations({ command: "rm a \\\r\nb" }).deleted).toEqual(["a", "b"]);
+  });
+  it("still sees a redirect that follows a continuation", () => {
+    expect(extractShellFileOperations({ command: "echo hi \\\n  > out.txt" }).modified).toEqual(["out.txt"]);
+    expect(isReadOnlyShellCommand("cat a \\\n  > out.txt")).toBe(false);
+  });
+});
+
+describe("extractShellFileOperations here-strings", () => {
+  it("keeps parsing the commands after a <<< here-string", () => {
+    const ops = extractShellFileOperations({ command: 'while read -r f; do echo "$f"; done <<< "$list"\nrm -rf dist\nmv a.ts b.ts' });
+    expect(ops.deleted).toEqual(["dist", "a.ts"]);
+    expect(ops.modified).toEqual(["b.ts"]);
+  });
+  it("does not record the here-string operand as a path", () => {
+    expect(extractShellFileOperations({ command: "tee out.txt <<< data" })).toEqual({ modified: ["out.txt"], deleted: [] });
+  });
+  it("still sees a redirect after a here-string", () => {
+    expect(extractShellFileOperations({ command: 'cat <<< "x" > out' }).modified).toEqual(["out"]);
+    expect(isReadOnlyShellCommand('cat <<< "x" > out')).toBe(false);
+  });
+  it("does not let an empty here-string operand hide the next command", () => {
+    expect(extractShellFileOperations({ command: 'cat <<< ""; rm x' }).deleted).toEqual(["x"]);
+    expect(extractShellFileOperations({ command: 'cat <<< "" > out' }).modified).toEqual(["out"]);
+  });
+  it("keeps a real heredoc and a quoted <<< intact", () => {
+    expect(extractShellFileOperations({ command: "cat <<EOF > out\n<<< not shell\nEOF\nrm y" })).toEqual({ modified: ["out"], deleted: ["y"] });
+    expect(extractShellFileOperations({ command: 'echo "<<<" > f' }).modified).toEqual(["f"]);
+  });
+});
+
+describe("extractShellFileOperations command position", () => {
+  it.each([
+    ["then", "if [ -d build ]; then rm -rf build; fi", ["build"]],
+    ["else", "if x; then echo a; else rm -rf old; fi", ["old"]],
+    ["do", "for d in a b; do rm -rf dist; done", ["dist"]],
+    ["subshell", "( rm -rf dist )", ["dist"]],
+    ["tight subshell", "(rm -rf dist)", ["dist"]],
+    ["brace group", "{ rm -rf dist; }", ["dist"]],
+    ["negation", "! rm x", ["x"]],
+    ["if condition", "if rm x; then :; fi", ["x"]],
+    ["env wrapper assignment", "env FOO=1 rm -rf x", ["x"]],
+    ["assignment before wrapper", "FOO=1 sudo rm x", ["x"]],
+    ["assignment", "FOO=1 rm x", ["x"]],
+    ["time", "time rm x", ["x"]],
+  ])("sees a delete after %s", (_label, command, deleted) => {
+    expect(extractShellFileOperations({ command }).deleted).toEqual(deleted);
+  });
+
+  it("sees writes after a keyword too", () => {
+    expect(extractShellFileOperations({ command: "if x; then touch a; fi" }).modified).toEqual(["a"]);
+    expect(extractShellFileOperations({ command: "FOO=1 echo hi > f" }).modified).toEqual(["f"]);
+  });
+
+  it.each([
+    "echo then > f",
+    'cat <<< "x" > out',
+    "FOO=1 tee f",
+    "if x; then echo a > f; fi",
+  ])("never turns the writer %s into a read-only command", (command) => {
+    expect(isReadOnlyShellCommand(command)).toBe(false);
+  });
+
+  it("keeps a keyword used as an argument an argument", () => {
+    expect(extractShellFileOperations({ command: "echo then do else" })).toEqual({ modified: [], deleted: [] });
+    expect(extractShellFileOperations({ command: "echo then > f" })).toEqual({ modified: ["f"], deleted: [] });
+    expect(extractShellFileOperations({ command: "rm then" }).deleted).toEqual(["then"]);
+  });
+});
+
+describe("extractShellFileOperations git working-tree writes", () => {
+  const ops = (command: string) => extractShellFileOperations({ command });
+  const none = { modified: [], deleted: [] };
+  it("records paths after -- of git checkout as modified", () => {
+    expect(ops("git checkout -- a b")).toEqual({ modified: ["a", "b"], deleted: [] });
+    expect(ops("git -C repo checkout HEAD~1 -- src/a.ts")).toEqual({ modified: ["src/a.ts"], deleted: [] });
+  });
+  it("records git restore paths as modified, skipping the source value", () => {
+    expect(ops("git restore a b")).toEqual({ modified: ["a", "b"], deleted: [] });
+    expect(ops("git restore --source=HEAD~2 a")).toEqual({ modified: ["a"], deleted: [] });
+    expect(ops("git restore -s main -- a")).toEqual({ modified: ["a"], deleted: [] });
+    expect(ops("git restore --source main a")).toEqual({ modified: ["a"], deleted: [] });
+  });
+  it("records git restore --staged only when the working tree is also restored", () => {
+    expect(ops("git restore --staged a")).toEqual(none);
+    expect(ops("git restore -S a")).toEqual(none);
+    expect(ops("git restore --staged --worktree a")).toEqual({ modified: ["a"], deleted: [] });
+    expect(ops("git restore -SW a")).toEqual({ modified: ["a"], deleted: [] });
+  });
+  it("records git rm paths as deleted, but not --cached or a dry run", () => {
+    expect(ops("git rm -r src/old a.ts")).toEqual({ modified: [], deleted: ["src/old", "a.ts"] });
+    expect(ops("git rm --cached a")).toEqual(none);
+    expect(ops("git rm -r --cached -- a")).toEqual(none);
+    expect(ops("git rm -n a")).toEqual(none);
+  });
+  it("never makes a git writer read-only", () => {
+    for (const command of [
+      "git checkout -- a", "git checkout HEAD -- a", "git restore a", "git restore --source=X a", "git restore --staged a",
+      "git rm a", "git rm --cached a", "git checkout main", "git switch main", "git stash pop", "git stash apply",
+      "git apply p.diff", "git reset --hard", "git merge x", "git pull",
+    ]) expect(isReadOnlyShellCommand(command)).toBe(false);
+  });
+});
+
+describe("extractShellFileOperations git mv", () => {
+  it("records git mv like mv: old path deleted, new path written", () => {
+    const expected = extractShellFileOperations({ command: "mv src/a.ts src/b.ts" });
+    expect(expected).toEqual({ modified: ["src/b.ts"], deleted: ["src/a.ts"] });
+    expect(extractShellFileOperations({ command: "git mv src/a.ts src/b.ts" })).toEqual(expected);
+  });
+  it("skips git global options and mv flags", () => {
+    expect(extractShellFileOperations({ command: "git -C repo --no-pager mv -f a b" })).toEqual({ modified: ["b"], deleted: ["a"] });
+    expect(extractShellFileOperations({ command: "git -c core.x=1 mv -k a dir/" })).toEqual({ modified: ["dir/"], deleted: ["a"] });
+  });
+  it("records several sources moved into a directory", () => {
+    expect(extractShellFileOperations({ command: "git mv a b dir" })).toEqual({ modified: ["dir"], deleted: ["a", "b"] });
+  });
+  it("leaves read-only git subcommands without file operations and never makes git mv read-only", () => {
+    expect(extractShellFileOperations({ command: "git status src/a.ts" })).toEqual({ modified: [], deleted: [] });
+    expect(isReadOnlyShellCommand("git mv a b")).toBe(false);
+  });
+});

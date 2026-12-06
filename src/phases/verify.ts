@@ -378,7 +378,7 @@ function successfulToolSupportsClaim(
   if (!operationSupports) continue;
   const lower = tool.result.toLowerCase();
   const failing =
-   /\b(?:fail(?:ed|ures?)?|errors?)\s*[:=]?\s*[1-9]\d*\b|\b[1-9]\d*\s+(?:tests?\s+)?fail|^fail\b/m.test(
+   /\b(?:fail(?:ed|ures?)?|errors?)\s*[:=]?\s*[1-9]\d*\b|\b[1-9]\d*\s+(?:tests?\s+)?fail\w*(?=\s*[,;|]|\s*$)|^fail\b/m.test(
     lower,
    );
   // A failure count vetoes a positive test claim even when the wording matches.
