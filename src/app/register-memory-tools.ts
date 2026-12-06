@@ -66,7 +66,7 @@ const RECALL_KINDS = [
  "context",
 ] as const;
 
-export function registerContextTools(pi: ExtensionAPI): void {
+export function registerMemoryTools(pi: ExtensionAPI): void {
  const tracking = registerHindsightTracking(pi);
 
  pi.registerTool({

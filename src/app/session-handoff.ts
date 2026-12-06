@@ -4,7 +4,7 @@
  * paths, memory recall); no model writes it.
  */
 import type { ExtensionCommandContext, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { HANDOFF_MAX_CHARS, HANDOFF_RECALL_LIMIT, HANDOFF_RECALL_MAX_CHARS } from "../constants.ts";
+import { HANDOFF_MAX_CHARS, HANDOFF_RECALL_MAX_CHARS } from "../constants.ts";
 import { SecretScrubber } from "../domain/scrub.ts";
 import { boundedBranchLineageIds, resolveSessionId } from "../infra/session-identity.ts";
 import type { CompactConfig, CompactionState } from "../types.ts";
@@ -15,13 +15,16 @@ import { loadScopedCompactionState, renderContinuityCapsule, isCompactionStateRe
 import { isRecord } from "../utils/type-guards.ts";
 import { lastAnchorBoundary } from "./context-operations.ts";
 import { ANCHOR_CUSTOM_TYPE, anchorFromEntry } from "./navigation-data.ts";
-import { executeRecall } from "./register-context-tools.ts";
 import { showHandoffPanel } from "../ui/handoff-overlay.ts";
 
 const QUERY_MAX_CHARS = 500;
 const ANCHOR_SUMMARY_MAX_CHARS = 12_000;
 const ANCHOR_NAME_MAX_CHARS = 120;
 const TRUNCATED = "[truncated]";
+const RECALL_UNAVAILABLE = "Memory recall unavailable: no recall provider is installed.";
+
+/** Memory search supplied by the composition root; handoff does not know where memory lives. */
+export type HandoffRecall = (query: string) => Promise<string>;
 
 export interface HandoffSources {
  anchor?: { name: string; summary: string };
@@ -52,7 +55,7 @@ function branchCompactionState(branch: SessionEntry[]): CompactionState | null {
 export async function collectHandoffSources(
  ctx: Pick<ExtensionContext, "cwd" | "sessionManager">,
  config: Pick<CompactConfig, "pinPaths">,
- options: { note?: string; recall: (query: string) => Promise<string>; when?: Date },
+ options: { note?: string; recall?: HandoffRecall; when?: Date },
 ): Promise<HandoffSources> {
  const sm = ctx.sessionManager;
  const branch = sm.getBranch();
@@ -83,7 +86,7 @@ export async function collectHandoffSources(
   state?.goal?.trim() || undefined,
  ].find(Boolean)?.slice(0, QUERY_MAX_CHARS);
  const recall = query
-  ? { query, text: (await options.recall(query)).slice(0, HANDOFF_RECALL_MAX_CHARS) }
+  ? { query, text: (options.recall ? await options.recall(query) : RECALL_UNAVAILABLE).slice(0, HANDOFF_RECALL_MAX_CHARS) }
   : { text: "Skipped: no note, anchor or ledger goal to query." };
 
  return {
@@ -163,16 +166,11 @@ export interface PreparedHandoff {
  names: string[];
 }
 
-/** The memory search behind `smart_recall`, bounded for the seed. */
-export function recallForHandoff(ctx: ExtensionContext): (query: string) => Promise<string> {
- return async query => (await executeRecall({ query, limit: HANDOFF_RECALL_LIMIT }, undefined, ctx)).content.map(part => part.text).join("\n");
-}
-
 /** Collect once and build the seed; null when nothing was recorded and no note was given. */
 export async function prepareHandoff(
  ctx: Pick<ExtensionContext, "cwd" | "sessionManager">,
  note: string | undefined,
- recall: (query: string) => Promise<string>,
+ recall?: HandoffRecall,
 ): Promise<PreparedHandoff | null> {
  const config = loadConfig();
  const sources = await collectHandoffSources(ctx, config, { note, recall });
@@ -217,12 +215,12 @@ export async function openHandoff(ctx: ExtensionCommandContext, prepared: Prepar
  * `/smart-compact handoff [dry-run] [-- note]`: open a new session seeded with
  * the handoff anchor, or with `dryRun` only show the seed.
  */
-export async function runHandoff(ctx: ExtensionCommandContext, note: string | undefined, options: { dryRun?: boolean } = {}): Promise<void> {
+export async function runHandoff(ctx: ExtensionCommandContext, note: string | undefined, options: { dryRun?: boolean; recall?: HandoffRecall } = {}): Promise<void> {
  if (options.dryRun && !ctx.hasUI) {
   notifyUser(ctx, "Handoff preview needs a UI; run without dry-run to open the session.", "warning");
   return;
  }
- const prepared = await prepareHandoff(ctx, note, recallForHandoff(ctx));
+ const prepared = await prepareHandoff(ctx, note, options.recall);
  if (!prepared) {
   notifyUser(ctx, "Nothing to hand off yet. Mark this point (Home › History & recovery › Session navigation) or add a note: /smart-compact handoff -- <note>", "warning");
   return;

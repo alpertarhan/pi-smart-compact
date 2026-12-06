@@ -1109,7 +1109,7 @@ stores by default.
 | `app/register-smart-compact-command.ts` | manual command adapter: Home, preflight args, trim/storage/restore/loops actions |
 | `app/register-smart-compact-tool.ts` | bounded agent-tool adapter |
 | `app/smart-compact-input.ts` | command and tool argument parsing |
-| `app/register-context-tools.ts` | project-scoped recall/save-memory adapters |
+| `app/register-memory-tools.ts` | project-scoped recall/save-memory adapters |
 | `app/register-smart-context-tool.ts` | session-control tool and native turn-boundary lifecycle |
 | `app/context-operations.ts` | pure checkpoint validation, pair-safe edit planning, branch-scoped archived-output access |
 | `app/tool-artifacts.ts` | safe early tool-output spill, private storage quotas/integrity, branch-owned references |
