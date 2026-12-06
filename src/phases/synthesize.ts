@@ -700,31 +700,11 @@ export async function summarizeBatch(
      .filter(Boolean);
   };
   const prio = f("Priority").toLowerCase();
-  const sectionFallback = sec
-   .split("\n")
-   .slice(1)
-   .join("\n")
-   .trim()
-   .slice(0, TRUNC.PREVIEW_XL);
-  const chunkFallback = ch.messages
-   .map(
-    (m) =>
-     "[" +
-     (transcriptRole(m) ?? "unknown") +
-     "] " +
-     extractText(m?.content).slice(0, TRUNC.CHUNK_FALLBACK),
-   )
-   .join("\n")
-   .slice(0, TRUNC.PREVIEW_XL);
   return {
    topic: ch.topic,
    startIndex: ch.startIndex,
    endIndex: ch.endIndex,
-   summary:
-    f("Summary") ||
-    sectionFallback ||
-    chunkFallback ||
-    "No summary generated for this segment.",
+   summary: f("Summary"),
    keyDecisions: l("Decisions"),
    filesModified: l("Modified"),
    filesRead: l("Read"),
