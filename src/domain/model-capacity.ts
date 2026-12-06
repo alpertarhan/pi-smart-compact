@@ -1,5 +1,4 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { LLMCallMetric } from "../types.ts";
 
 type CapacityModel = Pick<Model<Api>, "provider" | "id" | "contextWindow" | "maxTokens">;
 
