@@ -71,8 +71,8 @@ pinned `bun` component (installed with the command Readiness shows into a
 Pi-style npm root, then kept across a Pi update) and checks the
 install-command, missing-engine and missing-Bun negatives (no store, no
 model/network request). Evaluation and report CLIs are source-checkout tools,
-not packed: the audit runs `scripts/provider-eval.ts`,
-`scripts/telemetry-report.ts`, and all four offline continuation/memory arms of
+not packed: the audit runs
+`scripts/telemetry-report.ts` and all four offline continuation/memory arms of
 `scripts/task-eval.ts` under its isolated HOME; scripted transport is not
 live quality evidence. The test suite covers storage durability with real
 `SessionManager` artifacts aged past 20 days by timestamps — deterministic
@@ -98,7 +98,6 @@ leave source peer ranges and checked-in development pins unchanged.
 
 ```bash
 npm pack --dry-run
-bun run provider-eval --min-samples=5
 bun run telemetry-report --min-canary-runs=20
 bun run task-eval --out=/tmp/psc-task-eval-new
 ```

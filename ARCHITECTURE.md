@@ -1096,8 +1096,7 @@ host's decision, never an implicit fallback promised to manual callers.
 ### Evaluation and telemetry
 
 [`src/domain/provider-evaluation.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/src/domain/provider-evaluation.ts)
-aggregates call telemetry into an advisory stage × context-pressure ×
-tool-density matrix; it never mutates configuration.
+aggregates call telemetry into per-stage provider route rows.
 [`src/domain/telemetry.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/src/domain/telemetry.ts) maps exceptions to a
 content-free failure taxonomy, aggregates schema-v2 quality without IDs or
 conversation data, and compares an explicit `canary` cohort with `stable`
@@ -1206,7 +1205,7 @@ Pure semantics: no I/O, no async, no globals.
 | `domain/keywords.ts` | salient-keyword extraction shared by verify and damage detection |
 | `domain/model-capacity.ts` | per-request output clamping and capacity reasons |
 | `domain/yield-gate.ts` | final yield proof and content-free `YieldGateError` |
-| `domain/provider-evaluation.ts` | advisory provider scenario matrix and route telemetry aggregation |
+| `domain/provider-evaluation.ts` | route telemetry aggregation |
 | `domain/telemetry.ts` | privacy-safe aggregates, failure taxonomy and canary decision rules |
 
 ### Algorithm layer (`src/phases/`)

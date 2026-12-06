@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { buildSuccessMetrics } from "../src/app/steps/metrics.ts";
-import { evaluateProviderMetrics, formatProviderEvaluation } from "../src/domain/provider-evaluation.ts";
 import {
   assessCanary, formatPrivacySafeTelemetry, buildPrivacySafeTelemetry,
   formatSummarySplit, summarySourceOf, summarySourceSplit,
@@ -85,15 +84,6 @@ describe("summary fallback in metrics and telemetry", () => {
     const telemetry = formatPrivacySafeTelemetry(buildPrivacySafeTelemetry(entries, [], { version: "1.0.0", minCanaryRuns: 5 }));
     expect(telemetry).toContain("| LLM summaries | 3/3 | 0/3 (3 deterministic fallback) |");
     expect(buildMetricsReport(entries, [])).toContain("LLM summaries: 3/6 (3 deterministic fallback) across applied runs");
-  });
-
-  it("marks the synthesize route's fallback share in provider evaluation", () => {
-    const route = { stage: "synthesize" as const, provider: "p", model: "m", calls: 2, successes: 2, avgLatencyMs: 10, inputTokens: 10, outputTokens: 10 };
-    const report = evaluateProviderMetrics([
-      run({ method: "heuristic", providerRoutes: [route] }), run({ method: "eesv", providerRoutes: [route] }),
-    ], { minSamples: 2 });
-    expect(report.cells[0]).toMatchObject({ successRate: 1, summaryFallbackRate: 0.5 });
-    expect(formatProviderEvaluation(report)).toContain("| 2 | 100% | 50% |");
   });
 });
 

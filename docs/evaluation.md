@@ -36,7 +36,7 @@ one class to another.
 | Deterministic checks | `release:check`, `gate`, `bench`, unit tests | Contracts, invariants, bounded hot paths, packed-install behavior | Model quality, real savings, provider behavior |
 | Offline lifecycle runs | `task-eval` (default), `session-pilot`, `context-compat-pilot` | Real Pi `AgentSession`/tool/storage lifecycle with scripted model transport; oracle plumbing | Autonomous model decisions, live token cost or billing |
 | Opt-in live probes | `provider-eval:live`, `task-eval --live`, `visual-pilot --live`, Hindsight live canary | One bounded sample on one date, model and account | Production quality, other models, invoice-level cost |
-| Local telemetry | `provider-eval`, `telemetry-report`, dashboards | Aggregates over runs recorded on this machine | Anything about runs not recorded, or statistical confidence |
+| Local telemetry | `telemetry-report`, dashboards | Aggregates over runs recorded on this machine | Anything about runs not recorded, or statistical confidence |
 | Replay estimates | `replay-eval` | Estimated prompt tokens and catalog-priced deltas for recorded sessions under alternative trim policies | Real savings, provider cache behavior, billing |
 
 Rules that apply everywhere:
@@ -72,7 +72,7 @@ workspace, checks the manifest, peers and packed file list, registers the
 extension and its tools under stock Node, exercises Node SQLite and the
 optional Mnemopi worker on the user-installed `bun` component with no Bun on
 `PATH`, and
-runs the offline source CLIs (`provider-eval`, `telemetry-report`, and all four
+runs the offline source CLIs (`telemetry-report` and all four
 offline `task-eval` arms) under a temporary `HOME`. Apart from package
 installation and a local loopback tripwire, it makes no network or model
 request. The exact release procedure is in
@@ -110,26 +110,7 @@ verification quality floor), or `zero-call` (a deterministic Fast summary chosen
 on purpose). `generationFallbacks` lists the content-free fallback labels in
 order. Older records derive the source from `method` (`heuristic` is always a
 fallback). A fallback still verifies at `100/100`: that is coverage of the
-deterministic text, not LLM quality. Provider evaluation shows each synthesize
-route's summary-fallback share next to call success, which counts truncated
-but delivered responses as successful calls.
-
-### Advisory matrix from local telemetry
-
-```bash
-bun run provider-eval                    # text report, --min-samples defaults to 5
-bun run provider-eval --min-samples=10 --json
-```
-
-Reads the local metrics log and groups routes by stage, context pressure and
-tool density. Only an explicitly attributed pre-repair synthesis score counts
-as route quality; a run's final verifier score is never copied to Explore or
-Verify. Legacy rows contribute latency and reliability, not quality. A cell is
-eligible for a recommendation only with at least `--min-samples` runs, at least
-80% call reliability, at least 50% stage-local quality coverage and an average
-attributed quality of at least 85; scores shrink toward neutral under low
-confidence. The report is advisory only: it never edits configuration or
-selects a model.
+deterministic text, not LLM quality.
 
 ### Opt-in live scenario probe
 
