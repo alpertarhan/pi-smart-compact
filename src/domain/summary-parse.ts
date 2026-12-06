@@ -351,8 +351,7 @@ export function upsertSection(
 
 /**
  * Append text to an existing section body. If the section is missing, it is
- * created with the provided body. This is the structural equivalent of the
- * old `findOrCreateSectionInsert` helper in `verify.ts`.
+ * created with the provided body.
  */
 export function appendToSection(
 	summary: CanonicalSummary,

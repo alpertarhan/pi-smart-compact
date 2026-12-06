@@ -1,5 +1,5 @@
 /**
- * General helpers: config, backup, batching, preprocessing.
+ * Helpers: control chars, boundary guards, batching, summaries, tiers.
  */
 
 import type {
@@ -521,20 +521,6 @@ export function buildExtractionContext(
 }
 
 /**
- * Infer session type from extraction data when exploration report is absent.
- *
- * Previously defaulted blindly to "implementation", which caused review-only
- * and discussion-only sessions to be summarized with the wrong prompt strategy.
- *
- * Heuristic priority:
- *  1. If exploration report provides a classification → trust it
- *  2. Active errors + code changes → debugging
- *  3. Reads only, no modifications → review
- *  4. Decisions but no code changes → discussion
- *  5. Code modifications → implementation
- *  6. Fallback → implementation (most common agent activity)
- */
-/**
  * Minimal structural shape of a branch entry we care about for tool-share
  * accounting. Defined locally so we don't drag the full SessionEntry type
  * (which carries fields irrelevant to char counting) into a hot-path helper.
@@ -591,6 +577,17 @@ export function selectCompactionTier(
   return "full";
 }
 
+/**
+ * Infer session type from extraction data when exploration report is absent.
+ *
+ * Heuristic priority:
+ *  1. If exploration report provides a classification → trust it
+ *  2. Active errors + code changes → debugging
+ *  3. Reads only, no modifications → review
+ *  4. Decisions but no code changes → discussion
+ *  5. Code modifications → implementation
+ *  6. Fallback → implementation (most common agent activity)
+ */
 export function inferSessionType(
   extraction: StructuredExtraction,
   report: ExplorationReport | null,

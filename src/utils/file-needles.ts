@@ -50,16 +50,17 @@ export const GENERIC_BASENAMES: ReadonlySet<string> = new Set([
 /** Bare basenames shorter than this are also dropped (too weak a signal). */
 export const MIN_BARE_BASENAME_LEN = 5;
 
+/** Forward slashes, no leading `./`, lowercased. */
+export function normalizePath(filePath: string): string {
+	return filePath.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+}
+
 /**
  * Build the suffix-needle list for a path. Returns an empty array for the
  * empty path; otherwise the longest needle is always the full normalized
  * path. All needles are lowercased so substring matching can be done with
  * `errorMessage.toLowerCase().includes(needle)` cheaply.
  */
-export function normalizePath(filePath: string): string {
-	return filePath.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
-}
-
 export function buildPathNeedles(filePath: string): string[] {
 	const parts = normalizePath(filePath).split("/").filter(Boolean);
 	if (parts.length === 0) return [];

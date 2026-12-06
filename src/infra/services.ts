@@ -125,12 +125,6 @@ export class MetricsSink {
   }
 }
 
-/**
- * Per-run extraction cache stats.
- *
- * Tracks hits vs misses on `loadCachedExtraction`. Surfaced into the metrics
- * dashboard so we can tune the prefix-match tolerance over time.
- */
 export class BudgetExceededError extends Error {
   constructor(readonly reason: "calls" | "latency" | "tokens") {
     super("Smart Compact " + reason + " budget exhausted");
@@ -221,6 +215,12 @@ export class BudgetGuard {
   reason(): "calls" | "latency" | "tokens" | null { return this.lastReason; }
 }
 
+/**
+ * Per-run extraction cache stats.
+ *
+ * Tracks hits vs misses on `loadCachedExtraction`. Surfaced into the metrics
+ * dashboard so we can tune the prefix-match tolerance over time.
+ */
 export class ExtractionCacheStats {
   private hits = 0;
   private misses = 0;

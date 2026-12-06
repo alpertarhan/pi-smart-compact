@@ -1,7 +1,8 @@
 /**
  * Per-run pipeline context as a typed stage chain: each step takes the previous stage type and
  * returns the next, so skipping or reordering a step is a compile error. Steps mutate and cast
- * the same object (no per-step copy of ~30 fields); the _brand field is checked by advance() at runtime.
+ * the same object (no per-step copy of ~30 fields); advance() verifies the stage marker fields
+ * (_prepared ... _stated) and each stage's required fields at runtime.
  */
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -97,7 +98,7 @@ export interface RcBase {
 // Stage credentials remain optional and are lazily populated before use.
 
 export interface PreparedExt {
-  /** Discriminator field; never read at runtime. */
+  /** Stage marker: set by advance(), which checks it before any later stage. */
   readonly _prepared: true;
   config: CompactConfig;
   readerSignature?: string;
