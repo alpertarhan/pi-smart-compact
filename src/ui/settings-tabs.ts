@@ -4,7 +4,7 @@
  * screen has nothing to confirm.
  */
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { type Component, Key, matchesKey, type SettingItem, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { type Component, Key, matchesKey, type SettingItem, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { rule } from "../../packages/shared/src/ui/rule.ts";
 import type { SmartSettingsList } from "../../packages/shared/src/ui/settings-list.ts";
 
@@ -102,7 +102,7 @@ export class SettingsTabs implements Component {
       this.header(width),
       rule(width, (text) => theme.fg("borderMuted", text)),
       ...this.tabs[this.active]!.subtitle().map((line) => theme.fg("dim", line)),
-      ...(this.notice ? [theme.fg("warning", this.notice)] : []),
+      ...(this.notice ? wrapTextWithAnsi(theme.fg("warning", this.notice), Math.max(1, width)) : []),
       "",
       ...list.render(width),
     ];

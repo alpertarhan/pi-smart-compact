@@ -202,6 +202,17 @@ describe("width", () => {
   });
 });
 
+describe("ignored-settings warning", () => {
+  it("wraps at 80 columns so every key stays visible", () => {
+    const { tabs } = open();
+    tabs.notice = "⚠ 3 settings in settings.json ignored or converted: minContextPercent, scrubPii, backupEnabled. /smart-compact metrics has details.";
+    const lines = tabs.render(80).map((line) => stripTerminalSequences(line));
+    const shown = lines.join("|");
+    for (const key of ["minContextPercent", "scrubPii", "backupEnabled"]) expect(shown).toContain(key);
+    for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(80);
+  });
+});
+
 describe("focus", () => {
   it("lets the host reach the editor inside the active tab", () => {
     const { tabs } = open();
