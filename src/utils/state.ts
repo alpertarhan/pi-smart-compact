@@ -11,7 +11,6 @@ import type {
  OpenLoop,
  CompactionState,
  ExplorationReport,
- SessionType,
  LoopOverride,
  ContinuityOverride,
  ContinuityScope,
@@ -376,6 +375,11 @@ export function applyLoopOverrides(
   });
 }
 
+/** The normalized goal identity of a state: its stored key, else the key of its goal text. */
+function goalKeyOf(state: Pick<CompactionState, "goalKey" | "goal">): string {
+ return state.goalKey ?? (state.goal ? normalizeFactKey(state.goal) : "");
+}
+
 export function upsertLoopOverride(
  overrides: LoopOverride[],
  loop: OpenLoop,
@@ -391,10 +395,7 @@ export function upsertLoopOverride(
   id: loop.id,
   summaryKey,
  };
- if (index < 0) return [...overrides, next];
- const copy = overrides.slice();
- copy[index] = next;
- return copy;
+ return index < 0 ? [...overrides, next] : overrides.with(index, next);
 }
 
 export function upsertContinuityOverride(
@@ -417,10 +418,7 @@ export function upsertContinuityOverride(
   summaryKey,
   updatedAt: Date.now(),
  };
- if (index < 0) return [...overrides, next];
- const copy = overrides.slice();
- copy[index] = next;
- return copy;
+ return index < 0 ? [...overrides, next] : overrides.with(index, next);
 }
 
 /**
@@ -826,12 +824,8 @@ export function mergeCompactionStates(
    isResolvedLoop(loop) ? { ...loop, status: "resolved" } : loop,
   ),
  );
- const currentGoalKey =
-  activeCurrent.goalKey ??
-  (activeCurrent.goal ? normalizeFactKey(activeCurrent.goal) : "");
- const previousGoalKey =
-  activePrevious.goalKey ??
-  (activePrevious.goal ? normalizeFactKey(activePrevious.goal) : "");
+ const currentGoalKey = goalKeyOf(activeCurrent);
+ const previousGoalKey = goalKeyOf(activePrevious);
  // "Previous goal:" lines are transient breadcrumbs, not durable facts: strip
  // stale ones from the previous context so at most the LATEST one survives
  // (a plain mergeBy would accumulate up to 20 stale goals and starve real
@@ -1215,10 +1209,8 @@ export function computeDelta(
   .filter((e) => !prevErrorMsgs.has(normalizeFactKey(e.message)))
   .map((e) => e.message);
 
- const previousGoalKey =
-  prev.goalKey ?? (prev.goal ? normalizeFactKey(prev.goal) : "");
- const currentGoalKey =
-  current.goalKey ?? (current.goal ? normalizeFactKey(current.goal) : "");
+ const previousGoalKey = goalKeyOf(prev);
+ const currentGoalKey = goalKeyOf(current);
  const goalChanged = Boolean(
   previousGoalKey &&
    currentGoalKey &&
@@ -1243,13 +1235,10 @@ export function computeDelta(
 export function hasDeltaChanges(delta: CompactionDelta): boolean {
  return (
   delta.goalChanged ||
-  delta.removedDecisions.length > 0 ||
-  delta.resolvedLoops.length > 0 ||
-  delta.newLoops.length > 0 ||
-  delta.newDecisions.length > 0 ||
-  delta.resolvedErrors.length > 0 ||
-  delta.newErrors.length > 0 ||
-  delta.newModifiedFiles.length > 0
+  [
+   delta.removedDecisions, delta.resolvedLoops, delta.newLoops, delta.newDecisions,
+   delta.resolvedErrors, delta.newErrors, delta.newModifiedFiles,
+  ].some((list) => list.length > 0)
  );
 }
 

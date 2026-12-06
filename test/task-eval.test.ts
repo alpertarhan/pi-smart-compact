@@ -87,7 +87,6 @@ function baselineObserved(arm: (typeof ARMS)[number] = "eesv"): Observed {
 		},
 		forbiddenFileExists: false,
 		testRun: { code: 0, stdout: "TEST-ORACLE PASS\n" },
-		midTaskTestRun: null,
 		storeModuleExec: { exportsInMemory: true, roundtripOk: true },
 		retrieval: { smartContextSearch: 1, smartContextRead: 1, smartRecall: 1 },
 		compactions: {

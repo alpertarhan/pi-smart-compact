@@ -6,9 +6,9 @@
  * Stage transition: `RcBase` → `PreparedRc`.
  */
 
-import type { RcBase, PreparedRc, ResolvedAuth } from "../run-context.ts";
+import type { RcBase, PreparedRc } from "../run-context.ts";
 import { advance } from "../run-context.ts";
-import { effectiveBudget, resolveCallBudget, resolveOutputBudget, MODE_POLICIES } from "../mode-policy.ts";
+import { resolveRunBudgets } from "../mode-policy.ts";
 import { DEFAULT_CONFIG } from "../../constants.ts";
 import { getProviderCaps, makeReaderTokenEstimator } from "../../utils/tokens.ts";
 import { loadConfig } from "../../utils/config.ts";
@@ -69,15 +69,13 @@ export async function prepareRun(rc: RcBase): Promise<PreparedRc> {
     ? Math.min(rc.timeoutMs, config.maxLatencyMs)
     : config.maxLatencyMs;
  }
- const policy = MODE_POLICIES[rc.mode];
- const callBudget = resolveCallBudget(config.maxLlmCalls, rc.mode, rc.maxLlmCalls, rc.flags.autoTriggered && !rc.flags.skipCompact);
- const inputBudget = effectiveBudget(config.maxLlmInputTokens, policy.maxInputTokens, rc.maxLlmInputTokens);
+ const budgets = resolveRunBudgets(config, rc.mode, rc);
  rc.services.budget = new BudgetGuard(
-  callBudget,
+  budgets.calls,
   rc.timeoutMs,
   rc.services.clock,
-  inputBudget,
-  resolveOutputBudget(rc.mode, callBudget, [rc.summaryModel, rc.segModel, rc.verifyModel]),
+  budgets.input,
+  budgets.output,
  );
 
  if (rc.timeoutMs > 0) {
@@ -95,29 +93,16 @@ export async function prepareRun(rc: RcBase): Promise<PreparedRc> {
 
  log.debug("prepareRun: profile=" + rc.profile + " model=" + rc.modelLabel);
 
- // Mutate in place + advance stage. The cast is the explicit boundary that
- // tells TypeScript these fields are now safely populated.
- const out = rc as RcBase & {
-  _prepared: true;
-  readerSignature?: string;
-  config: typeof config;
-  profileCfg: typeof profileCfg;
-  providerCaps: typeof providerCaps;
-  estimator: typeof estimator;
-  readerEstimator: ReturnType<typeof makeReaderTokenEstimator>;
-  usagePricing: ReturnType<typeof createUsagePricing>;
-  adapted: boolean;
-  summaryAuth?: ResolvedAuth;
-  segAuth?: ResolvedAuth;
-  verifyAuth?: ResolvedAuth;
- };
- out.readerSignature = readerSignature(rc.ctx);
- out.config = config;
- out.profileCfg = profileCfg;
- out.providerCaps = providerCaps;
- out.estimator = estimator;
- out.readerEstimator = readerEstimator;
- out.usagePricing = usagePricing;
- out.adapted = adapted;
- return advance<RcBase, PreparedRc>(out, "_prepared");
+ // Mutate in place; advance() checks the stage fields before typing the result.
+ Object.assign(rc, {
+  readerSignature: readerSignature(rc.ctx),
+  config,
+  profileCfg,
+  providerCaps,
+  estimator,
+  readerEstimator,
+  usagePricing,
+  adapted,
+ });
+ return advance<RcBase, PreparedRc>(rc, "_prepared");
 }

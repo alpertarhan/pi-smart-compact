@@ -7,7 +7,6 @@ import type {
  Api,
  Context,
  ToolCall,
- TextContent,
  Message,
  Tool,
  ProviderHeaders,
@@ -27,8 +26,8 @@ import {
  MAX_EXPLORER_OUTPUT_CHARS,
  TRUNC,
 } from "../constants.ts";
-import { extractText, extractMainGoal, isInjectedMessage } from "../utils/extraction.ts";
-import { classifyTool } from "../domain/tool-semantics.ts";
+import { extractText, extractMainGoal, isInjectedMessage, textBlocks } from "../utils/extraction.ts";
+import { classifyTool, type JsonCompatibleValue } from "../domain/tool-semantics.ts";
 import { trackedComplete } from "../utils/cache.ts";
 import { outputCeiling } from "../utils/tokens.ts";
 import { errorDetail, recordIssue } from "../utils/issues.ts";
@@ -135,15 +134,6 @@ const EXPLORATION_TOOLS: Tool[] = [
   }),
  },
 ];
-
-type JsonCompatibleValue =
- | string
- | number
- | boolean
- | null
- | undefined
- | JsonCompatibleValue[]
- | { [key: string]: JsonCompatibleValue };
 
 function boundedExplorationValue(
  value: unknown,
@@ -733,21 +723,24 @@ export async function exploreConversation(
     },
     probeResp,
    ];
-   for (const tc of toolCalls) {
-    const result = executeExplorationTool(
-     { name: tc.name, arguments: tc.arguments },
-     llmMessages,
-     svc.scrubber,
-    );
-    messages.push({
-     role: "toolResult",
-     toolCallId: tc.id,
-     toolName: tc.name,
-     content: [{ type: "text", text: result }],
-     isError: false,
-     timestamp: Date.now(),
-    });
-   }
+   const answerToolCalls = (calls: ToolCall[]): void => {
+    for (const tc of calls) {
+     const result = executeExplorationTool(
+      { name: tc.name, arguments: tc.arguments },
+      llmMessages,
+      svc.scrubber,
+     );
+     messages.push({
+      role: "toolResult",
+      toolCallId: tc.id,
+      toolName: tc.name,
+      content: [{ type: "text", text: result }],
+      isError: false,
+      timestamp: Date.now(),
+     });
+    }
+   };
+   answerToolCalls(toolCalls);
 
    let rounds = 1;
    while (rounds < maxRounds && svc.budget.remainingCalls() > synthesisCallReserve) {
@@ -757,17 +750,12 @@ export async function exploreConversation(
      response = await trackedComplete(
       "explore-loop",
       model,
-      {
-       systemPrompt:
-        COMPACT_SYSTEM_PREFIX + "\n\n" + EXPLORER_SYSTEM_PROMPT,
-       messages,
-       tools: EXPLORATION_TOOLS,
-      },
+      { ...request.context, messages },
       {
        apiKey: auth.apiKey,
        headers: auth.headers,
        signal,
-       maxTokens: outputCeiling(model, 4096),
+       maxTokens: request.maxTokens,
       },
       svc,
      );
@@ -780,11 +768,7 @@ export async function exploreConversation(
      (c): c is ToolCall => c.type === "toolCall",
     );
     if (nextToolCalls.length === 0) {
-     const text = response.content
-      .filter((c): c is TextContent => c.type === "text")
-      .map((c) => c.text)
-      .join("\n")
-      .trim();
+     const text = textBlocks(response.content).trim();
      let report = parseExplorationReport(text, llmMessages);
      if (!report.boundaries.length) {
       report = await directExploration(
@@ -804,21 +788,7 @@ export async function exploreConversation(
     }
 
     messages.push(response);
-    for (const tc of nextToolCalls) {
-     const result = executeExplorationTool(
-      { name: tc.name, arguments: tc.arguments },
-      llmMessages,
-      svc.scrubber,
-     );
-     messages.push({
-      role: "toolResult",
-      toolCallId: tc.id,
-      toolName: tc.name,
-      content: [{ type: "text", text: result }],
-      isError: false,
-      timestamp: Date.now(),
-     });
-    }
+    answerToolCalls(nextToolCalls);
    }
 
    // Tool-call loop hit its round/call allowance without a parseable report.
@@ -829,13 +799,7 @@ export async function exploreConversation(
     .reverse()
     .find((m) => m.role === "assistant");
    if (lastAssistant?.content) {
-    const text = (
-     lastAssistant.content as readonly { type: string; text?: string }[]
-    )
-     .filter((c): c is { type: "text"; text: string } => c.type === "text")
-     .map((c) => c.text)
-     .join("\n")
-     .trim();
+    const text = textBlocks(lastAssistant.content as readonly { type: string; text?: string }[]).trim();
     const report = parseExplorationReport(text, llmMessages);
     if (report.boundaries.length)
      return { report, rounds, toolSupported: true };
@@ -848,11 +812,7 @@ export async function exploreConversation(
    // If the text already parses into a usable boundary report we treat
    // the provider as tool-capable for this session; otherwise we leave
    // `supportsTools` false so the next session reprobes.
-   const text = probeResp.content
-    .filter((c): c is TextContent => c.type === "text")
-    .map((c) => c.text)
-    .join("\n")
-    .trim();
+   const text = textBlocks(probeResp.content).trim();
    let report = parseExplorationReport(text, llmMessages);
    const parsedOk = report.boundaries.length > 0;
    if (!parsedOk) {
@@ -928,11 +888,10 @@ async function explorationRetry(
  llmMessages: LlmMessage[],
  extraction: StructuredExtraction,
  userNote: string | undefined,
- signal?: AbortSignal,
- services?: SmartCompactServices,
+ signal: AbortSignal | undefined,
+ svc: SmartCompactServices,
  synthesisCallReserve = SYNTHESIS_CALL_RESERVE,
 ): Promise<ExplorationReport> {
- const svc = services ?? getDefaultServices();
  if (svc.budget.remainingCalls() <= synthesisCallReserve) return fallbackExplorationReport(llmMessages);
  const last5 = llmMessages
   .slice(-5)
@@ -978,14 +937,7 @@ async function explorationRetry(
    },
    svc,
   );
-  const text = resp.content
-   .filter(
-    (c): c is import("@earendil-works/pi-ai").TextContent =>
-     c.type === "text",
-   )
-   .map((c) => c.text)
-   .join("")
-   .trim();
+  const text = textBlocks(resp.content, "").trim();
   return parseExplorationReport(text, llmMessages);
  } catch (e) {
   log.debug("explorationRetry failed", e);
@@ -1042,25 +994,17 @@ export function buildDirectExplorationRequest(
 async function directExploration(
  llmMessages: LlmMessage[], extraction: StructuredExtraction, model: Model<Api>,
  auth: { apiKey: string; headers?: ProviderHeaders },
- prevSummary: string | undefined, userNote: string | undefined, signal?: AbortSignal,
- services?: SmartCompactServices,
+ prevSummary: string | undefined, userNote: string | undefined, signal: AbortSignal | undefined,
+ svc: SmartCompactServices,
  synthesisCallReserve = SYNTHESIS_CALL_RESERVE,
 ): Promise<ExplorationReport> {
- const svc = services ?? getDefaultServices();
  if (svc.budget.remainingCalls() <= synthesisCallReserve) return fallbackExplorationReport(llmMessages);
  const request = buildDirectExplorationRequest(llmMessages, extraction, model, prevSummary, userNote);
  try {
   const resp = await trackedComplete("explore-direct", model, request.context, {
    apiKey: auth.apiKey, headers: auth.headers, maxTokens: request.maxTokens, signal,
   }, svc);
-  const text = resp.content
-   .filter(
-    (c): c is import("@earendil-works/pi-ai").TextContent =>
-     c.type === "text",
-   )
-   .map((c) => c.text)
-   .join("\n")
-   .trim();
+  const text = textBlocks(resp.content).trim();
   return parseExplorationReport(text, llmMessages);
  } catch (e) {
   log.debug("directExploration failed", e);

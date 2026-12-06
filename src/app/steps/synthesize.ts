@@ -44,9 +44,7 @@ import {
  batchOutputLimit,
  continuityRisk,
  deterministicExtractionConfidence,
- effectiveBudget,
- resolveCallBudget,
- resolveOutputBudget,
+ resolveRunBudgets,
  MODE_POLICIES,
  modeFromLegacyProfile,
  resolveMode,
@@ -184,13 +182,8 @@ export async function summarizeConversation(
   );
   if (refined !== rc.mode) {
    rc.mode = refined;
-   const policy = MODE_POLICIES[refined];
-   const callBudget = resolveCallBudget(rc.config.maxLlmCalls, refined, rc.maxLlmCalls, rc.flags.autoTriggered && !rc.flags.skipCompact);
-   rc.services.budget.setLimits(
-    callBudget,
-    effectiveBudget(rc.config.maxLlmInputTokens, policy.maxInputTokens, rc.maxLlmInputTokens),
-    resolveOutputBudget(refined, callBudget, [rc.summaryModel, rc.segModel, rc.verifyModel]),
-   );
+   const budgets = resolveRunBudgets(rc.config, refined, rc);
+   rc.services.budget.setLimits(budgets.calls, budgets.input, budgets.output);
    // The retention window and output allowance were already planned before
    // extraction. Refine strategy depth only; changing profileCfg here would
    // invalidate the target contract that the yield gate later enforces.
@@ -205,6 +198,14 @@ export async function summarizeConversation(
   }
  }
  const pc = rc.profileCfg;
+ const deterministicSummary = (summaries: Parameters<typeof assembleFallback>[0] = []) =>
+  assembleFallback(summaries, extraction, { focus: rc.focus, note: rc.userNote }, pc.summaryBudgetTokens, rc.verificationContinuity, rc.factOverrides, rc.goalEvidence);
+ const finishWithoutCalls = (fields: object): SynthesizedRc => {
+  Object.assign(rc, { generationFallbacks: [], llmCalls: 0, ...fields });
+  const done = advance<ExtractedRc, SynthesizedRc>(rc, "_synthesized");
+  markMeasuredPhase(done, "synthesize", synthPhaseStart);
+  return done;
+ };
  const policy = MODE_POLICIES[rc.mode];
  const cacheKey = synthesisCacheKey(rc);
  const cached = getCachedSynthesis(cacheKey);
@@ -215,20 +216,15 @@ export async function summarizeConversation(
    phaseName: "Synthesize",
    detail: "Reusing the cached continuation summary · no LLM call",
   });
-  Object.assign(rc, {
+  return finishWithoutCalls({
    finalSummary: cached.finalSummary,
    method: cached.method,
    methodForMetrics: cached.method + "-cache",
-   generationFallbacks: [],
-   llmCalls: 0,
    summaries: cached.summaries,
    explorationReport: cached.explorationReport,
    explorationRounds: cached.explorationRounds,
    chunkCount: cached.chunkCount,
   });
-  const hit = advance<ExtractedRc, SynthesizedRc>(rc, "_synthesized");
-  markMeasuredPhase(hit, "synthesize", synthPhaseStart);
-  return hit;
  }
  const zeroCall =
   rc.config.zeroCallEnabled !== false &&
@@ -245,15 +241,7 @@ export async function summarizeConversation(
    phaseName: "Synthesize",
    detail: "Building a deterministic continuation summary · no LLM call",
   });
-  const finalSummary = assembleFallback(
-   [],
-   extraction,
-   { focus: rc.focus, note: rc.userNote },
-   pc.summaryBudgetTokens,
-   rc.verificationContinuity,
-   rc.factOverrides,
-   rc.goalEvidence,
-  );
+  const finalSummary = deterministicSummary();
   setCachedSynthesis(cacheKey, {
    finalSummary,
    method: "heuristic",
@@ -266,23 +254,15 @@ export async function summarizeConversation(
    "Zero-call deterministic compaction (high-confidence extraction)",
    "info",
   );
-  Object.assign(rc, {
+  return finishWithoutCalls({
    finalSummary,
    method: "heuristic",
    methodForMetrics: "zero-call",
-   generationFallbacks: [],
-   llmCalls: 0,
    summaries: [],
    explorationReport: null,
    explorationRounds: 0,
    chunkCount: 0,
   });
-  const deterministic = advance<ExtractedRc, SynthesizedRc>(
-   rc,
-   "_synthesized",
-  );
-  markMeasuredPhase(deterministic, "synthesize", synthPhaseStart);
-  return deterministic;
  }
  const shouldSkipExplore = !policy.explore;
  // convText was computed and cached on `rc` in extractWithCache to avoid a
@@ -343,15 +323,7 @@ export async function summarizeConversation(
    phaseName: "Synthesize",
    detail: "Summary route unavailable · building a deterministic summary",
   });
-  finalSummary = assembleFallback(
-   [],
-   extraction,
-   { focus: rc.focus, note: rc.userNote },
-   pc.summaryBudgetTokens,
-   rc.verificationContinuity,
-   rc.factOverrides,
-   rc.goalEvidence,
-  );
+  finalSummary = deterministicSummary();
   method = "heuristic";
  } else if (singleRequest) {
   showProgressOverlay(rc.ctx, {
@@ -380,15 +352,7 @@ export async function summarizeConversation(
     "Single-pass generation stopped · using deterministic fallback [" + formatGenerationFailureForUi(err) + "]",
     "info",
    );
-   finalSummary = assembleFallback(
-    [],
-    extraction,
-    { focus: rc.focus, note: rc.userNote },
-    pc.summaryBudgetTokens,
-    rc.verificationContinuity,
-    rc.factOverrides,
-    rc.goalEvidence,
-   );
+   finalSummary = deterministicSummary();
    method = "heuristic";
   }
  } else {
@@ -802,15 +766,7 @@ export async function summarizeConversation(
    reportIssue({ key: "synth.assembly", message: "Assembly used deterministic fallback (" + errorDetail(err) + ").", error: err }, rc.ctx);
    rc.notify("Assembly stopped · using deterministic fallback [" + formatGenerationFailureForUi(err) + "]", "info");
    method = "heuristic";
-   finalSummary = assembleFallback(
-    summaries,
-    extraction,
-    { focus: rc.focus, note: rc.userNote },
-    pc.summaryBudgetTokens,
-    rc.verificationContinuity,
-    rc.factOverrides,
-    rc.goalEvidence,
-   );
+   finalSummary = deterministicSummary(summaries);
   }
  }
 

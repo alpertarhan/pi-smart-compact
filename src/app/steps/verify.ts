@@ -244,27 +244,22 @@ export async function verifyAndPatch(rc: SynthesizedRc): Promise<VerifiedRc> {
 		explorationRounds: rc.explorationRounds,
 	});
 
-	const out = rc as SynthesizedRc & {
-		_verified: true;
-		verificationScore: number;
-		verificationGaps: string[];
-		verified: boolean;
-		verificationProvenance: import("../../types.ts").VerificationProvenance;
-	};
-	out.finalSummary = summary;
-	out.verified = verification.ok;
-	out.verificationGaps = verification.gaps.map(formatVerificationGap);
-	out.verificationScore = verification.score;
-	out.verificationProvenance = {
-		initialScore,
-		deterministicPatched,
-		llmPatched,
-		qualityFloorUsed,
-		finalScore: verification.score,
-		remainingGaps: verification.gaps,
-	};
-	// Verification may issue an additional semantic-patch call after synthesis.
-	// Refresh the materialized count before the result/details stage consumes it.
-	out.llmCalls = rc.services.metrics.summary().totalCalls;
-	return advance<SynthesizedRc, VerifiedRc>(out, "_verified");
+	Object.assign(rc, {
+		finalSummary: summary,
+		verified: verification.ok,
+		verificationGaps: verification.gaps.map(formatVerificationGap),
+		verificationScore: verification.score,
+		verificationProvenance: {
+			initialScore,
+			deterministicPatched,
+			llmPatched,
+			qualityFloorUsed,
+			finalScore: verification.score,
+			remainingGaps: verification.gaps,
+		},
+		// Verification may issue an additional semantic-patch call after synthesis.
+		// Refresh the materialized count before the result/details stage consumes it.
+		llmCalls: rc.services.metrics.summary().totalCalls,
+	});
+	return advance<SynthesizedRc, VerifiedRc>(rc, "_verified");
 }

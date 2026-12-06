@@ -88,21 +88,22 @@ export function classifyHeading(raw: string): SectionKind {
 
 /** Canonical heading text used when synthesizing a missing section. */
 export function canonicalHeading(kind: SectionKind): string {
-  switch (kind) {
-    case "goal": return SECTION_GOAL;
-    case "constraints": return SECTION_CONSTRAINTS;
-    case "progress": return SECTION_PROGRESS;
-    case "decisions": return SECTION_DECISIONS;
-    case "files-modified": return SECTION_FILES_MODIFIED;
-    case "files-read": return SECTION_FILES_READ;
-    case "files-deleted": return SECTION_FILES_DELETED;
-    case "next-steps": return SECTION_NEXT_STEPS;
-    case "critical-context": return SECTION_CRITICAL_CONTEXT;
-    case "topics": return SECTION_TOPICS;
-    case "open-loops": return SECTION_OPEN_LOOPS;
-    case "changes": return SECTION_CHANGES;
-    case "verification-note": return "## Verification Note";
-    case "unknown":
-    default: return "## Section";
-  }
+  return CANONICAL_HEADINGS[kind] ?? "## Section";
 }
+
+const CANONICAL_HEADINGS: Record<SectionKind, string> = {
+  goal: SECTION_GOAL,
+  constraints: SECTION_CONSTRAINTS,
+  progress: SECTION_PROGRESS,
+  decisions: SECTION_DECISIONS,
+  "files-modified": SECTION_FILES_MODIFIED,
+  "files-read": SECTION_FILES_READ,
+  "files-deleted": SECTION_FILES_DELETED,
+  "next-steps": SECTION_NEXT_STEPS,
+  "critical-context": SECTION_CRITICAL_CONTEXT,
+  topics: SECTION_TOPICS,
+  "open-loops": SECTION_OPEN_LOOPS,
+  changes: SECTION_CHANGES,
+  "verification-note": "## Verification Note",
+  unknown: "## Section",
+};

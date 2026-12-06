@@ -35,7 +35,6 @@ import {
  injectedCarriedFacts,
  extractGoalEvidence,
 } from "../../utils/extraction.ts";
-import type { PruningResult } from "../../utils/pruning.ts";
 import {
  loadCachedExtraction,
  saveCachedExtraction,
@@ -348,43 +347,25 @@ export function extractWithCache(rc: TieredRc): ExtractedRc {
   );
  }
 
- const out = rc as TieredRc & {
-  _extracted: true;
-  pruning: PruningResult;
-  currentEntryIds: string[];
-  currentKeptEntryIds: string[];
-  extraction: StructuredExtraction;
-  extractionCacheMissReason?: string;
-  prevContext: string;
-  projectCtx: string;
-  projectId: string;
-  continuityScope: typeof continuityScope;
-  previousState: import("../../types.ts").CompactionState | null;
-  verificationContinuity: import("../../types.ts").CompactionState;
-  factOverrides: import("../../types.ts").ContinuityOverride[];
-  goalEvidence: import("../../types.ts").GoalEvidence;
-  convText: string;
-  convTokens: number;
-  backupPath: string | null;
-  preparedBackup?: PreparedConversationBackup;
- };
- out.pruning = pruning;
- out.currentEntryIds = currentEntryIds;
- out.currentKeptEntryIds = currentKeptEntryIds;
- out.extraction = extraction;
- out.extractionCacheMissReason = missReason;
- out.prevContext = [prevContext, continuity].filter(Boolean).join("\n\n");
- out.projectCtx = projectCtx;
- out.projectId = projectId;
- out.continuityScope = continuityScope;
- out.previousState = previousState;
- out.verificationContinuity = verificationContinuity;
- out.factOverrides = factOverrides;
- out.goalEvidence = scrubbedGoalEvidence;
- out.convText = convText;
- out.convTokens = convTokens;
- out.backupPath = backupPath;
- out.preparedBackup = preparedBackup;
- markMeasuredPhase(out, "extract", extractionStart);
- return advance<TieredRc, ExtractedRc>(out, "_extracted");
+ Object.assign(rc, {
+  pruning,
+  currentEntryIds,
+  currentKeptEntryIds,
+  extraction,
+  extractionCacheMissReason: missReason,
+  prevContext: [prevContext, continuity].filter(Boolean).join("\n\n"),
+  projectCtx,
+  projectId,
+  continuityScope,
+  previousState,
+  verificationContinuity,
+  factOverrides,
+  goalEvidence: scrubbedGoalEvidence,
+  convText,
+  convTokens,
+  backupPath,
+  preparedBackup,
+ });
+ markMeasuredPhase(rc, "extract", extractionStart);
+ return advance<TieredRc, ExtractedRc>(rc, "_extracted");
 }

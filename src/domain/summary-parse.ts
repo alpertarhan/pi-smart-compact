@@ -97,11 +97,6 @@ function cutBeforeSplitPath(line: string, max: number): string {
 	return cut > 0 ? kept.slice(0, cut) : kept;
 }
 
-/** Lossless Markdown-safe representation for one path. */
-function summaryPathLine(value: string): string {
-	return JSON.stringify(value);
-}
-
 function compactPathLine(
 	value: string,
 	maxLength: number,
@@ -138,7 +133,7 @@ export function buildSummaryPathEvidence(
 ): Map<string, string> {
 	const unique = Array.from(new Set(paths.filter(Boolean)));
 	if (!unique.length) return new Map();
-	const full = unique.map((path) => [path, summaryPathLine(path)] as const);
+	const full = unique.map((path) => [path, JSON.stringify(path)] as const);
 	const minimumPerLine = JSON.stringify("#" + "x".repeat(12)).length + 3;
 	const budgetChars = Math.max(
 		unique.length * minimumPerLine,

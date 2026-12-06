@@ -1,11 +1,10 @@
-import { contextUsage, createUsagePricing } from "./context-usage.ts";
+import { contextUsage, createUsagePricing, estimateReaderMessageTokens } from "./context-usage.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { PROFILES } from "../constants.ts";
 import type {
   CompactConfig,
   EffectiveCompactionMode,
-  LlmMessage,
   ProfileConfig,
   ProviderCapabilities,
   SessionMessageEntry,
@@ -26,7 +25,6 @@ import { contextMessageEntries } from "../infra/ai-messages.ts";
 import type { CompactionWindowPlan } from "./run-context.ts";
 import {
   estimateFinalSummaryAllowance,
-  estimateReaderMessageTokens,
   planCompactionWindow,
 } from "./steps/window.ts";
 

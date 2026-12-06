@@ -393,6 +393,13 @@ function commandFileOperations(words: string[]): ShellFileOperations {
       }
       return undefined;
     };
+    const recordLastTarget = (rest: string[]): ShellFileOperations => {
+      const lastRaw = lastOperand(rest);
+      if (lastRaw !== undefined && literalShellPath(lastRaw) === lastRaw && !/^(?:s|y)\//.test(lastRaw)) {
+        modified.push(lastRaw);
+      }
+      return { modified, deleted };
+    };
     if (words.slice(commandIndex + 1).some(word => /^-i/.test(word) || /^-[nErszu]*i(?:[nErszu]*$|[^A-Za-z])/.test(word) || word.startsWith("--in-place"))) {
       // BSD's ambiguous bare suffix (`sed -i bak 's/a/b/' f`: suffix or GNU
       // script — the dialect cannot be decided). Original last-target
@@ -426,36 +433,18 @@ function commandFileOperations(words: string[]): ShellFileOperations {
         !ambiguous.startsWith(".") &&
         !ambiguous.includes("/")
       ) {
-        const rest = args.slice(bareIndex + 2);
-        const lastRaw = lastOperand(rest);
         // Address scripts (/^$/d) usually carry regex metachars the literal
         // filter already rejects; only the s|y prefix is excluded explicitly.
         // A no-target command may leave a path-looking last word — harmless:
         // trackFileOps only records successful executions, and genuine
         // literal absolute targets (/tmp/a.ts) stay valid files.
-        if (
-          lastRaw !== undefined &&
-          literalShellPath(lastRaw) === lastRaw &&
-          !/^(?:s|y)\//.test(lastRaw)
-        ) {
-          modified.push(lastRaw);
-        }
-        return { modified, deleted };
+        return recordLastTarget(args.slice(bareIndex + 2));
       }
       if (scriptBefore && !finalTarget) {
         // Script supplied AND operands follow (-i .bak file, -i bak file):
         // valid BSD suffix+input; the dialect is ambiguous, so keep main's
         // conservative last-target rule and never fabricate the suffix.
-        const rest = args.slice(bareIndex + 1);
-        const lastRaw = lastOperand(rest);
-        if (
-          lastRaw !== undefined &&
-          literalShellPath(lastRaw) === lastRaw &&
-          !/^(?:s|y)\//.test(lastRaw)
-        ) {
-          modified.push(lastRaw);
-        }
-        return { modified, deleted };
+        return recordLastTarget(args.slice(bareIndex + 1));
       }
       let scriptSeen = false;
       let options = true;
@@ -526,7 +515,6 @@ function commandFileOperations(words: string[]): ShellFileOperations {
   return { modified, deleted };
 }
 
-/** Extract only explicit literal file targets from common mutating shell forms. */
 // Commands whose plain use only reads. Anything else (interpreters, xargs, tee, awk, wrappers) stays unknown.
 const READ_ONLY_SHELL_COMMANDS = new Set([
   "rg", "grep", "egrep", "fgrep", "cat", "head", "tail", "wc", "nl", "ls", "pwd", "cd", "echo", "printf", "true",
@@ -812,16 +800,13 @@ export function exitOneIsExpectedNoMatch(
 export function isRemovableResearchCall(toolName: string, input: Args): boolean {
   if (isReadOnlyResearchTool(toolName, input)) return true;
   if (!isShellTool(toolName)) return false;
-  const command = COMMAND_KEYS.map(key => input[key]).find((value): value is string => typeof value === "string");
+  const command = shellCommandArgument(input);
   // Instruction reads stay in context whichever tool made them.
   return command !== undefined && !INSTRUCTION_TEXT_RE.test(command) && isReadOnlyShellCommand(command);
 }
 
 export function extractShellFileOperations(args: unknown): ShellFileOperations {
-  const record = args && typeof args === "object" ? args as Args : null;
-  const command = record
-    ? COMMAND_KEYS.map(key => record[key]).find((value): value is string => typeof value === "string")
-    : undefined;
+  const command = shellCommandArgument(args);
   if (!command) return { modified: [], deleted: [] };
   const tokens = tokenizeShell(command);
   const modified: string[] = [];
@@ -917,16 +902,16 @@ export function classifyToolOperation(args: unknown, toolName?: string): ToolOpe
   if (hasPath || nameHas(name, ["read"])) return "read";
   return "unknown";
 }
-type StableJsonValue =
+export type JsonCompatibleValue =
   | string
   | number
   | boolean
   | null
   | undefined
-  | StableJsonValue[]
-  | { [key: string]: StableJsonValue };
+  | JsonCompatibleValue[]
+  | { [key: string]: JsonCompatibleValue };
 
-function stableValue(value: unknown): StableJsonValue {
+function stableValue(value: unknown): JsonCompatibleValue {
   if (Array.isArray(value)) return value.map(stableValue);
   if (
     value == null ||
@@ -944,7 +929,7 @@ function stableValue(value: unknown): StableJsonValue {
 }
 
 function commandIdentity(args: Args): string {
-  const raw = COMMAND_KEYS.map(key => args[key]).find((value): value is string => typeof value === "string") ?? "";
+  const raw = shellCommandArgument(args) ?? "";
   return raw
     .trim()
     .replace(/\s+/g, " ")

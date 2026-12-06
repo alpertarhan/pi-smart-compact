@@ -13,7 +13,6 @@ import {
   formatCurrentSession,
   formatMetricRunCompact,
   formatRecentRuns,
-  formatRunDetails,
   isDashboardTitleLine,
   metricScore,
 } from "./dashboard-format.ts";

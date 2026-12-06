@@ -119,6 +119,11 @@ export function extractText(content: unknown): string {
     .join("");
 }
 
+/** Text blocks of a model response joined with the separator; other blocks are skipped. */
+export function textBlocks(content: readonly { type: string; text?: string }[], separator = "\n"): string {
+  return content.filter((c) => c.type === "text").map((c) => c.text ?? "").join(separator);
+}
+
 function mediaKind(type: string, mime?: string): MediaAttachment["kind"] {
   const s = (type + " " + (mime ?? "")).toLowerCase();
   if (/image|input_image|image_url/.test(s)) return "image";
@@ -817,7 +822,7 @@ const CONSTRAINT_PATTERNS: Array<{
   },
 ];
 
-export function isDiagnosticConstraintText(text: string): boolean {
+function isDiagnosticConstraintText(text: string): boolean {
   const candidate = text.replace(/^\s*[-*]\s+/, "").trim();
   return /^(?:\[[^\]]+\]\s*)?(?:npm\s+(?:error|warn|notice|audit|verbose|info)\b|(?:rg|grep):|command exited\b)/i.test(
     candidate,
@@ -1103,10 +1108,9 @@ function buildTimeline(
 
 const HISTORY_SUMMARY_RE =
   /^(?:The conversation history before this point was compacted|The following is a summary of a branch that this conversation came back from)[\s\S]*<summary>/i;
-const ACK_ONLY_RE =
-  /^(?:(?:ok(?:ay)?|tamam|evet|yes|thanks?|teşekkürler|continue|devam(?:\s+et)?|go\s+ahead|proceed)[\s.!]*){1,3}$/iu;
 /** Bare acknowledgements are not requests; shared with fallback placeholders. */
-export { ACK_ONLY_RE };
+export const ACK_ONLY_RE =
+  /^(?:(?:ok(?:ay)?|tamam|evet|yes|thanks?|teşekkürler|continue|devam(?:\s+et)?|go\s+ahead|proceed)[\s.!]*){1,3}$/iu;
 
 /** Machine status from an earlier compaction is context, not an active user goal. */
 export function isCompactionStatusText(text: string): boolean {

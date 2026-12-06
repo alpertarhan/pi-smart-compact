@@ -1,5 +1,5 @@
 import {
-  buildPreparationStats, buildQualityProvenanceStats, isTelemetryFailureKind,
+  buildPreparationStats, buildQualityProvenanceStats, countFailures, median,
   type PreparationPolicyStats, type QualityProvenanceStats,
 } from "../domain/telemetry.ts";
 import type { CompactMetricsEntry, ProviderRouteMetric, ProviderRouteStage, TelemetryFailureKind } from "../types.ts";
@@ -71,13 +71,6 @@ function safeLabel(value: unknown): string | null {
 
 function finite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
-}
-
-function median(values: number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
 export function calculateDashboardDataConfidence(
@@ -285,17 +278,11 @@ export function buildDashboardInsights(
   entries: readonly CompactMetricsEntry[],
   options: { now?: number } = {},
 ): DashboardInsights {
-  const failures: Partial<Record<TelemetryFailureKind, number>> = {};
-  for (const entry of entries) {
-    if (isTelemetryFailureKind(entry.failureKind)) {
-      failures[entry.failureKind] = (failures[entry.failureKind] ?? 0) + 1;
-    }
-  }
   return {
     confidence: calculateDashboardDataConfidence(entries, options.now),
     quality: qualityInsights(entries),
     providers: providerInsights(entries),
-    failures,
+    failures: countFailures(entries),
     preparation: buildPreparationStats(entries),
     qualityProvenance: buildQualityProvenanceStats(entries),
   };

@@ -154,7 +154,7 @@ export function classifyTelemetryFailure(error: unknown, timedOut = false): Tele
  return "internal";
 }
 
-function median(values: number[]): number | null {
+export function median(values: number[]): number | null {
  if (!values.length) return null;
  const sorted = [...values].sort((a, b) => a - b);
  const middle = Math.floor(sorted.length / 2);
@@ -182,6 +182,16 @@ export const TELEMETRY_FAILURE_KINDS: ReadonlySet<TelemetryFailureKind> = new Se
  "cancelled", "timeout", "rate-limit", "authentication", "budget",
  "output-limit", "provider", "persistence", "validation", "verification", "yield", "internal",
 ]);
+
+export function countFailures(entries: readonly CompactMetricsEntry[]): Partial<Record<TelemetryFailureKind, number>> {
+ const failures: Partial<Record<TelemetryFailureKind, number>> = {};
+ for (const entry of entries) {
+  if (isTelemetryFailureKind(entry.failureKind)) {
+   failures[entry.failureKind] = (failures[entry.failureKind] ?? 0) + 1;
+  }
+ }
+ return failures;
+}
 
 export function isTelemetryFailureKind(value: unknown): value is TelemetryFailureKind {
  return typeof value === "string" && TELEMETRY_FAILURE_KINDS.has(value as TelemetryFailureKind);
@@ -255,7 +265,6 @@ export function buildPrivacySafeTelemetry(
   runs: number; successes: number; quality: number; qualityRuns: number;
   latency: number; input: number; cacheRead: number; cacheWrite: number; output: number;
  }>();
- const failures: Partial<Record<TelemetryFailureKind, number>> = {};
  for (const entry of entries) {
   const version = safeMetricLabel(entry.version, "legacy");
   const provider = safeMetricLabel(entry.provider, "unknown");
@@ -278,9 +287,6 @@ export function buildPrivacySafeTelemetry(
   group.cacheWrite += entry.totalCacheWrite ?? 0;
   group.output += entry.totalOutput;
   groups.set(key, group);
-  if (isTelemetryFailureKind(entry.failureKind)) {
-   failures[entry.failureKind] = (failures[entry.failureKind] ?? 0) + 1;
-  }
  }
  const aggregates = [...groups.values()].map(group => ({
   version: group.version,
@@ -299,7 +305,7 @@ export function buildPrivacySafeTelemetry(
   generatedAt: new Date().toISOString(),
   totalRuns: entries.length,
   aggregates,
-  failures,
+  failures: countFailures(entries),
   preparation: buildPreparationStats(entries),
   qualityProvenance: buildQualityProvenanceStats(entries),
   privacy: "aggregate-only; no session ids, project ids, prompts, summaries, paths, or error text",
