@@ -238,7 +238,9 @@ function tokenizeShell(command: string): ShellToken[] {
       continue;
     }
     if (char === ">" || char === ";" || char === "|"
-      || (char === "&" && command[index + 1] === "&")) {
+      || (char === "&" && command[index + 1] === "&")
+      // A lone & separates commands (`a& b`), unless it belongs to `&>`, `>&` or `<&`.
+      || (char === "&" && command[index + 1] !== ">" && command[index - 1] !== ">" && command[index - 1] !== "<")) {
       flush();
       hereString = false;
       if (char === ">") {
@@ -583,7 +585,7 @@ function readOnlyShellSegment(words: string[]): boolean {
   switch (head) {
     case "find": return !args.some(arg => FIND_UNSAFE_RE.test(arg));
     case "rg": return !args.some(arg => arg.startsWith("--pre"));
-    case "sort": return !args.some(arg => /^-[A-Za-z]*o/.test(arg) || arg.startsWith("--output"));
+    case "sort": return !args.some(arg => /^-[A-Za-z]*o/.test(arg) || arg.startsWith("--output") || arg.startsWith("--co"));
     case "uniq": return args.filter(arg => !arg.startsWith("-")).length < 2; // a second operand is an output file
     case "sed": return readOnlySedArgs(args);
     case "git": return readOnlyGitArgs(args);
@@ -608,7 +610,7 @@ export function isReadOnlyShellCommand(command: string): boolean {
       if (target?.kind !== "word" || !(target.value === "/dev/null" || /^&[\d-]$/.test(target.value))) return false;
       index++;
     } else if (token.kind === "separator") {
-      if (!readOnlyShellSegment(words)) return false;
+      if (token.value === "&" || !readOnlyShellSegment(words)) return false;
       words = [];
     } else {
       words.push(token.value);
@@ -813,11 +815,20 @@ export function extractShellFileOperations(args: unknown): ShellFileOperations {
   const deleted: string[] = [];
   let unknownWrite = false;
   let words: string[] = [];
+  // After `cd sub` relative paths no longer resolve against the session directory, so they are unknown.
+  let movedDirectory = false;
+  const keep = (files: string[], into: string[]) => {
+    for (const file of files) {
+      if (movedDirectory && !file.startsWith("/")) unknownWrite = true;
+      else into.push(file);
+    }
+  };
   const flushCommand = () => {
     const operations = commandFileOperations(words);
     if (operations.unknownWrite) unknownWrite = true;
-    modified.push(...operations.modified);
-    deleted.push(...operations.deleted);
+    keep(operations.modified, modified);
+    keep(operations.deleted, deleted);
+    if ((words[0] === "cd" || words[0] === "pushd") && words[1] !== ".") movedDirectory = true;
     words = [];
   };
   for (let index = 0; index < tokens.length; index++) {
@@ -827,7 +838,7 @@ export function extractShellFileOperations(args: unknown): ShellFileOperations {
       flushCommand();
     } else if (token.kind === "redirect") {
       const target = tokens[index + 1]?.kind === "word" ? literalShellPath(tokens[index + 1].value) : undefined;
-      if (target) modified.push(target);
+      if (target) keep([target], modified);
       if (target) index++;
     } else {
       words.push(token.value);
