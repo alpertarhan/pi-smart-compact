@@ -42,10 +42,12 @@ const trailingPunctuation = (value: string): string => /[;,)\]}]*$/.exec(value)!
 const SECRET_PATTERNS: Pattern[] = [
   {
     kind: "private-key",
+    // Tempered so a marker cannot rescan the rest of the text: repeated markers
+    // made the rule quadratic.
     // A key cut off by output truncation has no END line: take its base64 lines and whole
     // header lines (Comment, Proc-Type, DEK-Info), at most 400 of them.
     regex:
-      /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----|(?:[\s\\]*(?:[A-Za-z][A-Za-z-]*:[^\n]*|[A-Za-z0-9+/=]+)){0,400})/g,
+      /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?:(?!-----BEGIN )[\s\S])*?-----END [A-Z ]*PRIVATE KEY-----|(?:[\s\\]*(?:[A-Za-z][A-Za-z-]*:[^\n]*|[A-Za-z0-9+/=]+)){0,400})/g,
   },
   { kind: "aws-access-key", regex: /\bAKIA[0-9A-Z]{16}\b/g },
   { kind: "google-api-key", regex: /\bAIza[0-9A-Za-z_-]{30,}\b/g },
