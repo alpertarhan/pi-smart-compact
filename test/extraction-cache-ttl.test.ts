@@ -37,6 +37,19 @@ function matchingCache(msgs: LlmMessage[], prefix: number) {
   };
 }
 
+describe("extraction cache prune", () => {
+  it("removes an orphaned temp file past the prune age", async () => {
+    const orphan = extractionCacheFile("test-orphan-" + Date.now()) + ".tmp.1.ab";
+    fs.mkdirSync(path.dirname(orphan), { recursive: true });
+    fs.writeFileSync(orphan, "{");
+    const old = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+    fs.utimesSync(orphan, old, old);
+    loadCachedExtraction("test-orphan-trigger");
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(fs.existsSync(orphan)).toBe(false);
+  });
+});
+
 describe("option A: no 1-hour TTL on extraction cache", () => {
   const sessionId = "test-cache-ttl-" + Date.now();
   const profile = PROFILES.balanced;

@@ -403,7 +403,7 @@ function scheduleExtractionCacheCleanup(): void {
    for (const name of fs.readdirSync(dir)) {
     if (
      !name.startsWith(EXTRACTION_CACHE_PREFIX) ||
-     !name.endsWith(".json")
+     !(name.endsWith(".json") || name.includes(".json.tmp."))
     )
      continue;
     const fp = path.join(dir, name);
