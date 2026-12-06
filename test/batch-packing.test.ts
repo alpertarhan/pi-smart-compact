@@ -29,6 +29,6 @@ describe("createBatches packing", () => {
   });
 
   it("balanced ceiling is currently 24000 (the value under test)", () => {
-    expect(PROFILES.balanced.batchMaxTokens).toBe(24000);
+    expect(PROFILES.balanced.batchMaxTokens).toBe(40000);
   });
 });

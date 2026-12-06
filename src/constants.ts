@@ -99,7 +99,7 @@ export const PROFILES: Record<CompressionProfile, ProfileConfig> = {
   minChunkTokens: 500,
   maxChunkTokens: 8000,
   singlePassMaxTokens: 30000,
-  batchMaxTokens: 24000,
+  batchMaxTokens: 40000,
  },
  aggressive: {
   summaryBudgetTokens: 3000,
