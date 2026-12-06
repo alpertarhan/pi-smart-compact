@@ -351,6 +351,12 @@ describe("Esc hints state what Esc does", () => {
     leaf(tabs).selectItem("profiles");
     tabs.handleInput(ENTER);
     expect(hint(tabs)).toBe("back");
+    // two lists deep, tab keys and r belong to the list, not to the tabs
+    for (const key of [RIGHT, LEFT, TAB, SHIFT_TAB, "r"]) {
+      tabs.handleInput(key);
+      expect(header(tabs)).toContain("[Advanced]");
+      expect(hint(tabs)).toBe("back");
+    }
     tabs.handleInput(ESC);
     expect(hint(tabs)).toBe("back");
     tabs.handleInput(ESC);
