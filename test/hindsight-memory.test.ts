@@ -5,6 +5,7 @@ import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
 import { contextGraphFile } from "../src/infra/paths.ts";
 import {
+  documentLedger,
   hindsightReceiptsFile,
   MAX_HINDSIGHT_RECEIPTS,
   upsertReceipt,
@@ -418,35 +419,57 @@ describe("hindsight memory backend", () => {
     expect(after).toHaveLength(MAX_HINDSIGHT_RECEIPTS);
   });
 
-  it("never prunes the only deleted receipt of a document, which carries its generation", () => {
-    fs.mkdirSync(path.dirname(hindsightReceiptsFile()), { recursive: true });
-    const base = { baseUrl: fake.url, bankId: "bank-a", projectId: "p", revision: "r", kind: "decision", title: "t" };
-    const receipts = Array.from({ length: MAX_HINDSIGHT_RECEIPTS }, (_, index) => ({
-      ...base, key: "k" + index, documentId: "d" + index, operationId: "o" + index,
-      state: index === 0 ? "deleted" : "completed", createdAt: 1, updatedAt: index === 0 ? 1 : 10 + index,
-    }));
-    fs.writeFileSync(hindsightReceiptsFile(), JSON.stringify({ version: 1, receipts }));
-    upsertReceipt({ ...base, key: "new", documentId: "dnew", operationId: "onew", state: "accepted", createdAt: 99, updatedAt: 99 } as never);
-    const keys = JSON.parse(fs.readFileSync(hindsightReceiptsFile(), "utf8")).receipts.map((item: { key: string }) => item.key);
-    expect(keys).toHaveLength(MAX_HINDSIGHT_RECEIPTS);
-    expect(keys).toContain("k0");
-    expect(keys).toContain("new");
-    expect(keys).not.toContain("k1");
-  });
+  describe("receipt pruning and save generation", () => {
+    const base = () => ({ baseUrl: "https://h.test", bankId: "bank-a", projectId: "p", revision: "r", kind: "decision", title: "t" });
+    const scope = () => ({ baseUrl: "https://h.test", bankId: "bank-a", projectId: "p" });
+    const seed = (receipts: unknown[], extra: object = {}) => {
+      fs.mkdirSync(path.dirname(hindsightReceiptsFile()), { recursive: true });
+      fs.writeFileSync(hindsightReceiptsFile(), JSON.stringify({ version: 1, receipts, ...extra }));
+    };
+    const fill = (state: string, doc: (i: number) => string) =>
+      Array.from({ length: MAX_HINDSIGHT_RECEIPTS }, (_, i) => ({
+        ...base(), key: "k" + i, documentId: doc(i), operationId: "o" + i, state, createdAt: 1, updatedAt: 1 + i,
+      }));
+    const add = (key: string, documentId = "dnew") =>
+      upsertReceipt({ ...base(), key, documentId, operationId: "o" + key, state: "accepted", createdAt: 999, updatedAt: 999 } as never);
 
-  it("keeps every deleted and failed receipt of a document, since they count its generation", () => {
-    fs.mkdirSync(path.dirname(hindsightReceiptsFile()), { recursive: true });
-    const base = { baseUrl: fake.url, bankId: "bank-a", projectId: "p", revision: "r", kind: "decision", title: "t" };
-    const receipts = Array.from({ length: MAX_HINDSIGHT_RECEIPTS }, (_, index) => ({
-      ...base, key: "k" + index, documentId: index < 2 ? "d0" : "d" + index, operationId: "o" + index,
-      state: index < 2 ? "deleted" : "completed", createdAt: 1, updatedAt: index < 2 ? 1 + index : 10 + index,
-    }));
-    fs.writeFileSync(hindsightReceiptsFile(), JSON.stringify({ version: 1, receipts }));
-    upsertReceipt({ ...base, key: "new", documentId: "dnew", operationId: "onew", state: "accepted", createdAt: 99, updatedAt: 99 } as never);
-    const keys = JSON.parse(fs.readFileSync(hindsightReceiptsFile(), "utf8")).receipts.map((item: { key: string }) => item.key);
-    expect(keys).toContain("k0");
-    expect(keys).toContain("k1");
-    expect(keys).toContain("new");
+    it("never moves a document's generation backwards when its older receipts are pruned", () => {
+      seed(fill("deleted", (i) => (i < 2 ? "d0" : "d" + i)));
+      expect(documentLedger(scope(), "d0").generation).toBe("2:0");
+      add("n1");
+      add("n2");
+      const keys = JSON.parse(fs.readFileSync(hindsightReceiptsFile(), "utf8")).receipts.map((r: { key: string }) => r.key);
+      expect(keys).not.toContain("k0");
+      expect(documentLedger(scope(), "d0").generation).toBe("2:0");
+    });
+
+    it("prunes deleted and failed receipts oldest-first instead of refusing a save", () => {
+      seed(fill("failed", (i) => "d" + i));
+      add("new");
+      const keys = JSON.parse(fs.readFileSync(hindsightReceiptsFile(), "utf8")).receipts.map((r: { key: string }) => r.key);
+      expect(keys).toHaveLength(MAX_HINDSIGHT_RECEIPTS);
+      expect(keys).not.toContain("k0");
+      expect(keys).toContain("k1");
+      expect(keys).toContain("new");
+      expect(documentLedger(scope(), "d0").generation).toBe("0:1");
+    });
+
+    it("derives the generation from receipts when an older ledger has no generation record", () => {
+      seed([
+        { ...base(), key: "a", documentId: "d", operationId: "oa", state: "deleted", createdAt: 1, updatedAt: 1 },
+        { ...base(), key: "b", documentId: "d", operationId: "ob", state: "failed", createdAt: 1, updatedAt: 2 },
+      ]);
+      expect(documentLedger(scope(), "d").generation).toBe("1:1");
+    });
+
+    it("names the open receipts and the remedy when the ledger is full of them", () => {
+      seed(fill("accepted", (i) => "d" + i));
+      let message = "";
+      try { add("new"); } catch (error) { message = (error as Error).message; }
+      expect(message).toContain(hindsightReceiptsFile() + " is full");
+      expect(message).toContain("all " + MAX_HINDSIGHT_RECEIPTS + " receipts are still open");
+      expect(message).toContain("smart_recall");
+    });
   });
 
   it("refuses resolve and save on an unreadable receipt ledger and leaves it byte-identical", async () => {

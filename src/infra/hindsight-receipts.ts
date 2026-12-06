@@ -51,9 +51,14 @@ export interface HindsightReceiptScope {
   projectId: string;
 }
 
+/** Deleted and failed receipts already pruned, per document: they still count towards its save generation. */
+type PrunedCounts = Record<string, { deleted: number; failed: number }>;
+
 interface ReceiptFile {
   version: 1;
   receipts: HindsightReceipt[];
+  /** Absent in ledgers written before pruning kept these counts. One small entry per document, never pruned. */
+  pruned?: PrunedCounts;
 }
 
 export const MAX_HINDSIGHT_RECEIPTS = 500;
@@ -136,11 +141,15 @@ function unreadableLedger(file: string, detail: string, error?: unknown): Receip
 }
 
 function readAll(file: string): HindsightReceipt[] {
+  return readLedger(file).receipts;
+}
+
+function readLedger(file: string): { receipts: HindsightReceipt[]; pruned: PrunedCounts } {
   let raw: string;
   try {
     raw = fs.readFileSync(file, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { receipts: [], pruned: {} };
     throw unreadableLedger(file, errorDetail(error), error);
   }
   let parsed: unknown;
@@ -152,7 +161,7 @@ function readAll(file: string): HindsightReceipt[] {
   if (!isRecord(parsed) || parsed.version !== 1 || !Array.isArray(parsed.receipts)) {
     throw unreadableLedger(file, "unexpected ledger shape");
   }
-  return (parsed as unknown as ReceiptFile).receipts.filter(
+  const receipts = (parsed as unknown as ReceiptFile).receipts.filter(
     (item) =>
       item &&
       typeof item.key === "string" &&
@@ -160,6 +169,37 @@ function readAll(file: string): HindsightReceipt[] {
       typeof item.operationId === "string" &&
       (item.serverOperationId === undefined || typeof item.serverOperationId === "string"),
   );
+  const pruned: PrunedCounts = {};
+  if (isRecord(parsed.pruned)) {
+    for (const [id, counts] of Object.entries(parsed.pruned)) {
+      if (isRecord(counts) && Number.isInteger(counts.deleted) && Number.isInteger(counts.failed)) {
+        pruned[id] = { deleted: counts.deleted as number, failed: counts.failed as number };
+      }
+    }
+  }
+  return { receipts, pruned };
+}
+
+function documentId(receipt: Pick<HindsightReceipt, "baseUrl" | "bankId" | "projectId" | "documentId">): string {
+  return hash([receipt.baseUrl, receipt.bankId, receipt.projectId, receipt.documentId]);
+}
+
+/**
+ * One document's receipts and its save generation, read together. Confirmed
+ * deletions and definite failures advance the generation so a re-save after a
+ * resolve gets a fresh operation id; pruned receipts still count.
+ */
+export function documentLedger(
+  scope: HindsightReceiptScope,
+  docId: string,
+  file = hindsightReceiptsFile(),
+): { receipts: HindsightReceipt[]; generation: string } {
+  const { receipts: all, pruned } = readLedger(file);
+  const receipts = all.filter((item) => sameScope(item, scope) && item.documentId === docId);
+  const gone = pruned[documentId({ ...scope, documentId: docId })];
+  const deleted = (gone?.deleted ?? 0) + receipts.filter((item) => item.state === "deleted").length;
+  const failed = (gone?.failed ?? 0) + receipts.filter((item) => item.state === "failed").length;
+  return { receipts, generation: deleted + ":" + failed };
 }
 
 function sameScope(receipt: HindsightReceipt, scope: HindsightReceiptScope): boolean {
@@ -190,19 +230,20 @@ export function listAllReceipts(file = hindsightReceiptsFile()): HindsightReceip
 export class ReceiptLedgerFullError extends Error {
   constructor(file = hindsightReceiptsFile()) {
     super(
-      "Hindsight receipt ledger " + file + " is full of unconfirmed submissions (" +
+      "Hindsight receipt ledger " + file + " is full: all " +
         MAX_HINDSIGHT_RECEIPTS +
-        "). smart_recall refreshes the oldest few per call and marks a receipt failed once the server has reported its operation missing for " +
+        " receipts are still open (submitted, accepted or unknown). Run smart_recall to refresh them; it checks the oldest few per call and marks a receipt failed once the server has reported its operation missing for " +
         NOT_FOUND_DRAIN_HOURS +
-        "h; receipts still pending or unreachable stay open until the server reports a terminal status or an operator repairs that file",
+        "h, which frees its slot. Receipts for an unreachable server stay open until it reports a terminal status or you repair that file",
     );
     this.name = "ReceiptLedgerFullError";
   }
 }
 
 /**
- * Insert or update one receipt. Completed receipts are pruned oldest-first when
- * the cap is reached; open, deleted and failed receipts are never evicted — the write is refused.
+ * Insert or update one receipt. Closed receipts (completed, failed, deleted) are
+ * pruned oldest-first when the cap is reached, their deleted/failed counts moving
+ * to `pruned`; open receipts are never evicted — the write is refused.
  */
 export function upsertReceipt(
   receipt: HindsightReceipt,
@@ -211,27 +252,32 @@ export function upsertReceipt(
   ensureDir(path.dirname(file));
   const release = acquireLockSync(file);
   try {
-    const receipts = readAll(file);
+    const { receipts, pruned } = readLedger(file);
     const index = receipts.findIndex((item) => item.key === receipt.key);
     if (index >= 0) {
       receipts[index] = { ...receipt, createdAt: receipts[index].createdAt };
     } else {
       if (receipts.length >= MAX_HINDSIGHT_RECEIPTS) {
-        // The save generation counts a document's deleted and failed receipts, so only completed ones may go.
         const terminal = receipts
           .map((item, position) => ({ item, position }))
-          .filter(({ item }) => item.state === "completed")
+          .filter(({ item }) => !isOpenReceipt(item))
           .sort((a, b) => a.item.updatedAt - b.item.updatedAt);
         const excess = receipts.length - MAX_HINDSIGHT_RECEIPTS + 1;
         if (terminal.length < excess) throw new ReceiptLedgerFullError(file);
-        const drop = new Set(terminal.slice(0, excess).map(({ position }) => position));
+        const dropped = terminal.slice(0, excess);
+        for (const { item } of dropped) {
+          if (item.state !== "deleted" && item.state !== "failed") continue;
+          const counts = (pruned[documentId(item)] ??= { deleted: 0, failed: 0 });
+          counts[item.state]++;
+        }
+        const drop = new Set(dropped.map(({ position }) => position));
         const kept = receipts.filter((_, position) => !drop.has(position));
         receipts.length = 0;
         receipts.push(...kept);
       }
       receipts.push(receipt);
     }
-    writeJsonSync(file, { version: 1, receipts } satisfies ReceiptFile, true);
+    writeJsonSync(file, { version: 1, receipts, pruned } satisfies ReceiptFile, true);
     return receipt;
   } finally {
     release();
@@ -247,7 +293,7 @@ export function updateReceiptState(
 ): HindsightReceipt | null {
   const release = acquireLockSync(file);
   try {
-    const receipts = readAll(file);
+    const { receipts, pruned } = readLedger(file);
     const receipt = receipts.find((item) => item.key === key);
     if (!receipt) return null;
     if (extra.onlyIfOpen && !isOpenReceipt(receipt)) return receipt;
@@ -256,7 +302,7 @@ export function updateReceiptState(
     if (detail) receipt.detail = detail;
     else delete receipt.detail;
     if (extra.serverOperationId) receipt.serverOperationId = extra.serverOperationId;
-    writeJsonSync(file, { version: 1, receipts } satisfies ReceiptFile, true);
+    writeJsonSync(file, { version: 1, receipts, pruned } satisfies ReceiptFile, true);
     return receipt;
   } finally {
     release();
@@ -268,6 +314,6 @@ export function receiptCapacityAvailable(file = hindsightReceiptsFile()): boolea
   const receipts = readAll(file);
   return (
     receipts.length < MAX_HINDSIGHT_RECEIPTS ||
-    receipts.some((receipt) => receipt.state === "completed")
+    receipts.some((receipt) => !isOpenReceipt(receipt))
   );
 }

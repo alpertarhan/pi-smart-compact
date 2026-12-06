@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import type { LlmMessage } from "../types.ts";
 import { isToolCallBlock } from "../utils/type-guards.ts";
-import { commandFailureEvidence, extractText, buildToolCallIndex, nestedToolCallId, type ToolCallIndex } from "./extraction.ts";
+import { commandFailureEvidence, extractText, buildToolCallIndex, nestedToolCallId, toolCallForResult, type ToolCallIndex } from "./extraction.ts";
 import { estimateTokens } from "./tokens.ts";
 
 export interface PruningResult {
@@ -72,7 +72,7 @@ export function pruneRedundant(msgs: LlmMessage[], precomputedTcIdx?: ToolCallIn
   let mutationEpoch = 0;
   for (let i = 0; i < msgs.length; i++) {
     if (msgs[i].role !== "toolResult") continue;
-    const tc = tcIdx.get(msgs[i].toolCallId ?? "");
+    const tc = toolCallForResult(tcIdx, msgs[i].toolCallId ?? "", i);
     if (!tc) { mutationEpoch++; continue; }
     const operation = classifyToolOperation(tc.arguments, tc.name);
     if (msgs[i].isError || !isReadOnlyResearchTool(tc.name, tc.arguments)

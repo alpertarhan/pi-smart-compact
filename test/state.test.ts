@@ -862,7 +862,52 @@ describe("continuity state", () => {
     expect(removed.deletedFiles).toEqual(["src/a.ts"]);
   });
 
-  it("drops diagnostic constraints carried from legacy state", () => {
+  const DIAGNOSTICS = [
+    "main.go:12:5: undefined: x; did you mean y",
+    "src/a.c:10:3: error: expected ';' before '}' token",
+    "src/a.ts(3,7): error TS2322: Type 'x' = 'y'",
+    "src/a.ts:3: error TS2322: Type 'x' = 'y' // see docs",
+    "app.py:4:1: E501 line too long // note",
+    "Foo.java:7: error: ';' expected {",
+    'm.py:3: error: Incompatible types in assignment (expression has type "int", variable has type "str")  [assignment]',
+  ];
+
+  it.each(DIAGNOSTICS)(
+    "keeps compiler diagnostic %s through merge",
+    (diagnostic) => {
+      const previous = makeFullState({
+        unresolvedErrors: [
+          { id: "error-1", message: diagnostic, tool: "bash", files: [] },
+        ],
+        resolvedErrors: [{ id: "error-2", message: diagnostic, tool: "bash" }],
+        openLoops: [
+          {
+            id: "loop-1",
+            type: "bugfix",
+            priority: "normal",
+            status: "open",
+            summary: diagnostic,
+            files: [],
+            sourceIndex: 1,
+          },
+        ],
+        criticalContext: [diagnostic],
+      });
+      const merged = mergeCompactionStates(previous, makeFullState());
+      expect(merged.unresolvedErrors.map((item) => item.message)).toEqual([
+        diagnostic,
+      ]);
+      expect(merged.resolvedErrors.map((item) => item.message)).toEqual([
+        diagnostic,
+      ]);
+      expect(merged.openLoops.map((item) => item.summary)).toEqual([
+        diagnostic,
+      ]);
+      expect(merged.criticalContext).toEqual([diagnostic]);
+    },
+  );
+
+  it("drops transient tool diagnostics from constraints and keeps path:line entries carried from legacy state", () => {
     const previous = makeFullState({
       constraints: [
         {
@@ -903,8 +948,12 @@ describe("continuity state", () => {
     expect(merged.constraints.map((item) => item.text)).toEqual([
       "Do not publish without approval",
     ]);
-    expect(merged.unresolvedErrors).toEqual([]);
-    expect(merged.openLoops).toEqual([]);
+    expect(merged.unresolvedErrors.map((item) => item.message)).toEqual([
+      "src/app.ts:10: const onError = true;\nsrc/index.ts:20: // matched search output",
+    ]);
+    expect(merged.openLoops.map((item) => item.summary)).toEqual([
+      "src/app.ts:10: const onError = true",
+    ]);
   });
 
   it("renders only continuity facts missing from the visible summary", () => {

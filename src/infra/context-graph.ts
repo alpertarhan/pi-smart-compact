@@ -8,6 +8,7 @@ import { ensureDir } from "./fs.ts";
 import { localTargetDigest } from "./memory-ref.ts";
 import { normalizeFactKey } from "../utils/helpers.ts";
 import { errorDetail, recordIssue, reportIssue } from "../utils/issues.ts";
+import { isSharedProjectId } from "../utils/fingerprint.ts";
 import { loadConfig } from "../utils/config.ts";
 import { localGraphOpsAllowed } from "../app/memory-backend.ts";
 
@@ -912,6 +913,8 @@ export function scheduleCompactionStateIndex(
  projectId: string,
  state: CompactionState,
 ): Promise<boolean> {
+ // A shared id (HOME/root sessions) would mix unrelated sessions in one project graph; nothing to index, not a failure.
+ if (isSharedProjectId(projectId)) return Promise.resolve(true);
  const sessionId = state.scope?.sessionId;
  const branchHeadId = state.scope?.branchHeadId;
  if (!sessionId || !branchHeadId || state.scope?.projectId !== projectId)

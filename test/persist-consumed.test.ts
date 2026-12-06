@@ -94,22 +94,26 @@ describe("persistAppliedState", () => {
     expect(state!.goal).toBe("test goal");
   });
 
-  it("persists nothing under the shared unknown project id", async () => {
-    const failures = await persistAppliedState({
-      runId: "run-unknown",
-      summary: "## Goal\nx",
-      firstKeptEntryId: "e1",
-      originBranchHeadId: "e1",
-      tokensBefore: 100,
-      details: {} as never,
-      sessionId: "s-unknown",
-      projectId: "unknown",
-      extraction: minimalExtraction() as never,
-      compactionState: { goal: "shared bucket goal", decisions: [], constraints: [], modifiedFiles: [], readFiles: [], deletedFiles: [], unresolvedErrors: [], resolvedErrors: [], openLoops: [], topics: [], nextActions: [], criticalContext: [], sessionType: "implementation", compactionVersion: VERSION, updatedAt: Date.now() } as never,
-    });
-    expect(failures.length).toBeGreaterThan(0);
+  it("keeps session-scoped state but writes no shared files under the unknown project id", async () => {
+    const base = { runId: "run-unknown", summary: "## Goal\nx", firstKeptEntryId: "e1", originBranchHeadId: "e1", tokensBefore: 100, details: {} as never, sessionId: "s-unknown", projectId: "unknown", extraction: minimalExtraction() as never };
+    const state = { goal: "scoped goal", decisions: [], constraints: [], modifiedFiles: [], readFiles: [], deletedFiles: [], unresolvedErrors: [], resolvedErrors: [], openLoops: [], topics: [], nextActions: [], criticalContext: [], sessionType: "implementation", compactionVersion: VERSION, updatedAt: Date.now() };
+    const scoped = await persistAppliedState({ ...base, compactionState: { ...state, scope: { schemaVersion: 2, projectId: "unknown", sessionId: "s-unknown", branchHeadId: "e1" } } as never });
+    expect(scoped).toEqual([]);
+    expect(loadScopedCompactionState({ projectId: "unknown", sessionId: "s-unknown", branchHeadId: "e1" })?.goal).toBe("scoped goal");
     expect(loadCompactionState("unknown")).toBeNull();
     expect(loadProjectFingerprint("unknown")).toBeNull();
+    const unscoped = await persistAppliedState({ ...base, compactionState: state as never });
+    expect(unscoped).toEqual([]);
+    expect(loadCompactionState("unknown")).toBeNull();
+  });
+
+  it("does not index scoped state into the shared Smart Recall graph under the unknown project id", async () => {
+    const state = { goal: "private goal", decisions: [{ id: "d1", summary: "Use zebrafish sharding", type: "explicit" }], constraints: [], modifiedFiles: [], readFiles: [], deletedFiles: [], unresolvedErrors: [], resolvedErrors: [], openLoops: [], topics: [], nextActions: [], criticalContext: [], sessionType: "implementation", compactionVersion: VERSION, updatedAt: Date.now(), scope: { schemaVersion: 2, projectId: "unknown", sessionId: "s-unknown-graph", branchHeadId: "e1" } };
+    const failures = await persistAppliedState({ runId: "run-unknown-graph", summary: "## Goal\nx", firstKeptEntryId: "e1", originBranchHeadId: "e1", tokensBefore: 100, details: {} as never, sessionId: "s-unknown-graph", projectId: "unknown", compactionState: state as never });
+    flushCompactionStateIndexes();
+    expect(failures).toEqual([]);
+    expect(loadScopedCompactionState({ projectId: "unknown", sessionId: "s-unknown-graph", branchHeadId: "e1" })?.goal).toBe("private goal");
+    expect(recallContext({ projectId: "unknown", sessionId: "other-session", branchEntryIds: ["x"] }, "zebrafish")).toEqual([]);
   });
 
   it("indexes an applied scoped state into Smart Recall", async () => {

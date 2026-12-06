@@ -239,7 +239,7 @@ export function registerNavigation(pi: ExtensionAPI, options: {
    footer(ctx);
    if (operation.message) {
     // An agent-written message is labelled so it is not mistaken for the user's own words.
-    if (operation.callId) pi.sendMessage({ customType: PIVOT_MESSAGE_TYPE, content: "Next message written by the agent that requested this pivot (not typed by the user):\n\n" + operation.message, display: true }, { triggerTurn: true, deliverAs: "followUp" });
+    if (operation.callId) pi.sendMessage({ customType: PIVOT_MESSAGE_TYPE, content: "Next message written by the agent that requested this pivot (not typed by the user):\n\n" + stripControlChars(operation.message), display: true }, { triggerTurn: true, deliverAs: "followUp" });
     else pi.sendUserMessage(operation.message, { deliverAs: "followUp" });
    }
    return { ok: true, message: "Pivot applied with carryover. Files and processes were not rolled back." };

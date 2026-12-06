@@ -177,29 +177,28 @@ export function extractMediaAttachments(msgs: LlmMessage[]): MediaAttachment[] {
 
 type IndexedToolCall = { name: string; arguments: Record<string, unknown>; msgIndex: number };
 
-/** A repeated id keeps the earlier call under a suffixed key so each result can find the call before it. */
+/** Every call per id in message order, beside the index (which keeps the latest). */
+const callsById = new WeakMap<ToolCallIndex, Map<string, IndexedToolCall[]>>();
+
 function setToolCall(idx: ToolCallIndex, id: string, call: IndexedToolCall): void {
-  const earlier = idx.get(id);
-  if (earlier) {
-    let n = 1;
-    while (idx.has(id + "\u0000" + n)) n++;
-    idx.set(id + "\u0000" + n, earlier);
-  }
+  let byId = callsById.get(idx);
+  if (!byId) callsById.set(idx, (byId = new Map()));
+  const list = byId.get(id);
+  if (list) list.push(call);
+  else byId.set(id, [call]);
   idx.set(id, call);
 }
 
-/** The call a result belongs to: the nearest one with its id that precedes the result. */
+/** The call a result belongs to: the latest one with its id that precedes the result. */
 export function toolCallForResult(idx: ToolCallIndex, id: string, resultIndex: number): IndexedToolCall | undefined {
-  let found = idx.get(id);
-  for (let n = 1; found && found.msgIndex > resultIndex; n++) found = idx.get(id + "\u0000" + n);
-  return found;
+  const list = callsById.get(idx)?.get(id);
+  if (!list) return idx.get(id);
+  for (let n = list.length - 1; n >= 0; n--) if (list[n].msgIndex <= resultIndex) return list[n];
+  return undefined;
 }
 
 export function buildToolCallIndex(msgs: readonly LlmMessage[]): ToolCallIndex {
-  const idx = new Map<
-    string,
-    { name: string; arguments: Record<string, unknown>; msgIndex: number }
-  >();
+  const idx: ToolCallIndex = new Map();
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i];
     if (m.role !== "assistant") continue;
@@ -457,9 +456,10 @@ export function resolvesErrorResult(
   result: LlmMessage | undefined,
   retry: FlatToolCall,
   tcIdx: ToolCallIndex,
+  resultIndex = Infinity,
 ): boolean {
   if (!result || result.role !== "toolResult") return false;
-  const resultCall = tcIdx.get(result.toolCallId ?? "");
+  const resultCall = toolCallForResult(tcIdx, result.toolCallId ?? "", resultIndex);
   const matches =
     retry.id == null
       ? Boolean(resultCall && sameToolOperation(retry, resultCall))
@@ -482,7 +482,7 @@ export function catalogErrors(
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i];
     if (m.role !== "toolResult") continue;
-    const tc = tcIdx.get(m.toolCallId ?? "");
+    const tc = toolCallForResult(tcIdx, m.toolCallId ?? "", i);
 
     const text = extractText(m.content);
     if (
@@ -531,7 +531,7 @@ export function catalogErrors(
   }
 
   for (const err of errors) {
-    const failedCall = tcIdx.get(msgs[err.index]?.toolCallId ?? "");
+    const failedCall = toolCallForResult(tcIdx, msgs[err.index]?.toolCallId ?? "", err.index);
     if (!failedCall) continue;
     for (
       let j = err.index + 1;
@@ -556,7 +556,7 @@ export function catalogErrors(
           k < Math.min(msgs.length, j + ERROR_RESOLVE_WINDOW);
           k++
         ) {
-          if (resolvesErrorResult(msgs[k], retryTool, tcIdx)) {
+          if (resolvesErrorResult(msgs[k], retryTool, tcIdx, k)) {
             err.resolved = true;
             break;
           }
@@ -972,7 +972,7 @@ export function segmentTopicsHeuristic(
     const nextBasename = shiftBasename(nextFile);
     const closesActiveTool =
       message.role === "toolResult" &&
-      (tcIdx.get(message.toolCallId ?? "")?.msgIndex ?? -1) >= startIdx;
+      (toolCallForResult(tcIdx, message.toolCallId ?? "", i)?.msgIndex ?? -1) >= startIdx;
     const fileShift = Boolean(
       lastFile && nextBasename && nextBasename !== lastFile,
     );
@@ -1027,7 +1027,7 @@ export function segmentTopicsHeuristic(
       errAcc++;
       if (currentType !== "implementation") currentType = "debugging";
     } else if (message.role === "toolResult") {
-      const tool = tcIdx.get(message.toolCallId ?? "");
+      const tool = toolCallForResult(tcIdx, message.toolCallId ?? "", i);
       if (
         tool &&
         classifyToolOperation(tool.arguments, tool.name) === "execute" &&
