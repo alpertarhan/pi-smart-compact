@@ -51,9 +51,7 @@ export interface ResolvedAuth {
 
 // ── Stage 0: Base ────────────────────────────────────────────────────────────
 //
-// Fields that are guaranteed before any step runs. The orchestrator's
-// `makeBase()` populates this from `SmartCompactOptions`. Everything below
-// adds to this base via intersection types.
+// Guaranteed before any step runs; later stages add to it via intersection types.
 
 export interface RcBase {
   /** Unique id for correlating staged and applied compaction lifecycle events. */
@@ -93,9 +91,6 @@ export interface RcBase {
 }
 
 // ── Stage 1: Prepared ────────────────────────────────────────────────────────
-//
-// After `prepareRun` resolves config, provider capabilities, and budgets.
-// Stage credentials remain optional and are lazily populated before use.
 
 export interface PreparedExt {
   /** Stage marker: set by advance(), which checks it before any later stage. */

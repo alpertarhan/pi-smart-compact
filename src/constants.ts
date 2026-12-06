@@ -432,10 +432,7 @@ export const LINEAGE_MAX_DEPTH = 3;
 export const LINEAGE_MAX_FILE_BYTES = 64 * 1024 * 1024;
 
 // ── Per-run metrics buffer ──
-//
-// MetricsSink keeps at most this many records; once exceeded it trims down
-// to half. The cap protects against runaway batches without losing the
-// recent history the result screen needs.
+// MetricsSink keeps at most this many records; once exceeded it trims to half.
 export const METRICS_BUFFER_MAX = 200;
 // Append-only runtime JSONL logs are tail-read and capped on disk. Five MiB
 // keeps thousands of recent runs without allowing years of silent growth.

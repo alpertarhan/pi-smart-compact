@@ -1,9 +1,6 @@
 /**
- * Step 1: prepare a run — load config, provider caps, budgets, and
- * cancellation. Provider credentials are intentionally resolved later by
- * `resolveStageAuth()` immediately before each stage's first network call.
- *
- * Stage transition: `RcBase` → `PreparedRc`.
+ * Step 1: prepare a run (`RcBase` → `PreparedRc`). Credentials are resolved
+ * later by `resolveStageAuth()`, right before each stage's first network call.
  */
 
 import type { RcBase, PreparedRc } from "../run-context.ts";

@@ -1,12 +1,9 @@
 /**
- * Step 8: build the post-summary state, open loops, and delta against last run.
+ * Step 8: build the post-summary state, open loops, and delta against last run
+ * (`VerifiedRc` → `StatedRc`).
  *
- * Stage: `VerifiedRc` → `StatedRc`.
- *
- * The structured state is what later sessions reason against — `loadCompactionState`
- * reads it to compute the delta, `damage.ts` reads it to detect post-compaction
- * regression. Persistence itself happens later in the persist step so that we
- * never write stale state when the native compact ultimately fails to apply.
+ * Persistence happens later in the persist step so we never write stale state
+ * when the native compact fails to apply.
  */
 
 import fs from "node:fs";

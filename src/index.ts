@@ -95,15 +95,11 @@ function usageFor(pending: PendingCompaction, ctx: ExtensionContext) {
 }
 
 /**
- * Translate a `ConsumeResult` into the side-effects the host expects:
- *   - log the reason (warn for expired/mismatch, debug for empty)
- *   - surface a user-facing notification *only* when something interesting
- *     happened (we don't toast for the common "nothing pending" case)
- *   - return the unwrapped payload, or `null` if no payload should be used
+ * Translate a `ConsumeResult` into logging, a notification only when something
+ * notable happened (no toast for "nothing pending"), and the payload or `null`.
  *
- * Keeping this orchestration in the extension entry point — instead of
- * inside `PendingSlot.consume` itself — lets the slot stay a pure,
- * host-agnostic state machine that's trivial to unit-test.
+ * Lives here, not in `PendingSlot.consume`, so the slot stays a pure,
+ * host-agnostic state machine.
  */
 function unwrapConsumed(
  result: ConsumeResult,
@@ -140,9 +136,6 @@ function unwrapConsumed(
 export default function smartCompactExtension(pi: ExtensionAPI) {
  registerMessageRenderers(pi);
  const delivery = registerCompactionDelivery(pi);
- // Encapsulated slot: producers call `.set(...)`, the event handler calls
- // `.consume(...)`. The lifecycle (set/consume/clear/expire/mismatch) lives
- // entirely inside the slot factory — see src/app/pending-slot.ts.
  // Opt-in `pendingFingerprintTtlMs` lets a prepared summary serve past its
  // wall-clock TTL while the live branch still matches its captured prefix;
  // revalidatePending runs at every consume site regardless.

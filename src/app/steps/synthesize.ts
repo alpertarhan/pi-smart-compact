@@ -266,9 +266,6 @@ export async function summarizeConversation(
   });
  }
  const shouldSkipExplore = !policy.explore;
- // convText was computed and cached on `rc` in extractWithCache to avoid a
- // second `serializeConversation` over the same pruned array (~50ms on
- // 5k-message sessions).
  const convText = rc.convText;
  const singlePassMaxTokens = Math.round(
   pc.singlePassMaxTokens *

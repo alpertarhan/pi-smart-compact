@@ -60,12 +60,8 @@ export interface ExternalCancellation {
 /** Options for runSmartCompact — avoids 10-parameter positional calls. */
 export interface SmartCompactOptions {
  /**
-  * The pipeline only touches members shared by `ExtensionContext` and
-  * `ExtensionCommandContext` (ui, cwd, sessionManager, modelRegistry,
-  * model, getContextUsage, compact). Using the narrower base type lets
-  * the `session_before_compact` event handler pass its context in without
-  * any cast, and makes the contract "what does the pipeline actually
-  * need?" explicit at the type level.
+  * The pipeline uses only members shared with ExtensionCommandContext, so the
+  * session_before_compact handler can pass its context without a cast.
   */
  ctx: ExtensionContext;
  /** Reuse a caller-loaded snapshot when preview and execution must agree. */
@@ -95,10 +91,8 @@ export interface SmartCompactOptions {
  /** Host cancellation for tool/manual callers. Linked to the pipeline controller. */
  abortSignal?: AbortSignal;
  /**
-  * If provided, populated with the run's cancellation handle before any
-  * async work begins. The session_before_compact hook uses this to enforce
-  * its own hard timeout in addition to the in-pipeline one (some providers
-  * ignore AbortSignal entirely).
+  * Populated with the run's cancellation handle before async work begins.
+  * Some providers ignore AbortSignal, so the hook enforces its own hard timeout.
   */
  cancellationOut?: Cell<ExternalCancellation | null>;
  /** Lifecycle callback supplied by the extension's commit store. */
@@ -111,10 +105,6 @@ export type CompactOutcome =
  | { kind: "skipped"; reason: "model-unavailable" | "session-unavailable" | "already-running" | "window-not-viable" | "tier-selection-failed" }
  | { kind: "cancelled"; source: "user" | "timeout" | "host" };
 
-/**
- * Build the Stage 0 context. Every subsequent field is added by a step;
- * see the stage chain in `run-context.ts`.
- */
 function makeBase(opts: SmartCompactOptions): RcBase {
  const ctrl = new AbortController();
  const startSessionId = resolveSessionId(opts.ctx);
@@ -213,9 +203,6 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   if (opts.abortSignal.aborted) abortFromHost();
   else opts.abortSignal.addEventListener("abort", abortFromHost, { once: true });
  }
- // Late-bound StatedRc reference so the finally block can record failure
- // metrics. We populate it as soon as buildState returns; until then it's
- // null and the failure path uses `base` only.
  let finalRc: StatedRc | null = null;
  let keepApplyProgress = false;
  let runFailed = false;
