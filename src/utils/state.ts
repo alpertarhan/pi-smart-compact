@@ -283,6 +283,48 @@ export function saveCompactionState(
 }
 
 /**
+ * Carry overrides saved at the same branch head after `state` was built (the
+ * open-loop manager writes them directly) into `state`; the newer snapshot wins
+ * per key. Synchronous, so no write can interleave between this and the save.
+ */
+export function carryNewerOverrides(
+ projectId: string,
+ state: CompactionState,
+): CompactionState {
+ const scope = state.scope;
+ if (!scope?.branchHeadId) return state;
+ const saved = loadScopedCompactionState(
+  { projectId, sessionId: scope.sessionId, branchHeadId: scope.branchHeadId },
+  [scope.branchHeadId],
+  { readOnly: true },
+ );
+ if (
+  saved?.scope?.branchHeadId !== scope.branchHeadId ||
+  !((saved.updatedAt ?? 0) > (state.updatedAt ?? 0))
+ )
+  return state;
+ const loopOverrides = mergeBy(
+  saved.loopOverrides ?? [],
+  state.loopOverrides ?? [],
+  (item) => item.summaryKey,
+  100,
+ );
+ const factOverrides = mergeBy(
+  saved.factOverrides ?? [],
+  state.factOverrides ?? [],
+  (item) => item.kind + ":" + item.summaryKey,
+  50,
+ );
+ const active = applyContinuityOverrides(state, factOverrides);
+ return {
+  ...active,
+  openLoops: applyLoopOverrides(active.openLoops, loopOverrides),
+  ...(loopOverrides.length ? { loopOverrides } : {}),
+  ...(factOverrides.length ? { factOverrides } : {}),
+ };
+}
+
+/**
  * Load previous compaction state for delta computation.
  */
 export function loadCompactionState(projectId: string): CompactionState | null {

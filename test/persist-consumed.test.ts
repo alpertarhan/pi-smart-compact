@@ -14,7 +14,7 @@ import {
 } from "../src/app/steps/persist.ts";
 import { createCompactionCommitStore } from "../src/app/compaction-commit-store.ts";
 import { loadProjectFingerprint } from "../packages/shared/src/utils/fingerprint.ts";
-import { loadCompactionState, loadScopedCompactionState } from "../src/utils/state.ts";
+import { loadCompactionState, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
 import { readMetricsLog } from "../src/utils/cache.ts";
 import { VERSION } from "../packages/shared/src/constants.ts";
 const originalHome = process.env.HOME;
@@ -246,5 +246,34 @@ describe("persistAppliedState", () => {
       details: {} as never,
       sessionId: "s",
     });
+  });
+});
+
+describe("commitAppliedCompaction vs overrides saved after staging", () => {
+  const scope = { schemaVersion: 2, projectId: "p-override", sessionId: "s-override", branchHeadId: "H", branchAncestryIds: ["H"] };
+  const loop = { id: "l1", summaryKey: "fix flaky test", summary: "fix flaky test", status: "open", priority: "medium", source: "extracted" };
+  const state = (extra: object = {}) => ({
+    goal: "g", decisions: [], constraints: [], modifiedFiles: [], readFiles: [], deletedFiles: [],
+    unresolvedErrors: [], resolvedErrors: [], openLoops: [loop], topics: [], nextActions: [], criticalContext: [],
+    sessionType: "implementation", compactionVersion: VERSION, updatedAt: Date.now(), scope, ...extra,
+  }) as never;
+  const staged = () => ({
+    runId: "r-override", summary: "s", firstKeptEntryId: "H", originBranchHeadId: "H", tokensBefore: 1,
+    details: {} as never, sessionId: "s-override", projectId: "p-override", compactionState: state(),
+  }) as never;
+
+  it("keeps loop and fact overrides saved at the same head after the candidate was staged", async () => {
+    const candidate = staged();
+    // The same save `/smart-compact loops` performs.
+    expect(saveCompactionState("p-override", state({
+      loopOverrides: [{ id: "l1", summaryKey: "fix flaky test", pinned: true, status: "resolved" }],
+      factOverrides: [{ id: "f1", kind: "constraint", summaryKey: "no net", status: "resolved", updatedAt: 1 }],
+      updatedAt: Date.now() + 1000,
+    }))).toBe(true);
+    expect(await commitAppliedCompaction(candidate)).toEqual([]);
+    const after = loadScopedCompactionState({ projectId: "p-override", sessionId: "s-override", branchHeadId: "H" }, ["H"]);
+    expect(after?.loopOverrides?.map((o) => o.summaryKey)).toEqual(["fix flaky test"]);
+    expect(after?.factOverrides?.map((o) => o.summaryKey)).toEqual(["no net"]);
+    expect(after?.openLoops[0]?.status).toBe("resolved");
   });
 });
