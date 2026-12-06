@@ -10,7 +10,7 @@ import { isUnresolvedSessionId, resolveSessionId } from "../infra/session-identi
 import { AGENT_TEXT_MAX_CHARS, AUTO_TRIM_BREAK_EVEN_REQUESTS, CACHE_WARMING_MIN_SAVINGS_USD } from "../constants.ts";
 import type { CompactConfig } from "../types.ts";
 import { loadConfig } from "../utils/config.ts";
-import { boundText } from "../utils/helpers.ts";
+import { boundText } from "../utils/text.ts";
 import { compactionDue, contextPressure } from "./background-preparation.ts";
 import { fingerprintContext } from "./pending-slot.ts";
 import { contextEvidence, evidencePage, MAX_READ_CHARS, noteArchivedReads } from "./context-evidence.ts";

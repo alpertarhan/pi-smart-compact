@@ -8,7 +8,7 @@ import { SecretScrubber } from "../domain/scrub.ts";
 import { resolveSessionId } from "../infra/session-identity.ts";
 import type { CompactConfig } from "../types.ts";
 import { loadConfig } from "../utils/config.ts";
-import { boundText, stripControlChars } from "../utils/helpers.ts";
+import { boundText, stripControlChars } from "../utils/text.ts";
 import { notifyUser } from "../utils/issues.ts";
 import { readContextGuide } from "./context-guide.ts";
 import { contextPressure } from "./background-preparation.ts";

@@ -6,7 +6,8 @@ import {
 } from "../src/infra/ai-messages.ts";
 import type { Message } from "@earendil-works/pi-ai";
 import type { LlmMessage } from "../src/types.ts";
-import { boundText, computeToolCharPercentage } from "../src/utils/helpers.ts";
+import { computeToolCharPercentage } from "../src/utils/helpers.ts";
+import { boundText } from "../src/utils/text.ts";
 
 describe("boundText", () => {
   it("shortens over-long prose head+tail instead of rejecting it", () => {
