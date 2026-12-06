@@ -635,23 +635,6 @@ function validHindsightBaseUrl(value: string): boolean {
  }
 }
 
-function validateCompactionEngines(sc: Record<string, unknown>): void {
- if (!("compactionEngines" in sc)) return;
- const value = sc.compactionEngines;
- const valid =
-  Array.isArray(value) &&
-  value.length > 0 &&
-  value.every((engine) => engine === "eesv" || engine === "native") &&
-  new Set(value).size === value.length;
- if (!valid) {
-  discard(
-   sc,
-   "compactionEngines",
-   "smart-compact config: compactionEngines must be a non-empty ordered list of unique engines (eesv, native); using [\"eesv\"].",
-  );
- }
-}
-
 /**
  * Mnemopi data directory: absolute, or `~/` followed by a path. Relative paths
  * are rejected rather than resolved against an arbitrary cwd; so are bare `~`,
@@ -767,7 +750,8 @@ export function validateSmartCompactConfig(sc: Record<string, unknown>): void {
  validatePrepareContextPercent(sc);
  validateMemoryBackend(sc);
  validateMnemopiDataDir(sc);
- validateCompactionEngines(sc);
+ // Removed setting: old settings files may still hold it; ignore it silently.
+ delete sc.compactionEngines;
 }
 
 /**

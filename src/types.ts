@@ -35,8 +35,6 @@ export interface ProfileConfig {
 }
 
 export type MemoryBackend = "local" | "hindsight" | "mnemopi";
-/** Summary engine: EESV pipeline, or the current provider's native compaction. */
-export type CompactionEngine = "eesv" | "native";
 /**
  * What wrote the committed summary. `fallback`: an LLM summary was planned or
  * attempted, but deterministic text was committed. `zero-call`: a deterministic
@@ -103,7 +101,6 @@ export interface CompactConfig {
   * Ordered, unique, non-empty engine priority; the first success applies.
   * Independent of mode (fast/balanced/thorough).
   */
- compactionEngines: CompactionEngine[];
  /** Memory destination for confirmed save/recall tools. `local` never contacts a server. */
  memoryBackend: MemoryBackend;
  /** Hindsight API base URL (https; plain http only for loopback). */

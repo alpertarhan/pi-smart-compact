@@ -182,7 +182,6 @@ export const DEFAULT_CONFIG = {
  focusWeighting: true,
  zeroCallEnabled: true,
  contextGraphEnabled: true,
- compactionEngines: ["eesv"] as Array<"eesv" | "native">,
  memoryBackend: "local" as const,
  hindsightBaseUrl: null as string | null,
  hindsightBankId: null as string | null,
