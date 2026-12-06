@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { normalizeFactKey } from "../utils/helpers.ts";
 
 /**
  * Stable memory references shown by save/recall results and required by
@@ -29,6 +30,16 @@ const REF_ID = "cg-[0-9a-f]{24}";
 const MEMORY_REF_PATTERN = new RegExp(
  "^(local|mnemopi|hindsight):(" + REF_ID + ")@([0-9a-f]{24})$",
 );
+
+/** Stable identity of an explicit memory: "cg-" + sha256 of project, "manual", kind and fact key. */
+export function manualMemoryId(projectId: string, kind: string, content: string): string {
+ const text = content.trim().slice(0, 2_000);
+ const factKey = normalizeFactKey(text) || text.trim().toLowerCase();
+ return "cg-" + createHash("sha256")
+  .update([projectId, "manual", kind, factKey].join("\u0000"))
+  .digest("hex")
+  .slice(0, 24);
+}
 
 export function localTargetDigest(graphFile: string): string {
  return createHash("sha256")

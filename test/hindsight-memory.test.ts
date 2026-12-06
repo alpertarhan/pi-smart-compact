@@ -114,13 +114,23 @@ function readLedger(): { version: 1; receipts: any[] } {
 const FACT = "Use strict project tags for every Hindsight recall because shared banks mix projects";
 
 describe("hindsight memory backend", () => {
-  it("never contacts a server with the default local backend", async () => {
-    const harness = setup({});
+  it("refuses the removed local backend without contacting a server", async () => {
+    const harness = setup({ memoryBackend: "local" });
     const saved = await harness.save({ content: FACT });
-    expect(saved.content[0].text).toContain("Saved project memory");
-    expect(harness.confirmations[0].message).not.toContain("Destination");
-    await harness.recall({ query: "strict project tags" });
+    expect(saved.content[0].text).toContain("local context graph was removed");
+    const recalled = await harness.recall({ query: "strict project tags" });
+    expect(recalled.content[0].text).toContain("local context graph was removed");
+    expect(harness.confirmations).toHaveLength(0);
     expect(fake.requests).toHaveLength(0);
+  });
+
+  it("saves without a dialog when requireApproval is off, also in a headless host", async () => {
+    const harness = setup(hindsightSettings({ requireApproval: false }));
+    const saved = await harness.save({ content: FACT });
+    expect(saved.details.remote.state).toBe("completed");
+    const headless = await harness.save({ content: FACT + " again" }, { ...harness.ctx, hasUI: false });
+    expect(headless.details.remote.state).toBe("completed");
+    expect(harness.confirmations).toHaveLength(0);
   });
 
   it("shows the exact remote destination in the confirmation and reports completion", async () => {
@@ -504,34 +514,17 @@ describe("hindsight memory backend", () => {
     expect(recalled.details.results).toBeUndefined();
   });
 
-  it("keeps the same fact isolated across two stores when switching backends", async () => {
-    // Save once under the default local backend.
-    const localHarness = setup({});
-    const localSaved = await localHarness.save({ content: FACT });
-    expect(String(localSaved.details.ref).startsWith("local:")).toBe(true);
-    expect(fs.existsSync(contextGraphFile())).toBe(true);
-
-    // Switch to Hindsight: the same fact lands in the remote store only, and
-    // recall never reads the local graph.
-    const remoteHarness = setup(hindsightSettings());
-    const remoteSaved = await remoteHarness.save({ content: FACT });
-    expect(String(remoteSaved.details.ref).startsWith("hindsight:")).toBe(true);
-    const remoteRecall = await remoteHarness.recall({ query: "strict project tags" });
-    expect(remoteRecall.details.results).toBeUndefined();
-
-    // A local ref is refused while Hindsight is selected: the inactive store
-    // is not operated, and its data is unchanged.
-    await remoteHarness.save({ status: "resolved", ref: localSaved.details.ref });
-
-    // Deleting the remote document leaves the local copy untouched.
-    const deleted = await remoteHarness.save({ status: "resolved", ref: remoteSaved.details.ref });
+  it("refuses a ref from the removed local graph and still deletes the remote document", async () => {
+    const harness = setup(hindsightSettings());
+    const saved = await harness.save({ content: FACT });
+    expect(String(saved.details.ref).startsWith("hindsight:")).toBe(true);
+    const requests = fake.requests.length;
+    const localRef = "local:cg-0123456789abcdef01234567@0123456789abcdef01234567";
+    const refused = await harness.save({ status: "resolved", ref: localRef });
+    expect(refused.content[0].text).toContain("removed local graph");
+    expect(fake.requests).toHaveLength(requests);
+    const deleted = await harness.save({ status: "resolved", ref: saved.details.ref });
     expect(deleted.details.remote.state).toBe("deleted");
-
-    // Switching back finds the local fact exactly as it was saved.
-    const backHarness = setup({});
-    const backRecall = await backHarness.recall({ query: "strict project tags" });
-    expect(backRecall.details.results.map((item: { id: string }) => item.id))
-      .toEqual([localSaved.details.memory.id]);
   });
 
   it("skips remote recall for session scope and surfaces remote recall failures", async () => {

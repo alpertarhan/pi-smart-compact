@@ -8,7 +8,7 @@ import { registerCompactionDelivery } from "../src/app/compaction-delivery.ts";
 import { registerContextTools } from "../src/app/register-context-tools.ts";
 import { refreshReceipt, saveHindsightMemory } from "../src/app/hindsight-memory.ts";
 import { listReceipts, updateReceiptState } from "../src/infra/hindsight-receipts.ts";
-import { manualMemoryId } from "../src/infra/context-graph.ts";
+import { manualMemoryId } from "../src/infra/memory-ref.ts";
 import { resetConfigCache } from "../src/utils/config.ts";
 import { deriveProjectIdFromCwd } from "../src/utils/fingerprint.ts";
 import { startHindsightFake, type HindsightFake } from "./hindsight-fake.ts";
