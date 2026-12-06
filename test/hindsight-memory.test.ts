@@ -3,7 +3,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
-import { contextGraphFile } from "../src/infra/paths.ts";
 import {
   documentLedger,
   hindsightReceiptsFile,
@@ -145,7 +144,6 @@ describe("hindsight memory backend", () => {
     expect(saved.content[0].text).toContain("Hindsight: completed");
     expect(saved.details.remote.state).toBe("completed");
     expect(saved.details.local).toBeUndefined();
-    expect(fs.existsSync(contextGraphFile())).toBe(false);
     const retain = fake.requests.find((request) => request.path.endsWith("/memories"))!;
     expect(retain.body.items[0].tags).toContain(HINDSIGHT_TAG_SOURCE);
     expect(retain.body.items[0].document_id).toBe(saved.details.remote.documentId);
@@ -208,7 +206,6 @@ describe("hindsight memory backend", () => {
     const failed = await harness.save({ content: FACT });
     expect(failed.content[0].text).toContain("Hindsight: FAILED");
     expect(failed.details.local).toBeUndefined();
-    expect(fs.existsSync(contextGraphFile())).toBe(false);
   });
 
   it("treats a lost response as unknown, retries with the same operation id, and never falls back to a local store", async () => {
@@ -219,14 +216,12 @@ describe("hindsight memory backend", () => {
     expect(unknown.content[0].text).toContain("may have accepted");
     expect(unknown.details.remote.state).toBe("unknown");
     expect(unknown.details.local).toBeUndefined();
-    expect(fs.existsSync(contextGraphFile())).toBe(false);
 
     const retried = await harness.save({ content: FACT });
     expect(retried.details.remote.operationId).toBe(unknown.details.remote.operationId);
     expect(retried.details.remote.state).toBe("completed");
     expect(fake.docs.size).toBe(1);
     expect(fake.operations.size).toBe(1);
-    expect(fs.existsSync(contextGraphFile())).toBe(false);
   });
 
   it("reports an unreachable server as unknown, never completed", async () => {
@@ -244,7 +239,6 @@ describe("hindsight memory backend", () => {
     expect(saved.content[0].text).toContain("hindsightBankId is not configured");
     expect(saved.content[0].text).toContain("nothing was saved");
     expect(saved.details.remote.state).toBe("not-configured");
-    expect(fs.existsSync(contextGraphFile())).toBe(false);
     expect(fake.requests).toHaveLength(0);
   });
 

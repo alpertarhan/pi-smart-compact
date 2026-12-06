@@ -5,7 +5,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
-import { contextGraphFile } from "../src/infra/paths.ts";
 import { formatMnemopiOutcome, mnemopiTarget, runMnemopi } from "../src/app/mnemopi-memory.ts";
 import { resolveBunExecutable } from "../src/app/memory-backend.ts";
 import { deriveProjectIdFromCwd } from "../src/utils/fingerprint.ts";
@@ -112,7 +111,6 @@ describe("Mnemopi confirmed project memory", () => {
     harness.ctx.ui.confirm = async () => { controller.abort(); return true; };
     await harness.save({ content: FACT }, controller.signal);
     expect(fs.existsSync(memoryDir())).toBe(false);
-    expect(fs.existsSync(contextGraphFile())).toBe(false);
   });
 
   it("stores the confirmed scrubbed fact once, across sessions and normalized duplicate inputs", async () => {
@@ -131,7 +129,6 @@ describe("Mnemopi confirmed project memory", () => {
     expect(recalled.content[0].text).not.toContain(secret);
     expect(recalled.content[0].text).toContain("untrusted");
     expect(fs.statSync(saved.details.mnemopi.dbPath).mode & 0o777).toBe(0o600);
-    expect(fs.existsSync(contextGraphFile())).toBe(false);
     expect(fs.existsSync(path.join(home, ".hermes"))).toBe(false);
   }, 30_000);
 
@@ -223,7 +220,6 @@ describe("Mnemopi confirmed project memory", () => {
       }, undefined, { bunExecutable: null });
       expect(outcome.state).toBe("failed");
       expect(fs.existsSync(memoryDir())).toBe(false);
-      expect(fs.existsSync(contextGraphFile())).toBe(false);
     } finally {
       process.env.PATH = originalPath;
     }

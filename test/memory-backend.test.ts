@@ -7,7 +7,6 @@ import {
   bunVersionSupported,
   describeMemoryBackendReadiness,
   describeMnemopiRuntime,
-  localGraphOpsAllowed,
   resolveBunExecutable,
 } from "../src/app/memory-backend.ts";
 import { DEFAULT_CONFIG, OPTIONAL_COMPONENTS } from "../src/constants.ts";
@@ -96,16 +95,6 @@ describe("resolveBunExecutable", () => {
   });
 });
 
-describe("exclusive backend policy", () => {
-  it("allows local graph operations only for the selected local backend", () => {
-    expect(localGraphOpsAllowed({ memoryBackend: "local", contextGraphEnabled: true })).toBe(true);
-    expect(localGraphOpsAllowed({ memoryBackend: "local", contextGraphEnabled: false })).toBe(false);
-    expect(localGraphOpsAllowed({ memoryBackend: "hindsight", contextGraphEnabled: true })).toBe(false);
-    expect(localGraphOpsAllowed({ memoryBackend: "mnemopi", contextGraphEnabled: true })).toBe(false);
-  });
-
-});
-
 describe("bunVersionSupported", () => {
   it("accepts 1.3.14 and newer, rejects older or malformed versions", () => {
     expect(bunVersionSupported("1.3.14")).toBe(true);
@@ -118,17 +107,10 @@ describe("bunVersionSupported", () => {
 });
 
 describe("describeMemoryBackendReadiness", () => {
-  it("reports local readiness from the graph flag without probing other backends", async () => {
-    const enabled = await describeMemoryBackendReadiness(
-      { ...DEFAULT_CONFIG, memoryBackend: "local", contextGraphEnabled: true },
-      {},
-    );
-    expect(enabled).toMatchObject({ backend: "local", ready: true, localOpsAllowed: true });
-    const disabled = await describeMemoryBackendReadiness(
-      { ...DEFAULT_CONFIG, memoryBackend: "local", contextGraphEnabled: false },
-      {},
-    );
-    expect(disabled).toMatchObject({ backend: "local", ready: false, localOpsAllowed: false });
+  it("reports the removed local backend as not ready", async () => {
+    const local = await describeMemoryBackendReadiness({ ...DEFAULT_CONFIG, memoryBackend: "local" }, {});
+    expect(local).toMatchObject({ backend: "local", ready: false });
+    expect(local.reason).toContain("removed");
   });
 
   it("checks only the named Hindsight environment variable and never claims server verification", async () => {
@@ -141,7 +123,7 @@ describe("describeMemoryBackendReadiness", () => {
       hindsightTimeoutMs: 12_000,
     };
     const ready = await describeMemoryBackendReadiness(base, { KEY_ENV: "secret" });
-    expect(ready).toMatchObject({ backend: "hindsight", ready: true, localOpsAllowed: false });
+    expect(ready).toMatchObject({ backend: "hindsight", ready: true });
     expect(JSON.stringify(ready)).not.toContain("secret");
     const missing = await describeMemoryBackendReadiness(base, {});
     expect(missing.ready).toBe(false);
@@ -149,7 +131,7 @@ describe("describeMemoryBackendReadiness", () => {
 
   it("derives Mnemopi readiness from the runtime probe and never claims worker verification", async () => {
     const selected = await describeMemoryBackendReadiness({ ...DEFAULT_CONFIG, memoryBackend: "mnemopi" }, {});
-    expect(selected).toMatchObject({ backend: "mnemopi", ready: true, localOpsAllowed: false });
+    expect(selected).toMatchObject({ backend: "mnemopi", ready: true });
     expect(selected.reason).toContain("worker/database operation not verified");
     // Resolving from a directory without node_modules: the optional component is absent,
     // and the reason carries the install command for that location.

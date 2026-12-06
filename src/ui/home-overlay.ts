@@ -17,7 +17,6 @@ import { loadConfig } from "../utils/config.ts";
 import type { SmartCompactPolicy } from "../app/smart-compact-policy.ts";
 import { SmartSettingsList } from "./settings-list.ts";
 import type { EffectiveReadiness } from "../app/effective-state.ts";
-import { localGraphOpsAllowed } from "../app/memory-backend.ts";
 import {
   appliedConfigWriter,
   createSettingsController,
@@ -44,7 +43,7 @@ import type { NavigationPanelActions } from "../app/navigation-types.ts";
 import { type DeferredTrim, formatDeferredTrim } from "../app/register-smart-context-tool.ts";
 
 export type HomeAction =
-  | "compact" | "trim" | "metrics" | "dashboard" | "restore" | "loops" | "forget" | "storage" | "navigation" | "handoff";
+  | "compact" | "trim" | "metrics" | "dashboard" | "restore" | "loops" | "storage" | "navigation" | "handoff";
 
 
 export interface HomeOptions {
@@ -67,13 +66,6 @@ export interface HomeOptions {
   toolSummary?: () => string;
   /** Automatic trim held for a cold prompt cache; shown on the cleanup row. */
   deferredTrim?: () => DeferredTrim | null;
-}
-
-/** Why local project-memory operations are off for this configuration. */
-export function localGraphOffReason(config: Pick<CompactConfig, "memoryBackend" | "contextGraphEnabled">): string {
-  if (!config.contextGraphEnabled) return "Project memory is off.";
-  const backend = config.memoryBackend === "hindsight" ? "Hindsight server" : "Mnemopi";
-  return "Memory store is " + backend + ", so the local project graph is not used. Choose This machine under Memory store to manage local data.";
 }
 
 /** Scrollable read-only text; SettingsList renders submenus without a height. */
@@ -391,8 +383,6 @@ export function createHomeList(
     done();
   });
   history.submenu = (_value, done) => {
-    const config = loadConfig();
-    const localOps = localGraphOpsAllowed(config);
     const navigation = options.navigation?.availability();
     const rows: SettingItem[] = [
       ...(navigation ? [{
@@ -417,17 +407,8 @@ export function createHomeList(
         currentValue: "",
         description: "Read-only inventory of saved tool output and retention. Nothing is deleted.",
       },
-      {
-        id: "forget",
-        label: "Forget local project memory",
-        currentValue: localOps ? "" : "unavailable",
-        description: localOps
-          ? "Choose what to delete and confirm; other stores and backups are not affected."
-          : localGraphOffReason(config),
-      },
     ];
     return new SmartSettingsList(rows, 9, () => { }, () => done(), () => { }, new Set(navigation?.enabled === false ? ["navigation"] : []), (id) => {
-      if (id === "forget" && !localOps) return true;
       if (id === "navigation" && !navigation?.enabled) return true;
       finish(id as HomeAction);
       return true;

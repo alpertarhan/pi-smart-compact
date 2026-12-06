@@ -3,7 +3,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
-import { contextGraphFile } from "../src/infra/paths.ts";
 import { resetConfigCache } from "../src/utils/config.ts";
 
 const originalHome = process.env.HOME;
@@ -129,13 +128,11 @@ describe("context memory tools", () => {
     const disabled = started(registeredTools({ contextGraphEnabled: false }));
     await expect(disabled.tools.get("smart_tools").execute("load-disabled", { action: "load", group: "memory" }, undefined, undefined, context())).rejects.toThrow();
     expect([...disabled.active]).toEqual(["read", "smart_tools"]);
-    expect(fs.existsSync(contextGraphFile())).toBe(false);
 
     const empty = started(registeredTools({ contextGraphEnabled: true }));
     expect([...empty.active]).toEqual(["read", "smart_tools"]);
     await empty.tools.get("smart_tools").execute("load-memory", { action: "load", group: "memory" }, undefined, undefined, context());
     expect([...empty.active]).toEqual(["read", "smart_tools", "smart_recall", "smart_save_memory"]);
-    expect(fs.existsSync(contextGraphFile())).toBe(false);
   });
 
   it("keeps the host allowlist when loading memory after permission is enabled", async () => {

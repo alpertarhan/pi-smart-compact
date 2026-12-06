@@ -12,12 +12,11 @@ import {
 } from "../utils/backups.ts";
 import { readMetricsLog } from "../utils/cache.ts";
 import { loadConfig, writeGlobalConfigValues } from "../utils/config.ts";
-import { localGraphOpsAllowed } from "./memory-backend.ts";
 import { createModelFeasibilityResolver, type ModelFeasibility } from "./model-feasibility.ts";
 import type { DeferredTrim, ManualTrimRequest } from "./register-smart-context-tool.ts";
 import { inspectArtifactStorage } from "./artifact-storage.ts";
 import { formatStorageReport } from "../ui/storage-report.ts";
-import { type HomeAction, localGraphOffReason, showSmartCompactHome } from "../ui/home-overlay.ts";
+import { type HomeAction, showSmartCompactHome } from "../ui/home-overlay.ts";
 import { deriveProjectIdFromCwd } from "../utils/fingerprint.ts";
 import { errorDetail, flushIssues, formatRecentIssues, notifyUser, recordIssue } from "../utils/issues.ts";
 import * as log from "../utils/logger.ts";
@@ -27,10 +26,6 @@ import {
  saveCompactionState,
 } from "../utils/state.ts";
 import { effectiveContextWindow, estimateTokens, safeContextPercent } from "../utils/tokens.ts";
-import {
- forgetProjectGraph,
- getContextGraphMemoryCounts,
-} from "../infra/context-graph.ts";
 import {
  branchEntryIds,
  isUnresolvedSessionId,
@@ -234,94 +229,6 @@ async function restoreBackup(ctx: ExtensionCommandContext): Promise<void> {
    "error",
   );
  }
-}
-
-const FORGET_UNTOUCHED =
- "Not affected: Mnemopi and Hindsight memory, compaction restore data, and conversation backups.";
-
-function plural(count: number, word: string): string {
- return count + " " + word + (count === 1 ? "" : "s");
-}
-
-async function forgetProjectMemory(ctx: ExtensionCommandContext): Promise<void> {
- // The selected backend is exclusive: local-graph operations run only when
- // "This machine" is selected. Old local data is kept (never auto-deleted)
- // and is reachable again after switching the backend back.
- const forgetConfig = loadConfig();
- if (!localGraphOpsAllowed(forgetConfig)) {
-  notifyUser(ctx,
-   localGraphOffReason(forgetConfig) + " Local project memory was not changed.",
-   "warning",
-  );
-  return;
- }
- // Deleting needs a real confirmation dialog; without one nothing is deleted.
- if (ctx.mode !== "tui" || !ctx.hasUI) {
-  notifyUser(ctx,
-   "Forgetting project memory requires TUI mode for its confirmation dialog; nothing was deleted.",
-   "warning",
-  );
-  return;
- }
- const projectId = deriveProjectIdFromCwd(ctx.cwd);
- if (!projectId) {
-  notifyUser(ctx,
-   "Project memory must be forgotten from a project directory",
-   "warning",
-  );
-  return;
- }
- const counts = getContextGraphMemoryCounts(projectId);
- const total = counts.manual + counts.derived + counts.unknown;
- if (!total) {
-  notifyUser(ctx, "No local project memory for this project. " + FORGET_UNTOUCHED, "info");
-  return;
- }
- const kept = [
-  counts.manual ? plural(counts.manual, "saved fact") : "",
-  counts.unknown ? plural(counts.unknown, "legacy item") + " without provenance" : "",
- ].filter(Boolean).join(" and ");
- const derivedOption =
-  "Learned from compactions only: delete " + plural(counts.derived, "item") +
-  (kept ? "; keep " + kept : "");
- const allOption = "Everything in the local project graph: delete all " + plural(total, "item");
- const options = counts.derived ? [derivedOption, allOption] : [allOption];
- const choice = await ctx.ui.select(
-  "Forget local project memory — " +
-  plural(counts.manual, "saved fact") + ", " +
-  plural(counts.derived, "item") + " learned from compactions (incl. file/session records), " +
-  plural(counts.unknown, "legacy item") + " without provenance",
-  options,
- );
- if (!choice) {
-  notifyUser(ctx, "Forget cancelled — project memory untouched", "info");
-  return;
- }
- const scope: "derived-only" | "all" = choice === derivedOption ? "derived-only" : "all";
- const deleted = scope === "derived-only" ? counts.derived : total;
- const confirmed = await ctx.ui.confirm(
-  scope === "derived-only" ? "Forget compaction-learned memory?" : "Forget all local project memory?",
-  "Permanently delete " + plural(deleted, "item") + " from this project's local memory graph, " +
-  "including search copies and links. This cannot be undone.\n" +
-  (scope === "derived-only" && kept ? "Kept: " + kept + ".\n" : "") +
-  FORGET_UNTOUCHED,
- );
- if (!confirmed) {
-  notifyUser(ctx, "Forget cancelled — project memory untouched", "info");
-  return;
- }
- if (!forgetProjectGraph(projectId, scope)) {
-  notifyUser(ctx,
-   "Smart Compact: forgetting project memory failed. Project memory is unchanged. /smart-compact metrics shows the error.",
-   "error",
-  );
-  return;
- }
- notifyUser(ctx,
-  "Forgotten: deleted " + plural(deleted, "item") + " from the local project graph" +
-  (scope === "derived-only" && kept ? "; kept " + kept : "") + ". " + FORGET_UNTOUCHED,
-  "info",
- );
 }
 
 async function manageOpenLoops(ctx: ExtensionCommandContext): Promise<void> {
@@ -556,7 +463,6 @@ export function registerSmartCompactCommand(
     "restore",
     "loops",
     "settings",
-    "forget",
     "storage",
     "trim",
     "handoff",
@@ -624,10 +530,6 @@ export function registerSmartCompactCommand(
      await showStorage(ctx);
      return;
     }
-    if (input.action === "forget") {
-     await forgetProjectMemory(ctx);
-     return;
-    }
     if (input.action === "handoff") {
      await runHandoff(ctx, input.note, { dryRun: input.dryRun });
      return;
@@ -659,7 +561,6 @@ export function registerSmartCompactCommand(
       } else if (action === "metrics" || action === "dashboard") await showMetrics(ctx, action, dependencies);
       else if (action === "restore") await restoreBackup(ctx);
       else if (action === "loops") await manageOpenLoops(ctx);
-      else if (action === "forget") await forgetProjectMemory(ctx);
       else if (action === "storage") await showStorage(ctx);
       else if (action === "trim") queueLocalCleanup(ctx, dependencies);
       else if (action === "navigation" && dependencies.navigation) await showNavigationPanel(ctx, dependencies.navigation.panel(ctx));
