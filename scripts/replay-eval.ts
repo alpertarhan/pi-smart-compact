@@ -25,6 +25,7 @@ figure. It cannot show real savings, provider cache behavior or billing.
   --rebuild-min=N        Rebuild threshold floor in tokens (default: ${REBUILD_MIN_TOKENS})
   --limit=N              Replay at most N session files (sorted by path)
   --since=DAYS           Only session files modified in the last DAYS days
+  --models=FILE          JSON map "provider/id" -> {cost, contextWindow, promptCache} replacing Pi's catalog (tests)
   --progress             Print one line per file to stderr (index, requests, elapsed)
   --json                 Also write <out>/replay-eval.json (session ids and numbers only)
   --out=/absolute/dir    JSON output directory (default: ./replay-eval-reports/TIMESTAMP)
@@ -50,6 +51,7 @@ const breakEven = [...new Set(integers("break-even", flag("break-even") ?? `8,16
 const [rebuildMin] = integers("rebuild-min", flag("rebuild-min") ?? String(REBUILD_MIN_TOKENS), 0);
 const limit = flag("limit") === undefined ? Infinity : integers("limit", flag("limit")!, 1)[0];
 const since = flag("since") === undefined ? undefined : Date.now() - integers("since", flag("since")!, 1)[0] * 86_400_000;
+const fixtureModels: Record<string, ModelInfo> | undefined = flag("models") && JSON.parse(fs.readFileSync(flag("models")!, "utf8"));
 const progress = argv.includes("--progress");
 const json = argv.includes("--json");
 const out = flag("out") ?? path.resolve("replay-eval-reports", new Date().toISOString().replace(/[:.]/g, "-"));
@@ -83,6 +85,7 @@ try {
   const models = new Map<string, ModelInfo | undefined>();
   const catalog: Catalog = (provider, id) => {
     const key = `${provider}/${id}`;
+    if (fixtureModels) return fixtureModels[key];
     if (!models.has(key)) {
       const model = runtime.getModel(provider, id);
       models.set(key, model && { cost: model.cost, contextWindow: model.contextWindow, promptCache: model.promptCache });
