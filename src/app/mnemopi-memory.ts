@@ -7,7 +7,7 @@ import type { CompactConfig } from "../types.ts";
 import { home, piAgentDir } from "../infra/paths.ts";
 import { acquireLock, ensureDir } from "../infra/fs.ts";
 import { mnemopiTargetDigest } from "../infra/memory-ref.ts";
-import { attr, clean } from "./hindsight-memory.ts";
+import { attr, clean } from "./recall-format.ts";
 import { installCommand } from "../infra/optional-components.ts";
 import {
   type BunExecutable,
