@@ -10,7 +10,7 @@ import {
  PROFILES,
 } from "../constants.ts";
 import { acquireLock, atomicWriteFile } from "../infra/fs.ts";
-import { defaultBackupDir, settingsFile } from "../infra/paths.ts";
+import { defaultBackupDir, home, settingsFile } from "../infra/paths.ts";
 import type {
  CompactConfig,
  CompressionProfile,
@@ -561,6 +561,18 @@ function validateLimits(sc: Record<string, unknown>): void {
    typeof sc.backupDir +
    ". Using default.",
   );
+ } else if (typeof sc.backupDir === "string" && sc.backupDir.trim()) {
+  // A relative path would resolve against the process cwd and land backups inside a project.
+  const value = sc.backupDir.trim();
+  if (!isValidMnemopiDataDir(value)) {
+   discard(
+    sc,
+    "backupDir",
+    "smart-compact config: backupDir must be an absolute or ~/ path (relative paths are not allowed); using the default directory.",
+   );
+  } else {
+   sc.backupDir = value.startsWith("~/") ? path.join(home(), value.slice(2)) : value;
+  }
  }
  if (
   "pinPaths" in sc &&

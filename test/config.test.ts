@@ -11,6 +11,8 @@ import {
   MIN_TOKEN_THRESHOLD,
 } from "../packages/shared/src/constants.ts";
 import pkg from "../package.json";
+import path from "node:path";
+import { home } from "../packages/shared/src/infra/paths.ts";
 
 describe("validateSmartCompactConfig", () => {
   it("deletes invalid profile", () => {
@@ -135,6 +137,20 @@ describe("validateSmartCompactConfig", () => {
     expect(bad.pendingTtlMs).toBeUndefined();
 
     expect(DEFAULT_CONFIG.pendingTtlMs).toBe(300000);
+  });
+
+  it("discards a relative backupDir and expands ~/ to the home directory", () => {
+    for (const relative of ["bk", "./bk", "../bk", "~", "~other/bk"]) {
+      const sc: Record<string, unknown> = { backupDir: relative };
+      validateSmartCompactConfig(sc);
+      expect("backupDir" in sc).toBe(false);
+    }
+    const kept: Record<string, unknown> = { backupDir: "/var/backups/psc" };
+    validateSmartCompactConfig(kept);
+    expect(kept.backupDir).toBe("/var/backups/psc");
+    const tilde: Record<string, unknown> = { backupDir: "~/bk" };
+    validateSmartCompactConfig(tilde);
+    expect(tilde.backupDir).toBe(path.join(home(), "bk"));
   });
 
   it("ships roadmap features with explicit safety defaults", () => {
