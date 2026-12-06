@@ -5,13 +5,13 @@ import {
 	verifySummary,
 	patchDeterministic,
 	repairSummaryDeterministically,
-	formatVerificationGap,
 	hasSemanticContradiction,
 	isDeterministicallyPatchable,
 	supersedesConstraint,
 	patchSummary,
 	releasesConstraint,
 } from "../src/phases/verify.ts";
+import { formatVerificationGap } from "../src/domain/error-classes.ts";
 import { normalizeFactKey } from "../src/utils/helpers.ts";
 import { previewMergedContinuity, renderContinuityCapsule, retireSupersededConstraints } from "../src/utils/state.ts";
 import { verifyAndPatch as runVerificationStep } from "../src/app/steps/verify.ts";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { VerificationGateError } from "../src/phases/verify.ts";
+import { VerificationGateError } from "../src/domain/error-classes.ts";
 import {
   formatCompactErrorForUi,
   providerErrorDetail,

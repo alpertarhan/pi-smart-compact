@@ -14,7 +14,8 @@ import {
   extractOpenLoops,
 } from "../src/utils/extraction.ts";
 import { buildCompactionState, computeDelta } from "../src/utils/state.ts";
-import { verifySummary, formatVerificationGap } from "../src/phases/verify.ts";
+import { verifySummary } from "../src/phases/verify.ts";
+import { formatVerificationGap } from "../src/domain/error-classes.ts";
 import { PROFILES } from "../src/constants.ts";
 import type {
   LlmMessage,

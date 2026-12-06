@@ -61,7 +61,8 @@ import {
 import { toolOperationSignature } from "../domain/tool-semantics.ts";
 import { normalizeFactKey } from "./helpers.ts";
 import { classifyTelemetryFailure } from "../domain/telemetry.ts";
-import { clampCompletionMaxTokens, modelRequestCapacityReason, ModelCapacityError } from "../domain/model-capacity.ts";
+import { clampCompletionMaxTokens, modelRequestCapacityReason } from "../domain/model-capacity.ts";
+import { ModelCapacityError } from "../domain/error-classes.ts";
 
 // ── Cache Options ──
 

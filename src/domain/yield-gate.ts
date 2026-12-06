@@ -3,7 +3,6 @@ import { YieldGateError, type CompactionYieldEstimate } from "./error-classes.ts
 import type { CompactionWindowPlan } from "../app/run-context.ts";
 
 
-export { YieldGateError, type CompactionYieldEstimate } from "./error-classes.ts";
 /**
  * A summary a few percent over the planned target still frees most of the
  * context; rejecting it discards the run while the context keeps growing.

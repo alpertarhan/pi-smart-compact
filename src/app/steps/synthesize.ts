@@ -60,7 +60,8 @@ import {
 } from "../../infra/synthesis-cache.ts";
 import { resolveStageAuth } from "../stage-auth.ts";
 import { formatGenerationFailureForUi } from "../../ui/error-format.ts";
-import { modelRequestCapacityReason, ModelCapacityError, clampCompletionMaxTokens } from "../../domain/model-capacity.ts";
+import { modelRequestCapacityReason, clampCompletionMaxTokens } from "../../domain/model-capacity.ts";
+import { ModelCapacityError } from "../../domain/error-classes.ts";
 import { estimateTokens } from "../../utils/tokens.ts";
 import type { SmartCompactServices } from "../../infra/services.ts";
 

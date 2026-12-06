@@ -18,7 +18,6 @@ import type {
  GoalEvidence,
  StructuredExtraction,
  VerificationGap,
- VerificationGateStage,
  VerificationResult,
  LlmMessage,
 } from "../types.ts";
@@ -54,7 +53,6 @@ import {
  renderGoalEvidence,
  PRIOR_GOAL_LABEL,
 } from "../domain/summary-parse.ts";
-import { canonicalHeading } from "../domain/summary-schema.ts";
 import type { CanonicalSummary } from "../domain/summary-schema.ts";
 import {
  classifyToolOperation,
@@ -436,9 +434,7 @@ function removeUnsupportedClaim(
 
 
 
-import { formatVerificationGap, verificationFailureMessage, VerificationGateError } from "../domain/error-classes.ts";
-
-export { VerificationGateError, formatVerificationGap, verificationFailureMessage };
+import { formatVerificationGap } from "../domain/error-classes.ts";
 
 
 const NEGATION_MARKERS = new Set([

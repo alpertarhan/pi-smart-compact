@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseExplorationReport } from "../src/phases/explore";
-import { verifySummary, formatVerificationGap } from "../src/phases/verify";
+import { verifySummary } from "../src/phases/verify";
+import { formatVerificationGap } from "../src/domain/error-classes.ts";
 import type { LlmMessage, ProfileConfig, StructuredExtraction } from "../src/types";
 import { extractStructured } from "../src/utils/extraction";
 import { estimateTokens } from "../src/utils/tokens";

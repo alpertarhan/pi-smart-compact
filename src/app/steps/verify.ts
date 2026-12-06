@@ -12,11 +12,9 @@ import {
 	verifySummary,
 	patchSummary,
 	repairSummaryDeterministically,
-	formatVerificationGap,
 	isDeterministicallyPatchable,
-	verificationFailureMessage,
-	VerificationGateError,
 } from "../../phases/verify.ts";
+import { formatVerificationGap, verificationFailureMessage, VerificationGateError } from "../../domain/error-classes.ts";
 import { showProgressOverlay } from "../../ui/overlays.ts";
 import { errorDetail, recordIssue } from "../../utils/issues.ts";
 import { writeVerificationGapHints } from "../../utils/damage.ts";

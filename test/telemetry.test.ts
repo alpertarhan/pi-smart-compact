@@ -5,7 +5,7 @@ import {
   classifyTelemetryFailure, formatPrivacySafeTelemetry,
 } from "../src/domain/telemetry.ts";
 import type { CompactMetricsEntry } from "../src/types.ts";
-import { ModelCapacityError } from "../src/domain/model-capacity.ts";
+import { ModelCapacityError } from "../src/domain/error-classes.ts";
 
 function metric(
   patch: Partial<CompactMetricsEntry> = {},

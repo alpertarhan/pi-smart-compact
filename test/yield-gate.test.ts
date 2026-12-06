@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { exceedsYieldTarget, verifyCompactionYield, YieldGateError } from "../src/domain/yield-gate.ts";
+import { exceedsYieldTarget, verifyCompactionYield } from "../src/domain/yield-gate.ts";
+import { YieldGateError } from "../src/domain/error-classes.ts";
 import type { CompactionWindowPlan } from "../src/app/run-context.ts";
 
 function plan(patch: Partial<CompactionWindowPlan> = {}): CompactionWindowPlan {
