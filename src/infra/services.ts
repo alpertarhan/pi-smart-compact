@@ -68,11 +68,8 @@ export class ToolSupportCache {
 }
 
 /**
- * Per-run metrics sink.
- *
- * Caps at `maxEntries` and trims from the front so a runaway test or a long
- * batch synthesis doesn't grow unbounded. `summary()` is O(n) but n is bounded
- * by `maxEntries`, so it's safe to call from the result screen.
+ * Per-run metrics sink. Capped at `maxEntries`, trimmed from the front, so
+ * `summary()` stays O(maxEntries).
  */
 export class MetricsSink {
   private readonly buf: LLMCallMetric[] = [];

@@ -18,14 +18,7 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { deriveProjectIdFromCwd } from "../utils/fingerprint.ts";
 
-/**
- * Minimal structural slice of `ExtensionContext` we need. Using
- * `Pick<ExtensionContext, "sessionManager">` instead of an ad-hoc
- * `interface CtxLike` ties the helper to the real host contract: if the
- * upstream surface changes, this signature changes with it and the
- * compiler flags every caller — we can no longer silently accept any
- * object that happens to expose a `sessionManager` field.
- */
+/** Structural slice of ExtensionContext; Pick keeps it tied to the host contract. */
 export type SessionIdentityContext = Pick<ExtensionContext, "sessionManager">;
 
 const UNRESOLVED_PREFIX = "unresolved:";
