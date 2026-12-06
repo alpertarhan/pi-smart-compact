@@ -162,6 +162,95 @@ function pruneScopedStateSnapshots(target: string): void {
  }
 }
 
+const STATE_SWEEP_GRACE_MS = 60_000;
+let stateSweepScheduled = false;
+
+/** Test seam: lets a test observe the once-per-process schedule again. */
+export function resetStateSweepForTests(): void {
+ stateSweepScheduled = false;
+}
+
+/**
+ * Age-sweep the state store: expired snapshots (same clock as freshState),
+ * stale temp files, then empty session and project dirs. Entries younger than
+ * the grace period are left alone so a concurrent save is never raced.
+ */
+export function sweepStateStore(keep?: string): void {
+ const now = Date.now();
+ const grace = (mtimeMs: number) => now - mtimeMs > STATE_SWEEP_GRACE_MS;
+ const each = (
+  dir: string,
+  fn: (full: string, entry: fs.Dirent) => void,
+ ): void => {
+  let entries: fs.Dirent[];
+  try {
+   entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (error) {
+   log.debug("state sweep readdir failed", error);
+   return;
+  }
+  for (const entry of entries) {
+   try {
+    fn(path.join(dir, entry.name), entry);
+   } catch (error) {
+    log.debug("state sweep entry failed", error);
+   }
+  }
+ };
+ const sweepFile = (file: string, entry: fs.Dirent): void => {
+  if (!entry.isFile() || file === keep) return;
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || !grace(stat.mtimeMs)) return;
+  if (entry.name.includes(".json.tmp.")) {
+   fs.unlinkSync(file);
+   return;
+  }
+  if (!entry.name.endsWith(".json")) return;
+  const updatedAt = readJsonSync<{ updatedAt?: unknown }>(file)?.updatedAt;
+  const stamp =
+   typeof updatedAt === "number" && updatedAt > 0 ? updatedAt : stat.mtimeMs;
+  if (now - stamp <= SEVEN_DAYS_MS) return;
+  // A save may have renamed fresh content onto the path since we read it.
+  if (fs.lstatSync(file).mtimeMs !== stat.mtimeMs) return;
+  fs.unlinkSync(file);
+ };
+ const sweepDir = (
+  dir: string,
+  entry: fs.Dirent,
+  children: (full: string, child: fs.Dirent) => void,
+ ): void => {
+  if (!entry.isDirectory()) return;
+  // Read before descending: removing children bumps the dir's own mtime.
+  const stat = fs.lstatSync(dir);
+  each(dir, children);
+  if (stat.isDirectory() && grace(stat.mtimeMs)) {
+   try {
+    fs.rmdirSync(dir);
+   } catch {
+    // Not empty or already gone.
+   }
+  }
+ };
+ each(path.dirname(compactionStateFile("_")), (project, entry) => {
+  if (entry.isFile()) return sweepFile(project, entry);
+  sweepDir(project, entry, (session, sessionEntry) =>
+   sweepDir(session, sessionEntry, sweepFile),
+  );
+ });
+}
+
+function scheduleStateSweep(keep: string): void {
+ if (stateSweepScheduled) return;
+ stateSweepScheduled = true;
+ setTimeout(() => {
+  try {
+   sweepStateStore(keep);
+  } catch (error) {
+   log.debug("state sweep failed", error);
+  }
+ });
+}
+
 /**
  * Persist compaction state for cross-compaction tracking.
  *
@@ -177,6 +266,7 @@ export function saveCompactionState(
   const target = getStatePath(projectId, state);
   writeJsonSync(target, sanitizeCompactionStateEvidence(state), true);
   if (state.scope) pruneScopedStateSnapshots(target);
+  scheduleStateSweep(target);
   return true;
  } catch (error) {
   recordIssue({ key: "state.save", message: "Continuity state could not be saved (" + errorDetail(error) + ").", error });
