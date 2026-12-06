@@ -29,7 +29,7 @@ import type {
   AnchorRecord,
   NavigationPanelActions,
 } from "../app/navigation-types.ts";
-import { TextPanel } from "./home-overlay.ts";
+import { TextPanel } from "./text-panel.ts";
 import { SmartSettingsList } from "./settings-list.ts";
 import { sanitizeVisible } from "./tool-rows.ts";
 
