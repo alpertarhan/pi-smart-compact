@@ -9,6 +9,8 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { DynamicBorder, type ThemeColor } from "@earendil-works/pi-coding-agent";
 import { POST_SUMMARY_RESERVE_RATIO, TRUNC } from "../../packages/shared/src/constants.ts";
+import { rangeText, ScrollState } from "../../packages/shared/src/ui/scroll.ts";
+import { rule } from "../../packages/shared/src/ui/rule.ts";
 import {
  Container,
  getKeybindings,
@@ -803,9 +805,9 @@ export async function showResultScreen(
    };
    build();
 
-   let offset = 0;
+   const scroll = new ScrollState();
    let viewport = Number.MAX_SAFE_INTEGER;
-   const rule = (width: number) => theme.fg("accent", "─".repeat(Math.max(1, width)));
+   const accentRule = (width: number) => rule(width, (text) => theme.fg("accent", text));
    return {
     // Pi renders overlays without a height, so this screen sizes and scrolls
     // its own viewport against the same 85% cap as its overlay options.
@@ -824,37 +826,32 @@ export async function showResultScreen(
       ? Math.max(3, Math.floor(rows * 0.85) - 3 - tallFooter.length)
       : Number.MAX_SAFE_INTEGER;
      const scrolls = content.length > viewport;
-     offset = Math.max(0, Math.min(offset, content.length - viewport));
-     const visible = content.slice(offset, offset + viewport);
-     const position = scrolls
-      ? " " + (offset + 1) + "–" + (offset + visible.length) + " of " + content.length + " "
-      : "";
+     const [start, end] = scroll.window(content.length, viewport);
+     const visible = content.slice(start, end);
+     const position = scrolls ? " " + rangeText(start, end, content.length) + " " : "";
      const middle = scrolls
       ? truncateToWidth(
-       rule(2) + theme.fg("dim", position) + rule(width - 2 - visibleWidth(position)),
+       accentRule(2) + theme.fg("dim", position) + accentRule(width - 2 - visibleWidth(position)),
        width,
        "",
       )
-      : rule(width);
+      : accentRule(width);
      return [
-      rule(width),
+      accentRule(width),
       ...visible,
       middle,
       ...(scrolls ? tallFooter : new Text(keys, 1, 0).render(width)),
-      rule(width),
+      accentRule(width),
      ];
     },
     invalidate: () => body.invalidate(),
     handleInput: (data: string) => {
-     const page = Math.max(1, viewport - 2);
-     if (keybindings.matches(data, "tui.select.up")) offset = Math.max(0, offset - 1);
-     else if (keybindings.matches(data, "tui.select.down")) offset += 1;
-     else if (keybindings.matches(data, "tui.select.pageUp"))
-      offset = Math.max(0, offset - page);
-     else if (keybindings.matches(data, "tui.select.pageDown")) offset += page;
-     else if (matchesKey(data, Key.home)) offset = 0;
-     else if (matchesKey(data, Key.end)) offset = Number.MAX_SAFE_INTEGER;
-     else if (letterKey(data, "d")) {
+     // The content height is only known at render, which clamps the offset.
+     if (scroll.handle(data, keybindings, Number.MAX_SAFE_INTEGER, viewport, Math.max(1, viewport - 2))) {
+      tui.requestRender();
+      return;
+     }
+     if (letterKey(data, "d")) {
       showDetails = !showDetails;
       build();
      }
@@ -968,28 +965,22 @@ export async function showCompactUI(
       const inner = Math.max(1, width - 2);
       const border = (text: string) => theme.fg("borderMuted", text);
       const cell = (text = "") => {
-       const clipped = truncateToWidth(text, inner, "");
-       return (
-        border("│") +
-        clipped +
-        " ".repeat(Math.max(0, inner - visibleWidth(clipped))) +
-        border("│")
-       );
+       return border("│") + truncateToWidth(text, inner, "", true) + border("│");
       };
       // Copy wraps inside the frame instead of clipping at narrow widths.
       const para = (text: string, color: ThemeColor, indent = 2) =>
        wrapTextWithAnsi(text, Math.max(1, inner - indent)).map((part) =>
         cell(" ".repeat(indent) + theme.fg(color, part)),
        );
-      const divider = border("├" + "─".repeat(inner) + "┤");
+      const divider = border("├" + rule(inner) + "┤");
       const title = truncateToWidth(" Smart Compact ", Math.max(0, inner - 1), "");
       const top =
        border("╭─") +
        theme.fg("accent", theme.bold(title)) +
        border(
-        "─".repeat(Math.max(0, inner - 1 - visibleWidth(title))) + "╮",
+        rule(inner - 1 - visibleWidth(title)) + "╮",
        );
-      const bottom = border("╰" + "─".repeat(inner) + "╯");
+      const bottom = border("╰" + rule(inner) + "╯");
       const selectedMode = PRIMARY_MODES[selected];
       const modeName = MODE_LABELS[selectedMode];
       const current = plans.get(selectedMode)!;

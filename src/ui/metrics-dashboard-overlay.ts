@@ -1,5 +1,7 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
+import { rangeText, ScrollState } from "../../packages/shared/src/ui/scroll.ts";
+import { rule } from "../../packages/shared/src/ui/rule.ts";
 import type { CompactMetricsEntry } from "../../packages/shared/src/types.ts";
 import {
   buildDashboardInsights,
@@ -126,7 +128,7 @@ export async function showMetricsDashboardUI(
     (tui, theme, keybindings, done) => {
       let view: DashboardView = "menu";
       let selected = 0;
-      let scroll = 0;
+      const scroll = new ScrollState();
 
       const pageLines = (): string[] => {
         switch (view) {
@@ -150,7 +152,7 @@ export async function showMetricsDashboardUI(
       };
       const resetPage = (nextView: DashboardView): void => {
         view = nextView;
-        scroll = 0;
+        scroll.top = 0;
       };
       const qualityStatus = (): string => {
         if (!hasQualityData) return theme.fg("dim", " • Quality unavailable");
@@ -184,7 +186,7 @@ export async function showMetricsDashboardUI(
           width,
         ),
         truncateToWidth(
-          theme.fg("borderMuted", "─".repeat(Math.max(0, width))),
+          rule(width, (text) => theme.fg("borderMuted", text)),
           width,
         ),
       ];
@@ -228,12 +230,8 @@ export async function showMetricsDashboardUI(
 
           const content = pageLines();
           const pageSize = dashboardPageSize();
-          const maxScroll = Math.max(0, content.length - pageSize);
-          scroll = Math.min(scroll, maxScroll);
-          for (const line of content.slice(
-            scroll,
-            scroll + pageSize,
-          )) {
+          const [start, end] = scroll.window(content.length, pageSize);
+          for (const line of content.slice(start, end)) {
             let styled = theme.fg("text", line);
             if (isDashboardTitleLine(line))
               styled = theme.fg("accent", theme.bold(line));
@@ -243,15 +241,7 @@ export async function showMetricsDashboardUI(
           if (content.length > pageSize) {
             lines.push(
               truncateToWidth(
-                theme.fg(
-                  "dim",
-                  "  showing " +
-                    (scroll + 1) +
-                    "-" +
-                    Math.min(content.length, scroll + pageSize) +
-                    " of " +
-                    content.length,
-                ),
+                theme.fg("dim", "  showing " + rangeText(start, end, content.length, "-")),
                 width,
               ),
             );
@@ -291,16 +281,7 @@ export async function showMetricsDashboardUI(
             const pageSize = dashboardPageSize();
             const maxScroll = Math.max(0, pageLines().length - pageSize);
             if (data === "b" || matchesKey(data, Key.left)) resetPage("menu");
-            else if (matchesKey(data, Key.home)) scroll = 0;
-            else if (matchesKey(data, Key.end)) scroll = maxScroll;
-            else if (keybindings.matches(data, "tui.select.pageUp"))
-              scroll = Math.max(0, scroll - pageSize);
-            else if (keybindings.matches(data, "tui.select.pageDown"))
-              scroll = Math.min(maxScroll, scroll + pageSize);
-            else if (keybindings.matches(data, "tui.select.up"))
-              scroll = Math.max(0, scroll - 1);
-            else if (keybindings.matches(data, "tui.select.down"))
-              scroll = Math.min(maxScroll, scroll + 1);
+            else scroll.handle(data, keybindings, maxScroll, pageSize);
           }
           tui.requestRender();
         },
