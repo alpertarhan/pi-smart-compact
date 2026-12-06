@@ -48,6 +48,7 @@ describe("loadConfig", () => {
     ["hindsightRecallMaxTokens", 512, 2048],
     ["contextAnchorCacheEnabled", false, true],
     ["contextAnchorStatusEnabled", false, true],
+    ["contextGuidanceEnabled", false, true],
   ];
 
   for (const [key, changed, original] of REMOVED_KEYS) {

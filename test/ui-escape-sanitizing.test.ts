@@ -15,7 +15,7 @@ const theme = { fg: (_color: string, text: string) => text, bold: (text: string)
 function navigationPanel(summary: string, name = "anchor-0") {
   const anchors = [{ id: "entry-0", data: { name, targetId: "target-0", summary }, onBranch: true, timestamp: "2026-09-27T10:00:00.000Z" }];
   const actions = {
-    availability: () => ({ enabled: true, recall: true, pivot: true, guidance: true }),
+    availability: () => ({ enabled: true, recall: true, pivot: true }),
     list: () => ({ anchors, total: 1, nextOffset: null }),
     recall: () => Promise.withResolvers<never>().promise,
     create: async () => ({ ok: true, message: "saved" }),

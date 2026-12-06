@@ -45,6 +45,9 @@
 - BREAKING CHANGE: the `contextAnchorStatusEnabled` setting. The footer anchor
   status is always on; a stored value is ignored and, when it differs from the
   default, reported as a settings issue.
+- BREAKING CHANGE: the `contextGuidanceEnabled` setting. The navigation guide is
+  always available on request; a stored value is ignored and, when it differs
+  from the default, reported as a settings issue.
 - BREAKING CHANGE: the `SMART_COMPACT_LOG_CACHE_MAX` environment variable.
   It is ignored; the session-log caches keep 8 entries.
 - BREAKING CHANGE: the provider-native compaction engine and the

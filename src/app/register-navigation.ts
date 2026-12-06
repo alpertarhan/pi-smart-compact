@@ -406,7 +406,7 @@ export function registerNavigation(pi: ExtensionAPI, options: {
   },
   panel(ctx) {
    return {
-    availability: () => ({ enabled: config().contextNavigationEnabled, recall: config().contextRecallEnabled, pivot: config().contextPivotEnabled, guidance: config().contextGuidanceEnabled, mutationBlocked: busy(ctx) }),
+    availability: () => ({ enabled: config().contextNavigationEnabled, recall: config().contextRecallEnabled, pivot: config().contextPivotEnabled, mutationBlocked: busy(ctx) }),
     list(query) { enabled(); return listAnchors(ctx.sessionManager, query); },
     recall: query => queryRecall(ctx, query),
     async create(name, summary) {

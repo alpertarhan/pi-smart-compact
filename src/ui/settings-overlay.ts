@@ -390,16 +390,6 @@ const CATEGORIES: ReadonlyArray<{
             values: BOOLEAN_VALUES,
           },
         },
-        {
-          kind: "choice",
-          inactive: needsNavigation,
-          setting: {
-            id: "contextGuidanceEnabled",
-            label: "Navigation guide",
-            description: "Lets you or the agent open the navigation guide on request. It is never added to requests unless asked for.",
-            values: BOOLEAN_VALUES,
-          },
-        },
       ],
     },
     {

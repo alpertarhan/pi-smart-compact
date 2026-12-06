@@ -561,11 +561,12 @@ Returning to an anchor:
 
 Settings → **Agent tools & navigation** has the switches: **Session
 navigation** (off hides the panel and the agent tool; recorded anchors and the
-other switches are kept), **Search other sessions**, **Return to an anchor** and
-**Navigation guide**. The footer shows the newest anchor (display only). On
-Anthropic models a prompt-cache marker stays on the newest anchor so an
-unchanged prefix can be reused while later turns change; hits still depend on provider caching
-and expiry.
+other switches are kept), **Search other sessions** and **Return to an anchor**.
+While navigation is on, the footer shows the newest anchor (display only), the
+panel opens the navigation guide on request, and on Anthropic models a
+prompt-cache marker stays on the newest anchor so an unchanged prefix can be
+reused while later turns change; hits still depend on provider caching and
+expiry.
 
 ### Context status line
 
