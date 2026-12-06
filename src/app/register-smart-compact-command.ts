@@ -27,7 +27,6 @@ import {
  saveCompactionState,
 } from "../utils/state.ts";
 import { effectiveContextWindow, estimateTokens, safeContextPercent } from "../utils/tokens.ts";
-import { scheduleCompactionStateIndex } from "../infra/context-graph.ts";
 import {
  forgetProjectGraph,
  getContextGraphMemoryCounts,
@@ -372,17 +371,7 @@ async function manageOpenLoops(ctx: ExtensionCommandContext): Promise<void> {
   notifyUser(ctx, "Open-loop overrides could not be saved; see /smart-compact metrics for the reason", "error");
   return;
  }
- if (
-  localGraphOpsAllowed(loadConfig()) &&
-  !(await scheduleCompactionStateIndex(projectId, state))
- ) {
-  notifyUser(ctx,
-   "Open-loop overrides saved, but Smart Recall indexing failed",
-   "warning",
-  );
- } else {
-  notifyUser(ctx, "Open-loop overrides saved", "info");
- }
+ notifyUser(ctx, "Open-loop overrides saved", "info");
 }
 
 /**

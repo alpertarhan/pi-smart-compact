@@ -27,9 +27,6 @@ import type {
 } from "../../types.ts";
 import { isSharedProjectId, saveProjectFingerprint } from "../../utils/fingerprint.ts";
 import { saveCompactionState } from "../../utils/state.ts";
-import { localGraphOpsAllowed } from "../memory-backend.ts";
-import { scheduleCompactionStateIndex } from "../../infra/context-graph.ts";
-import { loadConfig } from "../../utils/config.ts";
 import { appendMetricsSnapshot } from "../../utils/cache.ts";
 import { commitPreparedConversationBackup } from "../../utils/backups.ts";
 import {
@@ -82,14 +79,6 @@ export async function persistAppliedState(
   if (pending.compactionState && !(shared && !pending.compactionState.scope)) {
     if (!saveCompactionState(pending.projectId, pending.compactionState)) {
       failures.push("continuity state");
-    } else if (
-      localGraphOpsAllowed(loadConfig()) &&
-      !(await scheduleCompactionStateIndex(
-        pending.projectId,
-        pending.compactionState,
-      ))
-    ) {
-      failures.push("context graph");
     }
   }
   return failures;
