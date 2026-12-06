@@ -104,11 +104,10 @@ bun run task-eval --out=/tmp/psc-task-eval-new
 
 Check that:
 
-- [ ] packed files are limited to `dist`, `docs` (without `docs/reports/` and
-      `docs/findings/`), `assets`, README, LICENSE, CHANGELOG, SECURITY,
-      SUPPORT, ARCHITECTURE, and package metadata; `release:audit` requires
-      `ARCHITECTURE.md`, `docs/RELEASE.md` and `docs/MIGRATING_TO_V8.md` and
-      rejects reports and findings;
+- [ ] packed files are limited to `dist`, `assets/skills/`, the DejaVu font
+      and its license, README, LICENSE, CHANGELOG, SECURITY, SUPPORT and
+      package metadata; `release:audit` requires those files and rejects
+      `docs/`, `ARCHITECTURE.md`, sources, tests and local data files;
 - [ ] `dist` holds only `index.js`, `rtk.js`, `mnemopi-worker.js`, and
       declarations — no evaluation/report CLI bundles;
 - [ ] the extension registers `smart_compact`, `smart_context`,
