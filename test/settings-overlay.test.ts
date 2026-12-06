@@ -123,6 +123,8 @@ function openRow(
 
 
 describe("global boolean and enum settings", () => {
+  const storedProfile = () =>
+    JSON.parse(fs.readFileSync(path.join(home, ".pi", "agent", "settings.json"), "utf8")).smartCompact.profile;
 
   it("resets to the built-in default and rejects cross-category routing", async () => {
     await updateGlobalChoiceSetting("compaction", "mode", "Thorough");
@@ -145,13 +147,13 @@ describe("global boolean and enum settings", () => {
     list.handleInput("\r");
     await coordinator.settled();
     expect(loadConfig().mode).toBe("auto");
-    expect(readGlobalConfigValue("profile")).toBe("light");
+    expect(storedProfile()).toBe("light");
 
     list.handleInput("r");
     await coordinator.settled();
     expect(readGlobalConfigValue("mode")).toBeUndefined();
     expect(loadConfig().mode).toBe("thorough");
-    expect(readGlobalConfigValue("profile")).toBe("light");
+    expect(storedProfile()).toBe("light");
   });
 
   it("keeps the last committed setting after a queued failure and resumes from that value", async () => {

@@ -152,7 +152,6 @@ export const CONFIG_NUMERIC_LIMITS = {
 
 export const DEFAULT_CONFIG = {
  mode: "auto" as const,
- profile: "balanced" as CompressionProfile,
  profiles: PROFILES,
  summaryModel: null as string | null,
  segmentationModel: null as string | null,

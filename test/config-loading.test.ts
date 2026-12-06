@@ -42,6 +42,7 @@ describe("loadConfig", () => {
     ["compactionEngines", ["native", "eesv"], ["eesv"]],
     ["telemetryChannel", "canary", "stable"],
     ["contextGraphEnabled", false, true],
+    ["profile", "aggressive", "balanced"],
   ];
 
   for (const [key, changed, original] of REMOVED_KEYS) {
@@ -134,7 +135,7 @@ describe("loadConfig", () => {
       const before = fs.readFileSync(settings, "utf8");
       const config = loadConfig();
       expect(config.mode).toBe(expected);
-      expect(config.profile).toBe("aggressive");
+      expect("profile" in config).toBe(false);
       expect(config.profiles.aggressive.keepRecentTokens).toBe(7_000);
       expect(fs.readFileSync(settings, "utf8")).toBe(before);
     }

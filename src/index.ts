@@ -182,7 +182,7 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
    const localPending = createPendingSlot({ ttlMs: config.pendingTtlMs });
    const outcome = await runSmartCompact({
     ctx, config, summaryModel: sumModel, segModel, verifyModel,
-    mode: config.mode, profile: config.profile, autoTriggered: true,
+    mode: config.mode, autoTriggered: true,
     pendingRef: localPending, isRunning, abortSignal: signal,
     timeoutMs: Math.min(config.autoTriggerTimeoutMs, AUTO_TRIGGER_TIMEOUT_CAP_MS),
    });

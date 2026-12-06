@@ -42,9 +42,8 @@ export type MemoryBackend = "hindsight" | "mnemopi";
 export type SummarySource = "llm" | "fallback" | "zero-call";
 
 export interface CompactConfig {
- /** Execution preset. `profile` remains the backwards-compatible compression detail knob. */
+ /** Execution preset. */
  mode: CompactionMode;
- profile: CompressionProfile;
  profiles: Record<CompressionProfile, ProfileConfig>;
  summaryModel: string | null;
  segmentationModel: string | null;

@@ -309,16 +309,6 @@ timeout does not start Pi's compactor.
   Anthropic-shaped payloads and providers without a documented body routing
   key are never stamped.
 
-### Legacy `profile`
-
-`profile` (`light`, `balanced`, `aggressive`) is a legacy setting with no
-settings-screen row; `Mode` is the only selector. It selects the mode only when
-`mode` is absent from `settings.json` (`light` → `thorough`, `balanced` →
-`balanced`, `aggressive` → `fast`); the `Mode` row then notes that its current
-value comes from the legacy setting. Once `mode` is saved, including `auto`,
-each mode uses its own profile and `profile` does not change runs. Saving or
-resetting `Mode` never rewrites `profile` or the `profiles` budgets.
-
 ## Models and reasoning
 
 | Stage | Key | TUI label | Default |
@@ -526,7 +516,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | Key | Type or range | Default | TUI label |
 | --- | --- | --- | --- |
 | `mode` | `auto` \| `fast` \| `balanced` \| `thorough` | `auto` | `Mode` |
-| `profile` | `light` \| `balanced` \| `aggressive` | `balanced` | none (legacy; see [Legacy `profile`](#legacy-profile)) |
 | `profiles` | per-profile numeric overrides | built-in | `› Mode budgets` |
 | `summaryModel` | `provider/model` \| `null` | `null` | `Summary model` |
 | `segmentationModel` | `provider/model` \| `null` | `null` | `Topic split model` |
@@ -630,6 +619,7 @@ Malformed or still-truncated responses continue to use deterministic fallback.
 | `memoryBackend: "local"` | The local context graph was removed; reported and treated as `mnemopi`. Its facts are not migrated and its files stay on disk |
 | `compactionEngines` | Removed; ignored, with a notice unless the value is the old default (`["eesv"]`) |
 | `telemetryChannel` | Removed; ignored, with a notice unless the value is the old default (`"stable"`) |
+| `profile` | Removed. While `mode` is absent from `settings.json`, a stored `light`, `balanced` or `aggressive` still selects `thorough`, `balanced` or `fast`; the `Mode` row notes this. Once `mode` is saved, `profile` has no effect. Ignored with a notice unless the value is the old default (`"balanced"`) |
 | `contextGraphEnabled` | Removed; ignored, with a notice unless the value is the old default (`true`) |
 
 ## Examples
