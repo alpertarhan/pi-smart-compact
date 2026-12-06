@@ -172,69 +172,6 @@ console.log("installed extension smoke passed");
 `);
   run(["bun", "run", "smoke.ts"]);
 
-  // Pi executes extensions under Node, even though this repository builds and
-  // tests with Bun. Exercise a real SQLite write/read from an independently
-  // extracted artifact WITHOUT optional renderer links; default text operation
-  // must remain loadable. Bun's file-peer layout can create nested placeholders.
-  const nodeWorkspace = join(workspace, "node-smoke");
-  mkdirSync(join(nodeWorkspace, "node_modules", "@earendil-works"), { recursive: true });
-  run(["tar", "-xzf", tarball, "-C", nodeWorkspace]);
-  for (const peer of hostPeers) {
-    const target = join(root, "node_modules", peer);
-    const link = join(nodeWorkspace, "node_modules", peer);
-    mkdirSync(dirname(link), { recursive: true });
-    symlinkSync(target, link, "dir");
-  }
-  writeFileSync(join(nodeWorkspace, "smoke-node.mjs"), String.raw`
-import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import path from "node:path";
-import extension from "./package/dist/index.js";
-import companion from "./package/dist/rtk.js";
-companion({ on() {} });
-const tools = new Map();
-extension({ registerTool: tool => tools.set(tool.name, tool), registerCommand() {}, on() {}, getActiveTools: () => [...tools.keys()], setActiveTools() {} });
-const strayBun = spawnSync("bun", ["--version"], { encoding: "utf8" });
-if (!(strayBun.error && strayBun.error.code === "ENOENT")) {
-  throw new Error("local-backend smoke must run without any Bun on PATH");
-}
-const ctx = {
-  cwd: process.cwd(),
-  hasUI: true,
-  ui: { confirm: async () => true },
-  sessionManager: {
-    getSessionId: () => "node-runtime-smoke",
-    getSessionFile: () => process.cwd() + "/node-runtime-smoke.jsonl",
-    getBranch: () => [{ id: "branch-head" }],
-  },
-};
-const signal = new AbortController().signal;
-const saved = await tools.get("smart_save_memory").execute("save", {
-  kind: "procedure", title: "Node smoke", content: "Node SQLite packed-artifact smoke",
-}, signal, undefined, ctx);
-const recalled = await tools.get("smart_recall").execute("recall", {
-  query: "Node SQLite packed-artifact smoke",
-}, signal, undefined, ctx);
-if (!recalled.content[0].text.includes("Node SQLite packed-artifact smoke")) {
-  throw new Error("Node SQLite context graph smoke failed");
-}
-if (recalled.details.results[0]?.id !== saved.details.memory.id) throw new Error("Node recall lost the saved fact identity");
-const ref = /^Ref: (\S+)$/m.exec(recalled.content[0].text)?.[1];
-const resolved = await tools.get("smart_save_memory").execute("resolve", {
-  status: "resolved", ref,
-}, signal, undefined, ctx);
-if (resolved.details.closed !== 1) throw new Error("Node ref-based resolve did not close the recalled fact");
-const after = await tools.get("smart_recall").execute("recall-closed", {
-  query: "Node SQLite packed-artifact smoke",
-}, signal, undefined, ctx);
-if (after.details.results.length !== 0) throw new Error("Node resolved fact remains recallable");
-if (existsSync(path.join(process.env.HOME, ".pi", "agent", "smart-compact-memory"))) {
-  throw new Error("local backend started a Mnemopi store; the unselected engine must never run");
-}
-console.log("installed Node SQLite smoke passed (no Bun on PATH)");
-`);
-  run(["node", "smoke-node.mjs"], nodeWorkspace, { PATH: bunFreePath() });
-
   // Source-checkout evaluator (not packed): all four offline arms under the
   // audit's isolated HOME, no daily configuration or provider traffic.
   const taskEvalOut = join(workspace, "task-eval");
@@ -272,8 +209,8 @@ console.log("installed Node SQLite smoke passed (no Bun on PATH)");
   for (const { name } of Object.values(OPTIONAL_COMPONENTS)) {
     if (existsSync(componentDir(piRoot, name))) throw new Error("Pi-style install pulled in optional component " + name);
   }
-  // A HOME no other audit stage touches: the local-backend smoke and the
-  // packaged evaluator share `home`, so a pristine tree here proves the
+  // A HOME no other audit stage touches: the packaged evaluator
+  // shares `home`, so a pristine tree here proves the
   // selected Mnemopi backend alone decides what ever appears under ~/.pi.
   const mnemopiHome = join(workspace, "home-mnemopi");
   mkdirSync(join(mnemopiHome, ".pi", "agent"), { recursive: true });
@@ -442,9 +379,6 @@ if (afterResolve.details.mnemopi.facts.length !== 0) {
 const strayFiles = homeSnapshot().filter(entry => !homeBefore.has(entry) && inPiTree(entry) && !inStore(entry));
 if (strayFiles.length) {
   throw new Error("Mnemopi run wrote outside its store; the unselected local engine/graph must not start: " + strayFiles.join(", "));
-}
-if (existsSync(path.join(process.env.HOME, ".pi", "agent", ".cache", "smart-compact", "context-graph.sqlite"))) {
-  throw new Error("local context graph started while mnemopi is the selected backend");
 }
 const { promise: tripwireClosed, resolve: tripwireStopped } = Promise.withResolvers();
 tripwire.close(tripwireStopped);

@@ -342,7 +342,7 @@ describe("tool row rendering (all six tools, native hooks)", () => {
     // Ref-only details (inactive backend / wrong digest / missing fact) are
     // refusals: the actual result text renders, never a green resolved.
     const refusal = renderResult(save, {
-      content: text("Project memory not changed: this ref belongs to a different local graph. Use the original agent profile; nothing was closed."),
+      content: text("Project memory not changed: this ref belongs to a different store. Use the original agent profile; nothing was closed."),
       details: { ref: "local:cg-z@wrong" },
     }, { expanded: true }).join("\n").replace(/\s+/g, " ");
     expect(refusal).toContain("nothing was closed");

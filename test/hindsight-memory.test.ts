@@ -485,7 +485,7 @@ describe("hindsight memory backend", () => {
     expect(fs.readFileSync(hindsightReceiptsFile(), "utf8")).toBe(corrupt);
   });
 
-  it("keeps tools visible for hindsight when the local graph is disabled and never reads it", async () => {
+  it("keeps tools visible for hindsight and saves no local copy", async () => {
     const harness = setup(hindsightSettings());
     expect([...harness.active]).toContain("smart_save_memory");
     const saved = await harness.save({ content: FACT });

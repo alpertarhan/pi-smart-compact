@@ -203,7 +203,7 @@ describe("Mnemopi confirmed project memory", () => {
     }
   }, 30_000);
 
-  it("does not silently save to the local graph when no Bun runtime can start", async () => {
+  it("does not silently save anywhere when no Bun runtime can start", async () => {
     const originalPath = process.env.PATH;
     process.env.PATH = home;
     try {
