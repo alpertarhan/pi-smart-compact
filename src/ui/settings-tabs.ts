@@ -30,11 +30,12 @@ export interface SettingsTab {
 
 type TabsTheme = Pick<Theme, "fg" | "bold">;
 
-const FOOTER = "←→/Tab tab · ↑↓ move · Enter change/open · r reset · Esc close";
 
 export class SettingsTabs implements Component {
   /** Warning shown between the subtitle and the list. */
   notice: string | null = null;
+  /** What Esc does for the host: "close" on its own screen, "back" when nested. */
+  escLabel = "close";
   private active = 0;
   private submenuOpen = false;
   private readonly built = new Map<string, SettingsTabBuild>();
@@ -77,6 +78,7 @@ export class SettingsTabs implements Component {
         });
       };
     }
+    build.list.escLabel = null; // the footer carries the hint
     this.built.set(tab.id, build);
   }
 
@@ -104,7 +106,7 @@ export class SettingsTabs implements Component {
       "",
       ...list.render(width),
     ];
-    if (!this.submenuOpen) lines.push("", theme.fg("dim", FOOTER));
+    if (!this.submenuOpen) lines.push("", theme.fg("dim", "←→/Tab tab · ↑↓ move · Enter change/open · r reset · Esc " + this.escLabel));
     return lines.map((line) => truncateToWidth(line, width, ""));
   }
 

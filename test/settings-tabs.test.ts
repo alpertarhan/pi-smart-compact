@@ -263,3 +263,72 @@ describe("Home", () => {
     expect(readGlobalConfigValue("minContextPercent")).toBe(75);
   });
 });
+
+describe("Esc hints state what Esc does", () => {
+  const hint = (component: { render(width: number): readonly string[] }) =>
+    stripTerminalSequences(component.render(100).join("\n")).match(/(?:choose · Enter select · |Enter change\/open · r reset · )Esc (\w+)/)?.[1];
+  const options = (): HomeOptions => ({
+    ctx,
+    policy: policyHarness().policy,
+    coordinator: new GlobalSettingsCoordinator(),
+    onApplied: () => { },
+    applyPatch: async () => { throw new Error("unused"); },
+    compactNow: () => ({ value: "ok" }),
+    readiness: () => Promise.withResolvers<never>().promise,
+    effectiveState: async () => "",
+  });
+  const leaf = (list: unknown) => {
+    let active = list as { submenuComponent?: unknown };
+    while (active.submenuComponent) active = active.submenuComponent as typeof active;
+    return active as unknown as SettingsList;
+  };
+
+  it("settings tabs: the footer is the only hint and Esc closes", () => {
+    let closed = 0;
+    const { tabs } = open(new GlobalSettingsCoordinator(), () => { closed++; });
+    const text = stripTerminalSequences(tabs.render(100).join("\n"));
+    expect(text).not.toContain("↑↓ choose");
+    expect(hint(tabs)).toBe("close");
+    tabs.handleInput(ESC);
+    expect(closed).toBe(1);
+  });
+
+  it("Home: Esc closes the home list, goes back from sub-lists and from the tabs", () => {
+    let finished = 0;
+    const home = createHomeList(options(), () => { finished++; }, () => { });
+    expect(hint(home)).toBe("close");
+    home.selectItem("settings");
+    home.handleInput(ENTER);
+    expect(hint(home)).toBe("back");
+    leaf(home).selectItem("advanced");
+    home.handleInput(ENTER);
+    expect(hint(home)).toBe("back"); // tab footer, Esc returns to Settings
+    home.handleInput(ESC);
+    expect(hint(home)).toBe("back");
+    expect(stripTerminalSequences(home.render(100).join("\n"))).toContain("How it runs");
+    home.handleInput(ESC);
+    expect(hint(home)).toBe("close");
+    home.selectItem("history");
+    home.handleInput(ENTER);
+    expect(hint(home)).toBe("back");
+    home.handleInput(ESC);
+    expect(finished).toBe(0);
+    home.handleInput(ESC);
+    expect(finished).toBe(1);
+  });
+
+  it("a list opened from a tab goes back", () => {
+    const { tabs } = open();
+    for (let index = 0; index < 6; index++) tabs.handleInput(RIGHT);
+    activeList(tabs).selectItem("limits");
+    tabs.handleInput(ENTER);
+    expect(hint(tabs)).toBe("back");
+    leaf(tabs).selectItem("profiles");
+    tabs.handleInput(ENTER);
+    expect(hint(tabs)).toBe("back");
+    tabs.handleInput(ESC);
+    expect(hint(tabs)).toBe("back");
+    tabs.handleInput(ESC);
+    expect(stripTerminalSequences(tabs.render(100).join("\n"))).toContain("Tab tab");
+  });
+});

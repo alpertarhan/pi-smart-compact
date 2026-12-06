@@ -98,6 +98,11 @@ export class ScreenStack implements Component, Focusable {
     });
   }
 
+  /** True for the bottom screen, whose Esc closes the whole stack. */
+  isFirst(screen: Screen): boolean {
+    return this.screens.length ? this.screens[0] === screen : true;
+  }
+
   has(screen: Screen): boolean {
     return this.screens.includes(screen);
   }
@@ -292,7 +297,11 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
     cancel: () => void,
     inactive: ReadonlySet<string> = new Set(),
     onChange: (id: string, value: string) => void = () => { },
-  ) => new SmartSettingsList(items, 9, onChange, cancel, () => { }, inactive, activate);
+  ): SmartSettingsList => {
+    const list: SmartSettingsList = new SmartSettingsList(items, 9, onChange, cancel, () => { }, inactive, activate,
+      () => (stack.isFirst(list) ? "close" : "back"));
+    return list;
+  };
 
   const prompt = (
     lines: string[],

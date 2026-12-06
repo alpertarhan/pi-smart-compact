@@ -141,3 +141,24 @@ describe("handoff panel", () => {
     expect(h.closes).toEqual([undefined]);
   });
 });
+
+describe("Esc hint", () => {
+  const hint = (h: ReturnType<typeof harness>) => h.text().match(/Esc (\w+)/g)?.at(-1);
+  it("dry-run preview is the first screen: Esc closes", async () => {
+    const prepared = await prepareHandoff({ cwd, sessionManager: session(true) }, undefined, async () => "none");
+    const h = harness({ preview: prepared! });
+    expect(hint(h)).toBe("Esc close");
+    h.key(ESC);
+    expect(h.closes).toEqual([undefined]);
+  });
+
+  it("preview after the note field: Esc goes back to the note", async () => {
+    const h = harness(prepareFrom(session(true)));
+    h.key(ENTER);
+    await settle();
+    expect(hint(h)).toBe("Esc back");
+    h.key(ESC);
+    expect(h.closes).toEqual([]);
+    expect(h.text()).toContain("Add a note for the next session");
+  });
+});

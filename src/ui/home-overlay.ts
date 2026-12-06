@@ -396,10 +396,12 @@ export function createHomeList(
       },
     );
   advanced.submenu = (_value, done) => {
-    return createSettingsTabs(policy, ctx, theme, () => {
+    const tabs = createSettingsTabs(policy, ctx, theme, () => {
       refresh();
       done();
     }, requestRender, options.coordinator, options.onApplied, writeConfig, options.feasibility);
+    tabs.escLabel = "back";
+    return tabs;
   };
   settings.submenu = (_value, done) => new SmartSettingsList(
     [behavior, output, models, memory, tools, advanced], 6, () => { },
@@ -436,6 +438,7 @@ export function createHomeList(
       if (!options.compactNow().blocked) finish("compact");
       return true; // blocked: the reason stays visible below the list
     },
+    "close",
   );
 }
 

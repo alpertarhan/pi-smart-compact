@@ -481,3 +481,18 @@ describe("home settings", () => {
     expect(header).toContain("Automatic: prepare in background");
   });
 });
+
+describe("Esc hint", () => {
+  const hint = (h: ReturnType<typeof harness>) => h.panel.render(80).join("\n").match(/Esc (\w+)/)?.[1];
+  it("says close on the first screen and back on screens opened from it", () => {
+    const h = harness();
+    expect(hint(h)).toBe("close");
+    h.panel.handleInput(ENTER); // Anchors
+    expect(hint(h)).toBe("back");
+    h.panel.handleInput(ESC);
+    expect(h.closed()).toBe(false);
+    expect(hint(h)).toBe("close");
+    h.panel.handleInput(ESC);
+    expect(h.closed()).toBe(true);
+  });
+});

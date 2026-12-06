@@ -66,7 +66,7 @@ export function createHandoffPanel(source: HandoffPanelSource, env: HandoffPanel
         stack.closeAll();
       }
       return true;
-    });
+    }, () => (stack.isFirst(screen) ? "close" : "back"));
     screen = new Framed(() => [sanitizeVisible(handoffHeader(prepared))], list);
     return screen;
   };
