@@ -183,6 +183,15 @@ describe("summarizeBatch response validation", () => {
 		}
 	});
 
+	it("does not reuse a cached batch across endpoints", async () => {
+		let calls = 0;
+		const services = createServices({ llm: { complete: async () => (calls++, response(valid)) } });
+		for (const baseUrl of ["https://a.example", "https://b.example"]) {
+			await summarizeBatch([chunk], extraction, { ...model, baseUrl } as Model<Api>, { apiKey: "test" }, undefined, services, undefined, "scope");
+		}
+		expect(calls).toBe(2);
+	});
+
 	it("accepts explicit None values for optional list fields", async () => {
 		const services = createServices({
 			llm: {

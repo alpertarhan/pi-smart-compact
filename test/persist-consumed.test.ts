@@ -17,6 +17,9 @@ import { loadProjectFingerprint } from "../packages/shared/src/utils/fingerprint
 import { loadCompactionState, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
 import { readMetricsLog } from "../src/utils/cache.ts";
 import { VERSION } from "../packages/shared/src/constants.ts";
+import { buildSuccessMetrics } from "../src/app/steps/metrics.ts";
+import { noteArchivedReads } from "../src/app/context-evidence.ts";
+import { createServices } from "../src/infra/services.ts";
 const originalHome = process.env.HOME;
 
 let home: string;
@@ -133,6 +136,19 @@ describe("persistAppliedState", () => {
     expect(
       readMetricsLog().filter((entry) => entry.sessionId === "s-commit"),
     ).toHaveLength(1);
+  });
+
+  it("a discarded candidate does not consume the archived-read counter", async () => {
+    const rc = { runId: "r", services: createServices(), sessionId: "s-reads", phaseTimings: [], verificationGaps: [], summaryModel: { provider: "p", id: "m" }, pipelineStart: Date.now(), flags: {} } as never;
+    noteArchivedReads("s-reads", 2);
+    buildSuccessMetrics(rc, "success");
+    const store = createCompactionCommitStore();
+    store.stage({
+      runId: "run-reads", sessionId: "s-reads", summary: "s", firstKeptEntryId: "e1", tokensBefore: 1,
+      details: { runId: "run-reads" }, metricsSnapshot: buildSuccessMetrics(rc, "success"),
+    } as never);
+    await commitAppliedCompaction(store.take("run-reads", "s-reads")!);
+    expect(readMetricsLog().find((entry) => entry.sessionId === "s-reads")?.archivedReads).toBe(2);
   });
 
   it("writes the prepared backup only at confirmed commit and records complete persistence", async () => {

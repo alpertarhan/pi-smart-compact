@@ -251,17 +251,20 @@ export async function appendLineLockedAsync(target: string, line: string, maxByt
       // An entry over half the cap keeps whatever older lines still fit beside it.
       const halfBudget = Math.floor(maxBytes / 2) - payload.length;
       const retainedLength = Math.min(stat.size, halfBudget > 0 ? halfBudget : maxBytes - payload.length);
-      const buffer = Buffer.allocUnsafe(retainedLength);
+      // One extra leading byte tells whether the cut already sits on a line start.
+      const lead = retainedLength > 0 && retainedLength < stat.size ? 1 : 0;
+      const buffer = Buffer.allocUnsafe(retainedLength + lead);
       if (retainedLength > 0) {
         const handle = await fsp.open(target, "r");
         try {
-          await handle.read(buffer, 0, retainedLength, stat.size - retainedLength);
+          await handle.read(buffer, 0, retainedLength + lead, stat.size - retainedLength - lead);
         } finally {
           await handle.close();
         }
       }
       let tail = buffer.toString("utf8");
-      if (retainedLength < stat.size) {
+      if (lead && tail.startsWith("\n")) tail = tail.slice(1);
+      else if (retainedLength < stat.size) {
         const firstNewline = tail.indexOf("\n");
         tail = firstNewline >= 0 ? tail.slice(firstNewline + 1) : "";
       }

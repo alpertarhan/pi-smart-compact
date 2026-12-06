@@ -42,6 +42,7 @@ import { clearCompactProgress } from "../../ui/overlays.ts";
 import { formatCompactErrorForUi } from "../../ui/error-format.ts";
 import { branchEntryIds } from "../../../packages/shared/src/infra/session-identity.ts";
 import { fingerprintContext } from "../pending-slot.ts";
+import { takeArchivedReads } from "../context-evidence.ts";
 
 import { errorDetail, notifyUser, recordIssue } from "../../../packages/shared/src/utils/issues.ts";
 import * as log from "../../../packages/shared/src/utils/logger.ts";
@@ -96,6 +97,8 @@ export async function commitAppliedCompaction(
   if (!pending.metricsSnapshot) return failures;
   const metricsWritten = await appendMetricsSnapshot(pending.sessionId, {
     ...pending.metricsSnapshot,
+   // Drained here, not at staging, so a discarded candidate keeps the count.
+   archivedReads: takeArchivedReads(pending.sessionId) || undefined,
     persistenceStatus: failures.length ? "partial" : "complete",
     persistenceFailures: failures.length ? failures : undefined,
     phaseTimings: [

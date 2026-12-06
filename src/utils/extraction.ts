@@ -1456,7 +1456,7 @@ export function extractStructured(
     .filter((m) => m.role === "user" && !isInjectedMessage(m))
     .slice(-5)
     .map((m) => extractText(m.content));
-  const lastErrors = errors.slice(-3).map((e) => e.message);
+  const lastErrors = errors.filter((e) => !e.resolved).slice(-3).map((e) => e.message);
   return {
     modifiedFiles,
     readFiles,
