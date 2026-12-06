@@ -34,8 +34,8 @@ import { constants as fsConstants } from "node:fs";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import { BACKUP_MAX_AGE_MS, BACKUP_MAX_FILES, SEVEN_DAYS_MS } from "../constants.ts";
-import { sessionsDir, toolArtifactsDir } from "../infra/paths.ts";
-import { isRecord } from "../utils/type-guards.ts";
+import { sessionsDir, toolArtifactsDir } from "../../packages/shared/src/infra/paths.ts";
+import { isRecord } from "../../packages/shared/src/utils/type-guards.ts";
 import { ARTIFACT_DETAILS_KEY, parseToolArtifact } from "./tool-artifacts.ts";
 
 const OWNER_RE = /^[a-f0-9]{64}$/;

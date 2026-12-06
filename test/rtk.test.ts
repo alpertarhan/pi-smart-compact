@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import rtkCompanion from "../src/rtk.ts";
-import { resetIssuesForTests } from "../src/utils/issues.ts";
+import { resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 
 const disabled = process.env.RTK_DISABLED;
 afterEach(() => { resetIssuesForTests(); if (disabled === undefined) delete process.env.RTK_DISABLED; else process.env.RTK_DISABLED = disabled; });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { TokenCalibrationStore, type ReaderIdentity } from "../src/utils/tokens.ts";
+import { TokenCalibrationStore, type ReaderIdentity } from "../packages/shared/src/utils/tokens.ts";
 import { contextUsage, createUsagePricing, estimateReaderMessageTokens } from "../src/app/context-usage.ts";
 import { usageRefusesApplication, readerSignature, revalidatePending, fingerprintContext } from "../src/app/pending-slot.ts";
 import { readerUsage } from "../src/app/context-usage.ts";

@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { Component, Focusable, SettingItem, TUI } from "@earendil-works/pi-tui";
 import { handoffHeader, type PreparedHandoff } from "../app/session-handoff.ts";
-import { errorDetail } from "../utils/issues.ts";
+import { errorDetail } from "../../packages/shared/src/utils/issues.ts";
 import { TextPanel } from "./text-panel.ts";
 import { Framed, type Screen, ScreenStack, TextArea } from "./navigation-overlay.ts";
 import { SmartSettingsList } from "./settings-list.ts";

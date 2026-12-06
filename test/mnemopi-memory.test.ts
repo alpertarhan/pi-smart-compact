@@ -9,8 +9,8 @@ import { formatMnemopiOutcome, mnemopiTarget, runMnemopi } from "../src/app/mnem
 import { resolveBunExecutable } from "../src/app/memory-backend.ts";
 import { OPTIONAL_COMPONENTS } from "../src/constants.ts";
 import { installRoot } from "../src/infra/optional-components.ts";
-import { deriveProjectIdFromCwd } from "../src/utils/fingerprint.ts";
-import { resetConfigCache } from "../src/utils/config.ts";
+import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 
 const originalHome = process.env.HOME;
 let home = "";

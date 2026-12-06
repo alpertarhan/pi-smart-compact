@@ -8,11 +8,11 @@ import {
   RESTORE_CUSTOM_TYPE,
   TRUNC,
 } from "../constants.ts";
-import { atomicWriteFile } from "../infra/fs.ts";
+import { atomicWriteFile } from "../../packages/shared/src/infra/fs.ts";
 import type { PreparedConversationBackup } from "../types.ts";
-import { loadConfig } from "./config.ts";
-import { errorDetail, recordIssue, reportIssue } from "./issues.ts";
-import * as log from "./logger.ts";
+import { loadConfig } from "../../packages/shared/src/utils/config.ts";
+import { errorDetail, recordIssue, reportIssue } from "../../packages/shared/src/utils/issues.ts";
+import * as log from "../../packages/shared/src/utils/logger.ts";
 
 const BACKUP_MAGIC = "# Smart Compact Backup\n";
 const BACKUP_HEADER_MAX_BYTES = 4 * 1024;

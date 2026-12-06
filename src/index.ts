@@ -17,8 +17,8 @@ import {
  AUTO_TRIGGER_TIMEOUT_CAP_MS,
  HANDOFF_RECALL_LIMIT,
 } from "./constants.ts";
-import { loadConfig } from "./utils/config.ts";
-import { effectiveContextWindow, getProviderCaps, safeContextPercent } from "./utils/tokens.ts";
+import { loadConfig } from "../packages/shared/src/utils/config.ts";
+import { effectiveContextWindow, getProviderCaps, safeContextPercent } from "../packages/shared/src/utils/tokens.ts";
 import { appendMetricsSnapshot, readMetricsLog } from "./utils/cache.ts";
 import { runSmartCompact } from "./app/run-smart-compact.ts";
 import { registerCompactionDelivery } from "./app/compaction-delivery.ts";
@@ -34,7 +34,7 @@ import {
  resolveSessionId,
  isUnresolvedSessionId,
  resolveSessionScope,
-} from "./infra/session-identity.ts";
+} from "../packages/shared/src/infra/session-identity.ts";
 import {
  createPendingSlot,
  pendingMatchesBranch,
@@ -53,9 +53,9 @@ import {
  logDamageReport,
  writeRemediationHints,
 } from "./utils/damage.ts";
-import { errorDetail, flushIssues, notifyUser, recordIssue, reportIssue } from "./utils/issues.ts";
-import * as log from "./utils/logger.ts";
-import { deriveProjectIdFromCwd } from "./utils/fingerprint.ts";
+import { errorDetail, flushIssues, notifyUser, recordIssue, reportIssue } from "../packages/shared/src/utils/issues.ts";
+import * as log from "../packages/shared/src/utils/logger.ts";
+import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
 import {
  isCompactionStateRecord,
  loadScopedCompactionState,

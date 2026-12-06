@@ -9,8 +9,8 @@ import { registerMemoryTools } from "../src/app/register-memory-tools.ts";
 import { refreshReceipt, saveHindsightMemory } from "../src/app/hindsight-memory.ts";
 import { listReceipts, updateReceiptState } from "../src/infra/hindsight-receipts.ts";
 import { manualMemoryId } from "../src/infra/memory-ref.ts";
-import { resetConfigCache } from "../src/utils/config.ts";
-import { deriveProjectIdFromCwd } from "../src/utils/fingerprint.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
+import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
 import { startHindsightFake, type HindsightFake } from "./hindsight-fake.ts";
 
 const originalHome = process.env.HOME;

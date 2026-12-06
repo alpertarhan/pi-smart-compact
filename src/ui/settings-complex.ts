@@ -24,7 +24,7 @@ import {
   loadConfig,
   readGlobalConfigValue,
   writeGlobalConfigValue,
-} from "../utils/config.ts";
+} from "../../packages/shared/src/utils/config.ts";
 import { CHANGED_MARK, SmartSettingsList } from "./settings-list.ts";
 import type { ModelFeasibility } from "../app/model-feasibility.ts";
 import { MODE_POLICIES } from "../app/mode-policy.ts";

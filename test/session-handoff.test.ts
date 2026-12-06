@@ -9,9 +9,9 @@ import { SecretScrubber } from "../src/domain/scrub.ts";
 import { ANCHOR_CUSTOM_TYPE, listAnchors, resolveAnchorTarget } from "../src/app/navigation-data.ts";
 import { buildHandoff, collectHandoffSources, type CompactStateReader, type HandoffSources } from "../src/app/session-handoff.ts";
 import type { CompactionState } from "../src/types.ts";
-import { resetConfigCache } from "../src/utils/config.ts";
-import { resetIssuesForTests } from "../src/utils/issues.ts";
-import { deriveProjectIdFromCwd } from "../src/utils/fingerprint.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
+import { resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
+import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
 import { isCompactionStateRecord, loadScopedCompactionState, renderContinuityCapsule, saveCompactionState } from "../src/utils/state.ts";
 
 const reader: CompactStateReader = { loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord };

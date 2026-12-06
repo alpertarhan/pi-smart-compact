@@ -17,7 +17,7 @@ import type {
 import type { PendingSlot } from "./pending-slot.ts";
 import type { PruningResult } from "../utils/pruning.ts";
 import type { CompactionTier } from "../utils/helpers.ts";
-import type { TokenEstimator } from "../utils/tokens.ts";
+import type { TokenEstimator } from "../../packages/shared/src/utils/tokens.ts";
 import type { SmartCompactServices } from "../infra/services.ts";
 import type { SessionRunLock } from "./session-run-lock.ts";
 

@@ -9,7 +9,7 @@
  * - remote failure is always surfaced, whatever the local fallback did.
  */
 import { createHash } from "node:crypto";
-import { errorDetail } from "../utils/issues.ts";
+import { errorDetail } from "../../packages/shared/src/utils/issues.ts";
 import { hindsightTargetDigest } from "../infra/memory-ref.ts";
 import type { CompactConfig } from "../types.ts";
 import { attr, clean } from "./recall-format.ts";

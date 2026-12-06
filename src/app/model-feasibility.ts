@@ -4,10 +4,10 @@ import type { CompactConfig, CompactionMode, CompactionState, LlmMessage, Profil
 import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { SecretScrubber } from "../domain/scrub.ts";
 import { createProductionServices } from "../infra/services.ts";
-import { isUnresolvedSessionId, resolveSessionId } from "../infra/session-identity.ts";
+import { isUnresolvedSessionId, resolveSessionId } from "../../packages/shared/src/infra/session-identity.ts";
 import { scrubLlmMessages, serializeConversationText } from "../infra/ai-messages.ts";
 import { loadCachedExtraction } from "../utils/cache.ts";
-import { estimateTokens } from "../utils/tokens.ts";
+import { estimateTokens } from "../../packages/shared/src/utils/tokens.ts";
 import { pruneRedundant } from "../utils/pruning.ts";
 import { createBatches, getPreviousCompactionContext } from "../utils/helpers.ts";
 import { resolveModels } from "./model-routing.ts";

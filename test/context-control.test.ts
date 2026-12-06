@@ -10,7 +10,7 @@ import {
 import type { AssistantMessage, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import { AUTO_TRIM_BREAK_EVEN_REQUESTS, DEFAULT_CONFIG, FIVE_MINUTES_MS, ONE_HOUR_MS, TRIM_MARKER_MAX_CHARS, TRIM_MARKER_MAX_LINES } from "../src/constants.ts";
 import { contextMessageEntries } from "../src/infra/ai-messages.ts";
-import { makeTokenEstimator } from "../src/utils/tokens.ts";
+import { makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
 import type { LlmMessage } from "../src/types.ts";
 import { fingerprintContext } from "../src/app/pending-slot.ts";
 import { formatDeferredTrim, registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";

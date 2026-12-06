@@ -24,7 +24,7 @@ import { assembleFallback } from "../src/phases/synthesize.ts";
 import { verifySummary } from "../src/phases/verify.ts";
 import { buildEntryIdFingerprint, hashMessages } from "../src/utils/id-fingerprint.ts";
 import { SecretScrubber } from "../src/domain/scrub.ts";
-import { deriveProjectIdFromCwd } from "../src/utils/fingerprint.ts";
+import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
 import { EXTRACTION_LIMITS, PROFILES, VERSION } from "../src/constants.ts";
 import { normalizeFactKey } from "../src/utils/helpers.ts";
 import type { CompactionState, ContinuityOverride, LlmMessage, OpenLoop, StructuredExtraction } from "../src/types.ts";

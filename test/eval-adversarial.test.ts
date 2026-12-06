@@ -15,7 +15,7 @@ import {
 import { mergeExtractions } from "../src/utils/cache.ts";
 import { resolveCompactionWindow } from "../src/app/steps/window.ts";
 import { chunkLlmMessages } from "../src/phases/synthesize.ts";
-import { makeTokenEstimator } from "../src/utils/tokens.ts";
+import { makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
 import { SecretScrubber } from "../src/domain/scrub.ts";
 import {
   BudgetExceededError,

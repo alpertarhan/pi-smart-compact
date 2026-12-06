@@ -24,7 +24,7 @@ import type {
   PendingCompaction,
   LlmMessage,
 } from "../../types.ts";
-import { isSharedProjectId, saveProjectFingerprint } from "../../utils/fingerprint.ts";
+import { isSharedProjectId, saveProjectFingerprint } from "../../../packages/shared/src/utils/fingerprint.ts";
 import { saveCompactionState } from "../../utils/state.ts";
 import { appendMetricsSnapshot } from "../../utils/cache.ts";
 import { commitPreparedConversationBackup } from "../../utils/backups.ts";
@@ -33,18 +33,18 @@ import {
   logDamageReport,
   writeRemediationHints,
 } from "../../utils/damage.ts";
-import { sanitizeSmartCompactDetails } from "../../utils/type-guards.ts";
+import { sanitizeSmartCompactDetails } from "../../../packages/shared/src/utils/type-guards.ts";
 import { recordFailureMetrics } from "./metrics.ts";
 import type { StatedRc } from "../run-context.ts";
 import { convertToLlm } from "@earendil-works/pi-coding-agent";
 import { asBranchMessage } from "../../infra/ai-messages.ts";
 import { clearCompactProgress } from "../../ui/overlays.ts";
 import { formatCompactErrorForUi } from "../../ui/error-format.ts";
-import { branchEntryIds } from "../../infra/session-identity.ts";
+import { branchEntryIds } from "../../../packages/shared/src/infra/session-identity.ts";
 import { fingerprintContext } from "../pending-slot.ts";
 
-import { errorDetail, notifyUser, recordIssue } from "../../utils/issues.ts";
-import * as log from "../../utils/logger.ts";
+import { errorDetail, notifyUser, recordIssue } from "../../../packages/shared/src/utils/issues.ts";
+import * as log from "../../../packages/shared/src/utils/logger.ts";
 
 /**
  * Persist durable state for an applied payload.

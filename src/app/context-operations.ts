@@ -10,7 +10,7 @@ import {
 import { contextMessageEntries } from "../infra/ai-messages.ts";
 import { extractText, flattenToolCallBlock, type FlatToolCall } from "../utils/extraction.ts";
 import type { LlmMessage } from "../types.ts";
-import { makeTokenEstimator } from "../utils/tokens.ts";
+import { makeTokenEstimator } from "../../packages/shared/src/utils/tokens.ts";
 import { fingerprintContext } from "./pending-slot.ts";
 import { lastAnchorBoundary } from "./navigation-data.ts";
 import { digest } from "./tool-artifacts.ts";

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { acquireLockSync, ensureDir } from "../src/infra/fs.ts";
+import { acquireLockSync, ensureDir } from "../packages/shared/src/infra/fs.ts";
 import {
   deriveProjectId,
   deriveProjectIdFromCwd,
@@ -11,7 +11,7 @@ import {
   buildProjectContext,
   loadProjectFingerprint,
   saveProjectFingerprint,
-} from "../src/utils/fingerprint.ts";
+} from "../packages/shared/src/utils/fingerprint.ts";
 import type { StructuredExtraction } from "../src/types.ts";
 
 const TEST_CWD = ""; // empty cwd forces path-based derivation in tests
@@ -403,7 +403,7 @@ describe("saveProjectFingerprint", () => {
     ensureDir(path.dirname(target));
     const release = acquireLockSync(target);
     const moduleUrl = pathToFileURL(
-      path.resolve("src/utils/fingerprint.ts"),
+      path.resolve("packages/shared/src/utils/fingerprint.ts"),
     ).href;
     const workers = Array.from({ length: 4 }, (_, index) => {
       const marker = path.join(home, "ready-" + index);

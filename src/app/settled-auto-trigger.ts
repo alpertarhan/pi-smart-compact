@@ -3,9 +3,9 @@
 import type { CompactOptions, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { CompactConfig } from "../types.ts";
 import { AUTO_TRIGGER_TIMEOUT_CAP_MS, SETTLED_TRIGGER_COOLDOWN_MS } from "../constants.ts";
-import { isUnresolvedSessionId, resolveSessionId } from "../infra/session-identity.ts";
+import { isUnresolvedSessionId, resolveSessionId } from "../../packages/shared/src/infra/session-identity.ts";
 import { contextPressure } from "./background-preparation.ts";
-import { errorDetail, reportIssue } from "../utils/issues.ts";
+import { errorDetail, reportIssue } from "../../packages/shared/src/utils/issues.ts";
 
 export interface SettledAutoTrigger {
   request(ctx: ExtensionContext, config: CompactConfig): Promise<void>;

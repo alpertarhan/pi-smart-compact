@@ -3,8 +3,8 @@
  */
 
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { CHARS_PER_TOKEN, REASONING_OUTPUT_HEADROOM_TOKENS, TUNING } from "../constants.ts";
-import type { LlmMessage, ProviderCacheCaps, ProviderCapabilities } from "../types.ts";
+import { CHARS_PER_TOKEN, REASONING_OUTPUT_HEADROOM_TOKENS, TUNING } from "../../../../src/constants.ts";
+import type { LlmMessage, ProviderCacheCaps, ProviderCapabilities } from "../../../../src/types.ts";
 import { lruGet, lruSet } from "./lru.ts";
 
 const PROVIDER_MAP: Record<string, ProviderCapabilities> = {

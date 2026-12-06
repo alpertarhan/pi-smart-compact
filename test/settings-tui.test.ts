@@ -14,8 +14,8 @@ import {
   readGlobalConfigValue,
   resetConfigCache,
   writeGlobalConfigValue,
-} from "../src/utils/config.ts";
-import { recentIssues, resetIssuesForTests } from "../src/utils/issues.ts";
+} from "../packages/shared/src/utils/config.ts";
+import { recentIssues, resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 
 const originalHome = process.env.HOME;
 let home = "";

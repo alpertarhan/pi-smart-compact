@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { loadConfig } from "../utils/config.ts";
+import { loadConfig } from "../../packages/shared/src/utils/config.ts";
 
 /** Not a discovered Pi skill: no metadata/body enters prompts until requested. */
 export async function readContextGuide(): Promise<string> {

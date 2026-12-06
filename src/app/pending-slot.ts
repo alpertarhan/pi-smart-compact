@@ -7,7 +7,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { MIN_COMPACTION_SAVING_RATIO } from "../constants.ts";
 import { exceedsYieldTarget } from "../domain/yield-gate.ts";
 import type { PendingCompaction, SessionMessageEntry } from "../types.ts";
-import { branchEntryIds, resolveSessionId, type SessionIdentityContext } from "../infra/session-identity.ts";
+import { branchEntryIds, resolveSessionId, type SessionIdentityContext } from "../../packages/shared/src/infra/session-identity.ts";
 
 export function fingerprintContext(messages: readonly SessionMessageEntry[]): NonNullable<PendingCompaction["contextSnapshot"]> {
   const hash = createHash("sha256");

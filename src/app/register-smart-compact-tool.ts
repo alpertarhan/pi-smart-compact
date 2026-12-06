@@ -8,10 +8,10 @@ import {
   writeMetricsDashboard,
 } from "../ui/metrics-report.ts";
 import { formatCompactErrorForUi } from "../ui/error-format.ts";
-import { loadConfig } from "../utils/config.ts";
-import { errorDetail, formatRecentIssues, recordIssue } from "../utils/issues.ts";
-import { effectiveContextWindow, safeContextPercent } from "../utils/tokens.ts";
-import { resolveSessionId } from "../infra/session-identity.ts";
+import { loadConfig } from "../../packages/shared/src/utils/config.ts";
+import { errorDetail, formatRecentIssues, recordIssue } from "../../packages/shared/src/utils/issues.ts";
+import { effectiveContextWindow, safeContextPercent } from "../../packages/shared/src/utils/tokens.ts";
+import { resolveSessionId } from "../../packages/shared/src/infra/session-identity.ts";
 import { resolveModels } from "./model-routing.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import { runSmartCompact } from "./run-smart-compact.ts";

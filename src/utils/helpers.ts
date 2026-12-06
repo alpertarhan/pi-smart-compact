@@ -13,8 +13,8 @@ import type {
 import { TRUNC } from "../constants.ts";
 import { flattenToolCallBlock } from "./extraction.ts";
 import { extractToolPath } from "../domain/tool-semantics.ts";
-import { isRecord } from "./type-guards.ts";
-import { reportIssue } from "./issues.ts";
+import { isRecord } from "../../packages/shared/src/utils/type-guards.ts";
+import { reportIssue } from "../../packages/shared/src/utils/issues.ts";
 
 export function getPreviousCompactionContext(branch: unknown[]): string {
   interface BranchEntry {

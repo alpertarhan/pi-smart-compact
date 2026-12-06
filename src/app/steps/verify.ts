@@ -16,7 +16,7 @@ import {
 } from "../../phases/verify.ts";
 import { formatVerificationGap, verificationFailureMessage, VerificationGateError } from "../../domain/error-classes.ts";
 import { showProgressOverlay } from "../../ui/overlays.ts";
-import { errorDetail, recordIssue } from "../../utils/issues.ts";
+import { errorDetail, recordIssue } from "../../../packages/shared/src/utils/issues.ts";
 import { writeVerificationGapHints } from "../../utils/damage.ts";
 import { MODE_POLICIES, modeFromLegacyProfile } from "../mode-policy.ts";
 import { assembleFallback } from "../../phases/synthesize.ts";

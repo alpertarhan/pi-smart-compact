@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { isValidMnemopiDataDir, validateSmartCompactConfig } from "../src/utils/config.ts";
+import { isValidMnemopiDataDir, validateSmartCompactConfig } from "../packages/shared/src/utils/config.ts";
 
 /** Boundary cases for the Mnemopi data directory; the planner resolves the actual path. */
 describe("mnemopiDataDir validation", () => {

@@ -7,7 +7,7 @@ import { getKeybindings, type TUI } from "@earendil-works/pi-tui";
 import { ANCHOR_CUSTOM_TYPE } from "../src/app/navigation-data.ts";
 import { type PreparedHandoff, prepareHandoff } from "../src/app/session-handoff.ts";
 import { createHandoffPanel, type HandoffPanelSource } from "../src/ui/handoff-overlay.ts";
-import { resetConfigCache } from "../src/utils/config.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 
 const ENTER = "\r";
 const ESC = "\x1b";

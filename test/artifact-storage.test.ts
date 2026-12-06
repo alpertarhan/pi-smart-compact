@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { toolArtifactsDir } from "../src/infra/paths.ts";
+import { toolArtifactsDir } from "../packages/shared/src/infra/paths.ts";
 import { inspectArtifactStorage } from "../src/app/artifact-storage.ts";
 
 const previousHome = process.env.HOME;

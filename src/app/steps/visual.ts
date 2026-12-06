@@ -5,7 +5,7 @@ import { estimateVisualTokens, renderVisualPages, visualPageSize } from "../../i
 import { verifyCompactionYield } from "../../domain/yield-gate.ts";
 import { canReadVisual, selectVisualSources, validVisualArchive, visualEconomics, visualPages } from "../visual-archive.ts";
 import type { StatedRc } from "../run-context.ts";
-import { errorDetail, reportIssue } from "../../utils/issues.ts";
+import { errorDetail, reportIssue } from "../../../packages/shared/src/utils/issues.ts";
 
 export async function attachVisualArchive(rc: StatedRc, render = renderVisualPages): Promise<void> {
   const model = rc.ctx.model;

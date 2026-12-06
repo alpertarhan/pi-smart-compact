@@ -49,14 +49,14 @@ import type {
 import * as host from "@earendil-works/pi-coding-agent";
 import smartCompact from "../src/index.ts";
 import { isChatGptCodex, resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
-import { loadConfig, resetConfigCache } from "../src/utils/config.ts";
+import { loadConfig, resetConfigCache } from "../packages/shared/src/utils/config.ts";
 import { readMetricsLog } from "../src/utils/cache.ts";
 import {
  AUTO_TRIM_COOLDOWN_TURNS,
  MIN_AUTO_TRIM_SAVING_CHARS,
 } from "../src/app/context-operations.ts";
-import { readJsonlTail } from "../src/infra/fs.ts";
-import { damageReportsFile } from "../src/infra/paths.ts";
+import { readJsonlTail } from "../packages/shared/src/infra/fs.ts";
+import { damageReportsFile } from "../packages/shared/src/infra/paths.ts";
 import { SETTLED_TRIGGER_COOLDOWN_MS, VERSION } from "../src/constants.ts";
 import { buildPrivacySafeTelemetry } from "../src/domain/telemetry.ts";
 import {

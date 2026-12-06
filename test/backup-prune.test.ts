@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { commitPreparedConversationBackup, prepareConversationBackup } from "../src/utils/backups.ts";
-import { resetConfigCache } from "../src/utils/config.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 import { BACKUP_MAX_FILES } from "../src/constants.ts";
 
 let prevHome: string | undefined;

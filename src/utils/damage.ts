@@ -4,15 +4,15 @@
  */
 
 import type { LlmMessage, SmartCompactDetails } from "../types.ts";
-import { isToolCallBlock } from "../utils/type-guards.ts";
+import { isToolCallBlock } from "../../packages/shared/src/utils/type-guards.ts";
 import { extractText } from "./extraction.ts";
 import {
   classifyToolOperation,
   extractToolPath,
 } from "../domain/tool-semantics.ts";
-import { errorDetail, recordIssue } from "./issues.ts";
-import { isSharedProjectId } from "./fingerprint.ts";
-import { damageReportsFile, remediationHintsFile } from "../infra/paths.ts";
+import { errorDetail, recordIssue } from "../../packages/shared/src/utils/issues.ts";
+import { isSharedProjectId } from "../../packages/shared/src/utils/fingerprint.ts";
+import { damageReportsFile, remediationHintsFile } from "../../packages/shared/src/infra/paths.ts";
 import path from "node:path";
 import {
   appendLineLockedAsync,
@@ -21,7 +21,7 @@ import {
   readJsonSync,
   acquireLockSync,
   ensureDir,
-} from "../infra/fs.ts";
+} from "../../packages/shared/src/infra/fs.ts";
 import { RUNTIME_LOG_MAX_BYTES, SEVEN_DAYS_MS, TRUNC } from "../constants.ts";
 import { extractCheckKeywords } from "../domain/keywords.ts";
 

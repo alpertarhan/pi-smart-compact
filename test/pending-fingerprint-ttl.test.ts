@@ -8,9 +8,9 @@ import { contextMessageEntries } from "../src/infra/ai-messages.ts";
 import { fingerprintContext, pendingMatchesBranch } from "../src/app/pending-slot.ts";
 import { createPendingSlot } from "../src/app/pending-slot.ts";
 import { DEFAULT_CONFIG } from "../src/constants.ts";
-import { validateSmartCompactConfig } from "../src/utils/config.ts";
+import { validateSmartCompactConfig } from "../packages/shared/src/utils/config.ts";
 import type { PendingCompaction } from "../src/types.ts";
-import type { SessionIdentityContext } from "../src/infra/session-identity.ts";
+import type { SessionIdentityContext } from "../packages/shared/src/infra/session-identity.ts";
 
 let runCounter = 0;
 function makePayload(sessionId: string): PendingCompaction {

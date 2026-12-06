@@ -2,9 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Cell } from "../types.ts";
-import { runLocksDir } from "../infra/paths.ts";
+import { runLocksDir } from "../../packages/shared/src/infra/paths.ts";
 import { ONE_HOUR_MS } from "../constants.ts";
-import { ownerState, processStart } from "../infra/fs.ts";
+import { ownerState, processStart } from "../../packages/shared/src/infra/fs.ts";
 
 export interface SessionRunLock extends Cell<boolean> {
   acquire(sessionId: string): boolean;

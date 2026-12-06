@@ -18,7 +18,7 @@ import {
   type ReaderIdentity,
   type TokenCalibrationStore,
   type TokenEstimator,
-} from "../utils/tokens.ts";
+} from "../../packages/shared/src/utils/tokens.ts";
 import type { LlmMessage, UsagePricing } from "../types.ts";
 
 type Estimate = (message: Parameters<typeof estimateTokens>[0]) => number;

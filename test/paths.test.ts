@@ -3,7 +3,7 @@
 import { describe, it, expect, afterEach } from "bun:test";
 import os from "node:os";
 import path from "node:path";
-import { piAgentDir, home } from "../src/infra/paths.ts";
+import { piAgentDir, home } from "../packages/shared/src/infra/paths.ts";
 
 // paths.ts reads HOME at call time (module doc), so mutating env here is safe.
 const REAL_HOME = process.env.HOME;

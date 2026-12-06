@@ -5,7 +5,7 @@
  *  - Reset clears it for fresh test runs.
  */
 import { describe, it, expect, beforeEach } from "bun:test";
-import { findGitRoot, _resetGitRootCacheForTests } from "../src/infra/git.ts";
+import { findGitRoot, _resetGitRootCacheForTests } from "../packages/shared/src/infra/git.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

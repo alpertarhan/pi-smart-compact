@@ -7,7 +7,7 @@ import {
 	verifySummary,
 } from "../src/phases/verify.ts";
 import { extractStructured } from "../src/utils/extraction.ts";
-import { estimateTokens } from "../src/utils/tokens.ts";
+import { estimateTokens } from "../packages/shared/src/utils/tokens.ts";
 import type {
 	CompactionState,
 	LlmMessage,

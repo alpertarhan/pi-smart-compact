@@ -6,12 +6,12 @@
 import type { ExtensionCommandContext, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { HANDOFF_MAX_CHARS, HANDOFF_RECALL_MAX_CHARS } from "../constants.ts";
 import { SecretScrubber } from "../domain/scrub.ts";
-import { boundedBranchLineageIds, resolveSessionId } from "../infra/session-identity.ts";
+import { boundedBranchLineageIds, resolveSessionId } from "../../packages/shared/src/infra/session-identity.ts";
 import type { CompactConfig, CompactionState } from "../types.ts";
-import { loadConfig } from "../utils/config.ts";
-import { deriveProjectIdFromCwd } from "../utils/fingerprint.ts";
-import { errorDetail, notifyUser } from "../utils/issues.ts";
-import { isRecord } from "../utils/type-guards.ts";
+import { loadConfig } from "../../packages/shared/src/utils/config.ts";
+import { deriveProjectIdFromCwd } from "../../packages/shared/src/utils/fingerprint.ts";
+import { errorDetail, notifyUser } from "../../packages/shared/src/utils/issues.ts";
+import { isRecord } from "../../packages/shared/src/utils/type-guards.ts";
 import { lastAnchorBoundary } from "./navigation-data.ts";
 import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry } from "./navigation-data.ts";
 import { showHandoffPanel } from "../ui/handoff-overlay.ts";

@@ -1,9 +1,9 @@
 import type { CompactMetricsEntry } from "../types.ts";
-import { metricsDashboardFile } from "../infra/paths.ts";
-import { atomicWriteFileSync } from "../infra/fs.ts";
+import { metricsDashboardFile } from "../../packages/shared/src/infra/paths.ts";
+import { atomicWriteFileSync } from "../../packages/shared/src/infra/fs.ts";
 import { formatSummaryCounts, summarySourceSplit } from "../domain/telemetry.ts";
 import { buildDashboardInsights, type DashboardInsights } from "./dashboard-insights.ts";
-import { errorDetail, recordIssue } from "../utils/issues.ts";
+import { errorDetail, recordIssue } from "../../packages/shared/src/utils/issues.ts";
 import { readMetricsLog } from "../utils/cache.ts";
 import { metricDuration, metricMs, metricNum, metricPct } from "./dashboard-format.ts";
 

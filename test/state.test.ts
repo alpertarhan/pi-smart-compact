@@ -21,7 +21,7 @@ import {
   sanitizeCompactionStateEvidence,
   upsertContinuityOverride,
 } from "../src/utils/state.ts";
-import { scopedCompactionStateFile } from "../src/infra/paths.ts";
+import { scopedCompactionStateFile } from "../packages/shared/src/infra/paths.ts";
 import type {
   LlmMessage,
   StructuredExtraction,

@@ -12,7 +12,7 @@ import { selectCachedExtraction } from "../src/app/steps/extract.ts";
 import { saveCachedExtraction, loadCachedExtraction } from "../src/utils/cache.ts";
 import { extractStructured } from "../src/utils/extraction.ts";
 import { buildEntryIdFingerprint, hashMessages } from "../src/utils/id-fingerprint.ts";
-import { extractionCacheFile } from "../src/infra/paths.ts";
+import { extractionCacheFile } from "../packages/shared/src/infra/paths.ts";
 import { PROFILES, VERSION } from "../src/constants.ts";
 import type { CachedExtraction, LlmMessage, StructuredExtraction } from "../src/types.ts";
 

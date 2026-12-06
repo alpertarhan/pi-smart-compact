@@ -9,7 +9,7 @@ import { DEFAULT_CONFIG } from "../src/constants.ts";
 import { planContextTrim, trimEntries } from "../src/app/context-operations.ts";
 import { registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";
 import { loadLineage } from "../src/app/session-lineage.ts";
-import { resetConfigCache } from "../src/utils/config.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 
 const previousHome = process.env.HOME;
 let home: string;

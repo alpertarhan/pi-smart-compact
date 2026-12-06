@@ -4,7 +4,7 @@ import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { DEFAULT_CONFIG } from "../src/constants.ts";
 import { SecretScrubber } from "../src/domain/scrub.ts";
 import { createServices } from "../src/infra/services.ts";
-import { makeReaderTokenEstimator, makeTokenEstimator, TokenCalibrationStore } from "../src/utils/tokens.ts";
+import { makeReaderTokenEstimator, makeTokenEstimator, TokenCalibrationStore } from "../packages/shared/src/utils/tokens.ts";
 import { contextMessageEntries } from "../src/infra/ai-messages.ts";
 import { estimateVisualTokens, renderVisualPages, VISUAL_COLUMNS, VISUAL_ROWS, visualPageSize } from "../src/infra/visual-renderer.ts";
 import { activeVisualArchive, injectVisualArchive, selectVisualSources, validVisualArchive, visualEconomics, visualPages, VISUAL_CONTEXT_TYPE } from "../src/app/visual-archive.ts";

@@ -26,11 +26,11 @@ import { asBranchMessage } from "../infra/ai-messages.ts";
 import {
   sessionsDir as sessionsDirPath,
   home as piHome,
-} from "../infra/paths.ts";
+} from "../../packages/shared/src/infra/paths.ts";
 // LRU helpers live in a sibling module so they can be unit-tested in
 // isolation and reused by other bounded caches.
-import { lruGet, lruSet } from "./lru.ts";
-import * as log from "./logger.ts";
+import { lruGet, lruSet } from "../../packages/shared/src/utils/lru.ts";
+import * as log from "../../packages/shared/src/utils/logger.ts";
 
 function getSessionsDir(): string {
   return sessionsDirPath();

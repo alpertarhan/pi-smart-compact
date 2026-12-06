@@ -3,7 +3,7 @@ import { estimateFinalSummaryAllowance, planCompactionWindow, resolveCompactionW
 import type { PreparedRc } from "../src/app/run-context.ts";
 import type { SessionMessageEntry } from "../src/types.ts";
 import { getProviderCaps, makeReaderTokenEstimator,
-  makeTokenEstimator, TokenCalibrationStore } from "../src/utils/tokens.ts";
+  makeTokenEstimator, TokenCalibrationStore } from "../packages/shared/src/utils/tokens.ts";
 import { POST_SUMMARY_RESERVE_RATIO } from "../src/constants.ts";
 import { verifyCompactionYield } from "../src/domain/yield-gate.ts";
 import { buildSessionContext, convertToLlm, type SessionEntry } from "@earendil-works/pi-coding-agent";

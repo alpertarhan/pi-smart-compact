@@ -30,7 +30,7 @@ import {
   readGlobalConfigValue,
   resetConfigCache,
   writeGlobalConfigValue,
-} from "../src/utils/config.ts";
+} from "../packages/shared/src/utils/config.ts";
 
 const originalHome = process.env.HOME;
 let home = "";

@@ -1,6 +1,6 @@
 // Provider cache-caps matrix (J): documented prompt-cache control surfaces.
 import { describe, expect, it } from "bun:test";
-import { getProviderCacheCaps } from "../src/utils/tokens.ts";
+import { getProviderCacheCaps } from "../packages/shared/src/utils/tokens.ts";
 
 describe("getProviderCacheCaps documented providers", () => {
   it("anthropic: explicit message-level markers, 5m/1h TTLs, 1h write premium", () => {

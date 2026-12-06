@@ -31,8 +31,8 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { CompactConfig } from "../types.ts";
-import { isRecord } from "../utils/type-guards.ts";
-import { getProviderCacheCaps } from "../utils/tokens.ts";
+import { isRecord } from "../../packages/shared/src/utils/type-guards.ts";
+import { getProviderCacheCaps } from "../../packages/shared/src/utils/tokens.ts";
 import { anchorFromMessage } from "./navigation-data.ts";
 
 type AnchorCacheConfig = Pick<CompactConfig, "contextNavigationEnabled">;

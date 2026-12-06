@@ -4,7 +4,7 @@ import { verifySummary } from "../src/phases/verify";
 import { formatVerificationGap } from "../src/domain/error-classes.ts";
 import type { LlmMessage, ProfileConfig, StructuredExtraction } from "../src/types";
 import { extractStructured } from "../src/utils/extraction";
-import { estimateTokens } from "../src/utils/tokens";
+import { estimateTokens } from "../packages/shared/src/utils/tokens";
 
 const profile: ProfileConfig = {
   summaryBudgetTokens: 6000,

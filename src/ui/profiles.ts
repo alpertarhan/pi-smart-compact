@@ -8,7 +8,7 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { CompactConfig } from "../types.ts";
 import { DEFAULT_CONFIG } from "../constants.ts";
-import type { GlobalConfigPath, GlobalConfigValue } from "../utils/config.ts";
+import type { GlobalConfigPath, GlobalConfigValue } from "../../packages/shared/src/utils/config.ts";
 import { canReadVisual } from "../app/visual-archive.ts";
 
 export type ConfigPatch = Partial<Record<GlobalConfigPath, GlobalConfigValue>>;

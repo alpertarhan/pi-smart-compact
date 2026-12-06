@@ -18,7 +18,7 @@ import {
 } from "../../utils/state.ts";
 import { extractOpenLoops } from "../../utils/extraction.ts";
 import { readRemediationHints } from "../../utils/damage.ts";
-import { recordIssue } from "../../utils/issues.ts";
+import { recordIssue } from "../../../packages/shared/src/utils/issues.ts";
 import type { SmartCompactDetails } from "../../types.ts";
 import { TRUNC, VERSION } from "../../constants.ts";
 import {

@@ -37,13 +37,13 @@ import {
  type RawGoalEvidence,
 } from "./extraction.ts";
 import { releasesConstraint, supersedesConstraint } from "../phases/verify.ts";
-import { errorDetail, recordIssue } from "./issues.ts";
-import * as log from "./logger.ts";
+import { errorDetail, recordIssue } from "../../packages/shared/src/utils/issues.ts";
+import * as log from "../../packages/shared/src/utils/logger.ts";
 import {
  compactionStateFile,
  scopedCompactionStateFile,
-} from "../infra/paths.ts";
-import { writeJsonSync, readJsonSync } from "../infra/fs.ts";
+} from "../../packages/shared/src/infra/paths.ts";
+import { writeJsonSync, readJsonSync } from "../../packages/shared/src/infra/fs.ts";
 import {
  parseSummary,
  findSection,

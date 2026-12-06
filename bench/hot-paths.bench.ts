@@ -15,7 +15,7 @@ import { extractFileRefs } from "../src/utils/file-ref-detect.ts";
 import { chunkLlmMessages } from "../src/phases/synthesize.ts";
 import { verifySummary } from "../src/phases/verify.ts";
 import { resolveProviderWatchdogMs } from "../src/infra/llm-client.ts";
-import { makeTokenEstimator } from "../src/utils/tokens.ts";
+import { makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
 import type { LlmMessage, StructuredExtraction } from "../src/types.ts";
 import { serializeConversationText } from "../src/infra/ai-messages.ts";
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";

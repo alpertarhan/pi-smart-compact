@@ -9,7 +9,7 @@ import type {
   ProviderCapabilities,
   SessionMessageEntry,
 } from "../types.ts";
-import { deriveProjectIdFromCwd } from "../utils/fingerprint.ts";
+import { deriveProjectIdFromCwd } from "../../packages/shared/src/utils/fingerprint.ts";
 import { computeToolCharPercentage } from "../utils/helpers.ts";
 import { readRecentDamageScores } from "../utils/damage.ts";
 import {
@@ -19,7 +19,7 @@ import {
   safeContextPercent,
   type TokenCalibrationStore,
   type TokenEstimator,
-} from "../utils/tokens.ts";
+} from "../../packages/shared/src/utils/tokens.ts";
 import { MODE_POLICIES } from "./mode-policy.ts";
 import { contextMessageEntries } from "../infra/ai-messages.ts";
 import type { CompactionWindowPlan } from "./run-context.ts";

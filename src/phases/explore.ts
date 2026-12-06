@@ -18,7 +18,7 @@ import type {
  ExplorationReport,
  TopicBoundary,
 } from "../types.ts";
-import { getToolCallNames, filterToolCalls } from "../utils/type-guards.ts";
+import { getToolCallNames, filterToolCalls } from "../../packages/shared/src/utils/type-guards.ts";
 import {
  COMPACT_SYSTEM_PREFIX,
  EXPLORER_SYSTEM_PROMPT,
@@ -29,9 +29,9 @@ import {
 import { extractText, extractMainGoal, isInjectedMessage, textBlocks } from "../utils/extraction.ts";
 import { classifyTool, type JsonCompatibleValue } from "../domain/tool-semantics.ts";
 import { trackedComplete } from "../utils/cache.ts";
-import { outputCeiling } from "../utils/tokens.ts";
-import { errorDetail, recordIssue } from "../utils/issues.ts";
-import * as log from "../utils/logger.ts";
+import { outputCeiling } from "../../packages/shared/src/utils/tokens.ts";
+import { errorDetail, recordIssue } from "../../packages/shared/src/utils/issues.ts";
+import * as log from "../../packages/shared/src/utils/logger.ts";
 import type { SmartCompactServices } from "../infra/services.ts";
 import { getDefaultServices } from "../infra/services.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";

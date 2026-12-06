@@ -9,7 +9,7 @@ import { createPendingSlot } from "../src/app/pending-slot.ts";
 import { DEFAULT_CONFIG } from "../src/constants.ts";
 import { resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
 import { readMetricsLog } from "../src/utils/cache.ts";
-import { resetConfigCache } from "../src/utils/config.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 
 const originalHome = process.env.HOME;
 let home: string;

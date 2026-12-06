@@ -8,8 +8,8 @@ import {
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 import type { CompactConfig } from "../types.ts";
-import { errorDetail } from "../utils/issues.ts";
-import { loadConfig } from "../utils/config.ts";
+import { errorDetail } from "../../packages/shared/src/utils/issues.ts";
+import { loadConfig } from "../../packages/shared/src/utils/config.ts";
 import type { SmartCompactPolicy } from "../app/smart-compact-policy.ts";
 import { SmartSettingsList } from "./settings-list.ts";
 import { TextPanel } from "./text-panel.ts";

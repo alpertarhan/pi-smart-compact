@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { SessionManager, convertToLlm, type ExtensionContext, type SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
 import { DEFAULT_CONFIG } from "../src/constants.ts";
-import { toolArtifactsDir } from "../src/infra/paths.ts";
+import { toolArtifactsDir } from "../packages/shared/src/infra/paths.ts";
 import { contextMessageEntries } from "../src/infra/ai-messages.ts";
 import { resolveCompactionMessages } from "../src/utils/session-log.ts";
 import { SecretScrubber } from "../src/domain/scrub.ts";

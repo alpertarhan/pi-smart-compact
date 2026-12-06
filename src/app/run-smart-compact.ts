@@ -10,13 +10,13 @@ import { randomUUID } from "node:crypto";
 import type { Cell, PendingCompaction, SmartCompactDetails } from "../types.ts";
 import type { SessionRunLock } from "./session-run-lock.ts";
 import { acquireRunLock, releaseRunLock } from "./session-run-lock.ts";
-import { isUnresolvedSessionId, resolveSessionId } from "../infra/session-identity.ts";
+import { isUnresolvedSessionId, resolveSessionId } from "../../packages/shared/src/infra/session-identity.ts";
 import type { Model, Api } from "@earendil-works/pi-ai";
 import type { CompactionMode } from "../types.ts";
 import { MODE_POLICIES, modeFromLegacyProfile, resolveMode } from "./mode-policy.ts";
 import { clearCompactProgress, showProgressOverlay, showResultScreen } from "../ui/overlays.ts";
-import * as log from "../utils/logger.ts";
-import { safeContextPercent } from "../utils/tokens.ts";
+import * as log from "../../packages/shared/src/utils/logger.ts";
+import { safeContextPercent } from "../../packages/shared/src/utils/tokens.ts";
 
 import type {
  Notifier, RcBase, StatedRc, WindowedRc,
@@ -36,7 +36,7 @@ import { buildState } from "./steps/state.ts";
 import { attachVisualArchive } from "./steps/visual.ts";
 import { runDamageDetection, stagePendingCompaction, applyCompaction } from "./steps/persist.ts";
 import { buildSuccessMetrics, recordSuccessMetrics, recordFailureMetrics } from "./steps/metrics.ts";
-import { errorDetail, notifyUser, recordIssue, reportIssue } from "../utils/issues.ts";
+import { errorDetail, notifyUser, recordIssue, reportIssue } from "../../packages/shared/src/utils/issues.ts";
 import { formatCompactErrorForUi } from "../ui/error-format.ts";
 import { classifyTelemetryFailure } from "../domain/telemetry.ts";
 

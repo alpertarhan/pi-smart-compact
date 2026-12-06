@@ -25,7 +25,7 @@ import { createModelRuntimeLlmClient, getLlmClient } from "./llm-client.ts";
 import crypto from "node:crypto";
 import type { CompactConfig, LLMCallMetric } from "../types.ts";
 import { DEFAULT_CONFIG, METRICS_BUFFER_MAX, ONE_HOUR_MS } from "../constants.ts";
-import { TokenCalibrationStore } from "../utils/tokens.ts";
+import { TokenCalibrationStore } from "../../packages/shared/src/utils/tokens.ts";
 import { SecretScrubber } from "../domain/scrub.ts";
 
 /**

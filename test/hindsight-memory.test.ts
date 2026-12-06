@@ -11,7 +11,7 @@ import {
 } from "../src/infra/hindsight-receipts.ts";
 import { resolveHindsightTarget } from "../src/app/hindsight-memory.ts";
 import { DEFAULT_CONFIG } from "../src/constants.ts";
-import { resetConfigCache } from "../src/utils/config.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 import { startHindsightFake, type HindsightFake } from "./hindsight-fake.ts";
 
 const originalHome = process.env.HOME;

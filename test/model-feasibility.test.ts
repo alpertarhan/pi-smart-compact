@@ -7,10 +7,10 @@ import { buildSessionContext, SessionManager, type ExtensionContext } from "@ear
 import { DEFAULT_CONFIG, PROFILES } from "../src/constants.ts";
 import type { CompactConfig } from "../src/types.ts";
 import { createModelFeasibilityResolver } from "../src/app/model-feasibility.ts";
-import { deriveProjectId } from "../src/utils/fingerprint.ts";
+import { deriveProjectId } from "../packages/shared/src/utils/fingerprint.ts";
 import { extractStructured } from "../src/utils/extraction.ts";
 import { buildCompactionState } from "../src/utils/state.ts";
-import { scopedCompactionStateFile } from "../src/infra/paths.ts";
+import { scopedCompactionStateFile } from "../packages/shared/src/infra/paths.ts";
 
 const previousHome = process.env.HOME;
 let home: string;

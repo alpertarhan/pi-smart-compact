@@ -7,12 +7,12 @@ import type { RcBase, PreparedRc } from "../run-context.ts";
 import { advance } from "../run-context.ts";
 import { resolveRunBudgets } from "../mode-policy.ts";
 import { DEFAULT_CONFIG } from "../../constants.ts";
-import { getProviderCaps, makeReaderTokenEstimator } from "../../utils/tokens.ts";
-import { loadConfig } from "../../utils/config.ts";
+import { getProviderCaps, makeReaderTokenEstimator } from "../../../packages/shared/src/utils/tokens.ts";
+import { loadConfig } from "../../../packages/shared/src/utils/config.ts";
 import { preparePreflightProfile } from "../preflight.ts";
 import { createUsagePricing } from "../context-usage.ts";
 import { readerSignature } from "../pending-slot.ts";
-import * as log from "../../utils/logger.ts";
+import * as log from "../../../packages/shared/src/utils/logger.ts";
 import { SecretScrubber } from "../../domain/scrub.ts";
 import { BudgetGuard } from "../../infra/services.ts";
 

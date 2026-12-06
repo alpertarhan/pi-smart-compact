@@ -1,4 +1,4 @@
-import { StringEnum } from "../infra/string-enum.ts";
+import { StringEnum } from "../../packages/shared/src/infra/string-enum.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import {
@@ -12,7 +12,7 @@ import {
 } from "../ui/tool-rows.ts";
 import { Type } from "typebox";
 import type { CompactConfig } from "../types.ts";
-import { loadConfig } from "../utils/config.ts";
+import { loadConfig } from "../../packages/shared/src/utils/config.ts";
 import { readContextGuide } from "./context-guide.ts";
 
 const GROUPS = {

@@ -2,7 +2,7 @@
  * TUI overlays: model/profile selection, progress, result screen.
  */
 
-import { notifyUser } from "../utils/issues.ts";
+import { notifyUser } from "../../packages/shared/src/utils/issues.ts";
 import type {
  ExtensionCommandContext,
  ExtensionContext,
@@ -42,7 +42,7 @@ import {
  getExtractionCacheStats,
  getMetricsSummary,
 } from "../utils/cache.ts";
-import { getProviderCaps } from "../utils/tokens.ts";
+import { getProviderCaps } from "../../packages/shared/src/utils/tokens.ts";
 import { sanitizeVisible } from "./tool-rows.ts";
 import {
  planManualPreflight,

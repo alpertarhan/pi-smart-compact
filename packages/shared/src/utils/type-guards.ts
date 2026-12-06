@@ -3,7 +3,7 @@
  * Extracted from types.ts to keep type definitions pure.
  */
 
-import type { SmartCompactDetails } from "../types.ts";
+import type { SmartCompactDetails } from "../../../../src/types.ts";
 
 /** Narrow an unknown object before reading keyed fields. */
 export function isRecord(value: unknown): value is Record<string, unknown> {

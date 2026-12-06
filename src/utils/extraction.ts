@@ -22,8 +22,8 @@ import {
   TUNING,
   EXTRACTION_LIMITS,
 } from "../constants.ts";
-import { estimateTokens } from "./tokens.ts";
-import { isToolCallBlock, isTextBlock } from "../utils/type-guards.ts";
+import { estimateTokens } from "../../packages/shared/src/utils/tokens.ts";
+import { isToolCallBlock, isTextBlock } from "../../packages/shared/src/utils/type-guards.ts";
 import { buildPathNeedles, GENERIC_BASENAMES } from "./file-needles.ts";
 import { normalizeFactKey } from "./helpers.ts";
 import {

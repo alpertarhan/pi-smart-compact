@@ -8,7 +8,7 @@
  * Nothing here is model-visible. Stack traces never reach toasts; the raw
  * error goes to the debug trace only.
  */
-import { SecretScrubber } from "../domain/scrub.ts";
+import { SecretScrubber } from "../../../../src/domain/scrub.ts";
 import * as log from "./logger.ts";
 
 export type IssueSeverity = "warning" | "error";

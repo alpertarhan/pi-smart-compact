@@ -6,7 +6,7 @@ import { selectCachedExtraction } from "../src/app/steps/extract.ts";
 import { extractStructured } from "../src/utils/extraction.ts";
 import { buildEntryIdFingerprint, hashMessages } from "../src/utils/id-fingerprint.ts";
 import { PROFILES, VERSION } from "../src/constants.ts";
-import { extractionCacheFile } from "../src/infra/paths.ts";
+import { extractionCacheFile } from "../packages/shared/src/infra/paths.ts";
 import type { LlmMessage } from "../src/types.ts";
 
 // Option A (perf/extraction-cache-ttl): the 1-hour TTL was deleted. A

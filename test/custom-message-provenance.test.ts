@@ -27,12 +27,12 @@ import { buildRestoreMessage } from "../src/utils/backups.ts";
 import { findSection } from "../src/domain/summary-parse.ts";
 import { setLlmClient, resetLlmClient } from "../src/infra/llm-client.ts";
 import { createServices } from "../src/infra/services.ts";
-import { makeReaderTokenEstimator, makeTokenEstimator } from "../src/utils/tokens.ts";
+import { makeReaderTokenEstimator, makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
 import { PROFILES, VERSION } from "../src/constants.ts";
 import type { TieredRc } from "../src/app/run-context.ts";
 import type { CompactionState, LlmMessage, OpenLoop } from "../src/types.ts";
 import { renderContinuityCapsule, saveCompactionState } from "../src/utils/state.ts";
-import { deriveProjectIdFromCwd } from "../src/utils/fingerprint.ts";
+import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
 
 const USER_RULE = "Never force-push the shared release branch.";
 const USER_GOAL = "Migrate the billing worker to the Postgres outbox.";

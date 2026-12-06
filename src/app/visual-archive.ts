@@ -7,8 +7,8 @@ import { SecretScrubber } from "../domain/scrub.ts";
 import { estimateVisualTokens, VISUAL_COLUMNS, VISUAL_MAX_BYTES, VISUAL_MAX_FRAMES, VISUAL_ROWS, VISUAL_WIDTH, VISUAL_MIN_WIDTH } from "../infra/visual-renderer.ts";
 import type { SessionMessageEntry, VisualArchive } from "../types.ts";
 import { extractText } from "../utils/extraction.ts";
-import { estimateTokens as estimateTextTokens } from "../utils/tokens.ts";
-import { isRecord } from "../utils/type-guards.ts";
+import { estimateTokens as estimateTextTokens } from "../../packages/shared/src/utils/tokens.ts";
+import { isRecord } from "../../packages/shared/src/utils/type-guards.ts";
 import { removableResearch } from "./context-operations.ts";
 
 export const VISUAL_CONTEXT_TYPE = "smart-compact-visual-evidence";

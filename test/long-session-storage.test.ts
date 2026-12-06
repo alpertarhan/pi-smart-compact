@@ -15,7 +15,7 @@ import path from "node:path";
 import { SessionManager, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
 import { DEFAULT_CONFIG } from "../src/constants.ts";
-import { defaultBackupDir, toolArtifactsDir } from "../src/infra/paths.ts";
+import { defaultBackupDir, toolArtifactsDir } from "../packages/shared/src/infra/paths.ts";
 import {
  ARTIFACT_DETAILS_KEY, ARTIFACT_SESSION_FILES, artifactId, parseToolArtifact, registerArtifactOffload,
 } from "../src/app/tool-artifacts.ts";

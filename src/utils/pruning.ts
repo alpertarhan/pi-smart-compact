@@ -5,9 +5,9 @@
 
 import { createHash } from "node:crypto";
 import type { LlmMessage } from "../types.ts";
-import { isToolCallBlock } from "../utils/type-guards.ts";
+import { isToolCallBlock } from "../../packages/shared/src/utils/type-guards.ts";
 import { commandFailureEvidence, extractText, buildToolCallIndex, nestedToolCallId, toolCallForResult, type ToolCallIndex } from "./extraction.ts";
-import { estimateTokens } from "./tokens.ts";
+import { estimateTokens } from "../../packages/shared/src/utils/tokens.ts";
 
 export interface PruningResult {
   messages: LlmMessage[];

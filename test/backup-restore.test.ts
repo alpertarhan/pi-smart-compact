@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { listBackups, readConversationBackup, buildRestoreMessage } from "../src/utils/backups.ts";
-import { resetConfigCache } from "../src/utils/config.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 
 let prevHome: string | undefined;
 let tmp: string;

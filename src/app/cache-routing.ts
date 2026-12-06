@@ -25,9 +25,9 @@
 
 import { createHash } from "node:crypto";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { isRecord } from "../utils/type-guards.ts";
-import { getProviderCacheCaps } from "../utils/tokens.ts";
-import { isUnresolvedSessionId, resolveSessionId } from "../infra/session-identity.ts";
+import { isRecord } from "../../packages/shared/src/utils/type-guards.ts";
+import { getProviderCacheCaps } from "../../packages/shared/src/utils/tokens.ts";
+import { isUnresolvedSessionId, resolveSessionId } from "../../packages/shared/src/infra/session-identity.ts";
 
 export type RoutingContext = Pick<ExtensionContext, "sessionManager" | "model">;
 

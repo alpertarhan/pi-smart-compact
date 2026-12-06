@@ -30,14 +30,14 @@ import {
  makeTokenEstimator,
  outputCeiling,
  type TokenEstimator,
-} from "../utils/tokens.ts";
+} from "../../packages/shared/src/utils/tokens.ts";
 import { trackedComplete } from "../utils/cache.ts";
 import { clampCompletionMaxTokens } from "../domain/model-capacity.ts";
 import { collectVerificationEvidence, patchResponseIsTruncated, pathSets } from "../phases/verify.ts";
-import * as log from "../utils/logger.ts";
+import * as log from "../../packages/shared/src/utils/logger.ts";
 import { extractText, ACK_ONLY_RE, textBlocks } from "../utils/extraction.ts";
 import type { JsonCompatibleValue } from "../domain/tool-semantics.ts";
-import { filterToolCalls } from "../utils/type-guards.ts";
+import { filterToolCalls } from "../../packages/shared/src/utils/type-guards.ts";
 import {
  buildExtractionContext,
  buildExplorationContext,

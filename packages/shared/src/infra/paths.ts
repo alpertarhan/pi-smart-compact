@@ -7,7 +7,7 @@
 
 import path from "node:path";
 import os from "node:os";
-import { EXTRACTION_CACHE_PREFIX } from "../constants.ts";
+import { EXTRACTION_CACHE_PREFIX } from "../../../../src/constants.ts";
 
 /**
  * `HOME` wins so tests can override the root. Windows' `USERPROFILE` is the

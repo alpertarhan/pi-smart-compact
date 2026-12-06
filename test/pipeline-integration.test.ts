@@ -29,7 +29,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
-import { resetIssuesForTests } from "../src/utils/issues.ts";
+import { resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -48,12 +48,12 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { TieredRc } from "../src/app/run-context.ts";
 import type { LlmMessage } from "../src/types.ts";
 import { BudgetGuard, createServices } from "../src/infra/services.ts";
-import { makeReaderTokenEstimator, makeTokenEstimator } from "../src/utils/tokens.ts";
-import { resetConfigCache } from "../src/utils/config.ts";
+import { makeReaderTokenEstimator, makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
+import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 import { MAX_TOOL_OUTPUT_CHARS } from "../src/constants.ts";
 import { commitPreparedConversationBackup } from "../src/utils/backups.ts";
 import { saveCachedExtraction } from "../src/utils/cache.ts";
-import { extractionCacheFile } from "../src/infra/paths.ts";
+import { extractionCacheFile } from "../packages/shared/src/infra/paths.ts";
 
 /**
  * Build a TieredRc with the minimum fields synthesizeConversation +

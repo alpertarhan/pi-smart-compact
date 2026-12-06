@@ -12,7 +12,7 @@ import {
 import {
   compactionStateFile,
   scopedCompactionStateFile,
-} from "../src/infra/paths.ts";
+} from "../packages/shared/src/infra/paths.ts";
 import type { CompactionState } from "../src/types.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
