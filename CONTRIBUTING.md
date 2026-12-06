@@ -54,9 +54,10 @@ workspace. The full local `bun run release:check` includes that compatibility
 check as well; the locked minimum host is checked with
 `bun run compat:pi 0.87.1`.
 
-The development install overrides `undici` to `8.12.3` because the supported Pi
-SDKs still pin vulnerable `8.10.2`. Remove the override once the pinned SDK's
-own dependency is patched. This fixes the checkout/CI dependency tree, not
+The development install overrides `undici` to `8.12.3`, `cross-spawn` to
+`7.1.2`, `minimatch` to `11.0.10` and `ws` to `8.23.1` because the supported Pi
+SDKs pin vulnerable versions (`undici` `8.10.2`). Remove each override once the
+pinned SDK's own dependency is patched. This fixes the checkout/CI dependency tree, not
 an installed user's Pi host; npm does not inherit a dependency's overrides.
 
 To try a checkout in Pi, run `bun run build` and install the checkout path
