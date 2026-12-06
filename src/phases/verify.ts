@@ -436,9 +436,7 @@ function removeUnsupportedClaim(
 
 
 
-import { formatVerificationGap, verificationFailureMessage, VerificationGateError } from "../domain/error-classes.ts";
-
-export { VerificationGateError, formatVerificationGap, verificationFailureMessage };
+import { formatVerificationGap } from "../domain/error-classes.ts";
 
 
 const NEGATION_MARKERS = new Set([

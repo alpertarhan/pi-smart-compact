@@ -37,5 +37,3 @@ export function modelRequestCapacityReason(
   if (input + output + SDK_CONTEXT_HEADROOM <= window) return undefined;
   return `${model.provider}/${model.id}: estimated request needs ${input.toLocaleString()} input + ${output.toLocaleString()} output + ${SDK_CONTEXT_HEADROOM.toLocaleString()} SDK headroom tokens; context limit ${window.toLocaleString()}. Choose a larger stage model or a smaller compaction plan.`;
 }
-
-export { ModelCapacityError } from "./error-classes.ts";
