@@ -272,6 +272,12 @@ describe("SecretScrubber", () => {
       }
     });
 
+    it("redacts an uppercase ;PWD= in a connection string but not the shell PWD", () => {
+      expect(scrub("Server=db;User Id=sa;PWD=hunter2;")).toBe("Server=db;User Id=sa;PWD=[REDACTED:credential];");
+      expect(scrub("PWD=/home/x")).toBe("PWD=/home/x");
+      expect(scrub("cd /tmp; echo $PWD=/home/x")).toBe("cd /tmp; echo $PWD=/home/x");
+    });
+
     it("redacts PGPASSWORD and MYSQL_PWD", () => {
       expect(scrub("PGPASSWORD=hunter2 psql")).not.toContain("hunter2");
       expect(scrub("PGPASSWORD=hunter2 psql")).toContain(" psql");

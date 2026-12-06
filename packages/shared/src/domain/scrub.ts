@@ -108,7 +108,7 @@ const SECRET_PATTERNS: Pattern[] = [
     // Connection strings: `;Pwd=...;`. Case-sensitive and after a ; or at a line start, because
     // PWD is the shell's working directory.
     kind: "credential",
-    regex: /((?:;[ \t]*(?:pwd|Pwd)|^[ \t]*Pwd)[ \t]*=[ \t]*)(?!\[REDACTED)[^;\r\n"']+/gm,
+    regex: /((?:;[ \t]*(?:pwd|Pwd)|;PWD|^[ \t]*Pwd)[ \t]*=[ \t]*)(?!\[REDACTED)[^;\r\n"']+/gm,
     replacement: (name) => name + "[REDACTED:credential]",
   },
   {
