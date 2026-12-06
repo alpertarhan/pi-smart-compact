@@ -263,6 +263,15 @@ describe("SecretScrubber", () => {
       expect(scrub("Cookie: consent banner is shown")).toBe("Cookie: consent banner is shown");
     });
 
+    it("keeps code that mentions a Cookie variable and redacts real cookie headers", () => {
+      expect(scrub("const cookie: Record<string, string> = parse(line);")).toBe("const cookie: Record<string, string> = parse(line);");
+      expect(scrub("let Cookie: string = name + '=' + token;")).toBe("let Cookie: string = name + '=' + token;");
+      for (const line of ["Cookie: sessionid=" + cookieSecret, "Set-Cookie: __Host-sid=" + cookieSecret, "Cookie: a=1; b=" + cookieSecret, "cookie: sid=" + cookieSecret]) {
+        expect(scrub(line)).toContain("[REDACTED:cookie]");
+        expect(scrub(line)).not.toContain(cookieSecret);
+      }
+    });
+
     it("redacts PGPASSWORD and MYSQL_PWD", () => {
       expect(scrub("PGPASSWORD=hunter2 psql")).not.toContain("hunter2");
       expect(scrub("PGPASSWORD=hunter2 psql")).toContain(" psql");

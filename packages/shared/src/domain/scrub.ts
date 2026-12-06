@@ -86,10 +86,11 @@ const SECRET_PATTERNS: Pattern[] = [
     replacement: (prefix, suffix) => prefix + "[REDACTED:password]" + suffix,
   },
   {
-    // Only a value with an = looks like a cookie pair; "Cookie: consent banner" is prose.
-    // The name run is bounded so repeated "Cookie:" markers stay linear.
+    // A cookie name token then = looks like a cookie pair; "Cookie: consent banner" and a
+    // type annotation (`const cookie: Record<string, string> = x`) are not. The name run is
+    // bounded so repeated "Cookie:" markers stay linear.
     kind: "cookie",
-    regex: /\b((?:Set-)?Cookie[ \t]*:[ \t]*)(?!\[REDACTED)[^\r\n=]{0,100}=[^\r\n]*/gi,
+    regex: /\b((?:Set-)?Cookie[ \t]*:[ \t]*)(?!\[REDACTED)[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}=[^\r\n]*/gi,
     replacement: (name) => name + "[REDACTED:cookie]",
   },
   {
