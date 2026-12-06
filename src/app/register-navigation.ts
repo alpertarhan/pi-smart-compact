@@ -150,7 +150,7 @@ export function registerNavigation(pi: ExtensionAPI, options: {
   if (had && ctx && reason) notifyUser(ctx, "Context pivot cancelled: " + reason, "warning");
  };
  const footer = (ctx: ExtensionContext) => {
-  if (!ctx.hasUI || !config().contextNavigationEnabled || !config().contextAnchorStatusEnabled) {
+  if (!ctx.hasUI || !config().contextNavigationEnabled) {
    ctx.ui.setStatus(STATUS, undefined);
    return;
   }
@@ -406,7 +406,7 @@ export function registerNavigation(pi: ExtensionAPI, options: {
   },
   panel(ctx) {
    return {
-    availability: () => ({ enabled: config().contextNavigationEnabled, recall: config().contextRecallEnabled, pivot: config().contextPivotEnabled, guidance: config().contextGuidanceEnabled, mutationBlocked: busy(ctx) }),
+    availability: () => ({ enabled: config().contextNavigationEnabled, recall: config().contextRecallEnabled, pivot: config().contextPivotEnabled, mutationBlocked: busy(ctx) }),
     list(query) { enabled(); return listAnchors(ctx.sessionManager, query); },
     recall: query => queryRecall(ctx, query),
     async create(name, summary) {

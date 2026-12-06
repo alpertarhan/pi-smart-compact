@@ -2,9 +2,9 @@ import { describe, expect, it } from "bun:test";
 import { registerAnchorCache } from "../src/app/anchor-cache.ts";
 
 type Handler = (event: { type: string; payload: unknown }, ctx: unknown) => unknown;
-type Flags = { contextNavigationEnabled: boolean; contextAnchorCacheEnabled: boolean };
+type Flags = { contextNavigationEnabled: boolean };
 
-function hook(flags: Flags = { contextNavigationEnabled: true, contextAnchorCacheEnabled: true }) {
+function hook(flags: Flags = { contextNavigationEnabled: true }) {
   let handler: Handler | undefined;
   registerAnchorCache({ on: (event: string, fn: Handler) => void (event === "before_provider_request" && (handler = fn)) } as never, {
     config: () => flags,
@@ -191,15 +191,10 @@ describe("anchor cache layout", () => {
 });
 
 describe("anchor cache gates", () => {
-  it("leaves the payload byte-identical when either setting is off, and follows live toggles", () => {
-    const h = hook({ contextNavigationEnabled: true, contextAnchorCacheEnabled: false });
+  it("always rewrites markers while navigation is on, and leaves the payload byte-identical when it is off", () => {
+    const h = hook();
     const branch = [toolAnchor("M"), toolAnchor("N")];
-    const off = payload([["w1"], ["M"], ["w2"], ["N"], ["w3"]]);
-    const before = JSON.stringify(off);
-    expect(h.run(off, branch)).toBeUndefined();
-    expect(JSON.stringify(off)).toBe(before);
-
-    h.flags.contextAnchorCacheEnabled = true;
+    const before = JSON.stringify(payload([["w1"], ["M"], ["w2"], ["N"], ["w3"]]));
     const on = payload([["w1"], ["M"], ["w2"], ["N"], ["w3"]]);
     h.run(on, branch);
     expect(layout(on)).toEqual(["system", "tools", "N", "w3"]);

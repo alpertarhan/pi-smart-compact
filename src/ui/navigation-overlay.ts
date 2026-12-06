@@ -623,9 +623,8 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
       description: "Opens the navigation guide. It is read only when you open it.",
     };
     const inactive = new Set<string>();
-    const items = [anchors, create, recall];
+    const items = [anchors, create, recall, guideItem];
     let availability = actions.availability();
-    if (availability.guidance) items.push(guideItem);
     const refresh = () => {
       availability = actions.availability();
       const total = actions.list({ limit: 1 }).total;

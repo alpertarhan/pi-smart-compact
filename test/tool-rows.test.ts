@@ -21,7 +21,6 @@ beforeEach(() => {
         contextNavigationEnabled: true,
         contextRecallEnabled: true,
         contextPivotEnabled: true,
-        contextAnchorStatusEnabled: false,
       },
     }),
   );

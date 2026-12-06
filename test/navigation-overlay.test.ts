@@ -60,7 +60,7 @@ function harness(overrides: { mutationBlocked?: string; pivot?: boolean } = {}, 
     guide: 0,
   };
   const actions: NavigationPanelActions = {
-    availability: () => ({ enabled: true, recall: true, pivot: true, guidance: true, ...overrides }),
+    availability: () => ({ enabled: true, recall: true, pivot: true, ...overrides }),
     list: (query = {}) => {
       calls.list.push(query);
       const matching = anchors.filter((item) => !query.keyword || item.data.name.includes(query.keyword));
@@ -339,7 +339,7 @@ describe("home navigation entry", () => {
 
   function harnessActions(enabled: boolean): NavigationPanelActions {
     return {
-      availability: () => ({ enabled, recall: true, pivot: true, guidance: true }),
+      availability: () => ({ enabled, recall: true, pivot: true }),
       list: () => ({ anchors: [], total: 0, nextOffset: null }),
       recall: async () => ({ anchors: [], total: 0, nextOffset: null }),
       create: async () => ({ ok: true, message: "" }),

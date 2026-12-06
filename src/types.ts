@@ -127,10 +127,6 @@ export interface CompactConfig {
  contextNavigationEnabled: boolean;
  contextRecallEnabled: boolean;
  contextPivotEnabled: boolean;
- contextAnchorCacheEnabled: boolean;
- contextAnchorStatusEnabled: boolean;
- /** Read the context-management guide only on explicit demand. */
- contextGuidanceEnabled: boolean;
  /**
   * Stamp a stable per-session `prompt_cache_key` on OpenAI-shaped payloads so
   * same-prefix requests route to one inference engine. Off by default: strict

@@ -53,7 +53,6 @@ export interface NavigationPanelActions {
     enabled: boolean;
     recall: boolean;
     pivot: boolean;
-    guidance: boolean;
     mutationBlocked?: string;
   };
   list(query?: AnchorQuery): AnchorPage;

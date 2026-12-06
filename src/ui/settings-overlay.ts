@@ -390,36 +390,6 @@ const CATEGORIES: ReadonlyArray<{
             values: BOOLEAN_VALUES,
           },
         },
-        {
-          kind: "choice",
-          inactive: needsNavigation,
-          setting: {
-            id: "contextAnchorCacheEnabled",
-            label: "Anchor prompt cache",
-            description: "Anthropic models: keeps a prompt-cache marker on the newest anchor, so context before it is read from cache while later turns change.",
-            values: BOOLEAN_VALUES,
-          },
-        },
-        {
-          kind: "choice",
-          inactive: needsNavigation,
-          setting: {
-            id: "contextAnchorStatusEnabled",
-            label: "Anchor status",
-            description: "Shows the newest anchor on this branch in the footer. Display only; nothing is sent to the model.",
-            values: BOOLEAN_VALUES,
-          },
-        },
-        {
-          kind: "choice",
-          inactive: needsNavigation,
-          setting: {
-            id: "contextGuidanceEnabled",
-            label: "Navigation guide",
-            description: "Lets you or the agent open the navigation guide on request. It is never added to requests unless asked for.",
-            values: BOOLEAN_VALUES,
-          },
-        },
       ],
     },
     {
