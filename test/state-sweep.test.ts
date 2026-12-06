@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -246,5 +246,53 @@ describe("state store sweep", () => {
     } finally {
       fs.chmodSync(badDir, 0o755);
     }
+  });
+
+  it("keeps a snapshot whose updatedAt is a string, as the loader does", () => {
+    const f = scopedCompactionStateFile("p", "s", "a");
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(
+      f,
+      JSON.stringify({ ...state("p", "s", "a"), updatedAt: "2026-01-01" }),
+    );
+    touch(f, 9 * DAY);
+    sweepStateStore();
+    expect(exists(f)).toBe(true);
+  });
+
+  it("rewind lookup still finds the nearest live ancestor after a sweep", () => {
+    const live = snap("p", "s", "far", 1 * DAY, 1 * DAY);
+    const expired = snap("p", "s", "near", 9 * DAY, 9 * DAY);
+    sweepStateStore();
+    expect(exists(expired)).toBe(false);
+    expect(exists(live)).toBe(true);
+    const loaded = loadScopedCompactionState(
+      { projectId: "p", sessionId: "s", branchHeadId: "head" },
+      ["far", "near"],
+    );
+    expect(loaded?.scope?.branchHeadId).toBe("far");
+  });
+
+  it("keeps a file that a save replaced between the read and the re-lstat", () => {
+    const f = snap("p", "s", "a", 9 * DAY, 9 * DAY);
+    const real = fs.lstatSync;
+    let calls = 0;
+    const spy = spyOn(fs, "lstatSync").mockImplementation(((
+      p: fs.PathLike,
+      ...rest: unknown[]
+    ) => {
+      if (p === f && ++calls === 2) {
+        fs.writeFileSync(f, JSON.stringify(state("p", "s", "a", Date.now())));
+        touch(f, 120 * 1000);
+      }
+      return (real as (...a: unknown[]) => unknown)(p, ...rest);
+    }) as typeof fs.lstatSync);
+    try {
+      sweepStateStore();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(calls).toBe(2);
+    expect(exists(f)).toBe(true);
   });
 });
