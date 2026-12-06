@@ -57,6 +57,7 @@ import { errorDetail, flushIssues, notifyUser, recordIssue, reportIssue } from "
 import * as log from "./utils/logger.ts";
 import { deriveProjectIdFromCwd } from "./utils/fingerprint.ts";
 import {
+ isCompactionStateRecord,
  loadScopedCompactionState,
  renderContinuityCapsule,
 } from "./utils/state.ts";
@@ -371,6 +372,7 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
   deferredTrim: ctx => smartContext.deferredTrim(resolveSessionId(ctx)),
   navigation,
   recall: ctx => async query => (await executeRecall({ query, limit: HANDOFF_RECALL_LIMIT }, undefined, ctx)).content.map(part => part.text).join("\n"),
+  compactState: { loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord },
   toolSummary: () => toolExposure.summary(),
   getRuntimeState: ctx => ({
    running: isRunning.isSessionActive(resolveSessionId(ctx)),
