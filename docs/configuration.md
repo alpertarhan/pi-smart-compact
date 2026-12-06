@@ -506,7 +506,7 @@ settings. Tracking does not retry writes or start an agent turn.
 | `scrubSecrets` | `Scrub secrets` | `true` | High-confidence credential redaction before anything is sent or saved |
 | `scrubPii` | `Scrub personal data` | `false` | Email, phone and card-shaped values |
 | `backupEnabled` | `Backups` | `true` | Prepare a scrubbed backup; written only after Pi confirms the compaction |
-| `backupDir` | `Backup folder` | `""` | Empty uses `~/.pi/agent/compact-backups` |
+| `backupDir` | `Backup folder` | `""` | Empty uses `~/.pi/agent/compact-backups`. An absolute path or one starting with `~/`; a relative path is rejected with a settings issue and the default is used |
 | `requireApproval` | `Ask before applying` | `true` | Manual review; only `A` applies. Also confirms early-anchor cleanup and memory save/resolve. `false` is standing host approval for memory save/resolve, including headless writes, and skips the early-anchor dialog; that anchor's cleanup then needs context pressure like any agent anchor. |
 
 ## All settings
