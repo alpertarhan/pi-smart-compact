@@ -33,9 +33,10 @@ import {
 } from "../utils/tokens.ts";
 import { trackedComplete } from "../utils/cache.ts";
 import { clampCompletionMaxTokens } from "../domain/model-capacity.ts";
-import { collectVerificationEvidence, patchResponseIsTruncated } from "../phases/verify.ts";
+import { collectVerificationEvidence, patchResponseIsTruncated, pathSets } from "../phases/verify.ts";
 import * as log from "../utils/logger.ts";
-import { extractText, ACK_ONLY_RE } from "../utils/extraction.ts";
+import { extractText, ACK_ONLY_RE, textBlocks } from "../utils/extraction.ts";
+import type { JsonCompatibleValue } from "../domain/tool-semantics.ts";
 import { filterToolCalls } from "../utils/type-guards.ts";
 import {
  buildExtractionContext,
@@ -146,15 +147,6 @@ function assertCompleteBatchResponse(
   );
  }
 }
-
-type JsonCompatibleValue =
- | string
- | number
- | boolean
- | null
- | undefined
- | JsonCompatibleValue[]
- | { [key: string]: JsonCompatibleValue };
 
 function boundedToolArgs(value: unknown, depth = 0): JsonCompatibleValue {
  if (typeof value === "string")
@@ -371,19 +363,7 @@ export function chunkLlmMessages(
    priority: "normal" as const,
    messages: msgs,
   };
-  const parts = splitOversizedChunk(full, pc.maxChunkTokens, estimator);
-  if (focus) {
-   const needle = focus.toLowerCase();
-   for (const part of parts) {
-    const haystack = (
-     part.topic +
-     " " +
-     part.messages.map(renderBatchMessage).join(" ")
-    ).toLowerCase();
-    if (haystack.includes(needle)) part.priority = "high";
-   }
-  }
-  return parts;
+  return boostFocusChunks(splitOversizedChunk(full, pc.maxChunkTokens, estimator), focus);
  }
 
  const sorted = boundaries
@@ -448,22 +428,20 @@ export function chunkLlmMessages(
  const bounded = merged.flatMap((chunk) =>
   splitOversizedChunk(chunk, pc.maxChunkTokens, estimator),
  );
- if (focus) {
-  const needle = focus.toLowerCase();
-  for (const chunk of bounded) {
-   const haystack = (
-    chunk.topic +
-    " " +
-    chunk.messages.map(renderBatchMessage).join(" ")
-   ).toLowerCase();
-   if (
-    haystack.includes(needle) &&
-    (chunk.priority === "normal" || chunk.priority === "low")
-   )
-    chunk.priority = "high";
+ return boostFocusChunks(bounded, focus);
+}
+
+/** Chunks that mention the user's focus get high priority unless they already outrank normal. */
+function boostFocusChunks(chunks: LlmChunk[], focus?: string): LlmChunk[] {
+ if (!focus) return chunks;
+ const needle = focus.toLowerCase();
+ for (const chunk of chunks) {
+  const haystack = (chunk.topic + " " + chunk.messages.map(renderBatchMessage).join(" ")).toLowerCase();
+  if (haystack.includes(needle) && (chunk.priority === "normal" || chunk.priority === "low")) {
+   chunk.priority = "high";
   }
  }
- return bounded;
+ return chunks;
 }
 
 export function heuristicTopicBoundaries(extraction: StructuredExtraction) {
@@ -473,6 +451,14 @@ export function heuristicTopicBoundaries(extraction: StructuredExtraction) {
   priority: topic.errorDensity > 2 ? "high" as const : "normal" as const,
   confidence: 0.6,
  }));
+}
+
+/** A stable prompt prefix and the run-specific suffix as two user messages, so providers can cache the prefix. */
+function twoPartContext(prefix: string, suffix: string): Context {
+ return {
+  systemPrompt: COMPACT_SYSTEM_PREFIX,
+  messages: [prefix, suffix].map((text) => ({ role: "user" as const, content: [{ type: "text" as const, text }], timestamp: Date.now() })),
+ };
 }
 
 export interface SynthesisRequest {
@@ -519,21 +505,7 @@ export function buildSinglePassRequest(
   });
 
  return {
-  context: {
-   systemPrompt: COMPACT_SYSTEM_PREFIX,
-   messages: [
-    {
-     role: "user" as const,
-     content: [{ type: "text" as const, text: adaptedPrefix }],
-     timestamp: Date.now(),
-    },
-    {
-     role: "user" as const,
-     content: [{ type: "text" as const, text: dynamicSuffix }],
-     timestamp: Date.now(),
-    },
-   ],
-  },
+  context: twoPartContext(adaptedPrefix, dynamicSuffix),
   // The summary target is not a safe hard cutoff for completing the format.
   maxTokens: outputCeiling(model, budgetTokens * 2),
  };
@@ -549,13 +521,7 @@ export async function singlePassCompact(
  const resp = await trackedComplete("single-pass", model, request.context, {
   apiKey: auth.apiKey, headers: auth.headers, maxTokens: request.maxTokens, signal,
  }, services);
- const summary = resp.content
-  .filter(
-   (c): c is import("@earendil-works/pi-ai").TextContent => c.type === "text",
-  )
-  .map((c) => c.text)
-  .join("\n")
-  .trim();
+ const summary = textBlocks(resp.content).trim();
  if (!summary.startsWith("##")) throw new Error("Single-pass malformed output");
  // Same completion contract as the batch/patch paths: a length-cut or
  // fence-dangling response is not a summary, and the step's catch must fall
@@ -620,13 +586,7 @@ export function buildBatchRequest(
  });
  return {
   dynamicSuffix,
-  context: {
-   systemPrompt: COMPACT_SYSTEM_PREFIX,
-   messages: [
-    { role: "user", content: [{ type: "text", text: promptPrefix }], timestamp: Date.now() },
-    { role: "user", content: [{ type: "text", text: dynamicSuffix }], timestamp: Date.now() },
-   ],
-  },
+  context: twoPartContext(promptPrefix, dynamicSuffix),
   maxTokens: outputCeiling(model, visibleTokens),
  };
 }
@@ -669,13 +629,7 @@ export async function summarizeBatch(
    reasoning === undefined ? baseOpts : { ...baseOpts, reasoning, maxTokens: outputTokens },
    services,
   );
-  const output = resp.content
-   .filter(
-    (c): c is import("@earendil-works/pi-ai").TextContent =>
-     c.type === "text",
-   )
-   .map((c) => c.text)
-   .join("\n");
+  const output = textBlocks(resp.content);
 
   // ID-based parsing: map chunk number -> section content
   const sectionMap = new Map<number, string>();
@@ -789,26 +743,11 @@ function deterministicFileEvidence(
  budgetTokens: number,
  continuity: CompactionState | null = null,
 ): { modified: string[]; read: string[]; deleted: string[] } {
- const modifiedPaths = extraction.modifiedFiles.map((file) => file.path);
- const readPaths = extraction.readFiles;
- const deletedPaths = Array.from(
-  new Set([...extraction.deletedFiles, ...(continuity?.deletedFiles ?? [])]),
- );
- const evidence = buildSummaryPathEvidence(
-  [...modifiedPaths, ...readPaths, ...deletedPaths],
-  budgetTokens,
- );
- return {
-  modified: modifiedPaths
-   .map((path) => evidence.get(path))
-   .filter((path): path is string => Boolean(path)),
-  read: readPaths
-   .map((path) => evidence.get(path))
-   .filter((path): path is string => Boolean(path)),
-  deleted: deletedPaths
-   .map((path) => evidence.get(path))
-   .filter((path): path is string => Boolean(path)),
- };
+ const { modified, read, deleted } = pathSets(extraction, continuity);
+ const evidence = buildSummaryPathEvidence([...modified, ...read, ...deleted], budgetTokens);
+ const rendered = (paths: readonly string[]) =>
+  paths.map((path) => evidence.get(path)).filter((path): path is string => Boolean(path));
+ return { modified: rendered(modified), read: rendered(read), deleted: rendered(deleted) };
 }
 
 export async function assembleLLM(
@@ -825,10 +764,7 @@ export async function assembleLLM(
  continuity: CompactionState | null = null,
 ): Promise<string> {
  const pp = preProcessSummaries(summaries, budget, focus);
- const files = deterministicFileEvidence(extraction, budget, continuity);
- const detModified = files.modified;
- const detRead = files.read;
- const detDeleted = files.deleted;
+ const { modified: detModified, read: detRead, deleted: detDeleted } = deterministicFileEvidence(extraction, budget, continuity);
  const explorationCtx = report ? buildExplorationContext(report) : "";
  const dynamicSuffix = fillTemplate(ASSEMBLY_PROMPT_SUFFIX, {
   DECISIONS: pp.decisions.join("; ") || "None",
@@ -843,22 +779,11 @@ export async function assembleLLM(
  const resp = await trackedComplete(
   "assemble",
   model,
-  {
-   systemPrompt: COMPACT_SYSTEM_PREFIX,
-   messages: [
-    {
-     role: "user" as const,
-     content: [{ type: "text" as const, text: ASSEMBLY_PROMPT_PREFIX +
-      "\nTarget summary length: " + budget + " tokens. Finish every required section; condense repetition rather than ending mid-section.\n" }],
-     timestamp: Date.now(),
-    },
-    {
-     role: "user" as const,
-     content: [{ type: "text" as const, text: dynamicSuffix }],
-     timestamp: Date.now(),
-    },
-   ],
-  },
+  twoPartContext(
+   ASSEMBLY_PROMPT_PREFIX +
+   "\nTarget summary length: " + budget + " tokens. Finish every required section; condense repetition rather than ending mid-section.\n",
+   dynamicSuffix,
+  ),
   {
    apiKey: auth.apiKey,
    headers: auth.headers,
@@ -867,13 +792,7 @@ export async function assembleLLM(
   },
   services,
  );
- const assembled = resp.content
-  .filter(
-   (c): c is import("@earendil-works/pi-ai").TextContent => c.type === "text",
-  )
-  .map((c) => c.text)
-  .join("\n")
-  .trim();
+ const assembled = textBlocks(resp.content).trim();
  // Final assembly follows the same completion contract as every other
  // LLM text: reject before the step can cache a truncated summary.
  if (patchResponseIsTruncated(assembled, resp.stopReason))
@@ -906,10 +825,9 @@ export function assembleFallback(
  // note, which is their directive verbatim. Cutting a required line can drop
  // a trailing "do not", and the verifier rightly fails that as altered.
  const whole = (value: string) => summaryEvidenceLine(value, value.length);
- const files = deterministicFileEvidence(extraction, budgetTokens, continuity);
- const detModified = files.modified;
- const detRead = files.read;
- const detDeleted = files.deleted;
+ const { modified: detModified, read: detRead, deleted: detDeleted } = deterministicFileEvidence(extraction, budgetTokens, continuity);
+ const orNone = (lines: string[]) => (lines.length ? lines : ["- None recorded."]);
+ const bullets = (items: string[]) => orNone(items.map((item) => "- " + item));
  const required = collectVerificationEvidence(extraction, continuity, {
   steering,
   factOverrides,
@@ -984,7 +902,7 @@ export function assembleFallback(
   goalSection,
   "",
   "## Constraints & Preferences",
-  ...(constraints.length ? constraints : ["- None recorded."]),
+  ...orNone(constraints),
   "",
   "## Progress",
   "### Done",
@@ -992,33 +910,25 @@ export function assembleFallback(
   "### In Progress",
   ...(inProgress.length ? inProgress : ["- Continue current work."]),
   "### Blocked",
-  ...(unresolved.length
-   ? unresolved.map((error) => "- " + error)
-   : ["- None recorded."]),
+  ...bullets(unresolved),
   "",
   "## Key Decisions",
-  ...(decisions.length ? decisions : ["- None recorded."]),
+  ...orNone(decisions),
   "",
   "## Files Modified",
-  ...(detModified.length
-   ? detModified.map((file) => "- " + file)
-   : ["- None recorded."]),
+  ...bullets(detModified),
   "",
   "## Files Read",
-  ...(detRead.length
-   ? detRead.map((file) => "- " + file)
-   : ["- None recorded."]),
+  ...bullets(detRead),
   "",
   "## Files Deleted",
-  ...(detDeleted.length
-   ? detDeleted.map((file) => "- " + file)
-   : ["- None recorded."]),
+  ...bullets(detDeleted),
   "",
   "## Next Steps",
   "1. " + next,
   "",
   "## Critical Context",
-  ...(critical.length ? critical : ["- None recorded."]),
+  ...orNone(critical),
   "",
   "## Topics Covered",
   // Coverage disclosure lives here, outside the sections the contradiction

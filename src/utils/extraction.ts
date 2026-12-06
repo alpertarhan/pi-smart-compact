@@ -119,6 +119,11 @@ export function extractText(content: unknown): string {
     .join("");
 }
 
+/** Text blocks of a model response joined with the separator; other blocks are skipped. */
+export function textBlocks(content: readonly { type: string; text?: string }[], separator = "\n"): string {
+  return content.filter((c) => c.type === "text").map((c) => c.text ?? "").join(separator);
+}
+
 function mediaKind(type: string, mime?: string): MediaAttachment["kind"] {
   const s = (type + " " + (mime ?? "")).toLowerCase();
   if (/image|input_image|image_url/.test(s)) return "image";

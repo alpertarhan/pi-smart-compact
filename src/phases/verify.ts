@@ -1603,7 +1603,7 @@ function verifyRequiredSections(
  }
 }
 
-function pathSets(
+export function pathSets(
  extraction: StructuredExtraction,
  continuity: CompactionState | null,
 ) {
