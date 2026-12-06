@@ -1856,6 +1856,7 @@ describe("automatic trim timing", () => {
     for (const fn of h.handlers.get("message_end")!) fn({ type: "message_end", message: response }, h.ctx);
     h.setNow(response.timestamp + FIVE_MINUTES_MS + 1); // cold for the response, warm for the stale refresh
     expect(h.request().result).toBeDefined();
+    expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "cold" });
   });
 
   it("stops warming when the held cleanup makes a refresh not pay, net of the removed output", () => {
