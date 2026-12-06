@@ -23,7 +23,7 @@ import {
 } from "../src/ui/settings-complex.ts";
 import {
   createSettingsController,
-  createSettingsRoot,
+  createSettingsTabs,
   settingsCategoryItems,
 } from "../src/ui/settings-overlay.ts";
 import {
@@ -171,11 +171,11 @@ describe("model settings", () => {
       }),
       branchOverrides: () => ({}),
     } as any;
-    const root = createSettingsRoot(policy, ctx, () => {});
-    const controller = createSettingsController(root, root, () => {});
+    const tabs = createSettingsTabs(policy, ctx, { fg: (_color, text) => text, bold: (text) => text }, () => {});
+    const controller = createSettingsController(tabs, tabs, () => {});
     controller.focused = true;
-    root.selectItem("models");
-    controller.handleInput?.("\r");
+    controller.handleInput?.("\x1b[C"); // Models tab
+    (tabs.submenuComponent as SettingsList).selectItem("summaryModel");
     controller.handleInput?.("\r");
 
     expect(controller.render(80).join("\n")).toContain(CURSOR_MARKER);

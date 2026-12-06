@@ -1,4 +1,4 @@
-import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { DynamicBorder, type ExtensionCommandContext, type Theme } from "@earendil-works/pi-coding-agent";
 import {
   type Component,
   Container,
@@ -35,6 +35,7 @@ import {
   profileBudgetsList,
   profileConfigPaths,
 } from "./settings-complex.ts";
+import { type SettingsTab, type SettingsTabBuild, SettingsTabs } from "./settings-tabs.ts";
 import type { ModelFeasibility } from "../app/model-feasibility.ts";
 import { CHANGED_MARK, SmartSettingsList } from "../../packages/shared/src/ui/settings-list.ts";
 import { DEFAULT_CONFIG } from "../../packages/shared/src/constants.ts";
@@ -686,11 +687,15 @@ function categoryPaths(rows: readonly Row[]): GlobalConfigPath[] {
   return rows.flatMap(rowPaths);
 }
 
-function categoryList(
+function categoryList(group: GlobalChoiceGroup, env: CategoryEnv, done: () => void): SmartSettingsList {
+  return buildCategoryList(group, env, done).list;
+}
+
+function buildCategoryList(
   group: GlobalChoiceGroup,
   env: CategoryEnv,
   done: () => void,
-): SmartSettingsList {
+): SettingsTabBuild {
   const category = CATEGORIES.find((candidate) => candidate.id === group)!;
   const rows = category.rows;
   const items: SettingItem[] = [];
@@ -814,7 +819,7 @@ function categoryList(
     list.updateValue(id, state.display);
     refresh(state.config ?? loadConfig());
   });
-  return list;
+  return { list, items, dispose: unsubscribe };
 }
 
 function effectiveDescription(
@@ -912,6 +917,8 @@ function displayValue(
   return AGENT_ACCESS_LABELS[override];
 }
 
+const BRANCH_DESCRIPTION = "Overrides for this conversation branch only; saved settings stay unchanged.";
+
 function sessionOverrideCount(policy: SmartCompactPolicy): string {
   const count = Object.values(policy.branchOverrides()).filter((value) => value !== undefined).length;
   return count ? `${count} overridden` : "follows global";
@@ -976,7 +983,7 @@ export function settingsCategoryItems(
   const session: SettingItem = {
     id: "session",
     label: "This branch only",
-    description: "Overrides kept with this conversation branch only; saved settings stay unchanged.",
+    description: BRANCH_DESCRIPTION,
     currentValue: sessionOverrideCount(policy),
     submenu: (_current, done) =>
       sessionSettingsList(policy, ctx, () => {
@@ -988,30 +995,54 @@ export function settingsCategoryItems(
   return [...global.slice(0, -1), session, global.at(-1)!];
 }
 
-export function createSettingsRoot(
+const TAB_ORDER = ["compaction", "models", "memory", "navigation", "hygiene", "privacy", "advanced", "branch"] as const;
+
+const TAB_LABELS: Record<(typeof TAB_ORDER)[number], string> = {
+  compaction: "Compaction",
+  models: "Models",
+  memory: "Memory",
+  navigation: "Tools",
+  hygiene: "Cleanup",
+  privacy: "Privacy",
+  advanced: "Advanced",
+  branch: "Branch",
+};
+
+/** One tab per category plus the branch scope; each list is built on first visit. */
+export function createSettingsTabs(
   policy: SmartCompactPolicy,
   ctx: ExtensionCommandContext,
+  theme: Pick<Theme, "fg" | "bold">,
   onCancel: () => void,
   requestRender: () => void = () => { },
   coordinator: GlobalSettingsCoordinator = new GlobalSettingsCoordinator(),
   onApplied: GlobalSettingApplied = () => { },
   writeConfig: GlobalConfigWriter = writeGlobalConfigValue,
   feasibility?: ModelFeasibility,
-): SmartSettingsList {
-  return new SmartSettingsList(
-    settingsCategoryItems(
-      policy,
-      ctx,
-      requestRender,
-      coordinator,
-      onApplied,
-      writeConfig,
-      feasibility,
-    ),
-    8,
-    () => { },
-    onCancel,
-  );
+): SettingsTabs {
+  const env: CategoryEnv = { ctx, requestRender, coordinator, onApplied, writeConfig, ...(feasibility ? { feasibility } : {}) };
+  const tabs = TAB_ORDER.map((id): SettingsTab => {
+    if (id === "branch") {
+      return {
+        id,
+        label: TAB_LABELS[id],
+        subtitle: () => [BRANCH_DESCRIPTION],
+        changed: () => Object.values(policy.branchOverrides()).some((value) => value !== undefined),
+        // Effective values shown here depend on global changes made in other tabs.
+        fresh: true,
+        build: (close) => ({ list: sessionSettingsList(policy, ctx, close) }),
+      };
+    }
+    const category = CATEGORIES.find((candidate) => candidate.id === id)!;
+    return {
+      id,
+      label: TAB_LABELS[id],
+      subtitle: () => [category.description, "Saved for all projects. • = changed from default."],
+      changed: () => categoryPaths(category.rows).some((path) => readGlobalConfigValue(path) !== undefined),
+      build: (close) => buildCategoryList(id, env, close),
+    };
+  });
+  return new SettingsTabs(tabs, theme, onCancel);
 }
 
 /** One-line summary of settings.json values that were ignored, or null. */
@@ -1042,7 +1073,7 @@ function deepestFocusable(component: Component): Focusable | undefined {
 }
 
 export function createSettingsController(
-  root: SmartSettingsList,
+  root: Component,
   display: Component,
   requestRender: () => void,
 ): Component & Focusable {
@@ -1069,7 +1100,7 @@ export function createSettingsController(
       return display.render(width);
     },
     handleInput(data: string) {
-      root.handleInput(data);
+      root.handleInput?.(data);
       syncFocus();
       requestRender();
     },
@@ -1095,45 +1126,23 @@ export async function showSmartCompactSettings(
 ): Promise<void> {
   const writeConfig = appliedConfigWriter(onApplied);
   await ctx.ui.custom<void>((tui, theme, _keybindings, done) => {
-    const root = createSettingsRoot(
+    const tabs = createSettingsTabs(
       policy,
       ctx,
+      theme,
       done,
       () => tui.requestRender(),
       coordinator,
       onApplied,
       writeConfig,
     );
+    tabs.notice = invalidSettingsLine();
     const container = new Container();
-    container.addChild(
-      new Text(theme.fg("accent", theme.bold("Smart Compact Settings")), 0, 0),
-    );
-    container.addChild(
-      new Text(
-        theme.fg("dim", "Changes are saved for all projects; This branch only changes just this branch."),
-        0,
-        0,
-      ),
-    );
-    container.addChild(
-      new Text(
-        theme.fg("dim", "/smart-compact always works. • = changed from default."),
-        0,
-        0,
-      ),
-    );
-    const invalid = invalidSettingsLine();
-    if (invalid) container.addChild(new Text(theme.fg("warning", invalid), 0, 0));
-    container.addChild(new Text("", 0, 0));
-    container.addChild(root);
-    container.addChild(new Text("", 0, 0));
-    container.addChild(
-      new Text(
-        theme.fg("dim", "↑↓ move · Enter change/open · r reset · Esc back"),
-        0,
-        0,
-      ),
-    );
-    return createSettingsController(root, container, () => tui.requestRender());
+    const frame = () => new DynamicBorder((text: string) => theme.fg("accent", text));
+    container.addChild(frame());
+    container.addChild(new Text(theme.fg("accent", theme.bold("Smart Compact Settings")), 0, 0));
+    container.addChild(tabs);
+    container.addChild(frame());
+    return createSettingsController(tabs, container, () => tui.requestRender());
   });
 }

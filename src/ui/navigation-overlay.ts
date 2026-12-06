@@ -64,7 +64,7 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function clip(text: string, max: number): string {
+export function clip(text: string, max: number): string {
   return truncateToWidth(sanitizeVisible(text), max, "…");
 }
 
@@ -96,6 +96,11 @@ export class ScreenStack implements Component, Focusable {
     this.screens.forEach((screen, index) => {
       if (typeof screen.focused === "boolean") screen.focused = this.active && index === top;
     });
+  }
+
+  /** True for the bottom screen, whose Esc closes the whole stack. */
+  isFirst(screen: Screen): boolean {
+    return this.screens.length ? this.screens[0] === screen : true;
   }
 
   has(screen: Screen): boolean {
@@ -292,7 +297,11 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
     cancel: () => void,
     inactive: ReadonlySet<string> = new Set(),
     onChange: (id: string, value: string) => void = () => { },
-  ) => new SmartSettingsList(items, 9, onChange, cancel, () => { }, inactive, activate);
+  ): SmartSettingsList => {
+    const list: SmartSettingsList = new SmartSettingsList(items, 9, onChange, cancel, () => { }, inactive, activate,
+      () => (stack.isFirst(list) ? "close" : "back"));
+    return list;
+  };
 
   const prompt = (
     lines: string[],
@@ -314,7 +323,7 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
   };
 
   const textScreen = (lines: () => string[]): Screen => {
-    const screen: Screen = new TextPanel(lines, () => stack.pop(screen));
+    const screen: Screen = new TextPanel(lines, () => stack.pop(screen), () => (stack.isFirst(screen) ? "close" : "back"));
     return screen;
   };
 

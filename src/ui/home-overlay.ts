@@ -1,6 +1,6 @@
 /** Task-oriented Home; settings and diagnostics stay one level below actions. */
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionCommandContext, Theme } from "@earendil-works/pi-coding-agent";
 import {
   Container,
   type SettingItem,
@@ -17,7 +17,7 @@ import type { EffectiveReadiness } from "../app/effective-state.ts";
 import {
   appliedConfigWriter,
   createSettingsController,
-  createSettingsRoot,
+  createSettingsTabs,
   type GlobalSettingApplied,
   GlobalSettingsCoordinator,
   invalidSettingsLine,
@@ -157,6 +157,7 @@ export function createHomeList(
   options: HomeOptions,
   finish: (action?: HomeAction) => void,
   requestRender: () => void,
+  theme: Pick<Theme, "fg" | "bold"> = { fg: (_color, text) => text, bold: (text) => text },
 ): SmartSettingsList {
   const { ctx, policy } = options;
   const notify = (message: string) => ctx.ui.notify(message, "error");
@@ -395,11 +396,12 @@ export function createHomeList(
       },
     );
   advanced.submenu = (_value, done) => {
-    const root = createSettingsRoot(policy, ctx, () => {
+    const tabs = createSettingsTabs(policy, ctx, theme, () => {
       refresh();
       done();
     }, requestRender, options.coordinator, options.onApplied, writeConfig, options.feasibility);
-    return root;
+    tabs.escLabel = "back";
+    return tabs;
   };
   settings.submenu = (_value, done) => new SmartSettingsList(
     [behavior, output, models, memory, tools, advanced], 6, () => { },
@@ -436,13 +438,14 @@ export function createHomeList(
       if (!options.compactNow().blocked) finish("compact");
       return true; // blocked: the reason stays visible below the list
     },
+    "close",
   );
 }
 
 /** Open the home screen; resolves with the chosen action, or undefined on Esc. */
 export async function showSmartCompactHome(options: HomeOptions): Promise<HomeAction | undefined> {
   return options.ctx.ui.custom<HomeAction | undefined>((tui, theme, _keybindings, done) => {
-    const list = createHomeList(options, done, () => tui.requestRender());
+    const list = createHomeList(options, done, () => tui.requestRender(), theme);
     const container = new Container();
     container.addChild(new Text(theme.fg("accent", theme.bold("Smart Compact")), 0, 0));
     container.addChild({

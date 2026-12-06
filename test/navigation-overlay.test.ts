@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type ExtensionCommandContext, initTheme, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
-import { type Component, getKeybindings, type TUI } from "@earendil-works/pi-tui";
+import { type Component, getKeybindings, type TUI, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import type {
   AnchorQuery,
   AnchorRecallQuery,
@@ -13,7 +13,7 @@ import type {
 import type { SmartCompactPolicy } from "../src/app/smart-compact-policy.ts";
 import { createHomeList, type HomeAction, type HomeOptions, showSmartCompactHome } from "../src/ui/home-overlay.ts";
 import type { DeferredTrim } from "../src/app/register-smart-context-tool.ts";
-import { createNavigationPanel, type DeferredNavigation } from "../src/ui/navigation-overlay.ts";
+import { clip, createNavigationPanel, type DeferredNavigation } from "../src/ui/navigation-overlay.ts";
 import { INACTIVE_PREFIX, type SmartSettingsList } from "../packages/shared/src/ui/settings-list.ts";
 import { GlobalSettingsCoordinator, settingsCategoryItems } from "../src/ui/settings-overlay.ts";
 import { readGlobalConfigValue, resetConfigCache, writeGlobalConfigValue } from "../packages/shared/src/utils/config.ts";
@@ -50,7 +50,7 @@ function anchor(index: number): AnchorRecord {
   };
 }
 
-function harness(overrides: { mutationBlocked?: string; pivot?: boolean } = {}, count = 3, failCreates = 0) {
+function harness(overrides: { mutationBlocked?: string; pivot?: boolean; enabled?: boolean } = {}, count = 3, failCreates = 0) {
   const anchors = Array.from({ length: count }, (_, index) => anchor(index));
   const calls = {
     list: [] as AnchorQuery[],
@@ -416,8 +416,9 @@ describe("home settings", () => {
   it("applies input settings edited through Settings live", async () => {
     await writeGlobalConfigValue("memoryBackend", "hindsight");
     const applied: string[] = [];
+    const coordinator = new GlobalSettingsCoordinator();
     const edit = async (path: string[], value: string) => {
-      const home = createHomeList(options({ onApplied: (id) => { applied.push(id); } }), () => { }, () => { });
+      const home = createHomeList(options({ coordinator, onApplied: (id) => { applied.push(id); } }), () => { }, () => { });
       home.selectItem("settings");
       home.handleInput(ENTER);
       for (const id of path) {
@@ -426,9 +427,10 @@ describe("home settings", () => {
       }
       home.handleInput(value);
       home.handleInput(ENTER);
-      await leaf(home).settled?.();
+      await leaf(home).settled?.(); // the edit's own save, queued asynchronously
+      await coordinator.settled(); // then any write still queued behind it
     };
-    await edit(["advanced", "compaction", "minContextPercent"], "75");
+    await edit(["advanced", "minContextPercent"], "75");
     await edit(["memory", "hindsight", "hindsightTimeoutMs"], "5000");
     expect(readGlobalConfigValue("minContextPercent")).toBe(75);
     expect(readGlobalConfigValue("hindsightTimeoutMs")).toBe(5000);
@@ -479,5 +481,47 @@ describe("home settings", () => {
       } as unknown as ExtensionCommandContext,
     });
     expect(header).toContain("Automatic: prepare in background");
+  });
+});
+
+describe("Esc hint", () => {
+  const hint = (h: ReturnType<typeof harness>) => h.panel.render(80).join("\n").match(/Esc (\w+)/)?.[1];
+  it("says close on the first screen and back on screens opened from it", () => {
+    const h = harness();
+    expect(hint(h)).toBe("close");
+    h.panel.handleInput(ENTER); // Anchors
+    expect(hint(h)).toBe("back");
+    h.panel.handleInput(ESC);
+    expect(h.closed()).toBe(false);
+    expect(hint(h)).toBe("close");
+    h.panel.handleInput(ESC);
+    expect(h.closed()).toBe(true);
+  });
+
+  it("text panels: the hint matches what Esc does", () => {
+    const off = harness({ enabled: false }); // the text panel is the first screen
+    expect(hint(off)).toBe("close");
+    off.panel.handleInput(ESC);
+    expect(off.closed()).toBe(true);
+
+    const guide = harness(); // opened from the root list
+    for (let row = 0; row < 3; row++) guide.panel.handleInput(DOWN);
+    guide.panel.handleInput(ENTER);
+    expect(hint(guide)).toBe("back");
+    guide.panel.handleInput(ESC);
+    expect(guide.closed()).toBe(false);
+  });
+});
+
+describe("clip", () => {
+  it("cuts by display width: wide characters count two columns", () => {
+    const clipped = clip("漢字漢字漢字漢", 7);
+    expect(visibleWidth(clipped)).toBe(7);
+    expect(stripTerminalSequences(clipped)).toBe("漢字漢…");
+  });
+
+  it("returns text under the budget unchanged", () => {
+    expect(clip("short", 7)).toBe("short");
+    expect(clip("漢字漢", 7)).toBe("漢字漢");
   });
 });

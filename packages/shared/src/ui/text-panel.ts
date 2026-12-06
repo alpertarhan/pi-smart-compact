@@ -6,14 +6,17 @@ export class TextPanel implements Component {
   private readonly scroll = new ScrollState();
   private page = 1;
   private maxTop = 0;
-  constructor(private readonly lines: () => string[], private readonly close: () => void) { }
+  constructor(private readonly lines: () => string[], private readonly close: () => void,
+    /** What Esc does here, shown in the key hint. */
+    private readonly escLabel: string | (() => string) = "back") { }
   render(width: number): string[] {
     const out = this.lines().flatMap((line) => wrapTextWithAnsi(line, Math.max(1, width - 2)).map((part) => "  " + part));
     this.page = Math.max(4, Math.min(18, (process.stdout.rows ?? 30) - 14));
     this.maxTop = Math.max(0, out.length - this.page);
     const [start, end] = this.scroll.window(out.length, this.page);
+    const esc = typeof this.escLabel === "function" ? this.escLabel() : this.escLabel;
     return [...out.slice(start, end), "",
-    this.maxTop ? "  ↑↓ / PgUp PgDn scroll · Esc back" : "  Enter / Esc back"];
+    this.maxTop ? "  ↑↓ / PgUp PgDn scroll · Esc " + esc : "  Enter / Esc " + esc];
   }
   handleInput(data: string): void {
     const keys = getKeybindings();

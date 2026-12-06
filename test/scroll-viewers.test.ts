@@ -95,6 +95,15 @@ describe("scroll viewers keep their keys and footer text", () => {
     expect(await done).toBeNull();
   });
 
+  it("text panel: the hint names the Esc action it was given", () => {
+    for (const [label, shown] of [[undefined, "back"], ["close", "close"]] as const) {
+      const short = new TextPanel(() => ["x"], () => { }, label);
+      expect(short.render(80).at(-1)).toBe("  Enter / Esc " + shown);
+      const long = new TextPanel(() => Array.from({ length: 60 }, (_, i) => "l" + i), () => { }, label);
+      expect(long.render(80).at(-1)).toBe("  ↑↓ / PgUp PgDn scroll · Esc " + shown);
+    }
+  });
+
   it("text panel: scrolls without a position footer; Enter closes", () => {
     let closed = false;
     const panel = new TextPanel(() => Array.from({ length: 60 }, (_, i) => "line " + i), () => { closed = true; });

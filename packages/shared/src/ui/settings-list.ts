@@ -34,7 +34,7 @@ function internalsOf(list: SettingsList): SettingsListInternals | null {
  // SAFETY: pi-tui's SettingsList keeps `items`, `selectedIndex` and
  // `submenuComponent` as private instance fields (settings-list.d.ts). The
  // runtime checks below verify that shape before any field is used, and
- // test/settings-tui.test.ts fails if a pi-tui update renames them.
+ // test/settings-list-shape.test.ts fails if a pi-tui update renames them.
  const raw = list as unknown as Record<string, unknown>;
  if (!Array.isArray(raw.items) || typeof raw.selectedIndex !== "number" || !("submenuComponent" in raw)) {
   return null;
@@ -69,6 +69,8 @@ export class SmartSettingsList extends SettingsList {
    * it (action rows, rows that are blocked with a visible reason).
    */
   private readonly onActivate?: (id: string) => boolean,
+  /** What Esc does here, shown in the key hint; null hides the hint (the host prints its own). */
+  public escLabel: string | null | (() => string) = "back",
  ) {
   super(items, maxVisible, smartTheme(), onChange, onCancel);
  }
@@ -97,7 +99,9 @@ export class SmartSettingsList extends SettingsList {
    });
    const lines = [...super.render(width)];
    // The native list appends its keyboard hint after the selected-row help.
-   lines.splice(-1, 1, ...wrapTextWithAnsi(getSettingsListTheme().hint("  ↑↓ choose · Enter select · Esc back"), Math.max(1, width)));
+   const esc = typeof this.escLabel === "function" ? this.escLabel() : this.escLabel;
+   lines.splice(-1, 1, ...(esc === null ? [] :
+    wrapTextWithAnsi(getSettingsListTheme().hint("  ↑↓ choose · Enter select · Esc " + esc), Math.max(1, width))));
    return lines;
   } finally {
    internals.items.forEach((item, index) => Object.assign(item, saved[index]));
