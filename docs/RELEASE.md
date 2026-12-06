@@ -64,8 +64,8 @@ typechecking; all tests; the adversarial `gate`; the hot-path `bench`; build;
 `release:audit`; and `compat:pi latest`. The audit verifies the packed
 manifest/version/peers, supported SECURITY major, package contents
 (runtime-only `dist`: exactly `index.js`, `rtk.js`, and `mnemopi-worker.js` plus
-declarations), isolated and frozen installs, extension/tool registration, Node
-SQLite, and the optional Mnemopi worker through real Node-host tools. It also
+declarations), isolated and frozen installs, extension/tool registration, and
+the optional Mnemopi worker through real Node-host tools. It also
 runs the installed worker under a Bun-free `PATH` on the user-installed
 pinned `bun` component (installed with the command Readiness shows into a
 Pi-style npm root, then kept across a Pi update) and checks the
@@ -104,11 +104,10 @@ bun run task-eval --out=/tmp/psc-task-eval-new
 
 Check that:
 
-- [ ] packed files are limited to `dist`, `docs` (without `docs/reports/` and
-      `docs/findings/`), `assets`, README, LICENSE, CHANGELOG, SECURITY,
-      SUPPORT, ARCHITECTURE, and package metadata; `release:audit` requires
-      `ARCHITECTURE.md`, `docs/RELEASE.md` and `docs/MIGRATING_TO_V8.md` and
-      rejects reports and findings;
+- [ ] packed files are limited to `dist`, `assets/skills/`, the DejaVu font
+      and its license, README, LICENSE, CHANGELOG, SECURITY, SUPPORT and
+      package metadata; `release:audit` requires those files and rejects
+      `docs/`, `ARCHITECTURE.md`, sources, tests and local data files;
 - [ ] `dist` holds only `index.js`, `rtk.js`, `mnemopi-worker.js`, and
       declarations — no evaluation/report CLI bundles;
 - [ ] the extension registers `smart_compact`, `smart_context`,
