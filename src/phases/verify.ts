@@ -106,6 +106,14 @@ interface ListedPathEvidence {
  normalizedValues: Set<string>;
 }
 
+function stripBullet(line: string): string {
+ return line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "");
+}
+
+function stripListItem(line: string): string {
+ return stripBullet(line).replace(/^\[[ x]\]\s+/i, "");
+}
+
 function collectListedPaths(
  body: string,
  expectedPaths: ReadonlySet<string>,
@@ -113,7 +121,7 @@ function collectListedPaths(
  const values = new Set<string>();
  const encodedValues = new Set<string>();
  for (const line of body.split("\n")) {
-  const raw = line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").trim();
+  const raw = stripBullet(line).trim();
   if (!raw) continue;
   if (raw.startsWith('"')) {
    try {
@@ -230,12 +238,7 @@ function outcomeClaims(
   new Set(
    summary
     .split(/\r?\n/)
-    .map((line) =>
-     line
-      .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "")
-      .replace(/^\[[ x]\]\s+/i, "")
-      .trim(),
-    )
+    .map((line) => stripListItem(line).trim())
     .filter((line) => line.length > 0 && !line.startsWith("#") && !pathLines.has(line))
     .filter((line) => HIGH_RISK_OUTCOME_RE.test(line))
     .filter((line) => !isRequiredEvidenceLine(line, evidenceCorpus))
@@ -338,7 +341,6 @@ function successfulToolSupportsClaim(
  tools: readonly SuccessfulToolEvidence[],
  extraction: StructuredExtraction,
 ): boolean {
- const shape = semanticShape(claim);
  const category = classifyOutcomeClaim(claim);
  if (
   category === "error" &&
@@ -405,13 +407,6 @@ function successfulToolSupportsClaim(
    )
   )
    return true;
-  if (
-   category === "error" &&
-   shape.concepts.length > 0 &&
-   /\b(?:fixed|resolved|passed|succeeded|successful)\b/.test(lower) &&
-   hasSemanticEvidence(claim, tool.result)
-  )
-   return true;
  }
  return false;
 }
@@ -427,9 +422,7 @@ function removeUnsupportedClaim(
    body: section.body
     .split("\n")
     .filter((line) => {
-     const candidate = line
-      .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "")
-      .replace(/^\[[ x]\]\s+/i, "")
+     const candidate = stripListItem(line)
       .replace(/\s+/g, " ")
       .trim()
       .toLocaleLowerCase();
@@ -569,27 +562,14 @@ const SEMANTIC_STOP = new Set([
  "and",
  "that",
  "this",
- "with",
  "from",
  "into",
  "must",
  "should",
- "only",
- "after",
- "before",
- "without",
- "never",
- "not",
  "does",
  "have",
  "için",
  "ile",
- "sonra",
- "önce",
- "sadece",
- "asla",
- "değil",
- "olmadan",
 ]);
 
 // Turkish suffix stripping (coarse): unifies common inflections so a
@@ -852,14 +832,15 @@ function semanticShape(source: string): SemanticShape {
  return shape;
 }
 
+function requiredConcepts(count: number): number {
+ return Math.min(count, Math.max(1, Math.ceil(count * 0.6)));
+}
+
 function hasSemanticEvidence(source: string, target: string): boolean {
  const { sourceTokens, concepts, anchor, negative, conditional } =
   semanticShape(source);
  if (!concepts.length) return true;
- const required = Math.min(
-  concepts.length,
-  Math.max(1, Math.ceil(concepts.length * 0.6)),
- );
+ const required = requiredConcepts(concepts.length);
  const verbatim = sourceTokens.join(" ");
  return semanticFragments(target).some((fragment) => {
   const { tokens } = fragment;
@@ -912,10 +893,7 @@ function findContradictingFragment(
  const { sourceTokens, concepts, anchor, negative, conditional } =
   semanticShape(source);
  if (!anchor) return null;
- const required = Math.min(
-  concepts.length,
-  Math.max(1, Math.ceil(concepts.length * 0.6)),
- );
+ const required = requiredConcepts(concepts.length);
  for (const fragment of semanticFragments(target)) {
   const { tokens } = fragment;
   const key = tokens.join(" ");
@@ -1302,10 +1280,7 @@ interface PathVerificationData {
 function questionOverlapOnLine(question: string, line: string): number {
  const { concepts } = semanticShape(question);
  if (!concepts.length) return 0;
- const required = Math.min(
-  concepts.length,
-  Math.max(1, Math.ceil(concepts.length * 0.6)),
- );
+ const required = requiredConcepts(concepts.length);
  const tokens = semanticTokens(line);
  const overlap = concepts.filter((concept) => tokens.includes(concept)).length;
  return overlap >= required ? overlap : 0;
@@ -1628,6 +1603,19 @@ function verifyRequiredSections(
  }
 }
 
+function pathSets(
+ extraction: StructuredExtraction,
+ continuity: CompactionState | null,
+) {
+ return {
+  modified: extraction.modifiedFiles.map((file) => file.path),
+  read: extraction.readFiles,
+  deleted: Array.from(
+   new Set([...extraction.deletedFiles, ...(continuity?.deletedFiles ?? [])]),
+  ),
+ };
+}
+
 function verifyPathCoverage(
  parsed: CanonicalSummary,
  extraction: StructuredExtraction,
@@ -1635,11 +1623,7 @@ function verifyPathCoverage(
  evidence: VerificationEvidence,
  accumulator: VerificationAccumulator,
 ): PathVerificationData {
- const modified = extraction.modifiedFiles.map((file) => file.path);
- const read = extraction.readFiles;
- const deleted = Array.from(
-  new Set([...extraction.deletedFiles, ...(continuity?.deletedFiles ?? [])]),
- );
+ const { modified, read, deleted } = pathSets(extraction, continuity);
  const required = [...modified, ...read, ...deleted];
  const expected = new Set(required);
  const rendered = buildSummaryPathEvidence(
@@ -1666,25 +1650,17 @@ function verifyPathCoverage(
   kind: "files-modified" | "files-read" | "files-deleted",
  ): ListedPathEvidence =>
   collectListedPaths(findSection(parsed, kind)?.body ?? "", expected);
- const modifiedListed = listed("files-modified");
- const readListed = listed("files-read");
- const deletedListed = listed("files-deleted");
- for (const file of modified) {
-  const display = rendered.get(file);
-  if (display && !hasListedPath(modifiedListed, file, display, ownerCounts)) {
-   addGap(accumulator, { kind: "missing-file", path: file }, 5);
-  }
- }
- for (const file of read) {
-  const display = rendered.get(file);
-  if (display && !hasListedPath(readListed, file, display, ownerCounts)) {
-   addGap(accumulator, { kind: "missing-read-file", path: file }, 5);
-  }
- }
- for (const file of deleted) {
-  const display = rendered.get(file);
-  if (display && !hasListedPath(deletedListed, file, display, ownerCounts)) {
-   addGap(accumulator, { kind: "missing-deleted-file", path: file }, 5);
+ for (const [files, section, kind] of [
+  [modified, "files-modified", "missing-file"],
+  [read, "files-read", "missing-read-file"],
+  [deleted, "files-deleted", "missing-deleted-file"],
+ ] as const) {
+  const listedPaths = listed(section);
+  for (const file of files) {
+   const display = rendered.get(file);
+   if (display && !hasListedPath(listedPaths, file, display, ownerCounts)) {
+    addGap(accumulator, { kind, path: file }, 5);
+   }
   }
  }
  return { modified, read, deleted, rendered };
@@ -1695,24 +1671,23 @@ function verifyErrorEvidence(
  collected: CollectedVerificationEvidence,
  accumulator: VerificationAccumulator,
 ): void {
- for (const error of collected.unresolved) {
-  const snippet = summaryEvidenceLine(error.message, TRUNC.ERROR_SNIPPET)
-   .toLowerCase()
-   .replace(/\\/g, "/");
-  if (snippet.length > 5 && !normalizedSummary.includes(snippet)) {
-   addGap(accumulator, { kind: "missing-error", message: error.message }, 5);
-  }
- }
- for (const error of collected.resolved) {
-  const snippet = summaryEvidenceLine(error.message, TRUNC.ERROR_SNIPPET)
-   .toLowerCase()
-   .replace(/\\/g, "/");
-  if (snippet.length > 5 && !normalizedSummary.includes(snippet)) {
-   addGap(
-    accumulator,
-    { kind: "missing-error", message: error.message, resolved: true },
-    2,
-   );
+ for (const [errors, resolved, penalty] of [
+  [collected.unresolved, false, 5],
+  [collected.resolved, true, 2],
+ ] as const) {
+  for (const error of errors) {
+   const snippet = summaryEvidenceLine(error.message, TRUNC.ERROR_SNIPPET)
+    .toLowerCase()
+    .replace(/\\/g, "/");
+   if (snippet.length > 5 && !normalizedSummary.includes(snippet)) {
+    addGap(
+     accumulator,
+     resolved
+      ? { kind: "missing-error", message: error.message, resolved }
+      : { kind: "missing-error", message: error.message },
+     penalty,
+    );
+   }
   }
  }
 }
@@ -2140,11 +2115,11 @@ export function patchDeterministic(
  evidence: VerificationEvidence = {},
 ): string {
  let canonical: CanonicalSummary = parseSummary(summary);
- const modifiedPaths = extraction.modifiedFiles.map((file) => file.path);
- const readPaths = extraction.readFiles;
- const deletedPaths = Array.from(
-  new Set([...extraction.deletedFiles, ...(continuity?.deletedFiles ?? [])]),
- );
+ const {
+  modified: modifiedPaths,
+  read: readPaths,
+  deleted: deletedPaths,
+ } = pathSets(extraction, continuity);
  const pathEvidence = buildSummaryPathEvidence(
   [...modifiedPaths, ...readPaths, ...deletedPaths],
   evidence.summaryBudgetTokens,
