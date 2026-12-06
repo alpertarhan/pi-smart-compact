@@ -4,14 +4,13 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import {
   Container,
-  Key,
-  matchesKey,
   SelectList,
   Text,
   truncateToWidth,
   type SelectItem,
 } from "@earendil-works/pi-tui";
 import { TRUNC } from "../../packages/shared/src/constants.ts";
+import { rangeText, ScrollState } from "../../packages/shared/src/ui/scroll.ts";
 import { rule } from "../../packages/shared/src/ui/rule.ts";
 import { sanitizeVisible } from "../../packages/shared/src/ui/tool-rows.ts";
 import type { BackupEntry } from "../utils/backups.ts";
@@ -92,7 +91,7 @@ export async function showBackupViewer(
     (tui, theme, keybindings, done) => {
       const lines = sanitizeVisible(content).split("\n");
       const pageSize = 40;
-      let scroll = 0;
+      const scroll = new ScrollState();
       const maxScroll = Math.max(0, lines.length - pageSize);
       return {
         render(width: number) {
@@ -115,21 +114,14 @@ export async function showBackupViewer(
               width,
             ),
           ];
-          for (const line of lines.slice(scroll, scroll + pageSize)) {
+          const [start, end] = scroll.window(lines.length, pageSize);
+          for (const line of lines.slice(start, end)) {
             output.push(truncateToWidth(theme.fg("text", line), width));
           }
           if (lines.length > pageSize) {
             output.push(
               truncateToWidth(
-                theme.fg(
-                  "dim",
-                  "  showing " +
-                    (scroll + 1) +
-                    "–" +
-                    Math.min(lines.length, scroll + pageSize) +
-                    " of " +
-                    lines.length,
-                ),
+                theme.fg("dim", "  showing " + rangeText(start, end, lines.length)),
                 width,
               ),
             );
@@ -152,16 +144,7 @@ export async function showBackupViewer(
             done(undefined);
             return;
           }
-          if (matchesKey(data, Key.home)) scroll = 0;
-          else if (matchesKey(data, Key.end)) scroll = maxScroll;
-          else if (keybindings.matches(data, "tui.select.pageUp"))
-            scroll = Math.max(0, scroll - pageSize);
-          else if (keybindings.matches(data, "tui.select.pageDown"))
-            scroll = Math.min(maxScroll, scroll + pageSize);
-          else if (keybindings.matches(data, "tui.select.up"))
-            scroll = Math.max(0, scroll - 1);
-          else if (keybindings.matches(data, "tui.select.down"))
-            scroll = Math.min(maxScroll, scroll + 1);
+          scroll.handle(data, keybindings, maxScroll, pageSize);
           tui.requestRender();
         },
       };

@@ -9,6 +9,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { DynamicBorder, type ThemeColor } from "@earendil-works/pi-coding-agent";
 import { POST_SUMMARY_RESERVE_RATIO, TRUNC } from "../../packages/shared/src/constants.ts";
+import { rangeText, ScrollState } from "../../packages/shared/src/ui/scroll.ts";
 import { rule } from "../../packages/shared/src/ui/rule.ts";
 import {
  Container,
@@ -804,7 +805,7 @@ export async function showResultScreen(
    };
    build();
 
-   let offset = 0;
+   const scroll = new ScrollState();
    let viewport = Number.MAX_SAFE_INTEGER;
    const accentRule = (width: number) => rule(width, (text) => theme.fg("accent", text));
    return {
@@ -825,11 +826,9 @@ export async function showResultScreen(
       ? Math.max(3, Math.floor(rows * 0.85) - 3 - tallFooter.length)
       : Number.MAX_SAFE_INTEGER;
      const scrolls = content.length > viewport;
-     offset = Math.max(0, Math.min(offset, content.length - viewport));
-     const visible = content.slice(offset, offset + viewport);
-     const position = scrolls
-      ? " " + (offset + 1) + "–" + (offset + visible.length) + " of " + content.length + " "
-      : "";
+     const [start, end] = scroll.window(content.length, viewport);
+     const visible = content.slice(start, end);
+     const position = scrolls ? " " + rangeText(start, end, content.length) + " " : "";
      const middle = scrolls
       ? truncateToWidth(
        accentRule(2) + theme.fg("dim", position) + accentRule(width - 2 - visibleWidth(position)),
@@ -847,15 +846,12 @@ export async function showResultScreen(
     },
     invalidate: () => body.invalidate(),
     handleInput: (data: string) => {
-     const page = Math.max(1, viewport - 2);
-     if (keybindings.matches(data, "tui.select.up")) offset = Math.max(0, offset - 1);
-     else if (keybindings.matches(data, "tui.select.down")) offset += 1;
-     else if (keybindings.matches(data, "tui.select.pageUp"))
-      offset = Math.max(0, offset - page);
-     else if (keybindings.matches(data, "tui.select.pageDown")) offset += page;
-     else if (matchesKey(data, Key.home)) offset = 0;
-     else if (matchesKey(data, Key.end)) offset = Number.MAX_SAFE_INTEGER;
-     else if (letterKey(data, "d")) {
+     // The content height is only known at render, which clamps the offset.
+     if (scroll.handle(data, keybindings, Number.MAX_SAFE_INTEGER, viewport, Math.max(1, viewport - 2))) {
+      tui.requestRender();
+      return;
+     }
+     if (letterKey(data, "d")) {
       showDetails = !showDetails;
       build();
      }
