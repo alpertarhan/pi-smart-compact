@@ -33,8 +33,6 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
-import { errorDetail, reportIssue } from "../utils/issues.ts";
-import * as log from "../utils/logger.ts";
 
 const LOCK_RETRY_MS = 25;
 const LOCK_MAX_RETRIES = 80; // ≈2s
@@ -315,17 +313,16 @@ export function setDefaultJsonReadReporter(reporter: JsonReadErrorReporter | und
   defaultJsonReadReporter = reporter;
 }
 
-export function readJsonSync<T>(target: string, report: JsonReadErrorReporter = (message, err) => {
-  if (defaultJsonReadReporter) return defaultJsonReadReporter(message, err);
-  return reportIssue({ key: "read-json:" + target, message, error: err });
-}): T | null {
+export function readJsonSync<T>(target: string, report: JsonReadErrorReporter = (message, err) =>
+  defaultJsonReadReporter?.(message, err),
+): T | null {
   try {
     if (!fs.existsSync(target)) return null;
     const raw = fs.readFileSync(target, "utf8");
     return JSON.parse(raw) as T;
   } catch (e) {
     report(
-      "Could not read " + target + " (" + errorDetail(e) + "). It was ignored. Repair or delete the file if this repeats.",
+      "Could not read " + target + ". It was ignored. Repair or delete the file if this repeats.",
       e,
     );
     return null;
