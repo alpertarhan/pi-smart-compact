@@ -132,7 +132,7 @@ describe("describeMemoryBackendReadiness", () => {
     const missing = await describeMnemopiRuntime(pathToFileURL(path.join(dir, "probe.js")).href);
     expect(missing).toEqual({
       ready: false,
-      reason: "unavailable: the optional @oh-my-pi/pi-mnemopi component is not installed. Install it with: npm install @oh-my-pi/pi-mnemopi@" + OPTIONAL_COMPONENTS.mnemopi.version + " --prefix " + dir + " --legacy-peer-deps",
+      reason: "unavailable: the optional @oh-my-pi/pi-mnemopi component is not installed. Install it with: npm install @oh-my-pi/pi-mnemopi@" + OPTIONAL_COMPONENTS.mnemopi.version + " bun@" + OPTIONAL_COMPONENTS.bun.version + " --prefix " + dir + " --legacy-peer-deps",
     });
   });
 
