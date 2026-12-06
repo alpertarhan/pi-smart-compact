@@ -35,6 +35,7 @@ import {
   deriveOutputProfile,
   modelProfilePatch,
   OUTPUT_PROFILES,
+  type OutputProfileId,
   outputProfileLimit,
   type ProfileOption,
 } from "./profiles.ts";
@@ -269,7 +270,7 @@ export function createHomeList(
     const out = deriveOutputProfile(config);
     const outLimit = out.id === "custom" ? undefined : outputProfileLimit(out.id, ctx.model);
     output.currentValue = out.label + (outLimit ? " (text only now)" : "");
-    output.description = (out.detail ?? "Checked text, text with images, or experimental provider compaction.") + (outLimit ? " Now: " + outLimit + "." : "");
+    output.description = (out.detail ?? "Checked text, or text with images.") + (outLimit ? " Now: " + outLimit + "." : "");
     const modelProfile = deriveModelProfile(config);
     models.currentValue = modelProfile.label;
     models.description = (modelProfile.detail ? modelProfile.detail + " " : "") +
@@ -344,7 +345,7 @@ export function createHomeList(
       OUTPUT_PROFILES,
       () => deriveOutputProfile(loadConfig()),
       (id) => outputProfileLimit(id, ctx.model),
-      new Set(["native"]),
+      new Set<OutputProfileId>(),
       apply,
       (label) => {
         refresh();

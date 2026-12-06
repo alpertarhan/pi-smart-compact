@@ -2,7 +2,6 @@
  * Core type definitions for the Smart Compact extension.
  */
 
-import type { NativeState } from "./infra/native-protocol.ts";
 import type {
  Model,
  Api,
@@ -35,8 +34,6 @@ export interface ProfileConfig {
 }
 
 export type MemoryBackend = "local" | "hindsight" | "mnemopi";
-/** Summary engine: EESV pipeline, or the current provider's native compaction. */
-export type CompactionEngine = "eesv" | "native";
 /**
  * What wrote the committed summary. `fallback`: an LLM summary was planned or
  * attempted, but deterministic text was committed. `zero-call`: a deterministic
@@ -103,7 +100,6 @@ export interface CompactConfig {
   * Ordered, unique, non-empty engine priority; the first success applies.
   * Independent of mode (fast/balanced/thorough).
   */
- compactionEngines: CompactionEngine[];
  /** Memory destination for confirmed save/recall tools. `local` never contacts a server. */
  memoryBackend: MemoryBackend;
  /** Hindsight API base URL (https; plain http only for loopback). */
@@ -156,7 +152,6 @@ export interface CompactConfig {
   * gateways may reject the field; enable for GPT-5.6+ / Azure routes.
   */
  promptCacheRoutingEnabled: boolean;
- telemetryChannel: "stable" | "canary";
  adaptiveDamageFeedback: boolean;
  onlineDamageMonitor: boolean;
  /** File paths that must always survive compaction, regardless of what the
@@ -375,7 +370,6 @@ export interface CompactMetricsEntry {
  /** Durable post-apply side effects; compaction itself may still have succeeded. */
  persistenceStatus?: "complete" | "partial";
  persistenceFailures?: string[];
- engineAttempts?: EngineAttempt[];
 }
 
 /** Content-free reasons speculative preparation can be dropped unused. */
@@ -461,23 +455,6 @@ export interface SmartCompactDetails {
  openLoops?: OpenLoop[];
  visualArchive?: VisualArchive;
  visualTokens?: number;
- /** Ordered engine outcomes for this run; the applied engine is last. */
- engineAttempts?: EngineAttempt[];
- /** Provider API of an applied native compaction (decides replay readability). */
- nativeApi?: string;
- /**
-  * Opaque provider compaction state (native engine only). Persisted in the
-  * compaction entry and replayed via before_provider_request on the same
-  * route; never mutated, scrubbed or logged. Validate with isNativeState.
-  */
- native?: NativeState;
-}
-
-export interface EngineAttempt {
- engine: CompactionEngine;
- outcome: "applied" | "skipped" | "failed";
- /** Literal, content-free reason for skipped/failed attempts. */
- reason?: string;
 }
 
 

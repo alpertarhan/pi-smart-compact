@@ -51,7 +51,7 @@ import {
  type ManualPreflight,
 } from "../app/preflight.ts";
 import { compactionPlanReasonText } from "../app/steps/window.ts";
-import type { CompactionEngine, CompactMetricsEntry, EffectiveCompactionMode } from "../types.ts";
+import type { CompactMetricsEntry, EffectiveCompactionMode } from "../types.ts";
 import { formatSummarySplit, summarySourceSplit } from "../domain/telemetry.ts";
 import { loadConfig } from "../utils/config.ts";
 import path from "node:path";
@@ -337,12 +337,9 @@ export function formatPreflightSummary(
  preflight: ManualPreflight,
  modelLabel: string,
  details = false,
- engines: readonly CompactionEngine[] = ["eesv"],
 ): string[] {
  const plan = preflight.plan;
- const safety = engines[0] === "native"
-  ? "Provider compaction is not verified." + (engines.includes("eesv") ? " Fallback text is checked." : "")
-  : "Summary is checked before it replaces history." + (engines.includes("native") ? " Provider fallback is not verified." : "");
+ const safety = "Summary is checked before it replaces history.";
  const lines = plan?.viable
   ? ["Estimated context after: ~" + compactTokenCount(plan.projectedAfterTokens) + " tokens.", safety]
   : ["Unavailable: " + explainPreflightReason(plan?.reason ?? preflight.reason) + ".", safety];
@@ -420,38 +417,11 @@ export function clearCompactProgress(ctx: ExtensionContext): void {
  }
 }
 
-/** Native routes whose compaction window is opaque (readable only by that model). */
-const OPAQUE_NATIVE_APIS = new Set(["openai-codex-responses", "openai-responses"]);
-
-export function notifyNativeText(details: SmartCompactDetails): string {
- const before = details.tokensBefore ?? 0;
- const after =
-  details.estimatedAfterTokens ?? Math.max(0, before - details.tokensSaved);
- return (
-  "Compaction applied · native (" +
-  details.model +
-  ") · " +
-  before.toLocaleString() +
-  "t → ~" +
-  after.toLocaleString() +
-  "t estimate · provider state, not EESV-verified" +
-  (OPAQUE_NATIVE_APIS.has(details.nativeApi ?? "")
-   ? ". Other models see only the retained user messages; switch back to " +
-   details.model +
-   " to use the summary."
-   : "")
- );
-}
-
 export function notifyAppliedCompaction(
  ctx: ExtensionContext,
  details: SmartCompactDetails,
  concise: boolean,
 ): void {
- if (details.method === "native") {
-  notifyUser(ctx, notifyNativeText(details), "info");
-  return;
- }
  const before = details.tokensBefore ?? 0;
  const after =
   details.estimatedAfterTokens ?? Math.max(0, before - details.tokensSaved);
@@ -980,7 +950,6 @@ export async function showCompactUI(
    ]),
   );
   const recommended = recommendPreflight(plans);
-  const engines = loadConfig().compactionEngines;
   const action = await ctx.ui.custom<
    EffectiveCompactionMode | "model" | "state" | null
   >(
@@ -1107,9 +1076,9 @@ export async function showCompactUI(
        );
       if (blockedEnter)
        essentials.push(...para("Choose another mode or model.", "warning"));
-      const brief = formatPreflightSummary(current, selectedModel.value, false, engines);
+      const brief = formatPreflightSummary(current, selectedModel.value, false);
       const planLines = details
-       ? formatPreflightSummary(current, selectedModel.value, true, engines)
+       ? formatPreflightSummary(current, selectedModel.value, true)
        : brief;
       const summaryColor = (line: string): ThemeColor =>
        line.startsWith("Unavailable") || line.startsWith("Plan unavailable")

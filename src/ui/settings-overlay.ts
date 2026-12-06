@@ -154,12 +154,6 @@ export class GlobalSettingsCoordinator {
 }
 
 const BOOLEAN_VALUES = [true, false] as const;
-const ENGINE_PRESETS: ReadonlyArray<{ label: string; engines: Array<"eesv" | "native"> }> = [
-  { label: "Smart summary", engines: ["eesv"] },
-  { label: "Provider, then smart summary", engines: ["native", "eesv"] },
-  { label: "Provider only", engines: ["native"] },
-  { label: "Smart summary, then provider", engines: ["eesv", "native"] },
-];
 const THINKING_VALUES = [
   null,
   "minimal",
@@ -262,15 +256,6 @@ const CATEGORIES: ReadonlyArray<{
         { kind: "input", setting: MIN_CONTEXT_SETTING },
         { kind: "input", setting: MAX_CONTEXT_SETTING },
         { kind: "input", setting: PREPARE_CONTEXT_SETTING },
-        {
-          kind: "choice",
-          setting: {
-            id: "compactionEngines",
-            label: "Engine",
-            description: "Tried in order; the first that works is applied. Provider = your provider's own compaction (Anthropic/OpenAI only; not checked by Smart Compact).",
-            values: ENGINE_PRESETS.map((preset) => preset.engines),
-          },
-        },
         {
           kind: "choice",
           setting: {
@@ -539,7 +524,7 @@ const CATEGORIES: ReadonlyArray<{
     {
       id: "advanced",
       label: "Advanced",
-      description: "Footer, tuning, telemetry tag, and limits",
+      description: "Footer, tuning, and limits",
       rows: [
         {
           kind: "choice",
@@ -587,16 +572,6 @@ const CATEGORIES: ReadonlyArray<{
           },
         },
         {
-          kind: "choice",
-          setting: {
-            id: "telemetryChannel",
-            label: "Metrics tag",
-            description: "Labels your local metrics Stable or Canary. Nothing is sent anywhere.",
-            values: ["stable", "canary"],
-            labels: { stable: "Stable", canary: "Canary" },
-          },
-        },
-        {
           kind: "submenu",
           id: "limits",
           label: "› Limits",
@@ -639,13 +614,6 @@ const CHOICE_BY_ID = new Map<string, GlobalChoiceSetting>(
 );
 
 function valueDisplay(setting: GlobalChoiceSetting | undefined, value: GlobalConfigValue): string {
-  if (Array.isArray(value)) {
-    const key = value.join(",");
-    return (
-      ENGINE_PRESETS.find((preset) => preset.engines.join(",") === key)?.label ??
-      value.join(" → ")
-    );
-  }
   if (value === null) return "provider default";
   if (typeof value === "boolean") return enabled(value);
   if (typeof value === "string" && setting?.labels?.[value]) return setting.labels[value];

@@ -1,7 +1,6 @@
-import { VERSION } from "../constants.ts";
 import {
-  assessCanary, buildPreparationStats, buildQualityProvenanceStats, formatSummaryCounts, isTelemetryFailureKind,
-  type CanaryAssessment, type DamageTelemetryEntry, type PreparationPolicyStats, type QualityProvenanceStats,
+  buildPreparationStats, buildQualityProvenanceStats, isTelemetryFailureKind,
+  type PreparationPolicyStats, type QualityProvenanceStats,
 } from "../domain/telemetry.ts";
 import type { CompactMetricsEntry, ProviderRouteMetric, ProviderRouteStage, TelemetryFailureKind } from "../types.ts";
 import { metricDuration } from "./dashboard-format.ts";
@@ -61,7 +60,6 @@ export interface DashboardInsights {
   confidence: DashboardDataConfidence;
   quality: DashboardQualityInsight;
   providers: DashboardProviderInsight[];
-  canary: CanaryAssessment;
   failures: Partial<Record<TelemetryFailureKind, number>>;
   preparation: PreparationPolicyStats;
   qualityProvenance: QualityProvenanceStats;
@@ -283,31 +281,9 @@ export function formatDashboardPreparation(insights: DashboardInsights): string[
   ];
 }
 
-export function formatDashboardCanary(insights: DashboardInsights): string[] {
-  const c = insights.canary;
-  return [
-    "Canary / stable control",
-    "",
-    "Decision: " + c.decision.toUpperCase() + " | data confidence " + c.dataConfidence + "%",
-    "Runs (total/attempted/applied): stable " + c.baseline.runs + "/" + c.baseline.attemptedRuns + "/" + c.baseline.appliedRuns + " | canary " + c.canary.runs + "/" + c.canary.attemptedRuns + "/" + c.canary.appliedRuns,
-    "Success: stable " + Math.round(c.baseline.successRate * 100) + "% | canary " + Math.round(c.canary.successRate * 100) + "%",
-    "Quality: stable " + (c.baseline.avgQuality?.toFixed(1) ?? "—") + " | canary " + (c.canary.avgQuality?.toFixed(1) ?? "—"),
-    "p95: stable " + c.baseline.p95LatencyMs + "ms | canary " + c.canary.p95LatencyMs + "ms",
-    "Tokens: stable " + c.baseline.avgTokens + " | canary " + c.canary.avgTokens,
-    "Fallback: stable " + Math.round(c.baseline.fallbackRate * 100) + "% | canary " + Math.round(c.canary.fallbackRate * 100) + "%",
-    "LLM summaries: stable " + (formatSummaryCounts(c.baseline.summaries) ?? "—") + " | canary " + (formatSummaryCounts(c.canary.summaries) ?? "—"),
-    "Damage: stable " + Math.round(c.baseline.damageRate * 100) + "% | canary " + Math.round(c.canary.damageRate * 100) + "%",
-    "Damage observed: stable " + Math.round(c.baseline.damageCoverage * 100) + "% | canary " + Math.round(c.canary.damageCoverage * 100) + "%",
-    "",
-    ...c.reasons.map(item => "- " + item),
-    ...c.triggers.map(item => "- Trigger " + item.metric + ": " + item.baseline + " → " + item.canary + " (" + item.threshold + ")"),
-  ];
-}
-
 export function buildDashboardInsights(
   entries: readonly CompactMetricsEntry[],
-  damageEntries: readonly DamageTelemetryEntry[] = [],
-  options: { version?: string; minCanaryRuns?: number; now?: number } = {},
+  options: { now?: number } = {},
 ): DashboardInsights {
   const failures: Partial<Record<TelemetryFailureKind, number>> = {};
   for (const entry of entries) {
@@ -319,10 +295,6 @@ export function buildDashboardInsights(
     confidence: calculateDashboardDataConfidence(entries, options.now),
     quality: qualityInsights(entries),
     providers: providerInsights(entries),
-    canary: assessCanary(entries, damageEntries, {
-      version: options.version ?? VERSION,
-      minCanaryRuns: options.minCanaryRuns,
-    }),
     failures,
     preparation: buildPreparationStats(entries),
     qualityProvenance: buildQualityProvenanceStats(entries),

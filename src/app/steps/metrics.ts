@@ -25,7 +25,6 @@ import type {
 import { aggregateProviderRoutes } from "../../domain/provider-evaluation.ts";
 import { classifyTelemetryFailure, summarySourceOf } from "../../domain/telemetry.ts";
 import { VERSION } from "../../constants.ts";
-import { loadConfig } from "../../utils/config.ts";
 import { takeArchivedReads } from "../context-evidence.ts";
 import {
  appendMetricsLog,
@@ -95,8 +94,6 @@ export function buildSuccessMetrics(
   runId: rc.runId,
   metricsSchemaVersion: 2,
   version: VERSION,
-  releaseChannel:
-   rc.config?.telemetryChannel ?? loadConfig().telemetryChannel,
   providerRoutes: providerRoutesWithQuality(rc),
   profile: rc.profile,
   mode: rc.mode,
@@ -231,9 +228,6 @@ export async function recordFailureMetrics(
  err: unknown,
  fields: FailureSummaryFields,
 ): Promise<void> {
- const releaseChannel =
-  (rc as RcBase & { config?: { telemetryChannel?: "stable" | "canary" } })
-   .config?.telemetryChannel ?? loadConfig().telemetryChannel;
  const failureKind = classifyTelemetryFailure(err, rc.cancellation.timedOut);
  const gate =
   err && typeof err === "object"
@@ -297,7 +291,6 @@ export async function recordFailureMetrics(
    runId: rc.runId,
    metricsSchemaVersion: 2,
    version: VERSION,
-   releaseChannel,
    failureKind,
    providerRoutes: aggregateProviderRoutes(rc.services.metrics.snapshot()),
    profile: fields.profile,

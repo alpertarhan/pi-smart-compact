@@ -72,18 +72,6 @@ describe("rendered display values", () => {
   });
 });
 
-describe("settings layout", () => {
-
-  it("cycles engine presets without storing display labels", async () => {
-    const { list, coordinator } = open("compaction");
-    list.selectItem("compactionEngines");
-    list.handleInput("\r");
-    list.handleInput("\r");
-    await coordinator.settled();
-    expect(readGlobalConfigValue("compactionEngines")).toEqual(["native", "eesv"]);
-  });
-});
-
 
 describe("prepare threshold row", () => {
   it("rejects an invalid prepare threshold without storing it", async () => {

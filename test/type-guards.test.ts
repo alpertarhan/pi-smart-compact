@@ -181,6 +181,12 @@ describe("isValidSmartCompactDetails", () => {
   });
 
   // Enum fields
+  it("keeps native entries from sessions written before the engine was removed", () => {
+    const old = validDetails({ method: "native" });
+    expect(isValidSmartCompactDetails(old)).toBe(true);
+    expect(sanitizeSmartCompactDetails(old)?.method).toBe("native");
+  });
+
   it("rejects unknown / non-string method", () => {
     expect(isValidSmartCompactDetails(validDetails({ method: "magic" }))).toBe(
       false,

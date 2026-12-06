@@ -17,7 +17,7 @@ Related pages: [user guide](./guide.md) · [configuration](./configuration.md) �
 [release gates](#deterministic-release-gates) ·
 [provider routing](#provider-routing-evidence) ·
 [paired task evaluation](#paired-continuation-and-memory-evaluation) ·
-[telemetry and canary gates](#telemetry-and-canary-gates) ·
+[telemetry report](#telemetry-report) ·
 [replay estimates](#replay-estimates) ·
 [pilots and dated reports](#pilots-and-dated-reports)
 
@@ -34,15 +34,15 @@ one class to another.
 | Class | Examples | Can show | Cannot show |
 | --- | --- | --- | --- |
 | Deterministic checks | `release:check`, `gate`, `bench`, unit tests | Contracts, invariants, bounded hot paths, packed-install behavior | Model quality, real savings, provider behavior |
-| Offline lifecycle runs | `task-eval` (default), `session-pilot`, `context-compat-pilot`, `native-host-pilot` (default) | Real Pi `AgentSession`/tool/storage lifecycle with scripted model transport; oracle plumbing | Autonomous model decisions, live token cost or billing |
-| Opt-in live probes | `provider-eval:live`, `task-eval --live`, `visual-pilot --live`, `PSC_NATIVE_LIVE=1`, Hindsight live canary | One bounded sample on one date, model and account | Production quality, other models, invoice-level cost |
-| Local telemetry | `provider-eval`, `telemetry-report`, dashboards | Aggregates over runs recorded on this machine | Anything about runs not recorded, or statistical confidence |
+| Offline lifecycle runs | `task-eval` (default), `session-pilot`, `context-compat-pilot` | Real Pi `AgentSession`/tool/storage lifecycle with scripted model transport; oracle plumbing | Autonomous model decisions, live token cost or billing |
+| Opt-in live probes | `provider-eval:live`, `task-eval --live`, `visual-pilot --live`, Hindsight live canary | One bounded sample on one date, model and account | Production quality, other models, invoice-level cost |
+| Local telemetry | `telemetry-report`, dashboards | Aggregates over runs recorded on this machine | Anything about runs not recorded, or statistical confidence |
 | Replay estimates | `replay-eval` | Estimated prompt tokens and catalog-priced deltas for recorded sessions under alternative trim policies | Real savings, provider cache behavior, billing |
 
 Rules that apply everywhere:
 
 - A green deterministic or offline result never implies live quality, real
-  token savings, or a `PROMOTE` decision.
+  token savings, or readiness to promote.
 - Live runs are never part of `release:check`. Each live run needs a fresh,
   explicit approval of the model, request count and token/cost exposure before
   it starts. No approval carries over from an earlier run or document.
@@ -72,7 +72,7 @@ workspace, checks the manifest, peers and packed file list, registers the
 extension and its tools under stock Node, exercises Node SQLite and the
 optional Mnemopi worker on the user-installed `bun` component with no Bun on
 `PATH`, and
-runs the offline source CLIs (`provider-eval`, `telemetry-report`, and all four
+runs the offline source CLIs (`telemetry-report` and all four
 offline `task-eval` arms) under a temporary `HOME`. Apart from package
 installation and a local loopback tripwire, it makes no network or model
 request. The exact release procedure is in
@@ -110,26 +110,7 @@ verification quality floor), or `zero-call` (a deterministic Fast summary chosen
 on purpose). `generationFallbacks` lists the content-free fallback labels in
 order. Older records derive the source from `method` (`heuristic` is always a
 fallback). A fallback still verifies at `100/100`: that is coverage of the
-deterministic text, not LLM quality. Provider evaluation shows each synthesize
-route's summary-fallback share next to call success, which counts truncated
-but delivered responses as successful calls.
-
-### Advisory matrix from local telemetry
-
-```bash
-bun run provider-eval                    # text report, --min-samples defaults to 5
-bun run provider-eval --min-samples=10 --json
-```
-
-Reads the local metrics log and groups routes by stage, context pressure and
-tool density. Only an explicitly attributed pre-repair synthesis score counts
-as route quality; a run's final verifier score is never copied to Explore or
-Verify. Legacy rows contribute latency and reliability, not quality. A cell is
-eligible for a recommendation only with at least `--min-samples` runs, at least
-80% call reliability, at least 50% stage-local quality coverage and an average
-attributed quality of at least 85; scores shrink toward neutral under low
-confidence. The report is advisory only: it never edits configuration or
-selects a model.
+deterministic text, not LLM quality.
 
 ### Opt-in live scenario probe
 
@@ -275,18 +256,18 @@ fields remain null. Whole-arm time also includes tools and local oracles.
 
 ChatGPT/Codex is refused by default: `--accept-codex-soft-cap` explicitly
 selects unbounded output and can never satisfy a hard output-token budget.
-Neither an offline loopback smoke nor one live paired sample satisfies the
-production promotion gates below.
+Neither an offline loopback smoke nor one live paired sample is production
+evidence.
 
-## Telemetry and canary gates
+## Telemetry report
 
 Raw local JSONL stays available to the interactive dashboard. The aggregate
 report contains no session or project IDs, prompts, summaries, paths or error
 text:
 
 ```bash
-bun run telemetry-report                        # --min-canary-runs defaults to 20 (minimum 5)
-bun run telemetry-report --min-canary-runs=20 --json
+bun run telemetry-report
+bun run telemetry-report --json
 ```
 
 Failures use a stable content-free taxonomy (cancelled, timeout, rate limit,
@@ -294,68 +275,12 @@ authentication, budget, output limit, provider, persistence, validation,
 verification, yield, internal). Verification and yield failures keep only
 content-free diagnostics.
 
-### Cohorts
+### Data Confidence
 
-Set `telemetryChannel: "canary"` only on an externally selected canary
-installation; the default is `stable`. Canary evidence is limited to schema-v2
-runs of the version under evaluation. Entries without an explicit release
-channel are reported as unattributed and excluded from both cohorts, never
-treated as stable. Reports separate total, attempted and host-confirmed applied
-runs. Dry runs, staged or discarded preparations and voluntary cancellations are
-not applied evidence; cancellations are neutral, while real timeouts and
-provider failures count.
-
-### Decision rules
-
-The report returns `ROLLBACK`, `HOLD` or `PROMOTE` (implemented in
-`src/domain/telemetry.ts`). It never deploys, rolls back or edits
-configuration; promotion authority stays with the release owner.
-
-Rollback is evaluated once the canary has at least three attempted runs. Any
-trigger returns `ROLLBACK`:
-
-| Metric | Trigger |
-| --- | --- |
-| Failure rate | Canary above 5% absolute, or at least 5pp above stable |
-| Verifier quality | Canary average below 85, or at least 5 points below stable |
-| p95 duration | At least +50% versus stable (stable p95 at least 1 s) |
-| Average tokens | At least +50% versus stable (stable average at least 1,000) |
-| Fallback rate | At least +10pp versus stable |
-
-The `LLM summaries` row (LLM-written / attempted applied summaries) is
-reported for both cohorts but is not a rollback trigger; fallback runs still
-count in verifier quality and in the fallback rate exactly as before.
-| Damage rate | At least +10pp versus stable |
-
-Without a trigger, `PROMOTE` requires all of the following; otherwise the
-result is `HOLD` with the first missing reason:
-
-- at least `--min-canary-runs` (default 20) host-applied canary runs;
-- a stable baseline of at least `max(20, --min-canary-runs)` applied runs;
-- at least 70% verifier-quality coverage in both cohorts;
-- at least 70% run-correlated damage-observation coverage in both cohorts;
-- canary average verifier quality of at least 85 and success of at least 95%;
-- canary data confidence of at least 85;
-- once the canary has at least 5 applied runs that planned an LLM summary,
-  at least 10% of them committed an LLM summary. Zero-call and native runs are
-  not attempts. A deterministic fallback verifies at 100, so an all-fallback
-  canary would otherwise promote whenever stable is equally broken; partial
-  regressions above 10% stay with the relative fallback-rate trigger.
-
-Damage observations join their originating compaction by run ID and are
-deduplicated per run. Missing observations are missing evidence, never clean
-runs.
-
-### Two confidence scores
-
-Both are completeness heuristics, not statistical confidence:
-
-| Score | Where | Components |
-| --- | --- | --- |
-| Canary data confidence | `telemetry-report` | canary sample 25, stable sample 15, canary quality coverage 20, canary damage coverage 20, stable damage coverage 20 |
-| Dashboard Data Confidence | `/smart-compact dashboard` | recent sample 25, schema-v2 share 25, quality coverage 20, field completeness 20, freshness 10 (last complete run within 7 days) |
-
-Legacy or incompatible evidence stays missing and lowers both. Dashboards also
+A completeness heuristic, not statistical confidence. `/smart-compact dashboard`
+scores recent sample 25, schema-v2 share 25, quality coverage 20, field
+completeness 20 and freshness 10 (last complete run within 7 days).
+Legacy or incompatible evidence stays missing and lowers it. Dashboards also
 show initial score, patch, LLM-repair and deterministic-floor provenance instead
 of hiding repair behind the final score.
 
@@ -434,7 +359,6 @@ no provider request.
 | Command | Default | Purpose |
 | --- | --- | --- |
 | `bun scripts/session-pilot.ts` | Offline | Real `AgentSession` with scripted model transport, Smart Compact only: tools, anchor and pivot with carryover, trimming/retrieval, rewind, compaction and reopen |
-| `PSC_CLAUDE_OAUTH_EXTENSION=<extension-entrypoint> bun scripts/native-host-pilot.ts` | Offline fake provider | Provider-native compaction on stock Pi; the Anthropic OAuth route loads a separately supplied compatible adapter that normalizes nested requests and preserves caller hooks. `PSC_NATIVE_ROUTES=codex-oauth,openai-api-key` runs without it and `PSC_PILOT_SHORT=1` shortens each route. `PSC_NATIVE_LIVE=1` sends real, ledger-capped requests and needs explicit approval |
 | `bun run scripts/rtk-pilot.ts /absolute/path/to/rtk` | Local only | Synthetic RTK rewrite contract; characters, not provider tokens |
 | `bun run scripts/visual-pilot.ts --model=provider/id` | Offline planning | Bitmap versus text evidence; `--live` authorizes at most 9 sequential requests and needs explicit approval |
 | `PSC_HINDSIGHT_LIVE=1 … bun run test/hindsight-live.canary.ts` | Not run by `bun test` | Live Hindsight contract with a hard call budget; see [Hindsight memory](./hindsight-memory.md#tests) |

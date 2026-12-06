@@ -202,7 +202,6 @@ export function buildState(rc: VerifiedRc): StatedRc {
       verify: (rc.verifyModel ?? rc.summaryModel).provider + "/" + (rc.verifyModel ?? rc.summaryModel).id,
     } : undefined,
     version: VERSION,
-    releaseChannel: rc.config?.telemetryChannel ?? "stable",
     qualityScore: rc.verificationScore,
     tokensBefore: rc.totalTokens,
     ...yieldEstimate,

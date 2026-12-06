@@ -3,7 +3,6 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { AUTO_TRIGGER_TIMEOUT_CAP_MS, LARGE_CONTEXT_WINDOW_TOKENS, MIN_TOKEN_THRESHOLD, SETTLED_TRIGGER_COOLDOWN_MS } from "../constants.ts";
 import { isChatGptCodex } from "../infra/llm-client.ts";
-import { isNativeApi } from "../infra/native-protocol.ts";
 import { componentInstalled, installCommand } from "../infra/optional-components.ts";
 import { contextGraphFile, home } from "../infra/paths.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../infra/session-identity.ts";
@@ -53,15 +52,12 @@ export async function describeReadiness(
   if (runtime?.running) blockers.push("A compaction is already running. Wait for it to finish.");
   const { sumModel } = resolveModels(ctx, ctx.model, config);
   const eesvCapacity = sumModel && feasibility?.(sumModel, "summary");
-  const eesvReady = config.compactionEngines.includes("eesv") && credentialsPresent(sumModel) && eesvCapacity?.selectable !== false;
-  const nativeReady = config.compactionEngines.includes("native") && ctx.model && isNativeApi(ctx.model.api) && credentialsPresent(ctx.model);
-  if (!eesvReady && !nativeReady) {
+  const eesvReady = credentialsPresent(sumModel) && eesvCapacity?.selectable !== false;
+  if (!eesvReady) {
     if (!available.length) blockers.push("No model credentials are available. Use /login or configure a provider API key.");
-    else if (config.compactionEngines.includes("eesv") && eesvCapacity?.selectable === false) blockers.push("Summary model: " + (eesvCapacity.reason ?? "the planned request does not fit").replace(/[.\s]+$/, "") + ". Choose another model in Models.");
-    else if (config.compactionEngines.includes("eesv")) blockers.push("The summary model has no credentials. Choose an available model in Models.");
-    else blockers.push("The current chat model has no supported native route. Choose verified text or change the chat model.");
+    else if (eesvCapacity?.selectable === false) blockers.push("Summary model: " + (eesvCapacity.reason ?? "the planned request does not fit").replace(/[.\s]+$/, "") + ". Choose another model in Models.");
+    else blockers.push("The summary model has no credentials. Choose an available model in Models.");
   }
-  if (nativeReady) warnings.push("Native route recognized locally; provider acceptance and billing are not verified.");
   if (eesvReady) warnings.push("Request sizes are locally estimated; generated follow-up requests are checked again before dispatch.");
   if (config.autoTrigger && config.autoTriggerStrategy === "native-hook") {
     warnings.push("Automatic compaction runs only when Pi starts it; PSC cannot check whether Pi automatic compaction is on. In Settings, choose Start when \"When idle\" to run independently.");
@@ -111,19 +107,13 @@ export async function describeEffectiveState(
   };
   const sessionId = resolveSessionId(ctx);
   const projectId = deriveProjectIdFromCwd(ctx.cwd);
-  const lines = ["Effective state — local evidence only", "Engine order: " + config.compactionEngines.join(" → "), route("Reader", ctx.model)];
-  if (config.compactionEngines.includes("native")) {
-    lines.push("Native: " + (ctx.model && isNativeApi(ctx.model.api) ? "API eligible; endpoint support not verified" : "current reader API is not supported")
-      + "; no hard output-budget guarantee");
-  }
-  if (config.compactionEngines.includes("eesv")) {
-    lines.push(route("Summary", sumModel, config.summaryModel), route("Segmentation", segModel, config.segmentationModel),
-      route("Verification", verifyModel, config.verificationModel));
-    const codex = [sumModel, segModel, verifyModel].some(model => model && isChatGptCodex(model));
-    lines.push(codex
-      ? "EESV output: ChatGPT/Codex has no provider hard cap; watchdog " + (config.codexMaxCallMs ? config.codexMaxCallMs + " ms" : "auto (15–90 s)") + " is client-side only"
-      : "EESV output: maxTokens requested; wire/provider enforcement is not verified here");
-  }
+  const lines = ["Effective state — local evidence only", "Engine: EESV", route("Reader", ctx.model)];
+  lines.push(route("Summary", sumModel, config.summaryModel), route("Segmentation", segModel, config.segmentationModel),
+    route("Verification", verifyModel, config.verificationModel));
+  const codex = [sumModel, segModel, verifyModel].some(model => model && isChatGptCodex(model));
+  lines.push(codex
+    ? "EESV output: ChatGPT/Codex has no provider hard cap; watchdog " + (config.codexMaxCallMs ? config.codexMaxCallMs + " ms" : "auto (15–90 s)") + " is client-side only"
+    : "EESV output: maxTokens requested; wire/provider enforcement is not verified here");
   const reasons: string[] = [];
   if (!policy.autoTrigger) reasons.push(config.autoTrigger ? "disabled by branch policy" : "disabled in configuration");
   if (isUnresolvedSessionId(sessionId)) reasons.push("session identity unavailable");

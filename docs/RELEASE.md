@@ -22,14 +22,14 @@ package installation.
 
 ## 1. Prepare the candidate
 
-- [ ] Use a distinct prerelease until the stable/canary gates pass, unless the
+- [ ] Use a distinct prerelease until the release owner approves it, unless the
       release owner explicitly approves a version-specific stable exception.
       Record any exception and missing evidence in the release notes; it is
-      not a `PROMOTE` result. Stamp `package.json` and run
+      not a passing result. Stamp `package.json` and run
       `bun run sync-version` before packing.
 - [ ] Move shipped notes from `[Unreleased]` into the dated version in
       `CHANGELOG.md`; never word a candidate entry as if the final release
-      check or canary promotion already passed.
+      check already passed.
 - [ ] Update the guide, configuration, evaluation, architecture and migration
       notes for behavior/config changes. Research reports (`docs/reports/`)
       and review findings (`docs/findings/`) stay local, untracked and unpacked.
@@ -71,8 +71,8 @@ pinned `bun` component (installed with the command Readiness shows into a
 Pi-style npm root, then kept across a Pi update) and checks the
 install-command, missing-engine and missing-Bun negatives (no store, no
 model/network request). Evaluation and report CLIs are source-checkout tools,
-not packed: the audit runs `scripts/provider-eval.ts`,
-`scripts/telemetry-report.ts`, and all four offline continuation/memory arms of
+not packed: the audit runs
+`scripts/telemetry-report.ts` and all four offline continuation/memory arms of
 `scripts/task-eval.ts` under its isolated HOME; scripted transport is not
 live quality evidence. The test suite covers storage durability with real
 `SessionManager` artifacts aged past 20 days by timestamps — deterministic
@@ -98,8 +98,7 @@ leave source peer ranges and checked-in development pins unchanged.
 
 ```bash
 npm pack --dry-run
-bun run provider-eval --min-samples=5
-bun run telemetry-report --min-canary-runs=20
+bun run telemetry-report
 bun run task-eval --out=/tmp/psc-task-eval-new
 ```
 
@@ -126,51 +125,15 @@ rejected unless explicitly selected as unbounded output; that exception never
 satisfies a hard output-token budget. No provider-quality or savings claim
 follows from a passing offline report.
 
-## 4. Canary the RC
+## 4. Roll out the RC
 
 After explicit approval to publish an RC, use the npm `next` tag rather than
-`latest`. On only the externally selected cohort, set:
+`latest`. Keep all stage model routes null unless a separate routing decision
+is approved. Promotion authority is manual; the release owner decides from the
+dashboard and `telemetry-report` evidence.
 
-```json
-{
-  "smartCompact": {
-    "telemetryChannel": "canary"
-  }
-}
-```
-
-Keep all stage model routes null unless a separate routing decision is approved.
-Collect at least 20 non-dry, host-confirmed **applied** schema-v2 canary runs
-of the candidate version, a stable baseline of at least 20 applied runs,
-≥70% verifier-quality coverage and ≥70% run-correlated damage-observation
-coverage **in both stable and canary cohorts**, and canary data confidence ≥85.
-Inspect the report's total/attempted/applied counts: dry runs, staged-but-
-unapplied runs, voluntary user cancellations, and discarded speculative
-preparations are not promotion evidence (cancellations are neutral — real
-timeouts and provider failures still count). Every metrics entry must carry an
-explicit `releaseChannel`; entries without one are excluded from both cohorts
-and surfaced in the report, never silently pooled as stable. Missing
-observations are missing evidence, never clean runs. A deterministic green
-release check never implies `PROMOTE`. Promotion requires:
-
-- [ ] `telemetry-report` says `PROMOTE`;
-- [ ] canary data confidence is ≥85 (report `HOLD` at 82 is a hold, not a pass);
 - [ ] dashboard Data Confidence is ≥85;
-- [ ] canary success is ≥95% and absolute verifier quality is ≥85;
-- [ ] both cohorts have ≥70% quality and damage-observation coverage;
-- [ ] canary failure rate is at most 5% and not 5pp or more above stable;
-- [ ] verifier quality did not fall by 5 points or more;
-- [ ] p95 duration and average tokens did not rise by 50% or more;
-- [ ] fallback and damage rates did not rise by 10pp or more;
-- [ ] canary `LLM summaries` is not below stable (a deterministic fallback
-      verifies at 100/100, so verifier quality alone cannot show this); the
-      report HOLDs automatically when fewer than 10% of at least 5 applied
-      LLM summary attempts produced an LLM summary;
 - [ ] no unresolved security, data-loss, cross-session, or cancellation issue.
-
-The report evaluates rollback triggers once the canary has at least three
-attempted runs; exact rules are in
-[evaluation](./evaluation.md#decision-rules).
 
 The preparation-policy block (prepared/used/discarded, discard reasons,
 time-to-ready, reuse rate, discarded spend) is measurement only: thresholds,
@@ -178,11 +141,6 @@ TTLs, and cooldowns stay manual policy decisions. Route reports keep the
 input/cache-read/cache-write/output split, mark estimated usage, and label
 subscription (OAuth) routes — never price subscription usage at API rates or
 strip cached tokens from quota.
-
-A `ROLLBACK` result blocks promotion. `HOLD` means collect evidence or fix data
-coverage; it is not a pass. Promotion authority remains manual. A release-owner
-exception must name its version and evidence limits; it does not turn missing
-evidence into a passing gate.
 
 ## 5. Publish — explicit approval required
 
@@ -217,7 +175,7 @@ Keep these versions and the workflow filename aligned when changing tooling.
    through a PR into `main`, with required CI passing. Complete the checks above.
 2. Create a GitHub release at that exact `main` commit with tag `v<version>`,
    matching `package.json`. Include upgrade notes and the actual validation
-   evidence; document any explicitly approved canary exception.
+   evidence; document any explicitly approved exception.
 3. For a SemVer prerelease, mark the GitHub release **pre-release**. For a stable
    version, leave that flag off. Publish the release, not just its tag.
 4. Follow **Actions → Publish to npm**. The workflow rejects tags that do not
@@ -260,5 +218,5 @@ package change needs a new version, not a republish or a moved release tag.
 
 3. Install the exact version through Pi in a clean profile, then re-run tool
    registration, one manual compaction, Smart Recall and the local dashboard.
-4. Keep canary monitoring active through the agreed observation window;
+4. Keep monitoring active through the agreed observation window;
    successful publication is not production-quality evidence.

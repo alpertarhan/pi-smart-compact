@@ -65,7 +65,6 @@
 		"test": "bun test",
 		"bench": "bun bench/hot-paths.bench.ts",
 		"gate": "bun run scripts/eval-gate.ts",
-		"provider-eval": "bun run scripts/provider-eval.ts",
 		"provider-eval:live": "bun run scripts/provider-scenario-eval.ts",
 		"telemetry-report": "bun run scripts/telemetry-report.ts",
 		"task-eval": "bun run scripts/task-eval.ts",

@@ -70,7 +70,7 @@ describe("metrics reporting", () => {
     expect(report).toContain("anthropic: n=1");
     expect(report).toContain("Data Confidence:");
     expect(report).toContain("Quality drilldown");
-    expect(report).toContain("Canary / stable control");
+    expect(report).not.toContain("Canary");
     expect(report).toContain("Stage provider/model comparison");
   });
 
@@ -316,11 +316,10 @@ describe("metrics reporting", () => {
     const html = fs.readFileSync(fp!, "utf8");
     expect(html).toContain("Smart Compact Metrics");
     expect(html).toContain("Data Confidence");
-    expect(html).toContain("Canary vs stable");
     expect(html).toContain("Quality drilldown");
   });
 
-  it("renders >=85 Data Confidence, canary deltas, and stage provider evidence", async () => {
+  it("renders >=85 Data Confidence and stage provider evidence", async () => {
     for (let index = 0; index < 40; index++) {
       const svc = services.createServices();
       svc.metrics.record({
@@ -340,7 +339,6 @@ describe("metrics reporting", () => {
           runId: "run-dashboard-" + index,
           metricsSchemaVersion: 2,
           version: VERSION,
-          releaseChannel: index < 20 ? "stable" : "canary",
           status: "success",
           provider: "openai",
           model: "openai/gpt",
@@ -368,21 +366,12 @@ describe("metrics reporting", () => {
       );
     }
     const entries = cache.readMetricsLog();
-    const damage = entries.map((entry) => ({
-      runId: entry.runId,
-      damageScore: 0,
-    }));
-    const fp = metricsReport.writeMetricsDashboard(entries, damage);
+    const fp = metricsReport.writeMetricsDashboard(entries);
     const html = fs.readFileSync(fp!, "utf8");
     expect(html).toContain("100/100");
-    expect(html).toContain("PROMOTE");
     expect(html).toContain("Stage provider/model comparison");
     expect(html).toContain("openai/gpt");
-    expect(html).toContain("Runs (total/attempted/applied)");
-    expect(html).toContain("20/20");
-    expect(metricsReport.buildMetricsReport(entries, damage)).toContain(
-      "stable total/applied=20/20 · canary total/applied=20/20",
-    );
+    expect(html).not.toContain("Canary");
   });
 
   it("caps provider cache hit rate when cacheRead exceeds uncached input", () => {

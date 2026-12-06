@@ -81,12 +81,6 @@ remain readable, but their old verifier scores do not count as route quality.
 Consequently Data Confidence may start below 85 and rise as complete v8 runs
 replace legacy evidence.
 
-`telemetryChannel` defaults to `stable`. Use `canary` only on an externally
-selected canary installation. Reports show total/applied runs, and only non-dry,
-host-confirmed applied outcomes count toward promotion; deterministic green
-checks do not imply `PROMOTE`. The extension reports Hold/Rollback/Promote but
-never deploys, edits configuration, or rolls itself back.
-
 ## New optional settings
 
 All defaults preserve the selected model and require no migration edits.
@@ -96,7 +90,6 @@ All defaults preserve the selected model and require no migration edits.
 | `mode` | `auto` | Pressure/risk-aware execution policy |
 | `zeroCallEnabled` | `true` | Deterministic Fast synthesis when confidence is high |
 | `contextGraphEnabled` | `true` | Local scoped graph and memory tools |
-| `telemetryChannel` | `stable` | Stable/canary metric tag |
 | `segmentationModel` | `null` | Explicit Explore route; selected model when null |
 | `summaryModel` | `null` | Explicit Synthesis route; selected model when null |
 | `verificationModel` | `null` | Explicit repair route; summary/selected model when null |
@@ -113,15 +106,13 @@ marker-owned backups.
 1. Back up `~/.pi/agent/settings.json` and the Smart Compact cache directory.
 2. Install the exact stable version: `pi install npm:pi-smart-compact@8.0.8`.
 3. Leave all model routes null initially.
-4. Keep `telemetryChannel: "stable"` unless intentionally running a separate
-   canary cohort.
-5. Monitor `bun run telemetry-report` or the local dashboard and use the
-   rollback procedure below if a rollback trigger appears.
+4. Monitor `bun run telemetry-report` or the local dashboard and use the
+   rollback procedure below if failures rise.
 
 ## Rollback
 
 1. Reinstall the previous v7 package.
-2. Restore `telemetryChannel`/new settings only if the older version rejects
+2. Restore the new settings only if the older version rejects
    unknown keys (normal v7 configuration loading ignores them).
 3. Leave scoped state and `context-graph.sqlite` in place for a future v8 retry,
    or remove them manually if local retention policy requires deletion.

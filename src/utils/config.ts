@@ -283,18 +283,6 @@ function validateBasicFields(sc: Record<string, unknown>): void {
    "', expected auto|fast|balanced|thorough. Using default 'auto'.",
   );
  }
- if (
-  "telemetryChannel" in sc &&
-  sc.telemetryChannel !== "stable" &&
-  sc.telemetryChannel !== "canary"
- ) {
-  discard(
-   sc,
-   "telemetryChannel",
-   "smart-compact config: telemetryChannel must be stable|canary, got " +
-   String(sc.telemetryChannel),
-  );
- }
  if ("profile" in sc && !VALID_PROFILES.includes(sc.profile as never)) {
   discard(
    sc,
@@ -635,23 +623,6 @@ function validHindsightBaseUrl(value: string): boolean {
  }
 }
 
-function validateCompactionEngines(sc: Record<string, unknown>): void {
- if (!("compactionEngines" in sc)) return;
- const value = sc.compactionEngines;
- const valid =
-  Array.isArray(value) &&
-  value.length > 0 &&
-  value.every((engine) => engine === "eesv" || engine === "native") &&
-  new Set(value).size === value.length;
- if (!valid) {
-  discard(
-   sc,
-   "compactionEngines",
-   "smart-compact config: compactionEngines must be a non-empty ordered list of unique engines (eesv, native); using [\"eesv\"].",
-  );
- }
-}
-
 /**
  * Mnemopi data directory: absolute, or `~/` followed by a path. Relative paths
  * are rejected rather than resolved against an arbitrary cwd; so are bare `~`,
@@ -767,7 +738,9 @@ export function validateSmartCompactConfig(sc: Record<string, unknown>): void {
  validatePrepareContextPercent(sc);
  validateMemoryBackend(sc);
  validateMnemopiDataDir(sc);
- validateCompactionEngines(sc);
+ // Removed settings: old settings files may still hold them; ignore silently.
+ delete sc.compactionEngines;
+ delete sc.telemetryChannel;
 }
 
 /**

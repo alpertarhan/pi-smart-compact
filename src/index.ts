@@ -59,7 +59,6 @@ import {
  renderContinuityCapsule,
 } from "./utils/state.ts";
 import { createNativeContinuityBridge } from "./app/native-continuity-bridge.ts";
-import { createNativeReplayHook, setNativeToolSource } from "./app/native-compaction.ts";
 import { createSettledAutoTrigger } from "./app/settled-auto-trigger.ts";
 import { createBackgroundPreparation } from "./app/background-preparation.ts";
 import { createHostCacheLedger, formatCacheLedgerSummary } from "./app/host-cache-ledger.ts";
@@ -209,8 +208,6 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
  // Filesystem-backed, one-shot handoff survives extension reloads/process
  // restarts while project/session/branch scope prevents sibling leakage.
  const nativeContinuity = createNativeContinuityBridge();
- // Native engine: tools for the nested request, replay of stored native state.
- setNativeToolSource(activeToolDefinitions);
  registerAnchorCache(pi, { config: loadConfig });
  registerProviderContextEditing(pi, { config: loadConfig });
  // Cache routing stickiness (opt-in): stamp prompt_cache_key on OpenAI-shaped
@@ -219,8 +216,6 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
  pi.on("before_provider_request", (event, ctx) => {
   applyCacheRoutingKey(event.payload, ctx, () => loadConfig().promptCacheRoutingEnabled);
  });
- const nativeReplay = createNativeReplayHook();
- pi.on("before_provider_request", (event, ctx) => nativeReplay.handle(event.payload, ctx));
  const applyFailureWrites = new Map<string, Promise<boolean>>();
  const recordApplyFailure = (
   pending: PendingCompaction,
@@ -405,7 +400,6 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
  });
 
  pi.on("session_start", (_event, ctx) => {
-  nativeReplay.refresh(ctx);
   flushIssues(ctx);
   invalidatePreparation(ctx);
   hostCache.reset(resolveSessionId(ctx));
@@ -415,7 +409,6 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
  });
 
  pi.on("session_tree", (_event, ctx) => {
-  nativeReplay.refresh(ctx);
   invalidatePreparation(ctx);
   toolExposure.atBoundary();
   policy.restore(ctx);
@@ -794,7 +787,6 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
  // Keep loaded declarations stable across compaction: native kept thinking
  // can still bind the original system/tools, even after the messages were compacted.
  pi.on("session_compact", (_event, ctx) => {
-  nativeReplay.refresh(ctx);
   policy.restore(ctx);
   navigation.refresh(ctx);
  });

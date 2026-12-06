@@ -123,5 +123,5 @@ export function formatRecentRuns(entries: CompactMetricsEntry[]): string[] {
 }
 
 export function isDashboardTitleLine(line: string): boolean {
-  return line.startsWith("#") || line === "Latest run details" || line === "Current session" || line === "Recent runs" || line === "Quality drilldown" || line === "Provider routes" || line === "Canary / stable control" || line === "Phase timings:" || line === "Runs in this session:";
+  return line.startsWith("#") || line === "Latest run details" || line === "Current session" || line === "Recent runs" || line === "Quality drilldown" || line === "Provider routes" || line === "Phase timings:" || line === "Runs in this session:";
 }

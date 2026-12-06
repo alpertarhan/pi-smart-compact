@@ -9,7 +9,6 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { CompactConfig } from "../types.ts";
 import { DEFAULT_CONFIG } from "../constants.ts";
 import type { GlobalConfigPath, GlobalConfigValue } from "../utils/config.ts";
-import { isNativeApi } from "../infra/native-protocol.ts";
 import { canReadVisual } from "../app/visual-archive.ts";
 
 export type ConfigPatch = Partial<Record<GlobalConfigPath, GlobalConfigValue>>;
@@ -115,7 +114,7 @@ export function deriveBehaviorProfile(config: BehaviorFlags): DerivedProfile<Beh
 
 // ── Output ────────────────────────────────────────────────────────────────
 
-export type OutputProfileId = "verified" | "visual" | "native";
+export type OutputProfileId = "verified" | "visual";
 
 export const OUTPUT_PROFILES: readonly ProfileOption<OutputProfileId>[] = [
   {
@@ -123,53 +122,27 @@ export const OUTPUT_PROFILES: readonly ProfileOption<OutputProfileId>[] = [
     label: "Verified text",
     summary:
       "Text summary, checked against the conversation before it replaces history. Model calls depend on Mode; Fast may use none.",
-    patch: { compactionEngines: undefined, visualArchiveEnabled: undefined },
+    patch: { visualArchiveEnabled: undefined },
   },
   {
     id: "visual",
     label: "Text + images",
     summary:
       "Verified text plus image snapshots of old output, only when the chat model passes the image-cost check (calibrated for Claude Sonnet 5 today). Otherwise text only.",
-    patch: { compactionEngines: undefined, visualArchiveEnabled: true },
-  },
-  {
-    id: "native",
-    label: "Provider (experimental)",
-    summary:
-      "Your provider compacts on its side. Unchecked, tied to that provider and model, and may lose details. Falls back to verified text if it fails or the model is not supported.",
-    patch: { compactionEngines: ["native", "eesv"], visualArchiveEnabled: undefined },
+    patch: { visualArchiveEnabled: true },
   },
 ];
 
-type OutputFlags = Pick<CompactConfig, "compactionEngines" | "visualArchiveEnabled">;
-
-const ENGINE_WORDS: Record<CompactConfig["compactionEngines"][number], string> = {
-  eesv: "smart summary",
-  native: "provider",
-};
+type OutputFlags = Pick<CompactConfig, "visualArchiveEnabled">;
 
 export function deriveOutputProfile(config: OutputFlags): DerivedProfile<OutputProfileId> {
-  const engines = config.compactionEngines.join(",");
-  const label = (id: OutputProfileId) => OUTPUT_PROFILES.find((option) => option.id === id)!.label;
-  if (engines === "eesv") {
-    return config.visualArchiveEnabled
-      ? { id: "visual", label: label("visual") }
-      : { id: "verified", label: label("verified") };
-  }
-  if (engines === "native,eesv" && !config.visualArchiveEnabled) {
-    return { id: "native", label: label("native") };
-  }
-  return {
-    id: "custom",
-    label: "Custom",
-    detail: "Tries " + config.compactionEngines.map((engine) => ENGINE_WORDS[engine]).join(", then ") +
-      (config.visualArchiveEnabled ? ", with image snapshots" : "") + ".",
-  };
+  const id = config.visualArchiveEnabled ? "visual" : "verified";
+  return { id, label: OUTPUT_PROFILES.find((option) => option.id === id)!.label };
 }
 
 /**
  * Why an output profile has no effect for the current chat model, or undefined
- * when it can apply. Visual and native depend on the model that reads the
+ * when it can apply. Visual depends on the model that reads the
  * compacted context, not on the summary route.
  */
 export function outputProfileLimit(
@@ -178,9 +151,6 @@ export function outputProfileLimit(
 ): string | undefined {
   if (id === "verified") return undefined;
   if (!chatModel) return "no chat model selected";
-  if (id === "native") {
-    return isNativeApi(chatModel.api) ? undefined : chatModel.id + " has no provider compaction; uses verified text";
-  }
   if (!canReadVisual(chatModel)) return chatModel.id + " cannot read images; uses text only";
   const calibrated = chatModel.provider === "anthropic" && chatModel.api === "anthropic-messages" &&
     chatModel.id === "claude-sonnet-5";

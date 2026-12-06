@@ -171,7 +171,6 @@ Keep nearby tests telling a coherent story:
 - checkpoint, rewind, trimming → `test/context-control.test.ts`
 - tool-output artifacts and long-session storage → `test/tool-artifacts.test.ts`, `test/long-session-storage.test.ts`
 - memory backends → `test/memory-backend.test.ts` and the Hindsight/Mnemopi tests
-- provider-native compaction → `test/native-compaction.test.ts`
 
 Change summary structure, verification rules or state persistence only with
 tests that would catch a consumer-visible regression. Evaluation and pilot
@@ -202,7 +201,7 @@ server evaluations without explicit approval of their cost and data exposure.
 4. Spot-check docs for drift.
 
 See [`docs/RELEASE.md`](./docs/RELEASE.md) for the full checklist, including
-canary gates and approval requirements.
+approval requirements.
 
 ## Security and privacy
 

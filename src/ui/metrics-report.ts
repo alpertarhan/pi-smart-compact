@@ -1,8 +1,7 @@
 import type { CompactMetricsEntry } from "../types.ts";
-import { VERSION } from "../constants.ts";
-import { damageReportsFile, metricsDashboardFile } from "../infra/paths.ts";
-import { atomicWriteFileSync, readJsonlTail } from "../infra/fs.ts";
-import { formatSummaryCounts, summarySourceSplit, type DamageTelemetryEntry } from "../domain/telemetry.ts";
+import { metricsDashboardFile } from "../infra/paths.ts";
+import { atomicWriteFileSync } from "../infra/fs.ts";
+import { formatSummaryCounts, summarySourceSplit } from "../domain/telemetry.ts";
 import { buildDashboardInsights, type DashboardInsights } from "./dashboard-insights.ts";
 import { errorDetail, recordIssue } from "../utils/issues.ts";
 import { readMetricsLog } from "../utils/cache.ts";
@@ -185,23 +184,6 @@ function providerRouteRows(insights: DashboardInsights): string {
   </tr>`).join("\n");
 }
 
-function canaryRows(insights: DashboardInsights): string {
-  const baseline = insights.canary.baseline;
-  const canary = insights.canary.canary;
-  const rows: Array<[string, string, string]> = [
-    ["Runs (total/attempted/applied)", metricNum(baseline.runs) + "/" + metricNum(baseline.attemptedRuns) + "/" + metricNum(baseline.appliedRuns), metricNum(canary.runs) + "/" + metricNum(canary.attemptedRuns) + "/" + metricNum(canary.appliedRuns)],
-    ["Success", metricPct(baseline.successRate), metricPct(canary.successRate)],
-    ["Verify quality", baseline.avgQuality?.toFixed(1) ?? "—", canary.avgQuality?.toFixed(1) ?? "—"],
-    ["p95 duration", metricMs(baseline.p95LatencyMs), metricMs(canary.p95LatencyMs)],
-    ["Avg tokens", metricNum(baseline.avgTokens), metricNum(canary.avgTokens)],
-    ["Fallback", metricPct(baseline.fallbackRate), metricPct(canary.fallbackRate)],
-    ["LLM summaries", formatSummaryCounts(baseline.summaries) ?? "—", formatSummaryCounts(canary.summaries) ?? "—"],
-    ["Damage", metricPct(baseline.damageRate), metricPct(canary.damageRate)],
-    ["Damage observed", metricPct(baseline.damageCoverage), metricPct(canary.damageCoverage)],
-  ];
-  return rows.map(row => `<tr><td>${escapeHtml(row[0])}</td><td class="num">${escapeHtml(row[1])}</td><td class="num">${escapeHtml(row[2])}</td></tr>`).join("\n");
-}
-
 function qualityRows(insights: DashboardInsights): string {
   const quality = insights.quality;
   const values: Array<[string, string]> = [
@@ -263,19 +245,17 @@ function dashboardCss(): string {
 
 export function buildLocalDashboardInsights(
   entries = readMetricsLog(200),
-  damageEntries = readJsonlTail<DamageTelemetryEntry>(damageReportsFile(), 1_000),
 ): DashboardInsights {
-  return buildDashboardInsights(entries, damageEntries, { version: VERSION });
+  return buildDashboardInsights(entries);
 }
 
 export function buildMetricsReport(
   entries = readMetricsLog(100),
-  damageEntries?: DamageTelemetryEntry[],
   prebuiltInsights?: DashboardInsights,
 ): string {
   if (!entries.length) return "No smart-compact metrics recorded yet.";
   const summary = summarizeDashboard(entries);
-  const insights = prebuiltInsights ?? buildLocalDashboardInsights(entries, damageEntries);
+  const insights = prebuiltInsights ?? buildLocalDashboardInsights(entries);
   const byMode = groupMetrics(entries, e => e.mode);
   const byProfile = groupMetrics(entries, e => e.profile);
   const byProvider = groupMetrics(entries, e => e.provider ?? e.model?.split("/")[0]);
@@ -284,7 +264,6 @@ export function buildMetricsReport(
   const extractionCacheAvg = average(extractionCacheRuns.map(e => e.extractionCacheHitRate ?? 0));
   const confidence = insights.confidence;
   const quality = insights.quality;
-  const canary = insights.canary;
   const providerRoutes = insights.providers.map(item =>
     "- " + item.stage + " / " + item.provider + "/" + item.model + ": n=" + item.runs +
     ", reliability=" + metricPct(item.reliability) + ", quality=" + (item.avgQuality?.toFixed(1) ?? "—") +
@@ -314,11 +293,6 @@ export function buildMetricsReport(
     "- Measured/missing: " + quality.measuredRuns + "/" + quality.missingRuns + "; average " + (quality.average?.toFixed(1) ?? "—") + "; median " + (quality.median?.toFixed(1) ?? "—") + "; minimum " + (quality.minimum?.toFixed(1) ?? "—"),
     "- Bands: excellent ≥90 " + quality.excellent + " · pass 75–89 " + quality.passing + " · low <75 " + quality.low,
     "- Repair: initial average " + (quality.averageInitial?.toFixed(1) ?? "—") + " · average gain " + (quality.averageRepairGain?.toFixed(1) ?? "—") + " · deterministic " + quality.deterministicPatchedRuns + " · LLM " + quality.llmPatchedRuns + " · quality floor " + quality.qualityFloorRuns + " · remaining gaps " + quality.remainingGaps,
-    "",
-    "## Canary / stable control",
-    "Decision: " + canary.decision.toUpperCase() + " · confidence " + canary.dataConfidence + "% · stable total/applied=" + canary.baseline.runs + "/" + canary.baseline.appliedRuns + " · canary total/applied=" + canary.canary.runs + "/" + canary.canary.appliedRuns,
-    ...canary.reasons.map(item => "- " + item),
-    ...canary.triggers.map(item => "- Trigger " + item.metric + ": stable " + item.baseline + " → canary " + item.canary + " (" + item.threshold + ")"),
     "",
     "## Mode comparison",
     ...(byMode.length ? byMode.map(summarizeGroup) : ["- No mode-tagged runs yet"]),
@@ -360,19 +334,17 @@ export function buildMetricsReport(
 
 export function writeMetricsDashboard(
   entries = readMetricsLog(200),
-  damageEntries = readJsonlTail<DamageTelemetryEntry>(damageReportsFile(), 1_000),
 ): string | null {
   try {
     const summary = summarizeDashboard(entries);
-    const insights = buildLocalDashboardInsights(entries, damageEntries);
+    const insights = buildLocalDashboardInsights(entries);
     const latest = entries[entries.length - 1];
-    const report = buildMetricsReport(entries, damageEntries);
+    const report = buildMetricsReport(entries);
     const profileGroups = groupMetrics(entries, e => e.profile);
     const providerGroups = groupMetrics(entries, e => e.provider ?? e.model?.split("/")[0]);
     const healthTone = summary.error + summary.timeout > 0 ? "warn" : "good";
     const confidenceTone = insights.confidence.targetMet ? "good" : insights.confidence.score >= 60 ? "warn" : "bad";
     const qualityTone = insights.quality.targetMet ? "good" : insights.quality.healthScore >= 60 ? "warn" : "bad";
-    const canaryTone = insights.canary.decision === "promote" ? "good" : insights.canary.decision === "rollback" ? "bad" : "warn";
     const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Smart Compact Metrics</title><style>${dashboardCss()}</style></head><body><main>
       <header><div><div class="eyebrow">pi-smart-compact</div><h1>Operational Metrics</h1><div class="muted">Generated ${escapeHtml(new Date().toISOString())} · ${metricNum(entries.length)} recent runs · local file dashboard</div></div><div>${badge(latest?.status)} ${latest ? `<span class="muted">latest ${escapeHtml(latest.mode ?? latest.profile ?? "unknown")}</span>` : ""}</div></header>
       <section class="cards">
@@ -382,15 +354,13 @@ export function writeMetricsDashboard(
         ${metricCard("Tokens saved", compactNumber(summary.totalSaved), `avg score ${summary.avgScore || "—"}`)}
         ${metricCard("Data Confidence", insights.confidence.score + "/100", `telemetry completeness · target ≥85 ${insights.confidence.targetMet ? "met" : "not met"}`, confidenceTone)}
         ${metricCard("Quality Health", insights.quality.healthScore + "/100", `actual outcomes · target ≥85 ${insights.quality.targetMet ? "met" : "not met"}`, qualityTone)}
-        ${metricCard("Canary gate", insights.canary.decision.toUpperCase(), `${insights.canary.canary.runs}/${insights.canary.canary.appliedRuns} canary total/applied · ${insights.canary.dataConfidence}% confidence`, canaryTone)}
       </section>
       <section class="layout">
         <div class="panel"><h2>Duration trend <span class="muted">last ${Math.min(entries.length, 80)} runs</span></h2>${sparkline(entries.slice(-80).map(metricDuration))}</div>
         <div class="panel"><h2>Latest phase timings</h2><div class="table-wrap"><table><thead><tr><th>Phase</th><th class="num">Duration</th><th>Share</th></tr></thead><tbody>${phaseRows(latest)}</tbody></table></div></div>
       </section>
-      <section class="two section">
+      <section class="section">
         <div class="panel"><h2>Quality drilldown <span class="muted">schema-v2 only</span></h2><div class="table-wrap"><table><thead><tr><th>Evidence</th><th class="num">Value</th></tr></thead><tbody>${qualityRows(insights)}</tbody></table></div></div>
-        <div class="panel"><h2>Canary vs stable <span class="badge ${statusClass(insights.canary.decision === "rollback" ? "error" : insights.canary.decision === "promote" ? "success" : "dry-run")}">${escapeHtml(insights.canary.decision)}</span></h2><div class="table-wrap"><table><thead><tr><th>Gate</th><th class="num">Stable</th><th class="num">Canary</th></tr></thead><tbody>${canaryRows(insights)}</tbody></table></div></div>
       </section>
       <section class="two section">
         <div class="panel"><h2>Profile comparison</h2><div class="table-wrap"><table><thead><tr><th>Profile</th><th class="num">Runs</th><th class="num">Avg</th><th class="num">p95</th><th class="num">Score</th><th class="num">Calls</th><th class="num">Saved</th><th>Reliability</th></tr></thead><tbody>${comparisonRows(profileGroups)}</tbody></table></div></div>

@@ -298,7 +298,7 @@ describe("contextUsage stale-producer repricing", () => {
       sessionId: sm.getSessionId(), originBranchHeadId: sm.getLeafId(), firstKeptEntryId: sm.getLeafId(),
       readerSignature: readerSignature(ctx as never), contextSnapshot: fingerprintContext(contextMessageEntries(sm.getBranch())),
       summary: "## Goal\nContinue the task\n", tokensBefore: priced.tokens!,
-      usagePricing: pricing, // carried by the real constructors (persist.ts / native-compaction.ts)
+      usagePricing: pricing, // carried by the real constructors (persist.ts)
       details: { estimatedAfterTokens: after, retainedTailTokens: weights.at(-1), targetAfterTokens: Math.floor(priced.tokens! / 2) },
     };
     // Sufficient data applies through the real final gate; no waiting for a first reply.

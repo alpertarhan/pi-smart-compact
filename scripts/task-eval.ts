@@ -51,17 +51,14 @@ import smartCompact from "../src/index.ts";
 import { isChatGptCodex, resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
 import { loadConfig, resetConfigCache } from "../src/utils/config.ts";
 import { readMetricsLog } from "../src/utils/cache.ts";
-import { readJsonlTail } from "../src/infra/fs.ts";
-import { damageReportsFile } from "../src/infra/paths.ts";
 import {
  AUTO_TRIM_COOLDOWN_TURNS,
  MIN_AUTO_TRIM_SAVING_CHARS,
 } from "../src/app/context-operations.ts";
+import { readJsonlTail } from "../src/infra/fs.ts";
+import { damageReportsFile } from "../src/infra/paths.ts";
 import { SETTLED_TRIGGER_COOLDOWN_MS, VERSION } from "../src/constants.ts";
-import {
- buildPrivacySafeTelemetry,
- type DamageTelemetryEntry,
-} from "../src/domain/telemetry.ts";
+import { buildPrivacySafeTelemetry } from "../src/domain/telemetry.ts";
 import {
  ARMS,
  DECISION_CODES,
@@ -1308,11 +1305,8 @@ async function runArm(arm: ArmId, liveGuardParam?: BudgetedFetch): Promise<ArmRe
    },
   };
   const oracles = applyOracles(observed);
-  const damage = readJsonlTail<DamageTelemetryEntry>(damageReportsFile(), 10_000);
-  const telemetry = buildPrivacySafeTelemetry(readMetricsLog(10_000), damage, {
-   version: VERSION,
-   minCanaryRuns: 5,
-  });
+  const damage = readJsonlTail<{ runId?: string }>(damageReportsFile(), 10_000);
+  const telemetry = buildPrivacySafeTelemetry(readMetricsLog(10_000));
   const preparation = (telemetry as { preparation?: unknown }).preparation;
   if (!F) assert.equal(attemptedFetches, 0, "Offline mode attempted network access (" + attemptedFetches + "): " + firstBlockedFetch);
 
