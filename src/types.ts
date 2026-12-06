@@ -2,7 +2,6 @@
  * Core type definitions for the Smart Compact extension.
  */
 
-import type { NativeState } from "./infra/native-protocol.ts";
 import type {
  Model,
  Api,
@@ -457,14 +456,6 @@ export interface SmartCompactDetails {
  openLoops?: OpenLoop[];
  visualArchive?: VisualArchive;
  visualTokens?: number;
- /** Provider API of an applied native compaction (decides replay readability). */
- nativeApi?: string;
- /**
-  * Opaque provider compaction state (native engine only). Persisted in the
-  * compaction entry and replayed via before_provider_request on the same
-  * route; never mutated, scrubbed or logged. Validate with isNativeState.
-  */
- native?: NativeState;
 }
 
 

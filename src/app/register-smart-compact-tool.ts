@@ -182,9 +182,7 @@ export function registerSmartCompactTool(
               {
                 type: "text" as const,
                 text:
-                  (staged.details.method === "native"
-                    ? "Native compaction prepared (" + staged.details.model + "; provider state, not EESV-verified). Tokens: "
-                    : "Smart summary prepared (" +
+                  ("Smart summary prepared (" +
                     resolvedMode +
                     " → " +
                     (staged.details.mode ?? staged.details.profile) +
@@ -293,7 +291,7 @@ function renderCompactRow(
       theme.fg("muted", "staged — NOT applied; run /compact within " + (Number(display.ttlMinutes) || 0) + " min"),
     );
     lines.push(
-      metaLine(theme, "summary", (display.method === "native" ? "native" : String(display.mode ?? "")) +
+      metaLine(theme, "summary", String(display.mode ?? "") +
         " · " + (Number(display.tokens) || 0).toLocaleString() + " tokens"),
     );
   } else if (display.state === "dry-run") {

@@ -417,38 +417,11 @@ export function clearCompactProgress(ctx: ExtensionContext): void {
  }
 }
 
-/** Native routes whose compaction window is opaque (readable only by that model). */
-const OPAQUE_NATIVE_APIS = new Set(["openai-codex-responses", "openai-responses"]);
-
-export function notifyNativeText(details: SmartCompactDetails): string {
- const before = details.tokensBefore ?? 0;
- const after =
-  details.estimatedAfterTokens ?? Math.max(0, before - details.tokensSaved);
- return (
-  "Compaction applied · native (" +
-  details.model +
-  ") · " +
-  before.toLocaleString() +
-  "t → ~" +
-  after.toLocaleString() +
-  "t estimate · provider state, not EESV-verified" +
-  (OPAQUE_NATIVE_APIS.has(details.nativeApi ?? "")
-   ? ". Other models see only the retained user messages; switch back to " +
-   details.model +
-   " to use the summary."
-   : "")
- );
-}
-
 export function notifyAppliedCompaction(
  ctx: ExtensionContext,
  details: SmartCompactDetails,
  concise: boolean,
 ): void {
- if (details.method === "native") {
-  notifyUser(ctx, notifyNativeText(details), "info");
-  return;
- }
  const before = details.tokensBefore ?? 0;
  const after =
   details.estimatedAfterTokens ?? Math.max(0, before - details.tokensSaved);

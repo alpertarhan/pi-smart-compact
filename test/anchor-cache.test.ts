@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import { registerAnchorCache } from "../src/app/anchor-cache.ts";
-import { replayNativeState, type NativeState } from "../src/infra/native-protocol.ts";
 
 type Handler = (event: { type: string; payload: unknown }, ctx: unknown) => unknown;
 type Flags = { contextNavigationEnabled: boolean; contextAnchorCacheEnabled: boolean };
@@ -264,39 +263,5 @@ describe("anchor cache gates", () => {
     const value = payload([["w1"], ["M"], ["w2"], ["N"], ["w3"]]);
     hook().run(value, branch);
     expect(layout(value)).toEqual(["system", "tools", "N", "w3"]);
-  });
-});
-
-describe("anchor cache with native compaction replay", () => {
-  const summary = "Earlier work.";
-  const wrapped = "The conversation history before this point was compacted into the following summary:\n\n<summary>\n" + summary + "\n</summary>";
-  const state: NativeState = {
-    version: 1,
-    api: "anthropic-messages",
-    provider: "anthropic",
-    model: "claude",
-    items: [{ type: "compaction", content: "BLOCK", signature: "signed-state" }],
-  };
-  const compacted = (rounds: string[][]) => {
-    const value = payload(rounds);
-    value.messages[0].content = [{ type: "text", text: wrapped }];
-    return value;
-  };
-
-  it("replays byte-exactly when the anchor was summarized away", () => {
-    const pristine = compacted([["w1"], ["w2"]]);
-    const hooked = compacted([["w1"], ["w2"]]);
-    expect(hook().run(hooked, [toolAnchor("before-compaction"), { type: "compaction", summary }])).toBeUndefined();
-    expect(JSON.stringify(replayNativeState("anthropic-messages", hooked, state, summary))).toBe(
-      JSON.stringify(replayNativeState("anthropic-messages", pristine, state, summary)),
-    );
-  });
-
-  it("keeps the anchor marker and the signed state intact through replay", () => {
-    const value = compacted([["N"], ["w1"]]);
-    const hooked = hook().run(value, [{ type: "compaction", summary }, toolAnchor("N")]);
-    const replayed = replayNativeState("anthropic-messages", hooked, state, summary) as unknown as Payload;
-    expect(replayed.messages[0].content).toEqual(state.items as unknown as Block[]);
-    expect(layout(replayed)).toEqual(["system", "tools", "N", "w1"]);
   });
 });
