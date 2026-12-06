@@ -332,3 +332,35 @@ describe("Esc hints state what Esc does", () => {
     expect(stripTerminalSequences(tabs.render(100).join("\n"))).toContain("Tab tab");
   });
 });
+
+describe("Branch tab status", () => {
+  const lines = (tabs: SettingsTabs) => tabs.render(100).map((line) => stripTerminalSequences(line));
+
+  it("shows only the description as subtitle, with or without an override", async () => {
+    const { tabs, coordinator } = open();
+    tabs.handleInput(LEFT);
+    for (const _ of [0, 1]) {
+      const shown = lines(tabs);
+      expect(shown[2]).toBe("Overrides kept with this conversation branch only; saved settings stay unchanged.");
+      expect(shown[3]).toBe("");
+      expect(shown.join("\n")).not.toMatch(/overridden|follows global/);
+      activeList(tabs).selectItem("autoTrigger");
+      tabs.handleInput(ENTER);
+      await coordinator.settled();
+    }
+  });
+
+  it("marks the tab with a dot only while an override exists", async () => {
+    const { tabs, coordinator } = open();
+    tabs.handleInput(LEFT);
+    expect(header(tabs)).toMatch(/\[Branch\]$/);
+    activeList(tabs).selectItem("autoTrigger");
+    tabs.handleInput(ENTER);
+    await coordinator.settled();
+    expect(header(tabs)).toMatch(/\[Branch\] •$/);
+    activeList(tabs).selectItem("autoTrigger");
+    tabs.handleInput("r");
+    await coordinator.settled();
+    expect(header(tabs)).toMatch(/\[Branch\]$/);
+  });
+});

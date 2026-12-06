@@ -1026,7 +1026,7 @@ export function createSettingsTabs(
       return {
         id,
         label: TAB_LABELS[id],
-        subtitle: () => [BRANCH_DESCRIPTION, sessionOverrideCount(policy)],
+        subtitle: () => [BRANCH_DESCRIPTION],
         changed: () => Object.values(policy.branchOverrides()).some((value) => value !== undefined),
         // Effective values shown here depend on global changes made in other tabs.
         fresh: true,
