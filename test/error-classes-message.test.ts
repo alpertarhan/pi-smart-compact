@@ -15,15 +15,10 @@ describe("VerificationGateError message (full text pin)", () => {
     const result: VerificationResult = {
       ok: false,
       score: 55,
-      initialScore: 0,
       gaps: [
         gap("missing-file", { path: "src/a.ts" }),
         gap("missing-read-file", { path: "docs/b.md" }),
       ],
-      summary: "",
-      sections: [],
-      contradictions: [],
-      hallucinations: [],
     };
     expect(verificationFailureMessage(result)).toBe(
       "Verification gate rejected summary (55/100, 2 unresolved gaps): Missing modified file: src/a.ts; Missing read file: docs/b.md",
@@ -34,12 +29,7 @@ describe("VerificationGateError message (full text pin)", () => {
     const result: VerificationResult = {
       ok: false,
       score: 90,
-      initialScore: 0,
       gaps: [gap("missing-file", { path: "src/a.ts" })],
-      summary: "",
-      sections: [],
-      contradictions: [],
-      hallucinations: [],
     };
     expect(verificationFailureMessage(result)).toBe(
       "Verification gate rejected summary (90/100, 1 unresolved gap): Missing modified file: src/a.ts",
@@ -50,12 +40,7 @@ describe("VerificationGateError message (full text pin)", () => {
     const result: VerificationResult = {
       ok: true,
       score: 100,
-      initialScore: 0,
       gaps: [],
-      summary: "",
-      sections: [],
-      contradictions: [],
-      hallucinations: [],
     };
     expect(verificationFailureMessage(result)).toBeNull();
   });
@@ -64,15 +49,10 @@ describe("VerificationGateError message (full text pin)", () => {
     const result: VerificationResult = {
       ok: false,
       score: 55,
-      initialScore: 0,
       gaps: [gap("missing-file", { path: "src/a.ts" })],
-      summary: "",
-      sections: [],
-      contradictions: [],
-      hallucinations: [],
     };
     const err = new VerificationGateError(result, 0, "post-synthesis");
-    expect(err.message).toBe(verificationFailureMessage(result));
+    expect(err.message).toBe(verificationFailureMessage(result)!);
     expect(err.name).toBe("VerificationGateError");
   });
 });
