@@ -724,7 +724,9 @@ are left on disk (see [Migrating from the local graph](#migrating-from-the-local
   command (see [Optional components](../README.md#optional-components)).
   Missing pieces fail before any request is sent. Embeddings, model calls,
   automatic consolidation and model downloads are off. It never opens the
-  shared OMP/Mnemopi default bank.
+  shared OMP/Mnemopi default bank. The worker starts with only `PATH`, `HOME`
+  and the temp-directory variables, so engine tuning variables (`MNEMOPI_*`)
+  and API keys in Pi's environment are not forwarded to it.
 - Each project can hold at most 500 active manually saved facts in the local
   store.
 
