@@ -264,9 +264,8 @@ export type VerifiedRc = RcBase & VerifiedExt;
 
 // ── Stage 8: Stated (final) ──────────────────────────────────────────────────
 //
-// After `buildState`. From here `applyCompaction`, `runDamageDetection`, and
-// `recordSuccessMetrics` all have compile-time guarantees on the fields they
-// touch — no more `rc.details!`.
+// After `buildState`: `applyCompaction`, `runDamageDetection` and
+// `recordSuccessMetrics` rely on these fields.
 
 export interface StatedExt extends VerifiedExt {
   readonly _stated: true;

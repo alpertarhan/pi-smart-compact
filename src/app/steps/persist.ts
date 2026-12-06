@@ -4,8 +4,7 @@
  * Lifecycle invariants:
  *
  *  - `pendingRef` is set immediately so `session_before_compact` can consume
- *    it. We MUST clear it on failure (P1 #4 in the audit) — the previous
- *    implementation left a stale summary alive for up to 5 minutes after a
+ *    it. We MUST clear it on failure so no stale summary outlives a
  *    `ctx.compact()` error.
  *
  *  - Project fingerprint and compaction state are persisted **after** the
@@ -13,7 +12,7 @@
  *    is UI feedback only and is not a durable-commit authority. If we wrote state
  *    eagerly and the compact failed, the next run would believe a successful
  *    compaction had happened — corrupting damage detection and the
- *    cross-compaction delta. This addresses P1 #5 in the audit.
+ *    cross-compaction delta.
  *
  *  - For manual / tool runs we run damage detection against the existing
  *    branch's previous compaction as a best-effort signal.
@@ -194,8 +193,7 @@ export function stagePendingCompaction(
 
 /**
  * Trigger Pi's native compact in non-auto/non-tool runs. Failure clears the
- * pendingRef so the next compact event cannot grab a stale summary (audit
- * P1 #4).
+ * pendingRef so the next compact event cannot grab a stale summary.
  *
  * `session_compact` owns success metrics and durable commit. onError removes
  * the correlated staged candidate; direct/test callers retain a safe metrics

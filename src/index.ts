@@ -493,9 +493,7 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
     //   - every cancellation gate in run-smart-compact.ts (skips compact, clears pending),
     //   - the finally block (records a timeout metric, frees isRunning).
     // No Promise.race is needed: we await the run normally and let the
-    // shared flag drive the bailout. This removes the race window where
-    // the outer race resolved "timeout" while the inner pipeline was
-    // still mid-applyCompaction.
+    // shared flag drive the bailout.
     const cancellationOut: {
      value:
      | import("./app/run-smart-compact.ts").ExternalCancellation
