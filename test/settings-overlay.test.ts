@@ -272,3 +272,30 @@ describe("global boolean and enum settings", () => {
     expect(reopened.render(120).join("\n")).toContain("Thorough");
   });
 });
+
+describe("experimental setting marks", () => {
+  const labelOf = (category: string, row: string) =>
+    ((openRow(category, row).list as unknown as { items: Array<{ id: string; label: string }> }).items.find(
+      (item) => item.id === row,
+    ))!.label;
+
+  it("marks experimental rows and leaves core rows unmarked", () => {
+    expect(labelOf("hygiene", "visualArchiveEnabled")).toStartWith("Exp · ");
+    expect(labelOf("hygiene", "providerContextEditing")).toStartWith("Exp · ");
+    expect(labelOf("hygiene", "contextPressureOnly")).toStartWith("Exp · ");
+    expect(labelOf("hygiene", "artifactOffloadEnabled")).toStartWith("Exp · ");
+    expect(labelOf("advanced", "focusWeighting")).toStartWith("Exp · ");
+    expect(labelOf("advanced", "adaptiveDamageFeedback")).toStartWith("Exp · ");
+    expect(labelOf("advanced", "onlineDamageMonitor")).toStartWith("Exp · ");
+    expect(labelOf("hygiene", "contextHygieneEnabled")).not.toStartWith("Exp · ");
+  });
+
+  it("keeps the prefix when a narrow width truncates the label", () => {
+    const { list } = openRow("hygiene", "artifactOffloadEnabled");
+    const lines = list.render(40).map((line) => line.replace(/\x1b\[[0-9;]*m/g, ""));
+    const selected = lines.find((line) => line.includes("→"))!;
+    expect(selected).toContain("Exp · Offload huge ou…");
+    expect(selected).not.toContain("Exp · Offload huge outputs");
+    expect(lines.join("\n")).toContain("Exp · Offload huge outputs");
+  });
+});

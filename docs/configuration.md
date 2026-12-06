@@ -23,6 +23,7 @@ to compare it with your installed version.
 - [Memory](#memory)
 - [Privacy and backups](#privacy-and-backups)
 - [All settings](#all-settings)
+- [Experimental settings](#experimental-settings)
 - [Legacy and removed keys](#legacy-and-removed-keys)
 - [Examples](#examples)
 
@@ -602,6 +603,27 @@ Batch prompts state their output budget. A `length` stop may retry once with
 minimal reasoning and up to twice the original output allowance (a reasoning
 model keeps its first, headroom-sized cap), including when reasoning is already minimal; retries must leave the final assembly call available.
 Malformed or still-truncated responses continue to use deterministic fallback.
+
+## Experimental settings
+
+These settings may change or be removed. The settings overlay marks their rows
+with the prefix `Exp ·`; settings without a row are listed here only.
+
+| Key | Purpose |
+| --- | --- |
+| `visualArchiveEnabled` | Image snapshots of old output beside the verified text |
+| `artifactOffloadEnabled` | Stores very large tool outputs outside the context |
+| `providerContextEditing` | Anthropic server-side cleanup of old tool results and thinking |
+| `promptCacheRoutingEnabled` | Per-session `prompt_cache_key` on OpenAI-shaped requests (no overlay row) |
+| `contextPressureOnly` | `false` opts into the legacy economic cleanup timing |
+| `adaptiveDamageFeedback` | Keeps more detail after earlier summaries dropped needed details |
+| `onlineDamageMonitor` | Records when you ask about something a summary dropped |
+| `pendingFingerprintTtlMs` | Extends a prepared summary's lifetime while the context fingerprint matches (no overlay row) |
+| `focusWeighting` | Gives the summary more room for the current task |
+| `codexMaxCallMs` | Cancels a single model call that stops responding |
+
+Each release reviews these settings. A setting graduates to a normal setting
+on eval or issue evidence, or is removed in the next major release.
 
 ## Legacy and removed keys
 
