@@ -229,7 +229,7 @@ function recentRunRows(entries: CompactMetricsEntry[]): string {
     <td>${escapeHtml(entry.provider ?? entry.model?.split("/")[0])}</td>
     <td>${escapeHtml(entry.method)}</td>
     <td>${escapeHtml(entry.runType)}</td>
-    <td>${escapeHtml((entry.version ?? "legacy") + "/" + (entry.releaseChannel ?? "unknown"))}</td>
+    <td>${escapeHtml(entry.version ?? "legacy")}</td>
     <td class="num">${escapeHtml(metricMs(metricDuration(entry)))}</td>
     <td class="num">${typeof entry.verificationScore === "number" ? metricNum(entry.verificationScore) : "—"}</td>
     <td class="num">${typeof entry.tokensSaved === "number" ? metricNum(entry.tokensSaved) : "—"}</td>
@@ -382,7 +382,7 @@ export function writeMetricsDashboard(
         </tbody></table></div><div class="empty">${escapeHtml(insights.confidence.guidance.join(" · ") || "Evidence target met")}</div></div>
         <div class="panel"><h2>Failure taxonomy</h2><div class="table-wrap"><table><thead><tr><th>Kind</th><th class="num">Runs</th></tr></thead><tbody>${failureRows(insights)}</tbody></table></div></div>
       </section>
-      <section class="panel section"><h2>Recent runs</h2><div class="table-wrap"><table><thead><tr><th>Time</th><th>Mode</th><th>Provider</th><th>Method</th><th>Run</th><th>Version/channel</th><th>Status</th><th class="num">Duration</th><th class="num">Score</th><th class="num">Saved</th><th class="num">Calls</th><th class="num">Ext cache</th><th>Reason</th></tr></thead><tbody>${recentRunRows(entries)}</tbody></table></div></section>
+      <section class="panel section"><h2>Recent runs</h2><div class="table-wrap"><table><thead><tr><th>Time</th><th>Mode</th><th>Provider</th><th>Method</th><th>Run</th><th>Version</th><th>Status</th><th class="num">Duration</th><th class="num">Score</th><th class="num">Saved</th><th class="num">Calls</th><th class="num">Ext cache</th><th>Reason</th></tr></thead><tbody>${recentRunRows(entries)}</tbody></table></div></section>
       <section class="section"><h2>Raw text report</h2><pre>${escapeHtml(report)}</pre></section>
     </main></body></html>`;
     const fp = metricsDashboardFile();

@@ -8,12 +8,11 @@ import type { CompactMetricsEntry } from "../src/types.ts";
 import { ModelCapacityError } from "../src/domain/model-capacity.ts";
 
 function metric(
-  channel: "stable" | "canary",
   patch: Partial<CompactMetricsEntry> = {},
 ): CompactMetricsEntry {
   return {
     ts: new Date().toISOString(), runId: "run-" + randomUUID(), sessionId: "private-session", metricsSchemaVersion: 2,
-    version: "8.0.0", releaseChannel: channel,
+    version: "8.0.0",
     totalCalls: 1, totalInput: 2_000, totalOutput: 500, totalCacheHit: 0,
     avgLatency: 1_000, cacheHitRate: 0, status: "success",
     verificationScore: 95, method: "eesv", provider: "p", model: "p/m",
@@ -55,18 +54,18 @@ describe("privacy-safe telemetry", () => {
 
   it("aggregates preparation policy outcomes content-free and counts discarded cost once", () => {
     const entries = [
-      metric("canary", { preparation: "background", preparationReadyMs: 8_000, preparationWaitMs: 2_000 }),
-      metric("canary", { preparation: "background", preparationReadyMs: 12_000, preparationWaitMs: 6_000 }),
-      metric("canary", {
+      metric({ preparation: "background", preparationReadyMs: 8_000, preparationWaitMs: 2_000 }),
+      metric({ preparation: "background", preparationReadyMs: 12_000, preparationWaitMs: 6_000 }),
+      metric({
         preparation: "background", status: "discarded", preparationDiscardReason: "ttl",
         totalInput: 900, totalCacheHit: 100, totalCacheWrite: 50, totalOutput: 200,
       }),
-      metric("canary", {
+      metric({
         preparation: "background", status: "discarded", preparationDiscardReason: "branch",
         totalInput: 400, totalCacheHit: 0, totalOutput: 100,
       }),
-      metric("canary", { preparation: "background", status: "timeout", failureKind: "timeout" }),
-      metric("stable"),
+      metric({ preparation: "background", status: "timeout", failureKind: "timeout" }),
+      metric(),
     ];
     const prep = buildPreparationStats(entries);
     expect(prep.preparedRuns).toBe(5);
@@ -84,8 +83,8 @@ describe("privacy-safe telemetry", () => {
 
   it("surfaces existing verification-provenance fields in aggregates", () => {
     const provenance = buildQualityProvenanceStats([
-      metric("stable", { verificationScore: 95, initialVerificationScore: 80, deterministicPatchCount: 2, llmPatched: true }),
-      metric("stable", { verificationScore: 90, initialVerificationScore: 90, qualityFloorUsed: true }),
+      metric({ verificationScore: 95, initialVerificationScore: 80, deterministicPatchCount: 2, llmPatched: true }),
+      metric({ verificationScore: 90, initialVerificationScore: 90, qualityFloorUsed: true }),
     ]);
     expect(provenance.measuredRuns).toBe(2);
     expect(provenance.avgInitialQuality).toBe(85);
@@ -95,10 +94,19 @@ describe("privacy-safe telemetry", () => {
     expect(provenance.qualityFloorRuns).toBe(1);
   });
 
+  it("does not split groups for old rows that carry a release channel", () => {
+    const oldCanary = { ...metric(), releaseChannel: "canary" };
+    const oldStable = { ...metric(), releaseChannel: "stable" };
+    const report = buildPrivacySafeTelemetry([oldCanary, oldStable, metric()]);
+    expect(report.aggregates).toHaveLength(1);
+    expect(report.aggregates[0].runs).toBe(3);
+    expect(formatPrivacySafeTelemetry(report)).not.toContain("Channel");
+  });
+
   it("exports aggregates without session, project, prompt, path, or error text", () => {
     const report = buildPrivacySafeTelemetry([
-      metric("stable", { failureKind: "authentication", status: "error" }),
-      metric("canary", { estimatedAfterTokens: 600, estimatedSavedTokens: 400, relaxedSoftBoundaries: ["anchor"] }),
+      metric({ failureKind: "authentication", status: "error" }),
+      metric({ estimatedAfterTokens: 600, estimatedSavedTokens: 400, relaxedSoftBoundaries: ["anchor"] }),
     ]);
     const serialized = JSON.stringify(report);
     expect(serialized).not.toContain("private-session");

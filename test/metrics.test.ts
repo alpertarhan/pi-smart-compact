@@ -34,6 +34,16 @@ describe("metrics reporting", () => {
     home = await loadWithHome();
   });
 
+  it("shows the version alone in the recent-runs table", () => {
+    const fp = metricsReport.writeMetricsDashboard([
+      { ts: "2026-05-24T10:00:00.000Z", sessionId: "s1", version: "10.9.0", totalCalls: 1, totalInput: 1, totalOutput: 1, totalCacheHit: 0, avgLatency: 1, cacheHitRate: 0, status: "success" },
+    ] as never);
+    const html = fs.readFileSync(fp!, "utf8");
+    expect(html).toContain("<td>10.9.0</td>");
+    expect(html).not.toContain("10.9.0/unknown");
+    expect(html).not.toContain("Version/channel");
+  });
+
   it("writes and summarizes profile/provider comparisons", async () => {
     const svc = services.createServices();
     await cache.appendMetricsLog(

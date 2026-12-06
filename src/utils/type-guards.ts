@@ -100,7 +100,6 @@ export function isValidSmartCompactDetails(d: unknown): d is SmartCompactDetails
   if (r.mode !== undefined && (typeof r.mode !== "string" || !KNOWN_MODES.has(r.mode))) return false;
   if (r.runId !== undefined && (typeof r.runId !== "string" || r.runId.length < 8 || r.runId.length > 100)) return false;
   if (r.version !== undefined && typeof r.version !== "string") return false;
-  if (r.releaseChannel !== undefined && r.releaseChannel !== "stable" && r.releaseChannel !== "canary") return false;
   if (NON_NEGATIVE_DETAIL_FIELDS.some(key => r[key] !== undefined && !isNonNegativeFinite(r[key]))) return false;
   if (YIELD_DETAIL_FIELDS.some(key => r[key] !== undefined
     && (!isNonNegativeFinite(r[key]) || (r[key] as number) > 1))) return false;

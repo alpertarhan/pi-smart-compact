@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Removed
+
+- The provider-eval package script and the release channel in metrics and
+  telemetry; old rows that carry a channel still load.
+
 ## [10.9.0] - 2026-11-26
 
 ### Fixed

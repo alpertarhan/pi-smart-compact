@@ -9,7 +9,7 @@ import type { CompactMetricsEntry } from "../src/types.ts";
 function run(patch: Partial<CompactMetricsEntry> = {}): CompactMetricsEntry {
   return {
     ts: new Date().toISOString(), runId: "run-" + randomUUID(), sessionId: "s", metricsSchemaVersion: 2,
-    version: "8.0.0", releaseChannel: "stable", status: "success",
+    version: "8.0.0", status: "success",
     provider: "openai", model: "openai/gpt", method: "eesv", mode: "balanced",
     durationMs: 1_000, avgLatency: 500, totalCalls: 1,
     totalInput: 2_000, totalOutput: 500, totalCacheHit: 0, cacheHitRate: 0,
