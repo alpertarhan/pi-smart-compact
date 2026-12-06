@@ -158,3 +158,26 @@ describe("hasTruncatedMessages", () => {
   it("detects the …✂N marker", async () => { expect(hasTruncatedMessages([{ role: "user", content: "ok" } as any])).toBe(false);
   expect(hasTruncatedMessages([{ role: "user", content: "head…✂100" } as any])).toBe(true); });
 });
+
+describe("recovery reads only what it restores", () => {
+  it("one truncated message near the start does not parse the whole prefix", async () => {
+    const N = 5_000;
+    const entries = Array.from({ length: N }, (_, i) => ({ id: "m-" + i, role: "user", content: "y".repeat(1000) + " #" + i }));
+    writeLog("prefix-scan", entries);
+    const branch = entries.map((e, i) => entryWith(e.id, i === 2 ? "head…✂900" : String(e.content)));
+    const realParse = JSON.parse;
+    let parsedLines = 0;
+    JSON.parse = ((text: string, reviver?: any) => {
+      if (typeof text === "string" && text.startsWith('{"type":"message","id":"m-')) { parsedLines++; }
+      return realParse(text, reviver);
+    }) as typeof JSON.parse;
+    let recovered;
+    try {
+      recovered = await resolveCompactionMessages("prefix-scan", branch);
+    } finally {
+      JSON.parse = realParse;
+    }
+    expect(recovered![2].message.content).toBe(entries[2].content);
+    expect(parsedLines).toBeLessThan(100);
+  });
+});

@@ -326,8 +326,10 @@ export async function resolveCompactionMessages(
   cwd?: string,
   sessionFile?: string,
 ): Promise<ResolvedCompactionMessage[] | null> {
+  // Only truncated, unedited entries are ever restored from the log.
   const wantedIds = new Set(
-    toCompactEntries.flatMap((entry) => (entry.id ? [entry.id] : [])),
+    toCompactEntries.flatMap((entry) => entry.id && !entry.contextEdited
+      && hasTruncatedMessages(convertToLlm([asBranchMessage(entry.message)]) as LlmMessage[]) ? [entry.id] : []),
   );
   const logMap = await readOriginalMessageMap(sessionId, wantedIds, cwd, sessionFile);
   if (!logMap) return null;
