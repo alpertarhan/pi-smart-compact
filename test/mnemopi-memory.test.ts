@@ -143,6 +143,22 @@ describe("Mnemopi confirmed project memory", () => {
     expect(fs.existsSync(path.join(home, ".hermes"))).toBe(false);
   }, 30_000);
 
+  it("applies the privacy settings in force at recall time to recalled facts", async () => {
+    const harness = setup();
+    writeSettings({ scrubPii: false });
+    await harness.save({ content: "contact alice@example.com about violet quartz" });
+    writeSettings({ scrubPii: true });
+    const recalled = await harness.recall({ query: "violet quartz" });
+    expect(recalled.content[0].text).not.toContain("alice@example.com");
+    // The session file persists details, so the stored copy is scrubbed too; identity stays byte-identical.
+    expect(JSON.stringify(recalled.details)).not.toContain("alice@example.com");
+    expect(JSON.stringify(recalled.details.mnemopi.facts)).toContain("violet quartz");
+    const ref = /Ref: (mnemopi:\S+)/.exec(recalled.content[0].text)?.[1];
+    expect(ref).toBeDefined();
+    const resolved = await harness.save({ status: "resolved", ref });
+    expect(resolved.details.mnemopi.closed).toBe(true);
+  }, 30_000);
+
   it("isolates projects and kinds, and resolves only the exact approved fact", async () => {
     const harness = setup();
     const decision = await harness.save({ content: FACT });

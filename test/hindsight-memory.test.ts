@@ -158,6 +158,17 @@ describe("hindsight memory backend", () => {
     expect(sent).not.toContain(token);
   });
 
+  it("applies the privacy settings in force at recall time to recalled facts", async () => {
+    const secret = "sk-" + "a1b2c3d4e5".repeat(4);
+    const harness = setup(hindsightSettings({ scrubSecrets: false }));
+    await harness.save({ content: FACT + " key " + secret });
+    writeSettings({ toolLoading: "eager", ...hindsightSettings({ scrubSecrets: true }) });
+    const recalled = await harness.recall({ query: "strict project tags" });
+    expect(recalled.content[0].text).toContain("Hindsight Recall");
+    expect(recalled.content[0].text).not.toContain(secret);
+    expect(JSON.stringify(recalled.details)).not.toContain(secret);
+  });
+
   it("reports accepted-but-pending honestly and completes later via recall", async () => {
     const harness = setup(hindsightSettings());
     fake.retainStatus = "pending";
