@@ -404,6 +404,7 @@ describe("mergeExtractions — cached error reconciliation", () => {
     expect(merged.errors[0].retryAttempted).toBe(true);
     expect(merged.errors[0].resolved).toBe(full.errors[0].resolved);
     expect(merged.lastErrors).toEqual([]);
+    expect(merged.lastErrors).toEqual(full.lastErrors);
   });
 
   it("does not resolve a cached failure with an unrelated operation from the same tool", () => {
