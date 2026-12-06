@@ -19,7 +19,7 @@ import type {
   SmartCompactPolicy,
 } from "../src/app/smart-compact-policy.ts";
 import {
-  createSettingsRoot,
+  createSettingsTabs,
   GlobalSettingsCoordinator,
   settingsCategoryItems,
   updateGlobalChoiceSetting,
@@ -60,6 +60,8 @@ function policyHarness() {
   return { policy, updates, resets };
 }
 
+const plainTheme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
+
 const ctx = {
   ui: { notify: () => { } },
 } as unknown as ExtensionCommandContext;
@@ -84,18 +86,18 @@ afterEach(() => {
 });
 
 describe("Smart Compact settings navigation", () => {
-  it("opens the branch submenu and Escape returns to parent then closes", () => {
+  it("Escape closes an open editor first, then the screen", () => {
     const { policy } = policyHarness();
     let closed = false;
-    const root = createSettingsRoot(policy, ctx, () => {
+    const tabs = createSettingsTabs(policy, ctx, plainTheme, () => {
       closed = true;
     });
 
-    root.selectItem("session");
-    root.handleInput("\r");
-    root.handleInput("\x1b");
+    (tabs.submenuComponent as SettingsList).selectItem("minContextPercent");
+    tabs.handleInput("\r");
+    tabs.handleInput("\x1b");
     expect(closed).toBe(false);
-    root.handleInput("\x1b");
+    tabs.handleInput("\x1b");
     expect(closed).toBe(true);
   });
 

@@ -428,7 +428,7 @@ describe("home settings", () => {
       home.handleInput(ENTER);
       await leaf(home).settled?.();
     };
-    await edit(["advanced", "compaction", "minContextPercent"], "75");
+    await edit(["advanced", "minContextPercent"], "75");
     await edit(["memory", "hindsight", "hindsightTimeoutMs"], "5000");
     expect(readGlobalConfigValue("minContextPercent")).toBe(75);
     expect(readGlobalConfigValue("hindsightTimeoutMs")).toBe(5000);

@@ -39,21 +39,22 @@ read for `smartCompact`.
 | `/smart-compact settings` or Settings → **Advanced settings** | Every setting by category, plus `This branch only` (TUI only) |
 | Edit `settings.json` | Any key; read on the next operation |
 
-The categorized screen groups settings as: `Compaction`, `Models & thinking`,
-`Memory` (with `› Hindsight server`), `Agent tools & navigation`,
-`Tool output cleanup`, `Privacy & safety`, `This branch only` and `Advanced`
-(with `› Limits`, which contains `› Mode budgets`). Labels are for reading;
-stored keys and values are unchanged.
+The settings screen has one tab per group, switched with ←/→ or Tab: `Compaction`,
+`Models`, `Memory` (with `› Hindsight server`), `Tools` (agent tools and
+navigation), `Cleanup` (tool output), `Privacy`, `Advanced` (with `› Limits`,
+which contains `› Mode budgets`) and `Branch` (`This branch only`). A • after a
+tab name means a setting on it differs from its default. Esc closes the screen.
+Labels are for reading; stored keys and values are unchanged.
 
 Settings screen behavior:
 
-- `•` marks a changed setting; each category shows how many are changed.
+- `•` marks a changed setting and, after a tab name, a tab that holds one.
 - `r` resets the selected row: the key is removed from `settings.json` so the
   built-in default applies again. On the branch page, `r` resets to `global`.
 - Rows that depend on another setting stay visible, marked inactive with the
   reason (for example "used only when Memory store = Hindsight server").
 - Invalid or converted values in `settings.json` are listed in one warning line
-  at the top.
+  under the tab bar.
 - Each change is validated as a whole before writing. A preset is one atomic
   write. Other Pi and extension keys are preserved.
 
