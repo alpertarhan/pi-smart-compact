@@ -12,7 +12,7 @@
 
 import { Text } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, MessageRenderer, Theme } from "@earendil-works/pi-coding-agent";
-import { ANCHOR_CUSTOM_TYPE, anchorFromMessage } from "../app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, anchorFromMessage } from "../../packages/shared/src/app/navigation-data.ts";
 import { expandHint, metaLine, sanitizeVisible, statusLabel, summarizeLine } from "../../packages/shared/src/ui/tool-rows.ts";
 
 export const MEMORY_STATUS_TYPE = "smart-compact-memory-status";

@@ -2,7 +2,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseSessionEntries, SessionManager, type ExtensionContext, type FileEntry, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { LINEAGE_MAX_DEPTH, LINEAGE_MAX_FILE_BYTES } from "../../packages/shared/src/constants.ts";
+import { LINEAGE_MAX_DEPTH, LINEAGE_MAX_FILE_BYTES } from "../constants.ts";
 
 export interface LineageSession { sessionId: string; file: string; branch: SessionEntry[]; depth: number }
 

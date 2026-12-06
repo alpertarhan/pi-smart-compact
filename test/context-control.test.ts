@@ -20,7 +20,7 @@ import {
 } from "../src/app/context-operations.ts";
 import { contextEvidence } from "../src/app/context-evidence.ts";
 import { registerNavigation } from "../src/app/register-navigation.ts";
-import { anchorFromEntry, lastAnchorBoundary } from "../src/app/navigation-data.ts";
+import { anchorFromEntry, lastAnchorBoundary } from "../packages/shared/src/app/navigation-data.ts";
 import { createSettledAutoTrigger } from "../src/app/settled-auto-trigger.ts";
 import { contextPressure } from "../src/app/background-preparation.ts";
 import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";

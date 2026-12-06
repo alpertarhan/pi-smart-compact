@@ -12,7 +12,7 @@ import { extractText, flattenToolCallBlock, type FlatToolCall } from "../utils/e
 import type { LlmMessage } from "../../packages/shared/src/types.ts";
 import { makeTokenEstimator } from "../../packages/shared/src/utils/tokens.ts";
 import { fingerprintContext } from "./pending-slot.ts";
-import { lastAnchorBoundary } from "./navigation-data.ts";
+import { lastAnchorBoundary } from "../../packages/shared/src/app/navigation-data.ts";
 import { digest } from "./tool-artifacts.ts";
 
 export const CONTEXT_CONTROL_TYPE = "smart-compact-context";

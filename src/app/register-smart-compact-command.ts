@@ -51,7 +51,7 @@ import { findModelById, resolveModels } from "./model-routing.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import { runSmartCompact } from "./run-smart-compact.ts";
 import { openHandoff, prepareHandoff, runHandoff, type CompactStateReader, type HandoffRecall } from "./session-handoff.ts";
-import type { SessionRunLock } from "./session-run-lock.ts";
+import type { SessionRunLock } from "../../packages/shared/src/app/session-run-lock.ts";
 import { parseSmartCompactCommand } from "./smart-compact-input.ts";
 import type { SmartCompactPolicy } from "./smart-compact-policy.ts";
 import { describeEffectiveState, describeReadiness, type EffectiveRuntimeState } from "./effective-state.ts";

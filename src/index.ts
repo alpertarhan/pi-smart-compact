@@ -42,7 +42,7 @@ import {
  type PendingSlot,
  type ConsumeResult,
 } from "./app/pending-slot.ts";
-import { createSessionRunLock } from "./app/session-run-lock.ts";
+import { createSessionRunLock } from "../packages/shared/src/app/session-run-lock.ts";
 import { commitAppliedCompaction } from "./app/steps/persist.ts";
 import {
  createCompactionCommitStore,

@@ -9,7 +9,7 @@ import type {
   AnchorRecallQuery,
   AnchorRecord,
   NavigationPanelActions,
-} from "../src/app/navigation-types.ts";
+} from "../packages/shared/src/app/navigation-types.ts";
 import type { SmartCompactPolicy } from "../src/app/smart-compact-policy.ts";
 import { createHomeList, type HomeAction, type HomeOptions, showSmartCompactHome } from "../src/ui/home-overlay.ts";
 import type { DeferredTrim } from "../src/app/register-smart-context-tool.ts";

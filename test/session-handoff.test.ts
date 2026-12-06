@@ -6,7 +6,7 @@ import { SessionManager, type ExtensionAPI, type ExtensionCommandContext } from 
 import smartCompactExtension from "../src/index.ts";
 import { HANDOFF_MAX_CHARS } from "../packages/shared/src/constants.ts";
 import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
-import { ANCHOR_CUSTOM_TYPE, listAnchors, resolveAnchorTarget } from "../src/app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, listAnchors, resolveAnchorTarget } from "../packages/shared/src/app/navigation-data.ts";
 import { buildHandoff, collectHandoffSources, type CompactStateReader, type HandoffSources } from "../src/app/session-handoff.ts";
 import type { CompactionState } from "../packages/shared/src/types.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";

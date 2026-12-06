@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import smartCompactExtension from "../src/index.ts";
 import { createMessageRenderers, MEMORY_STATUS_TYPE } from "../src/ui/message-renderers.ts";
-import { ANCHOR_CUSTOM_TYPE } from "../src/app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE } from "../packages/shared/src/app/navigation-data.ts";
 
 /** Wraps text in visible tags so tests assert the SEMANTIC color consulted. */
 const theme: any = { fg: (color: string, text: string) => `<${color}>${text}</>`, bold: (text: string) => `<b>${text}</b>` };

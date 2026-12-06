@@ -16,7 +16,7 @@ import type {
  AnchorState,
  NavigationSession,
 } from "./navigation-types.ts";
-import { isRecord } from "../../packages/shared/src/utils/type-guards.ts";
+import { isRecord } from "../utils/type-guards.ts";
 
 export const NAVIGATION_TOOL_NAME = "smart_navigation";
 /** Tool name used by pi-toolkit; its recorded anchors stay readable as session data. */

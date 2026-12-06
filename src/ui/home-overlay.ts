@@ -36,7 +36,7 @@ import {
   type ProfileOption,
 } from "./profiles.ts";
 import type { ModelFeasibility } from "../app/model-feasibility.ts";
-import type { NavigationPanelActions } from "../app/navigation-types.ts";
+import type { NavigationPanelActions } from "../../packages/shared/src/app/navigation-types.ts";
 import { type DeferredTrim, formatDeferredTrim } from "../app/register-smart-context-tool.ts";
 
 export type HomeAction =

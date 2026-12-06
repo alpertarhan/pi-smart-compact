@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { initTheme, type KeybindingsManager, SessionManager } from "@earendil-works/pi-coding-agent";
 import { getKeybindings, type TUI } from "@earendil-works/pi-tui";
-import { ANCHOR_CUSTOM_TYPE } from "../src/app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE } from "../packages/shared/src/app/navigation-data.ts";
 import { type PreparedHandoff, prepareHandoff } from "../src/app/session-handoff.ts";
 import { createHandoffPanel, type HandoffPanelSource } from "../src/ui/handoff-overlay.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";

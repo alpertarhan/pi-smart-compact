@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { acquireRunLock, createSessionRunLock, releaseRunLock } from "../src/app/session-run-lock.ts";
+import { acquireRunLock, createSessionRunLock, releaseRunLock } from "../packages/shared/src/app/session-run-lock.ts";
 
 function withLeaseDir(run: (dir: string) => void): void {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "psc-run-lock-"));

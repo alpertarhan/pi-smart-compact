@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { inspectContext, readContextReference } from "../src/app/context-operations.ts";
-import { anchorFromEntry } from "../src/app/navigation-data.ts";
+import { anchorFromEntry } from "../packages/shared/src/app/navigation-data.ts";
 import { contextPressure } from "../src/app/background-preparation.ts";
 import { registerNavigation } from "../src/app/register-navigation.ts";
 import { registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";

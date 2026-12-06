@@ -19,7 +19,7 @@ import { makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
 import type { LlmMessage, StructuredExtraction } from "../packages/shared/src/types.ts";
 import { serializeConversationText } from "../src/infra/ai-messages.ts";
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { ANCHOR_CUSTOM_TYPE, lastAnchorBoundary } from "../src/app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, lastAnchorBoundary } from "../packages/shared/src/app/navigation-data.ts";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { clearInspectContextMemo, inspectContext, planContextTrim, trimTokens } from "../src/app/context-operations.ts";
 

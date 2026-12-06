@@ -14,7 +14,7 @@ import { boundText } from "../../packages/shared/src/utils/text.ts";
 import { compactionDue, contextPressure } from "./background-preparation.ts";
 import { fingerprintContext } from "./pending-slot.ts";
 import { contextEvidence, evidencePage, MAX_READ_CHARS, noteArchivedReads } from "./context-evidence.ts";
-import { loadLineage } from "./session-lineage.ts";
+import { loadLineage } from "../../packages/shared/src/app/session-lineage.ts";
 import { cacheLifetimeMs, cacheWriteTierMs } from "./host-cache-ledger.ts";
 import type { ContextEditKind } from "../../packages/shared/src/types.ts";
 import {
@@ -31,7 +31,7 @@ import {
   CONTEXT_CONTROL_TYPE, contextControlEntry, describeTrimSkip, inspectContext, MIN_AUTO_TRIM_SAVING_CHARS, planContextRewind, planContextTrim, trimRoi,
   thinkingEditReason, trimBreakEvenRequests, trimEntries, trimTokens,
 } from "./context-operations.ts";
-import { lastAnchorBoundary } from "./navigation-data.ts";
+import { lastAnchorBoundary } from "../../packages/shared/src/app/navigation-data.ts";
 
 const TOOL_NAME = "smart_context";
 const MAX_REPORT_CHARS = 16_000; // fits every report seen in real sessions (longest 12,604); ~4k tokens is small next to what a rewind removes

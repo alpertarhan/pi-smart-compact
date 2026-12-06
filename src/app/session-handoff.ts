@@ -12,8 +12,8 @@ import { loadConfig } from "../../packages/shared/src/utils/config.ts";
 import { deriveProjectIdFromCwd } from "../../packages/shared/src/utils/fingerprint.ts";
 import { errorDetail, notifyUser } from "../../packages/shared/src/utils/issues.ts";
 import { isRecord } from "../../packages/shared/src/utils/type-guards.ts";
-import { lastAnchorBoundary } from "./navigation-data.ts";
-import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry } from "./navigation-data.ts";
+import { lastAnchorBoundary } from "../../packages/shared/src/app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry } from "../../packages/shared/src/app/navigation-data.ts";
 import { showHandoffPanel } from "../ui/handoff-overlay.ts";
 
 const QUERY_MAX_CHARS = 500;

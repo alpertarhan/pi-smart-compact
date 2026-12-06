@@ -25,7 +25,7 @@ import {
  summarizeLine,
  tryRow,
 } from "../../packages/shared/src/ui/tool-rows.ts";
-import type { SessionRunLock } from "./session-run-lock.ts";
+import type { SessionRunLock } from "../../packages/shared/src/app/session-run-lock.ts";
 import { parseSmartCompactTool } from "./smart-compact-input.ts";
 import type { SmartCompactPolicy } from "./smart-compact-policy.ts";
 

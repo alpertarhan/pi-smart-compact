@@ -10,10 +10,10 @@ import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import { loadConfig } from "../../packages/shared/src/utils/config.ts";
 import { boundText, stripControlChars } from "../../packages/shared/src/utils/text.ts";
 import { notifyUser } from "../../packages/shared/src/utils/issues.ts";
-import { readContextGuide } from "./context-guide.ts";
+import { readContextGuide } from "../../packages/shared/src/app/context-guide.ts";
 import type { ContextEditKind } from "../../packages/shared/src/types.ts";
-import type { ContextPressureProvider } from "./navigation-types.ts";
-import { ANCHOR_CUSTOM_TYPE, NAVIGATION_TOOL_NAME, anchorFromEntry, getAnchors, getEditorInjectionFor, listAnchors, recallAnchors, resolveAnchorTarget } from "./navigation-data.ts";
+import type { ContextPressureProvider } from "../../packages/shared/src/app/navigation-types.ts";
+import { ANCHOR_CUSTOM_TYPE, NAVIGATION_TOOL_NAME, anchorFromEntry, getAnchors, getEditorInjectionFor, listAnchors, recallAnchors, resolveAnchorTarget } from "../../packages/shared/src/app/navigation-data.ts";
 import {
  expandHint,
  expandedRow,
@@ -86,7 +86,7 @@ function renderNavigationRow(
   }
   return rawFallbackRow(theme, result, expanded);
 }
-import type { AnchorPage, AnchorRecallPage, AnchorState, NavigationPanelActions } from "./navigation-types.ts";
+import type { AnchorPage, AnchorRecallPage, AnchorState, NavigationPanelActions } from "../../packages/shared/src/app/navigation-types.ts";
 import { AGENT_TEXT_MAX_CHARS } from "../../packages/shared/src/constants.ts";
 
 const STATUS = "smart-context-navigation";

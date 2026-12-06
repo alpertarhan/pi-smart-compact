@@ -13,7 +13,7 @@ import {
 import { Type } from "typebox";
 import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import { loadConfig } from "../../packages/shared/src/utils/config.ts";
-import { readContextGuide } from "./context-guide.ts";
+import { readContextGuide } from "../../packages/shared/src/app/context-guide.ts";
 
 const GROUPS = {
  navigation: ["smart_navigation"],

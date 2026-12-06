@@ -28,7 +28,7 @@ import type {
   AnchorRecallPage,
   AnchorRecord,
   NavigationPanelActions,
-} from "../app/navigation-types.ts";
+} from "../../packages/shared/src/app/navigation-types.ts";
 import { TextPanel } from "../../packages/shared/src/ui/text-panel.ts";
 import { SmartSettingsList } from "../../packages/shared/src/ui/settings-list.ts";
 import { sanitizeVisible } from "../../packages/shared/src/ui/tool-rows.ts";

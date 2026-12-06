@@ -17,7 +17,7 @@ import {
 } from "../packages/shared/src/infra/session-identity.ts";
 import { runSmartCompact } from "../src/app/run-smart-compact.ts";
 import { createPendingSlot } from "../src/app/pending-slot.ts";
-import { createSessionRunLock } from "../src/app/session-run-lock.ts";
+import { createSessionRunLock } from "../packages/shared/src/app/session-run-lock.ts";
 
 function ctxWith(id: string | undefined): SessionIdentityContext {
   // The helper accepts `Pick<ExtensionContext, "sessionManager">`, which in
