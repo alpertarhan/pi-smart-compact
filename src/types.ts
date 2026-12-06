@@ -294,7 +294,6 @@ export interface CompactMetricsEntry {
  runId?: string;
  metricsSchemaVersion?: 2;
  version?: string;
- releaseChannel?: "stable" | "canary";
  failureKind?: TelemetryFailureKind;
  sessionId: string;
  totalCalls: number;
@@ -433,7 +432,6 @@ export interface SmartCompactDetails {
  model: string;
  providerRoutes?: { explore: string; synthesize: string; verify: string };
  version?: string;
- releaseChannel?: "stable" | "canary";
  qualityScore: number;
  tokensBefore: number;
  /** Content-free planner versus verified-summary estimator evidence. */

@@ -11,7 +11,7 @@ import { notifyAppliedCompaction, notifySummaryFallback, resetSummaryFallbackNot
 function run(patch: Partial<CompactMetricsEntry>): CompactMetricsEntry {
   return {
     ts: new Date().toISOString(), runId: "run-" + Math.random(), sessionId: "s1", metricsSchemaVersion: 2,
-    version: "1.0.0", releaseChannel: "canary", totalCalls: 2, totalInput: 1_000, totalOutput: 100,
+    version: "1.0.0", totalCalls: 2, totalInput: 1_000, totalOutput: 100,
     totalCacheHit: 0, avgLatency: 100, cacheHitRate: 0, status: "success", verificationScore: 100,
     provider: "p", model: "p/m", ...patch,
   };
@@ -74,7 +74,7 @@ describe("summary fallback in metrics and telemetry", () => {
 
   it("shows the split in the metrics summary", () => {
     const entries = [
-      ...Array.from({ length: 3 }, () => run({ releaseChannel: "stable", method: "eesv" })),
+      ...Array.from({ length: 3 }, () => run({ method: "eesv" })),
       ...Array.from({ length: 3 }, () => run({ method: "heuristic" })),
     ];
     expect(buildMetricsReport(entries)).toContain("LLM summaries: 3/6 (3 deterministic fallback) across applied runs");

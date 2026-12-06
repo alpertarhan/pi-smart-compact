@@ -307,13 +307,14 @@ describe("isValidSmartCompactDetails", () => {
     );
   });
   it("validates optional stage provider routes", () => {
-    expect(
-      isValidSmartCompactDetails(validDetails({ releaseChannel: "preview" })),
-    ).toBe(false);
+    // Rows written before the release channel was dropped still carry the key.
     expect(
       isValidSmartCompactDetails(
         validDetails({ releaseChannel: "canary", version: "8.0.0" }),
       ),
+    ).toBe(true);
+    expect(
+      isValidSmartCompactDetails(validDetails({ releaseChannel: "preview" })),
     ).toBe(true);
     expect(
       isValidSmartCompactDetails(

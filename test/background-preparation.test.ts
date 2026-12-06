@@ -347,7 +347,7 @@ describe("background preparation", () => {
       ...f.pending,
       metricsSnapshot: {
         runId: f.pending.runId, metricsSchemaVersion: 2 as const, version: "9.8.0",
-        releaseChannel: "canary" as const, totalCalls: 2, totalInput: 1_000, totalOutput: 300,
+        totalCalls: 2, totalInput: 1_000, totalOutput: 300,
         totalCacheHit: 200, avgLatency: 10, cacheHitRate: 0, status: "success" as const,
       },
     };
@@ -382,7 +382,7 @@ describe("background preparation", () => {
       ...f.pending,
       metricsSnapshot: {
         runId: f.pending.runId, metricsSchemaVersion: 2 as const, version: "9.8.0",
-        releaseChannel: "stable" as const, totalCalls: 1, totalInput: 500, totalOutput: 100,
+        totalCalls: 1, totalInput: 500, totalOutput: 100,
         totalCacheHit: 0, avgLatency: 5, cacheHitRate: 0, status: "success" as const,
       },
     };
@@ -411,7 +411,7 @@ describe("background preparation", () => {
     const previousHome = process.env.HOME;
     const f = fixture();
     f.pending.metricsSnapshot = {
-      runId: f.pending.runId, metricsSchemaVersion: 2, version: "9.8.0-canary.1", releaseChannel: "canary",
+      runId: f.pending.runId, metricsSchemaVersion: 2, version: "9.8.0-canary.1",
       totalCalls: 2, totalInput: 1_000, totalOutput: 300, totalCacheHit: 200,
       avgLatency: 10, cacheHitRate: 0, status: "success",
     };

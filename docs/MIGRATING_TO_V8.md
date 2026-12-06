@@ -73,7 +73,7 @@ tools. Disabling does not delete an existing database.
 
 ### Metrics schema v2
 
-New metrics add version/channel, stage provider routes, verifier repair
+New metrics add the version, stage provider routes, verifier repair
 provenance, run-correlated damage observations, and a content-free failure
 taxonomy. Route quality is only the synthesis stage's explicit pre-repair
 score; the final run score is not copied into Explore/Verify. Legacy JSONL rows

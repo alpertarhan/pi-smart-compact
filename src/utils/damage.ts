@@ -206,7 +206,6 @@ export function logDamageReport(
     profile: details.profile,
     mode: details.mode,
     version: details.version,
-    releaseChannel: details.releaseChannel,
     qualityScore: details.qualityScore,
     damageScore: report.damageScore,
     signals: report.signals.length,

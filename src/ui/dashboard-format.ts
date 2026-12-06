@@ -57,7 +57,7 @@ export function formatRunDetails(entry: CompactMetricsEntry | undefined, title: 
     "Time: " + (entry.ts ? new Date(entry.ts).toLocaleString() : "unknown"),
     "Status: " + (entry.status ?? "unknown") + " | run: " + (entry.runType ?? "?") + " | mode: " + (entry.mode ?? entry.profile ?? "?"),
     "Provider/model: " + (entry.provider ?? "?") + " / " + (entry.model ?? "?"),
-    "Version/channel: " + (entry.version ?? "legacy") + " / " + (entry.releaseChannel ?? "unknown"),
+    "Version: " + (entry.version ?? "legacy"),
     "Method: " + (entry.method ?? "?") + " | duration: " + metricMs(totalDuration),
     "Quality: " + metricScore(entry) + " | initial: " + metricNum(entry.initialVerificationScore) + " | gaps: " + metricNum(entry.remainingVerificationGaps ?? entry.verificationGaps),
     "Tokens: before " + metricNum(entry.tokensBefore) + "t | saved " + metricNum(entry.tokensSaved) + "t | prune saved " + metricNum(entry.pruneSavedTokens) + "t",

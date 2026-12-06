@@ -62,8 +62,6 @@ export function formatSummarySplit(split: SummarySourceSplit): string | undefine
 
 export interface PrivacySafeTelemetryAggregate {
  version: string;
- /** "unknown" when an entry carries no explicit channel; never silently stable. */
- channel: "stable" | "canary" | "unknown";
  provider: string;
  model: string;
  runs: number;
@@ -253,21 +251,19 @@ export function buildPrivacySafeTelemetry(
  entries: readonly CompactMetricsEntry[],
 ): PrivacySafeTelemetry {
  const groups = new Map<string, {
-  version: string; channel: PrivacySafeTelemetryAggregate["channel"]; provider: string; model: string;
+  version: string; provider: string; model: string;
   runs: number; successes: number; quality: number; qualityRuns: number;
   latency: number; input: number; cacheRead: number; cacheWrite: number; output: number;
  }>();
  const failures: Partial<Record<TelemetryFailureKind, number>> = {};
  for (const entry of entries) {
   const version = safeMetricLabel(entry.version, "legacy");
-  const channel = entry.releaseChannel === "canary" ? "canary"
-   : entry.releaseChannel === "stable" ? "stable" : "unknown";
   const provider = safeMetricLabel(entry.provider, "unknown");
   const rawModel = safeMetricLabel(entry.model, "unknown");
   const model = rawModel.startsWith(provider + "/") ? rawModel.slice(provider.length + 1) : rawModel;
-  const key = [version, channel, provider, model].join("\u0000");
+  const key = [version, provider, model].join("\u0000");
   const group = groups.get(key) ?? {
-   version, channel, provider, model, runs: 0, successes: 0,
+   version, provider, model, runs: 0, successes: 0,
    quality: 0, qualityRuns: 0, latency: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0,
   };
   group.runs++;
@@ -288,7 +284,6 @@ export function buildPrivacySafeTelemetry(
  }
  const aggregates = [...groups.values()].map(group => ({
   version: group.version,
-  channel: group.channel,
   provider: group.provider,
   model: group.model,
   runs: group.runs,
@@ -315,11 +310,11 @@ export function formatPrivacySafeTelemetry(report: PrivacySafeTelemetry): string
  const lines = [
   "# Smart Compact Telemetry", "",
   "Privacy: " + report.privacy + ".", "",
-  "| Version | Channel | Provider/model | Runs | Applied | Quality | Latency | Input | Cache R/W | Output |",
-  "|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
+  "| Version | Provider/model | Runs | Applied | Quality | Latency | Input | Cache R/W | Output |",
+  "|---|---|---:|---:|---:|---:|---:|---:|---:|",
  ];
  for (const item of report.aggregates) {
-  lines.push("| " + item.version + " | " + item.channel + " | " + item.provider + "/" + item.model +
+  lines.push("| " + item.version + " | " + item.provider + "/" + item.model +
    " | " + item.runs + " | " + item.successes + "/" + item.runs + " | " +
    (item.avgQuality == null ? "n/a" : item.avgQuality.toFixed(1)) + " | " + item.avgLatencyMs +
    "ms | " + item.inputTokens + " | " + item.cacheReadTokens + "/" + item.cacheWriteTokens +
