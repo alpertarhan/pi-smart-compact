@@ -80,8 +80,41 @@ const SECRET_PATTERNS: Pattern[] = [
     kind: "connection-password",
     // Bounded scheme/name runs: unbounded repetitions backtrack quadratically
     // on long hyphen-joined input (60k segments took seconds).
-    regex: /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^:\s/@]+:)[^@\s/]+(@)/gi,
+    // The username may be empty (redis://:pw@host); the lookahead keeps a raw @ inside the password
+    // and refuses `host:443/@scope`, whose @ sits after a path slash.
+    regex: /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^:\s/@]*:)[^\s/]+(@)(?=[^\s@/]*(?:[/?#\s]|$))/gi,
     replacement: (prefix, suffix) => prefix + "[REDACTED:password]" + suffix,
+  },
+  {
+    // A cookie name token then = looks like a cookie pair; "Cookie: consent banner" and a
+    // type annotation (`const cookie: Record<string, string> = x`) are not. The name run is
+    // bounded so repeated "Cookie:" markers stay linear.
+    kind: "cookie",
+    regex: /\b((?:Set-)?Cookie["']?[ \t]*:[ \t]*["']?)(?!\[REDACTED)[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}=(?:"[^\r\n"]*"|[^\r\n"']*)/gi,
+    replacement: (name) => name + "[REDACTED:cookie]",
+  },
+  {
+    kind: "credential",
+    regex: /\b(Authorization[ \t]*:[ \t]*token[ \t]+)(?!\[REDACTED)[^\s]{12,}/gi,
+    replacement: (name) => name + "[REDACTED:credential]",
+  },
+  {
+    // Env names the generic rules miss: PGPASSWORD has no separator before PASSWORD.
+    kind: "credential",
+    regex: /\b((?:PGPASSWORD|MYSQL_PWD)["']?[ \t]*=[ \t]*["']?)(?!\[REDACTED)([^\s"']+)/g,
+    replacement: (name, value, match) => (value.startsWith("$") || isReferenceValue(value) ? match : name + "[REDACTED:credential]"),
+  },
+  {
+    // Connection strings: `;Pwd=...;`. Case-sensitive and after a ; or at a line start, because
+    // PWD is the shell's working directory.
+    kind: "credential",
+    regex: /((?:;[ \t]*(?:pwd|Pwd)|;PWD|^[ \t]*Pwd)[ \t]*=[ \t]*)(?!\[REDACTED)[^;\r\n"']+/gm,
+    replacement: (name) => name + "[REDACTED:credential]",
+  },
+  {
+    kind: "credential",
+    regex: /\b((?:AccountKey[ \t]*=|SharedAccessKey[ \t]*=|SharedAccessKey[ \t]*:(?=[ \t]*[^\s"']{16}))[ \t]*)(?!\[REDACTED)[^;\s"']+/gi,
+    replacement: (name) => name + "[REDACTED:credential]",
   },
   {
     kind: "credential",

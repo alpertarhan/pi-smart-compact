@@ -230,6 +230,98 @@ describe("SecretScrubber", () => {
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 
+  describe("further credential shapes", () => {
+    const scrub = (text: string) => new SecretScrubber(true, false).scrubText(text).value;
+    const azureKey = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
+    const cookieSecret = "abcdefghijklmnopqrstuvwxyz123456";
+
+    it("redacts a URL password with an empty username or a raw @", () => {
+      expect(scrub("redis://:s3cretpassword@cache:6379/0")).not.toContain("s3cretpassword");
+      expect(scrub("redis://:s3cretpassword@cache:6379/0")).toContain("@cache:6379/0");
+      const raw = scrub("postgres://app:p@ss@db:5432/x");
+      expect(raw).not.toContain("p@ss");
+      expect(raw).toContain("@db:5432/x");
+    });
+
+    it("leaves URLs with a port or a scoped path alone", () => {
+      for (const text of ["https://registry.npmjs.org:443/@scope/pkg", "git@github.com:org/repo.git", "ssh://git@github.com:22/org/repo.git", "contact a@b.com"]) {
+        expect(scrub(text)).toBe(text);
+      }
+    });
+
+    it("redacts Authorization: token and Proxy-Authorization", () => {
+      expect(scrub("Authorization: token 0123456789abcdef0123456789abcdef01234567")).not.toContain("0123456789abcdef");
+      expect(scrub("Proxy-Authorization: Token 0123456789abcdef0123456789")).not.toContain("0123456789abcdef");
+      expect(scrub("Authorization: token is required here")).toBe("Authorization: token is required here");
+    });
+
+    it("redacts Cookie and Set-Cookie values", () => {
+      expect(scrub("Cookie: sessionid=" + cookieSecret)).not.toContain(cookieSecret);
+      const set = scrub("Set-Cookie: __Host-sid=" + cookieSecret + "; Path=/");
+      expect(set).not.toContain(cookieSecret);
+      expect(set.startsWith("Set-Cookie: ")).toBe(true);
+      expect(scrub("Cookie: consent banner is shown")).toBe("Cookie: consent banner is shown");
+    });
+
+    it("keeps code that mentions a Cookie variable and redacts real cookie headers", () => {
+      expect(scrub("const cookie: Record<string, string> = parse(line);")).toBe("const cookie: Record<string, string> = parse(line);");
+      expect(scrub("let Cookie: string = name + '=' + token;")).toBe("let Cookie: string = name + '=' + token;");
+      for (const line of ["Cookie: sessionid=" + cookieSecret, "Set-Cookie: __Host-sid=" + cookieSecret, "Cookie: a=1; b=" + cookieSecret, "cookie: sid=" + cookieSecret]) {
+        expect(scrub(line)).toContain("[REDACTED:cookie]");
+        expect(scrub(line)).not.toContain(cookieSecret);
+      }
+    });
+
+    it("redacts an uppercase ;PWD= in a connection string but not the shell PWD", () => {
+      expect(scrub("Server=db;User Id=sa;PWD=hunter2;")).toBe("Server=db;User Id=sa;PWD=[REDACTED:credential];");
+      expect(scrub("PWD=/home/x")).toBe("PWD=/home/x");
+      expect(scrub("cd /tmp; echo $PWD=/home/x")).toBe("cd /tmp; echo $PWD=/home/x");
+    });
+
+    it("redacts a JSON-quoted Cookie header and keeps the quotes", () => {
+      expect(scrub('{"Cookie": "sid=' + cookieSecret + '"}')).toBe('{"Cookie": "sid=[REDACTED:cookie]"}'.replace("sid=[REDACTED:cookie]", "[REDACTED:cookie]"));
+      expect(scrub('{"Cookie": "consent banner"}')).toBe('{"Cookie": "consent banner"}');
+    });
+
+    it("redacts a double-quoted cookie value whole", () => {
+      expect(scrub('Cookie: sid="' + cookieSecret + '"')).not.toContain(cookieSecret);
+      expect(scrub('Set-Cookie: a="' + cookieSecret + '"; Path=/')).not.toContain(cookieSecret);
+    });
+
+    it("redacts SharedAccessKey: value but not prose or type names", () => {
+      expect(scrub("SharedAccessKey: " + azureKey)).toBe("SharedAccessKey: [REDACTED:credential]");
+      expect(scrub("SharedAccessKey: string")).toBe("SharedAccessKey: string");
+    });
+
+    it("redacts PGPASSWORD and MYSQL_PWD", () => {
+      expect(scrub("PGPASSWORD=hunter2 psql")).not.toContain("hunter2");
+      expect(scrub("PGPASSWORD=hunter2 psql")).toContain(" psql");
+      expect(scrub("MYSQL_PWD=hunter2 mysql")).not.toContain("hunter2");
+      expect(scrub("PGPASSWORD=$DB_PASS psql")).toBe("PGPASSWORD=$DB_PASS psql");
+    });
+
+    it("redacts Pwd in a connection string but not the PWD variable", () => {
+      const conn = scrub("Server=db;User Id=sa;Pwd=Hunter2!;Database=x");
+      expect(conn).not.toContain("Hunter2!");
+      expect(conn).toContain("Database=x");
+      expect(scrub("PWD=/home/x")).toBe("PWD=/home/x");
+      expect(scrub("export PWD=/home/x; cd /tmp")).toBe("export PWD=/home/x; cd /tmp");
+    });
+
+    it("stays linear on repeated markers", () => {
+      const started = performance.now();
+      for (const marker of ["Cookie: ", "a://:", ";Pwd ", "AccountKey "]) scrub(marker.repeat(40_000));
+      expect(performance.now() - started).toBeLessThan(1_000);
+    });
+
+    it("redacts an Azure storage AccountKey and keeps the rest of the string", () => {
+      const text = scrub("AccountKey=" + azureKey + ";EndpointSuffix=core.windows.net");
+      expect(text).not.toContain(azureKey);
+      expect(text).toContain(";EndpointSuffix=core.windows.net");
+      expect(scrub("AccountKey=")).toBe("AccountKey=");
+    });
+  });
+
   it("payment-card counts only Luhn-valid numbers", () => {
     const timestamp = new SecretScrubber(false, true).scrubText(
       "at 1739570400000 ms",
