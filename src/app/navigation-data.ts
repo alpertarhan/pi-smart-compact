@@ -64,14 +64,11 @@ function matchesKeyword(anchor: AnchorState, keyword: string | undefined): boole
  return `${anchor.name}\n${anchor.summary}`.toLowerCase().includes(keyword.toLowerCase());
 }
 
-function pageBounds(query: AnchorQuery, defaultLimit: number): { limit: number; offset: number } {
+function page<T>(items: T[], query: AnchorQuery, defaultLimit: number): { anchors: T[]; total: number; nextOffset: number | null } {
  const whole = (value: number | undefined, fallback: number) =>
   value !== undefined && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : fallback;
- return { limit: Math.min(MAX_PAGE_LIMIT, whole(query.limit, defaultLimit)), offset: whole(query.offset, 0) };
-}
-
-function page<T>(items: T[], query: AnchorQuery, defaultLimit: number): { anchors: T[]; total: number; nextOffset: number | null } {
- const { limit, offset } = pageBounds(query, defaultLimit);
+ const limit = Math.min(MAX_PAGE_LIMIT, whole(query.limit, defaultLimit));
+ const offset = whole(query.offset, 0);
  const anchors = items.slice(offset, offset + limit);
  const end = offset + anchors.length;
  return { anchors, total: items.length, nextOffset: anchors.length > 0 && end < items.length ? end : null };

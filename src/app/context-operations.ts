@@ -36,13 +36,10 @@ export const AUTO_TRIM_COOLDOWN_TURNS = 8;
  * `endExclusive` bounds the scan to a prefix without copying it (the deferred-trim
  * path compares full-branch and at-leaf boundaries on every request). */
 export function lastAnchorBoundary(branch: SessionEntry[], endExclusive = branch.length): string | undefined {
-  let boundary: string | undefined;
-  for (let index = 0; index < endExclusive && index < branch.length; index++) {
-    const entry = branch[index]!;
-    if (!anchorFromEntry(entry)) continue;
-    boundary = entry.id;
+  for (let index = Math.min(endExclusive, branch.length) - 1; index >= 0; index--) {
+    if (anchorFromEntry(branch[index]!)) return branch[index]!.id;
   }
-  return boundary;
+  return undefined;
 }
 
 export interface ContextCheckpoint {
