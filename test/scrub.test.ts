@@ -283,6 +283,11 @@ describe("SecretScrubber", () => {
       expect(scrub('{"Cookie": "consent banner"}')).toBe('{"Cookie": "consent banner"}');
     });
 
+    it("redacts a double-quoted cookie value whole", () => {
+      expect(scrub('Cookie: sid="' + cookieSecret + '"')).not.toContain(cookieSecret);
+      expect(scrub('Set-Cookie: a="' + cookieSecret + '"; Path=/')).not.toContain(cookieSecret);
+    });
+
     it("redacts SharedAccessKey: value but not prose or type names", () => {
       expect(scrub("SharedAccessKey: " + azureKey)).toBe("SharedAccessKey: [REDACTED:credential]");
       expect(scrub("SharedAccessKey: string")).toBe("SharedAccessKey: string");

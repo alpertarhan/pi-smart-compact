@@ -90,7 +90,7 @@ const SECRET_PATTERNS: Pattern[] = [
     // type annotation (`const cookie: Record<string, string> = x`) are not. The name run is
     // bounded so repeated "Cookie:" markers stay linear.
     kind: "cookie",
-    regex: /\b((?:Set-)?Cookie["']?[ \t]*:[ \t]*["']?)(?!\[REDACTED)[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}=[^\r\n"']*/gi,
+    regex: /\b((?:Set-)?Cookie["']?[ \t]*:[ \t]*["']?)(?!\[REDACTED)[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}=(?:"[^\r\n"]*"|[^\r\n"']*)/gi,
     replacement: (name) => name + "[REDACTED:cookie]",
   },
   {
