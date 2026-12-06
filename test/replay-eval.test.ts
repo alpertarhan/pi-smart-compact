@@ -10,6 +10,11 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), "replay-eval-test-"));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const T0 = Date.parse("2026-09-01T10:00:00Z");
+// Pinned so the trim tests do not depend on which models a Pi release ships in its catalog.
+const modelsFile = path.join(root, "models.json");
+fs.writeFileSync(modelsFile, JSON.stringify({
+  "anthropic/claude-sonnet-4-5": { cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 }, contextWindow: 200000, promptCache: { short: 300, long: 3600 } },
+}));
 const MODEL = { api: "anthropic-messages", provider: "anthropic", model: "claude-sonnet-4-5" };
 const READ_PATH = "/repo/src/PARSER_PATH_SECRET.ts";
 
@@ -94,7 +99,7 @@ it("replays a recorded session read-only and times automatic trims per policy", 
   const home = path.join(root, "home");
   fs.mkdirSync(home);
 
-  const run = Bun.spawnSync(["bun", "run", "scripts/replay-eval.ts", `--sessions=${sessions}`, `--out=${out}`, "--json", "--break-even=24,1000"], {
+  const run = Bun.spawnSync(["bun", "run", "scripts/replay-eval.ts", `--sessions=${sessions}`, `--out=${out}`, "--json", `--models=${modelsFile}`, "--break-even=24,1000"], {
     cwd: path.join(import.meta.dir, ".."), env: { ...process.env, HOME: home }, stdout: "pipe", stderr: "pipe",
   });
   expect(run.stderr.toString()).toBe("");
@@ -142,7 +147,7 @@ it("treats a cache_warm refresh inside the idle gap as keeping the prefix cached
   const out = path.join(root, "warm-out");
   const home = path.join(root, "warm-home");
   fs.mkdirSync(home);
-  const run = Bun.spawnSync(["bun", "run", "scripts/replay-eval.ts", `--sessions=${sessions}`, `--out=${out}`, "--json", "--break-even=24"], {
+  const run = Bun.spawnSync(["bun", "run", "scripts/replay-eval.ts", `--sessions=${sessions}`, `--out=${out}`, "--json", `--models=${modelsFile}`, "--break-even=24"], {
     cwd: path.join(import.meta.dir, ".."), env: { ...process.env, HOME: home }, stdout: "pipe", stderr: "pipe",
   });
   expect(run.stderr.toString()).toBe("");
@@ -167,7 +172,7 @@ it("selects files by --since and reports per-file progress on stderr", () => {
   fs.writeFileSync(recent, fixture(true).text);
   const home = path.join(root, "since-home");
   fs.mkdirSync(home);
-  const run = (args: string[]) => Bun.spawnSync(["bun", "run", "scripts/replay-eval.ts", `--sessions=${sessions}`, `--out=${path.join(root, "since-out")}`, "--json", "--break-even=24", ...args], {
+  const run = (args: string[]) => Bun.spawnSync(["bun", "run", "scripts/replay-eval.ts", `--sessions=${sessions}`, `--out=${path.join(root, "since-out")}`, "--json", `--models=${modelsFile}`, "--break-even=24", ...args], {
     cwd: path.join(import.meta.dir, ".."), env: { ...process.env, HOME: home }, stdout: "pipe", stderr: "pipe",
   });
 
