@@ -193,3 +193,13 @@ describe("summaryEvidenceLine", () => {
 		expect(summaryEvidenceLine("averyveryverylongfilenamewithoutanyslashes.json", 20)).toBe("averyveryverylongfil");
 	});
 });
+
+describe("CRLF fences", () => {
+	const inner = "## Goal\nAudit\n## Progress\n```text\n## Files Modified\ndemo.ts\n```\n## Critical Context\n- Stable";
+
+	it("keeps headings inside a fence as body text with CRLF line endings", () => {
+		const kinds = (md: string) => parseSummary(md).sections.map((s) => s.kind);
+		expect(kinds(inner.replace(/\n/g, "\r\n"))).toEqual(kinds(inner));
+		expect(kinds(inner)).toEqual(["goal", "progress", "critical-context"]);
+	});
+});
