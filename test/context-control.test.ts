@@ -1003,7 +1003,7 @@ describe("anchor consolidation", () => {
       getActiveTools: () => visible ? ["smart_navigation", "smart_context"] : ["smart_context"],
       on: (name: string, handler: any) => events.set(name, handler),
     } as any, {
-      config: () => h.cfg, mutationBlocked: () => blocked,
+      config: () => h.cfg, mutationBlocked: () => blocked, contextPressure: ctx => contextPressure(ctx, h.cfg),
       onAnchor: (ctx, origin, id, abort, approved) => h.controller.requestAnchorTrim(ctx, origin, id, abort, approved).notice,
     });
     const execute = async (name = "reviewed", extra = {}) => {
@@ -1169,7 +1169,7 @@ describe("anchor consolidation", () => {
       getActiveTools: () => ["smart_navigation", "smart_context"],
       on() {},
     } as any, {
-      config: () => h.cfg,
+      config: () => h.cfg, contextPressure: ctx => contextPressure(ctx, h.cfg),
       onContextChange: () => { invalidations++; },
       onAnchor: (ctx, origin, id, signal) => h.controller.requestAnchorTrim(ctx, origin, id, signal).notice,
     });

@@ -62,7 +62,7 @@ import {
 } from "./utils/state.ts";
 import { createNativeContinuityBridge } from "./app/native-continuity-bridge.ts";
 import { createSettledAutoTrigger } from "./app/settled-auto-trigger.ts";
-import { createBackgroundPreparation } from "./app/background-preparation.ts";
+import { contextPressure, createBackgroundPreparation } from "./app/background-preparation.ts";
 import { createHostCacheLedger, formatCacheLedgerSummary } from "./app/host-cache-ledger.ts";
 import { injectVisualArchive } from "./app/visual-archive.ts";
 import { SecretScrubber } from "./domain/scrub.ts";
@@ -334,6 +334,7 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
  navigation = registerNavigation(pi, {
   config: automaticConfig,
   mutationBlocked: ctx => isRunning.isSessionActive(resolveSessionId(ctx)) ? "Compaction is running; wait for it to finish." : undefined,
+  contextPressure: ctx => contextPressure(ctx, automaticConfig()),
   onAnchor: (ctx, originId, callId, signal, userConfirmed) => {
    // A recorded anchor ends a unit of work: a due compaction may fold there.
    settledAutoTrigger.noteUnitBoundary(resolveSessionId(ctx));

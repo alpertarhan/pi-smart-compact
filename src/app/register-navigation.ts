@@ -11,8 +11,8 @@ import { loadConfig } from "../utils/config.ts";
 import { boundText, stripControlChars } from "../utils/text.ts";
 import { notifyUser } from "../utils/issues.ts";
 import { readContextGuide } from "./context-guide.ts";
-import { contextPressure } from "./background-preparation.ts";
 import type { ContextEditKind } from "../types.ts";
+import type { ContextPressureProvider } from "./navigation-types.ts";
 import { ANCHOR_CUSTOM_TYPE, NAVIGATION_TOOL_NAME, anchorFromEntry, getAnchors, getEditorInjectionFor, listAnchors, recallAnchors, resolveAnchorTarget } from "./navigation-data.ts";
 import {
  expandHint,
@@ -118,6 +118,8 @@ export function registerNavigation(pi: ExtensionAPI, options: {
  config?: () => CompactConfig;
  mutationBlocked?: (ctx: ExtensionContext) => string | undefined;
  /** Anchor creation may request one safe consolidation, without invalidating prepared compaction. */
+ /** Absent: no ctx badge, and the early-anchor gate treats pressure as unavailable (fails closed). */
+ contextPressure?: ContextPressureProvider;
  onAnchor?: (ctx: ExtensionContext, originId: string, callId?: string, signal?: AbortSignal, userConfirmed?: boolean) => string;
  /** Staging-time signal: queued and about-to-apply pivots, never append-only anchors. */
  onContextChange?: (ctx: ExtensionContext) => void;
@@ -157,10 +159,10 @@ export function registerNavigation(pi: ExtensionAPI, options: {
   const branch = ctx.sessionManager.getBranch();
   const index = branch.findLastIndex(entry => anchorFromEntry(entry) !== null);
   const anchor = index < 0 ? null : anchorFromEntry(branch[index]);
-  const pressure = contextPressure(ctx, config());
+  const pressure = options.contextPressure?.(ctx);
   const parts: string[] = [];
   // Plain words for a human: a number with a verb, no internal band or window terms.
-  if (pressure.percent !== null) parts.push(`ctx ${Math.round(pressure.percent)}%${pressure.compaction ? " · compaction due" : pressure.cleanup ? " · cleanup available" : ""}`);
+  if (pressure && pressure.percent !== null) parts.push(`ctx ${Math.round(pressure.percent)}%${pressure.compaction ? " · compaction due" : pressure.cleanup ? " · cleanup available" : ""}`);
   if (anchor) parts.push(`anchor:${anchor.name.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 120)} · ${branch.length - index - 1} entries later`);
   ctx.ui.setStatus(STATUS, parts.length ? parts.join(" · ") : undefined);
  };
@@ -293,7 +295,7 @@ export function registerNavigation(pi: ExtensionAPI, options: {
     });
    }
    if (params.action === "anchor") {
-    const early = config().contextPressureOnly && !contextPressure(ctx, config()).cleanup;
+    const early = config().contextPressureOnly && !options.contextPressure?.(ctx)?.cleanup;
     if (early && !ctx.hasUI && config().requireApproval) throw new Error("No context pressure (or usage is unavailable); early anchor requires host confirmation. No anchor or cleanup requested. A human can use /smart-compact.");
     const first = anchor(ctx, params.name ?? "", params.summary ?? "");
     let data = first.state;

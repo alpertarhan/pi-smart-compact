@@ -11,6 +11,7 @@ import {
 import { DEFAULT_CONFIG } from "../src/constants.ts";
 import { inspectContext, readContextReference } from "../src/app/context-operations.ts";
 import { anchorFromEntry } from "../src/app/navigation-data.ts";
+import { contextPressure } from "../src/app/background-preparation.ts";
 import { registerNavigation } from "../src/app/register-navigation.ts";
 import { registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";
 
@@ -38,7 +39,7 @@ it.each([
       noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
       extensionFactories: [pi => {
         const history = registerSmartContextTool(pi, { config: () => cfg });
-        registerNavigation(pi, { config: () => cfg,
+        registerNavigation(pi, { config: () => cfg, contextPressure: ctx => contextPressure(ctx, cfg),
           onAnchor: (ctx, origin, callId, signal, confirmed) => history.requestAnchorTrim(ctx, origin, callId, signal, confirmed).notice });
         pi.registerTool({ name: "search_graph", label: "Offline research", description: "Read-only offline fixture",
           parameters: { type: "object", properties: {} },
