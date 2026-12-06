@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### Changed
+- Extraction cache entries older than one hour are reused when prefix, generation and content-hash still match (the 1-hour TTL was removed; generation, entry-prefix, content-hash and unknown-write guards are unchanged).
 
 - Memory backends are Mnemopi (local, now the default) and Hindsight
   (remote). A stored `memoryBackend: "local"` now means Mnemopi and is

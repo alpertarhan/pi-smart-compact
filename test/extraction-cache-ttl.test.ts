@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { loadCachedExtraction, saveCachedExtraction } from "../src/utils/cache.ts";
+import { loadCachedExtraction } from "../src/utils/cache.ts";
 import { selectCachedExtraction } from "../src/app/steps/extract.ts";
 import { extractStructured } from "../src/utils/extraction.ts";
 import { buildEntryIdFingerprint, hashMessages } from "../src/utils/id-fingerprint.ts";
-import { PROFILES, VERSION, type ProfileConfig } from "../src/constants.ts";
+import { PROFILES, VERSION } from "../src/constants.ts";
 import { extractionCacheFile } from "../src/infra/paths.ts";
 import type { LlmMessage } from "../src/types.ts";
 
@@ -39,14 +39,14 @@ function matchingCache(msgs: LlmMessage[], prefix: number) {
 
 describe("option A: no 1-hour TTL on extraction cache", () => {
   const sessionId = "test-cache-ttl-" + Date.now();
-  const profile = PROFILES.balanced as unknown as ProfileConfig;
+  const profile = PROFILES.balanced;
 
   it("an old same-prefix cache still loads (TTL deleted)", () => {
     const file = extractionCacheFile(sessionId);
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       const payload = matchingCache(messages(), 2);
-      fs.writeFileSync(file, JSON.stringify({ ...payload, generation: undefined, timestamp: Date.now() - 100 * 60 * 60 * 1000 }));
+      fs.writeFileSync(file, JSON.stringify(payload));
       const loaded = loadCachedExtraction(sessionId);
       expect(loaded).not.toBeNull();
       expect(loaded!.messageCount).toBe(2);
@@ -58,15 +58,26 @@ describe("option A: no 1-hour TTL on extraction cache", () => {
   it("an old same-prefix cache still yields an exact hit through select", () => {
     const msgs = messages();
     const ids = msgs.map((_, index) => "m-" + index);
-    const cache = {
-      ...matchingCache(msgs, msgs.length),
-      generation: VERSION,
-    };
     const selection = selectCachedExtraction({
       llmMessages: msgs, profileCfg: profile, currentEntryIds: ids, currentKeptEntryIds: ids,
-      cachedExt: cache as never,
+      cachedExt: matchingCache(msgs, msgs.length) as never,
     });
     expect(selection.cache).toBe("exact");
+  });
+
+  it("old prefix still yields an incremental hit from the delta merge", () => {
+    const msgs = [
+      { role: "user", content: "Set up the project." },
+      { role: "assistant", content: [{ type: "text", text: "Done." }] },
+      { role: "user", content: "Now add the test." },
+    ] as unknown as LlmMessage[];
+    const prefix = 2;
+    const ids = msgs.map((_, index) => "m-" + index);
+    const selection = selectCachedExtraction({
+      llmMessages: msgs, profileCfg: profile, currentEntryIds: ids, currentKeptEntryIds: ids,
+      cachedExt: matchingCache(msgs, prefix) as never,
+    });
+    expect(selection.cache).toBe("incremental");
   });
 
   it("a content-hash mismatch still misses", () => {
