@@ -19,9 +19,9 @@ import { makeTokenEstimator } from "../src/utils/tokens.ts";
 import type { LlmMessage, StructuredExtraction } from "../src/types.ts";
 import { serializeConversationText } from "../src/infra/ai-messages.ts";
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { ANCHOR_CUSTOM_TYPE } from "../src/app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, lastAnchorBoundary } from "../src/app/navigation-data.ts";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { clearInspectContextMemo, inspectContext, lastAnchorBoundary, planContextTrim, trimTokens } from "../src/app/context-operations.ts";
+import { clearInspectContextMemo, inspectContext, planContextTrim, trimTokens } from "../src/app/context-operations.ts";
 
 const fullConversation: LlmMessage[] = Array.from(
   { length: 2_500 },

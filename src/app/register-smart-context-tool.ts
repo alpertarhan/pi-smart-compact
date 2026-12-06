@@ -10,12 +10,13 @@ import { isUnresolvedSessionId, resolveSessionId } from "../infra/session-identi
 import { AGENT_TEXT_MAX_CHARS, AUTO_TRIM_BREAK_EVEN_REQUESTS, CACHE_WARMING_MIN_SAVINGS_USD } from "../constants.ts";
 import type { CompactConfig } from "../types.ts";
 import { loadConfig } from "../utils/config.ts";
-import { boundText } from "../utils/helpers.ts";
+import { boundText } from "../utils/text.ts";
 import { compactionDue, contextPressure } from "./background-preparation.ts";
 import { fingerprintContext } from "./pending-slot.ts";
 import { contextEvidence, evidencePage, MAX_READ_CHARS, noteArchivedReads } from "./context-evidence.ts";
 import { loadLineage } from "./session-lineage.ts";
-import { cacheLifetimeMs, cacheWriteTierMs, type ContextEditKind } from "./host-cache-ledger.ts";
+import { cacheLifetimeMs, cacheWriteTierMs } from "./host-cache-ledger.ts";
+import type { ContextEditKind } from "../types.ts";
 import {
  expandedRow,
  firstTextContent,
@@ -27,9 +28,10 @@ import {
  tryRow,
 } from "../ui/tool-rows.ts";
 import {
-  CONTEXT_CONTROL_TYPE, contextControlEntry, describeTrimSkip, inspectContext, lastAnchorBoundary, MIN_AUTO_TRIM_SAVING_CHARS, planContextRewind, planContextTrim, trimRoi,
+  CONTEXT_CONTROL_TYPE, contextControlEntry, describeTrimSkip, inspectContext, MIN_AUTO_TRIM_SAVING_CHARS, planContextRewind, planContextTrim, trimRoi,
   thinkingEditReason, trimBreakEvenRequests, trimEntries, trimTokens,
 } from "./context-operations.ts";
+import { lastAnchorBoundary } from "./navigation-data.ts";
 
 const TOOL_NAME = "smart_context";
 const MAX_REPORT_CHARS = 16_000; // fits every report seen in real sessions (longest 12,604); ~4k tokens is small next to what a rewind removes

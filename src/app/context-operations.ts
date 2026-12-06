@@ -12,7 +12,7 @@ import { extractText, flattenToolCallBlock, type FlatToolCall } from "../utils/e
 import type { LlmMessage } from "../types.ts";
 import { makeTokenEstimator } from "../utils/tokens.ts";
 import { fingerprintContext } from "./pending-slot.ts";
-import { anchorFromEntry } from "./navigation-data.ts";
+import { lastAnchorBoundary } from "./navigation-data.ts";
 import { digest } from "./tool-artifacts.ts";
 
 export const CONTEXT_CONTROL_TYPE = "smart-compact-context";
@@ -31,16 +31,6 @@ const TRIM_DIGEST_LINE_CHARS = 100;
 const TRIM_RISK_LINES = 3;
 export const MIN_AUTO_TRIM_SAVING_CHARS = 16_384;
 export const AUTO_TRIM_COOLDOWN_TURNS = 8;
-
-/** Pin the latest owned or historically recorded anchor prefix during cleanup.
- * `endExclusive` bounds the scan to a prefix without copying it (the deferred-trim
- * path compares full-branch and at-leaf boundaries on every request). */
-export function lastAnchorBoundary(branch: SessionEntry[], endExclusive = branch.length): string | undefined {
-  for (let index = Math.min(endExclusive, branch.length) - 1; index >= 0; index--) {
-    if (anchorFromEntry(branch[index]!)) return branch[index]!.id;
-  }
-  return undefined;
-}
 
 export interface ContextCheckpoint {
   id: string;

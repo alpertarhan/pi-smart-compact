@@ -3,8 +3,8 @@
 import type { ModelPromptCache, Usage } from "@earendil-works/pi-ai";
 import { CACHE_INACTIVE_ROUTE_MIN_PROMPT_TOKENS, CACHE_INACTIVE_ROUTE_MIN_REQUESTS, ONE_HOUR_MS, REBUILD_MIN_TOKENS } from "../constants.ts";
 import { getProviderCacheCaps } from "../utils/tokens.ts";
+import type { ContextEditKind } from "../types.ts";
 
-export type ContextEditKind = "trim" | "rewind" | "navigation" | "compaction";
 export type RebuildCause = "continuity" | "idle-expiry" | "foreign";
 
 /** Foreign rebuilds needed before the ledger asks the integrator to warn once. */

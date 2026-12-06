@@ -19,7 +19,7 @@ import {
   type TokenCalibrationStore,
   type TokenEstimator,
 } from "../utils/tokens.ts";
-import type { LlmMessage } from "../types.ts";
+import type { LlmMessage, UsagePricing } from "../types.ts";
 
 type Estimate = (message: Parameters<typeof estimateTokens>[0]) => number;
 
@@ -83,22 +83,6 @@ export function estimateReaderMessageTokens(
       currentTurn: lastWireUserItem >= 0 && index > lastWireUserItem,
     }),
   );
-}
-
-/**
- * Run-scoped pricing for the active reader: one calibration snapshot, factors
- * captured at creation (and at first use per identity) so a mid-run summary
- * calibration can never silently reprice an in-flight basis. The estimator
- * functions only ever read messages; they never rewrite signed content.
- */
-export interface UsagePricing {
-  reader: ReaderIdentity;
-  /** Reader-domain message price (replay rules included). */
-  estimate: TokenEstimator;
-  /** Producer-domain price for the model that measured the anchor. */
-  estimateAs: (identity: { provider: string; model: string; api?: string }) => TokenEstimator;
-  /** Factor fingerprint for memo keying; contains no secrets. */
-  factors: () => string;
 }
 
 export function createUsagePricing(reader: ReaderIdentity, calibration: TokenCalibrationStore): UsagePricing {

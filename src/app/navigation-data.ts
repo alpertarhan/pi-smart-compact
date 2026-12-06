@@ -59,6 +59,16 @@ export function anchorFromEntry(entry: unknown): AnchorState | null {
  return null;
 }
 
+/** Pin the latest owned or historically recorded anchor prefix during cleanup.
+ * `endExclusive` bounds the scan to a prefix without copying it (the deferred-trim
+ * path compares full-branch and at-leaf boundaries on every request). */
+export function lastAnchorBoundary(branch: SessionEntry[], endExclusive = branch.length): string | undefined {
+  for (let index = Math.min(endExclusive, branch.length) - 1; index >= 0; index--) {
+    if (anchorFromEntry(branch[index]!)) return branch[index]!.id;
+  }
+  return undefined;
+}
+
 function matchesKeyword(anchor: AnchorState, keyword: string | undefined): boolean {
  if (!keyword) return true;
  return `${anchor.name}\n${anchor.summary}`.toLowerCase().includes(keyword.toLowerCase());

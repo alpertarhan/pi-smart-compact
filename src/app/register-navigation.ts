@@ -8,11 +8,11 @@ import { SecretScrubber } from "../domain/scrub.ts";
 import { resolveSessionId } from "../infra/session-identity.ts";
 import type { CompactConfig } from "../types.ts";
 import { loadConfig } from "../utils/config.ts";
-import { boundText, stripControlChars } from "../utils/helpers.ts";
+import { boundText, stripControlChars } from "../utils/text.ts";
 import { notifyUser } from "../utils/issues.ts";
 import { readContextGuide } from "./context-guide.ts";
 import { contextPressure } from "./background-preparation.ts";
-import type { ContextEditKind } from "./host-cache-ledger.ts";
+import type { ContextEditKind } from "../types.ts";
 import { ANCHOR_CUSTOM_TYPE, NAVIGATION_TOOL_NAME, anchorFromEntry, getAnchors, getEditorInjectionFor, listAnchors, recallAnchors, resolveAnchorTarget } from "./navigation-data.ts";
 import {
  expandHint,

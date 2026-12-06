@@ -16,11 +16,11 @@ import { fingerprintContext } from "../src/app/pending-slot.ts";
 import { formatDeferredTrim, registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";
 import {
   CONTEXT_CONTROL_TYPE, describeTrimSkip, inspectContext, planContextTrim, planContextRewind, readContextReference,
-  lastAnchorBoundary, MAX_CONTEXT_EDITS, MIN_AUTO_TRIM_SAVING_CHARS, buildTrimMarker,
+  MAX_CONTEXT_EDITS, MIN_AUTO_TRIM_SAVING_CHARS, buildTrimMarker,
 } from "../src/app/context-operations.ts";
 import { contextEvidence } from "../src/app/context-evidence.ts";
 import { registerNavigation } from "../src/app/register-navigation.ts";
-import { anchorFromEntry } from "../src/app/navigation-data.ts";
+import { anchorFromEntry, lastAnchorBoundary } from "../src/app/navigation-data.ts";
 import { createSettledAutoTrigger } from "../src/app/settled-auto-trigger.ts";
 import { contextPressure } from "../src/app/background-preparation.ts";
 import { SecretScrubber } from "../src/domain/scrub.ts";

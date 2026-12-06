@@ -5,7 +5,7 @@ import type {
  Theme,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { hasControlChars, stripControlChars } from "../utils/helpers.ts";
+import { hasControlChars, stripControlChars } from "../utils/text.ts";
 import { Type } from "typebox";
 import { SecretScrubber } from "../domain/scrub.ts";
 import { HINDSIGHT_RECALL_MAX_TOKENS } from "../constants.ts";
