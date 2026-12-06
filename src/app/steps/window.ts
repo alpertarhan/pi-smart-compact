@@ -1,7 +1,6 @@
 /** Step 2: select and validate the active-context prefix to summarize. */
 
 import { contextUsage, estimateReaderMessageTokens } from "../context-usage.ts";
-export { estimateReaderMessageTokens };
 import type {
  CompactionPlanReason,
  CompactionWindowPlan,

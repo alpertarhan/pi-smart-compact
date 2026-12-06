@@ -49,12 +49,9 @@ export async function recoverSessionLog(rc: WindowedRc): Promise<RecoveredRc> {
  const { messages: resolved, fromLog } = await recoverSourceMessages(rc.sessionId, rc.toCompact, rc.ctx.cwd, rc.ctx.sessionManager.getSessionFile?.());
  if (fromLog) rc.notify("Using untruncated session log (" + resolved.length + " msgs)", "info");
 
- const out = rc as WindowedRc & {
-  _recovered: true;
-  llmMessages: LlmMessage[];
-  llmEntryIds: string[];
- };
- out.llmMessages = resolved.map(item => item.message);
- out.llmEntryIds = resolved.map(item => item.entryId);
- return advance<WindowedRc, RecoveredRc>(out, "_recovered");
+ Object.assign(rc, {
+  llmMessages: resolved.map(item => item.message),
+  llmEntryIds: resolved.map(item => item.entryId),
+ });
+ return advance<WindowedRc, RecoveredRc>(rc, "_recovered");
 }

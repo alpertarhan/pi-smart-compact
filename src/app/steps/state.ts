@@ -22,7 +22,7 @@ import {
 import { extractOpenLoops } from "../../utils/extraction.ts";
 import { readRemediationHints } from "../../utils/damage.ts";
 import { recordIssue } from "../../utils/issues.ts";
-import type { SmartCompactDetails, OpenLoop, CompactionState } from "../../types.ts";
+import type { SmartCompactDetails } from "../../types.ts";
 import { TRUNC, VERSION } from "../../constants.ts";
 import {
   verifySummary, repairSummaryDeterministically, formatVerificationGap, verificationFailureMessage, VerificationGateError,
@@ -210,17 +210,12 @@ export function buildState(rc: VerifiedRc): StatedRc {
     redactions: rc.services.scrubber.count(),
   };
 
-  const out = rc as VerifiedRc & {
-    _stated: true;
-    openLoops: OpenLoop[];
-    compactionState: CompactionState;
-    details: SmartCompactDetails;
-    tokensSaved: number;
-  };
-  out.finalSummary = summary;
-  out.openLoops = openLoops;
-  out.compactionState = compactionState;
-  out.details = details;
-  out.tokensSaved = tokensSaved;
-  return advance<VerifiedRc, StatedRc>(out, "_stated");
+  Object.assign(rc, {
+   finalSummary: summary,
+   openLoops,
+   compactionState,
+   details,
+   tokensSaved,
+  });
+  return advance<VerifiedRc, StatedRc>(rc, "_stated");
 }

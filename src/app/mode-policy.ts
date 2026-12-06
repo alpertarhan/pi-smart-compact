@@ -100,6 +100,27 @@ export function effectiveBudget(configured: number, modeDefault: number, overrid
   return Math.min(configured, modeDefault);
 }
 
+/** The call, input and output limits of a run, shared by preparation and auto-mode refinement. */
+export function resolveRunBudgets(
+  config: { maxLlmCalls: number; maxLlmInputTokens: number },
+  mode: EffectiveCompactionMode,
+  rc: {
+    maxLlmCalls?: number;
+    maxLlmInputTokens?: number;
+    flags: { autoTriggered?: boolean; skipCompact?: boolean };
+    summaryModel: { reasoning?: boolean };
+    segModel: { reasoning?: boolean };
+    verifyModel: { reasoning?: boolean };
+  },
+): { calls: number; input: number; output: number } {
+  const calls = resolveCallBudget(config.maxLlmCalls, mode, rc.maxLlmCalls, rc.flags.autoTriggered && !rc.flags.skipCompact);
+  return {
+    calls,
+    input: effectiveBudget(config.maxLlmInputTokens, MODE_POLICIES[mode].maxInputTokens, rc.maxLlmInputTokens),
+    output: resolveOutputBudget(mode, calls, [rc.summaryModel, rc.segModel, rc.verifyModel]),
+  };
+}
+
 /** Shared by initial preparation and auto-mode refinement. Zero means preset, never unlimited. */
 export function resolveCallBudget(configured: number, mode: EffectiveCompactionMode, override?: number, automatic = false): number {
   const budget = effectiveBudget(configured, MODE_POLICIES[mode].maxLlmCalls, override);
