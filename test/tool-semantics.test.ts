@@ -190,6 +190,22 @@ describe("extractShellFileOperations with a single &", () => {
   });
 });
 
+describe("extractShellFileOperations after cd", () => {
+  it("does not record relative operands against the session directory", () => {
+    expect(extractShellFileOperations({ command: "cd sub && rm a.ts" })).toEqual({ modified: [], deleted: [], unknownWrite: true });
+    expect(extractShellFileOperations({ command: "cd pkg && rm package.json" })).toEqual({ modified: [], deleted: [], unknownWrite: true });
+    expect(extractShellFileOperations({ command: "pushd sub; echo x > out.txt" })).toEqual({ modified: [], deleted: [], unknownWrite: true });
+  });
+
+  it("still records absolute paths and operands before the cd", () => {
+    expect(extractShellFileOperations({ command: "rm a.ts && cd sub && rm /tmp/b.ts" })).toEqual({ modified: [], deleted: ["a.ts", "/tmp/b.ts"] });
+  });
+
+  it("keeps recording after cd to the current directory", () => {
+    expect(extractShellFileOperations({ command: "cd . && rm a.ts" })).toEqual({ modified: [], deleted: ["a.ts"] });
+  });
+});
+
 describe("extractShellFileOperations sed in place", () => {
   it("never records the sed script as the edited file", () => {
     // The real 15:34 compaction recorded "s/\\u2192/→/g" as a modified file:
