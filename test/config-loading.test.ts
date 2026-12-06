@@ -112,9 +112,10 @@ describe("loadConfig", () => {
   });
 
   it("discards an override whose merged chunk bounds are inconsistent", () => {
+    // 41_000 exceeds the balanced batch ceiling (40_000): still inconsistent.
     writeSettings({
       smartCompact: {
-        profiles: { balanced: { maxChunkTokens: 30_000 } },
+        profiles: { balanced: { maxChunkTokens: 41_000 } },
       },
     });
     const config = loadConfig();
