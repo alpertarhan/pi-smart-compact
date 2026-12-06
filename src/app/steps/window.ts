@@ -2,8 +2,6 @@
 
 import { contextUsage, estimateReaderMessageTokens } from "../context-usage.ts";
 export { estimateReaderMessageTokens };
-import { nativeCompactionCut, nativeRouteLabel } from "../native-compaction.ts";
-import { isNativeApi } from "../../infra/native-protocol.ts";
 import type {
  CompactionPlanReason,
  CompactionWindowPlan,
@@ -343,34 +341,6 @@ export function planCompactionWindow(
  };
 }
 
-/**
- * When native runs first and can run on this route, the override warning must
- * describe the native cut (a clean turn boundary), not the EESV plan.
- */
-function nativeOverridePlan(
- rc: PreparedRc,
- msgs: ReturnType<typeof contextMessageEntries>,
- keepFrom: number,
- totalTokens: number,
-): { compactTokens: number; retainedTokens: number; route: string } | null {
- const model = rc.ctx.model;
- if (rc.config.compactionEngines?.[0] !== "native" || !model) return null;
- if (!isNativeApi(model.api)) return null;
- const cut = nativeCompactionCut(msgs, keepFrom);
- if (cut === null) return null;
- const tokens = estimateReaderMessageTokens(rc.readerEstimator, msgs);
- const estimate = tokens.reduce((sum, value) => sum + value, 0);
- const prefix = tokens.slice(0, cut).reduce((sum, value) => sum + value, 0);
- // Same split as the native attempt: measured context beyond the estimate is
- // fixed, and message estimates only scale down when they overshoot it.
- const scale = totalTokens > 0 && estimate > totalTokens ? totalTokens / estimate : 1;
- return {
-  compactTokens: Math.round(prefix * scale),
-  retainedTokens: Math.round((estimate - prefix) * scale),
-  route: nativeRouteLabel(model),
- };
-}
-
 export function resolveCompactionWindow(rc: PreparedRc): WindowedRc | null {
  const usageBasis = contextUsage(rc.ctx, rc.usagePricing);
  const totalTokens = usageBasis?.tokens ?? 0;
@@ -431,7 +401,7 @@ export function resolveCompactionWindow(rc: PreparedRc): WindowedRc | null {
 
  if (overflowedContext && plan.relaxedSoftBoundaries.length) {
   rc.notify(
-   "Context exceeds the active model window. EESV will summarize through soft recent-turn/checkpoint protections while preserving complete tool-call pairs; native fallback would resend the oversized context.",
+   "Context exceeds the active model window. EESV will summarize through soft recent-turn/checkpoint protections while preserving complete tool-call pairs.",
    "warning",
   );
  }
@@ -442,20 +412,17 @@ export function resolveCompactionWindow(rc: PreparedRc): WindowedRc | null {
   rc.config.minContextPercent > 0 &&
   contextPercent < rc.config.minContextPercent
  ) {
-  const native = nativeOverridePlan(rc, msgs, plan.keepFrom, totalTokens);
   rc.notify(
    "Manual compaction override at " +
    Math.round(contextPercent) +
    "% (" +
    totalTokens.toLocaleString() +
    "t): compacting about " +
-   (native?.compactTokens ?? plan.compactTokens).toLocaleString() +
+   plan.compactTokens.toLocaleString() +
    "t while preserving " +
-   (native?.retainedTokens ?? plan.retainedTokens).toLocaleString() +
+   plan.retainedTokens.toLocaleString() +
    "t of recent context" +
-   (native
-    ? " with native compaction (" + native.route + "). Early compaction is lossy; native state is not EESV-verified."
-    : ". Early compaction is lossy; verification remains fail-closed."),
+   ". Early compaction is lossy; verification remains fail-closed.",
    "warning",
   );
  }

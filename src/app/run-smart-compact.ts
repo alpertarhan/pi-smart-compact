@@ -48,9 +48,6 @@ import { buildState } from "./steps/state.ts";
 import { attachVisualArchive } from "./steps/visual.ts";
 import { runDamageDetection, stagePendingCompaction, applyCompaction } from "./steps/persist.ts";
 import { buildSuccessMetrics, recordSuccessMetrics, recordFailureMetrics } from "./steps/metrics.ts";
-import { appendMetricsSnapshot } from "../utils/cache.ts";
-import { applyNativeCompaction, attemptNativeCompaction, EngineChainError, engineErrorText, nativeRouteLabelOf, shouldWarnNativeSkip } from "./native-compaction.ts";
-import type { CompactionEngine, EngineAttempt } from "../types.ts";
 import { errorDetail, notifyUser, recordIssue, reportIssue } from "../utils/issues.ts";
 import { formatCompactErrorForUi } from "../ui/error-format.ts";
 import { classifyTelemetryFailure } from "../domain/telemetry.ts";
@@ -261,11 +258,8 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   const prepared = await prepareRun(base);
   base.cancellation.signal.throwIfAborted();
 
-  const engines: CompactionEngine[] = prepared.config.compactionEngines?.length
-   ? prepared.config.compactionEngines
-   : ["eesv"];
   base.notify(
-   (engines[0] === "native" ? "Native Compact (" + nativeRouteLabelOf(base.ctx) : "EESV Compact (" + base.modelLabel) +
+   "EESV Compact (" + base.modelLabel +
    ", " + base.mode + ") — " +
    ((readerUsage(base.ctx, base.services.tokenCalibration)?.tokens ?? 0)).toLocaleString() + "t",
    "info",
@@ -281,32 +275,7 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   };
   markPhase(windowed, "prepare");
 
-  // Engines run in priority order: unavailable ones are skipped, failures
-  // recorded, and the first success applies. All share one call budget.
-  const attempts: EngineAttempt[] = [];
-  for (let index = 0; index < engines.length; index++) {
-   const engine = engines[index];
-   const isLast = index === engines.length - 1;
-   windowed.cancellation.signal.throwIfAborted();
-   if (engine === "native") {
-    const outcome = await runNativeEngine(windowed, attempts);
-    if (outcome) return outcome;
-    continue;
-   }
-   if (isLast && attempts.length === 0) return await runEesvEngine(windowed);
-   try {
-    const outcome = await runEesvEngine(windowed, attempts);
-    if (outcome.kind !== "skipped") return outcome;
-    attempts.push({ engine: "eesv", outcome: "skipped", reason: outcome.reason });
-   } catch (error) {
-    if (windowed.cancellation.signal.aborted) throw error;
-    attempts.push({ engine: "eesv", outcome: "failed", reason: engineErrorText(error) });
-   }
-   if (!isLast) {
-    windowed.notify("EESV did not apply (" + attempts.at(-1)!.reason + "); trying next engine", "warning");
-   }
-  }
-  throw new EngineChainError(attempts);
+  return await runEesvEngine(windowed);
  } catch (err) {
   if (base.cancellation.signal.aborted) err = base.cancellation.signal.reason;
   runFailed = true;
@@ -336,8 +305,7 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
     // Automatic runs have no caller that shows the error: surface the
     // cause once per session and kind instead of a reasonless toast.
     reportIssue({
-     key: "auto.run:" + (runError instanceof Error && runError.name === "EngineChainError"
-      ? "engines" : classifyTelemetryFailure(runError)),
+     key: "auto.run:" + classifyTelemetryFailure(runError),
      message: formatCompactErrorForUi(runError).replace(
       "Conversation unchanged.",
       base.flags.skipCompact
@@ -355,84 +323,8 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   }
  }
 
- async function runNativeEngine(
-  windowed: WindowedRc,
-  attempts: EngineAttempt[],
- ): Promise<CompactOutcome | null> {
-  showProgressOverlay(windowed.ctx, {
-   phase: 1, phaseName: "Native",
-   detail: "Provider-native compaction on " + nativeRouteLabelOf(windowed.ctx),
-   model: nativeRouteLabelOf(windowed.ctx), profile: windowed.profile,
-  });
-  const result = await attemptNativeCompaction(windowed, attempts);
-  windowed.cancellation.signal.throwIfAborted();
-  if (result.outcome !== "staged") {
-   attempts.push({ engine: "native", outcome: result.outcome, reason: result.reason });
-   if (
-    result.outcome === "failed" ||
-    shouldWarnNativeSkip(windowed.sessionId, nativeRouteLabelOf(windowed.ctx))
-   ) {
-    windowed.notify("Native compaction " + result.outcome + ": " + result.reason, "warning");
-   }
-   return null;
-  }
-  const { pending } = result;
-  if (windowed.flags.dryRun) {
-   // Like an EESV dry run: the provider call happened, so it is recorded.
-   if (pending.metricsSnapshot) await appendMetricsSnapshot(windowed.sessionId, { ...pending.metricsSnapshot, status: "dry-run" });
-   say(
-    "DRY RUN (native " + pending.details.model + ") — " + pending.details.totalMessages +
-    " msgs, ~" + (pending.details.estimatedAfterTokens ?? 0).toLocaleString() + "t after",
-    "info",
-   );
-   return { kind: "dry-run", details: pending.details };
-  }
-  if (windowed.cancellation.timeoutId) {
-   clearTimeout(windowed.cancellation.timeoutId);
-   windowed.cancellation.timeoutId = null;
-  }
-  const willApply = !windowed.flags.skipCompact && !windowed.flags.autoTriggered;
-  if (willApply && windowed.config.requireApproval) {
-   let approved = false;
-   try {
-    approved = windowed.ctx.hasUI
-     ? await windowed.ctx.ui.confirm(
-      "Apply native compaction?",
-      "Engine: native (" + pending.details.model + ")\n" +
-      "Compacts " + pending.details.totalMessages + " messages; ~" +
-      (pending.details.tokensBefore).toLocaleString() + "t → ~" +
-      (pending.details.estimatedAfterTokens ?? 0).toLocaleString() + "t (estimate).\n" +
-      "Provider state is opaque and not EESV-verified; it replays only on this provider/model.",
-     )
-     : false;
-   } catch (err) {
-    windowed.notify("Approval UI failed — compaction cancelled: " + (err instanceof Error ? err.message : String(err)), "warning");
-   }
-   windowed.cancellation.signal.throwIfAborted();
-   if (!approved) {
-    windowed.pendingRef.clear(windowed.sessionId);
-    // Like a declined EESV run: the provider call happened, so it is recorded.
-    if (pending.metricsSnapshot) await appendMetricsSnapshot(windowed.sessionId, { ...pending.metricsSnapshot, status: "cancelled" });
-    say("Compaction cancelled — current conversation unchanged", "info");
-    return { kind: "cancelled", source: "user" };
-   }
-  }
-  windowed.cancellation.signal.throwIfAborted();
-  windowed.pendingRef.set(pending);
-  if (willApply) {
-   showProgressOverlay(windowed.ctx, {
-    phase: 5, phaseName: "Apply",
-    detail: "Native (" + pending.details.model + ") · staging this run · awaiting Pi confirmation",
-   });
-   applyNativeCompaction(windowed, pending);
-   keepApplyProgress = true;
-  }
-  return willApply ? { kind: "apply-requested", pending } : { kind: "staged", pending };
- }
-
  async function runEesvEngine(
   windowed: WindowedRc,
-  priorAttempts: EngineAttempt[] = [],
  ): Promise<CompactOutcome> {
   showProgressOverlay(windowed.ctx, {
    phase: 1, phaseName: "Extract",
@@ -465,9 +357,6 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
 
   const stated = buildState(verified);
   finalRc = stated;
-  if (priorAttempts.length) {
-   stated.details.engineAttempts = [...priorAttempts, { engine: "eesv", outcome: "applied" }];
-  }
   await attachVisualArchive(stated);
   stated.cancellation.signal.throwIfAborted();
 

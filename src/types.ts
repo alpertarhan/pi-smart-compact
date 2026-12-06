@@ -375,7 +375,6 @@ export interface CompactMetricsEntry {
  /** Durable post-apply side effects; compaction itself may still have succeeded. */
  persistenceStatus?: "complete" | "partial";
  persistenceFailures?: string[];
- engineAttempts?: EngineAttempt[];
 }
 
 /** Content-free reasons speculative preparation can be dropped unused. */
@@ -461,8 +460,6 @@ export interface SmartCompactDetails {
  openLoops?: OpenLoop[];
  visualArchive?: VisualArchive;
  visualTokens?: number;
- /** Ordered engine outcomes for this run; the applied engine is last. */
- engineAttempts?: EngineAttempt[];
  /** Provider API of an applied native compaction (decides replay readability). */
  nativeApi?: string;
  /**
@@ -471,13 +468,6 @@ export interface SmartCompactDetails {
   * route; never mutated, scrubbed or logged. Validate with isNativeState.
   */
  native?: NativeState;
-}
-
-export interface EngineAttempt {
- engine: CompactionEngine;
- outcome: "applied" | "skipped" | "failed";
- /** Literal, content-free reason for skipped/failed attempts. */
- reason?: string;
 }
 
 

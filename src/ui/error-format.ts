@@ -57,8 +57,6 @@ export function formatGenerationFailureForUi(error: unknown): string {
 /** One UI line: kind, scrubbed literal first error line, effect, action. */
 export function formatCompactErrorForUi(error: unknown): string {
  if (error instanceof ModelCapacityError) return formatGenerationFailureForUi(error) + " Conversation unchanged.";
- // Engine-chain outcomes are already literal and content-free.
- if (error instanceof Error && error.name === "EngineChainError") return error.message;
  if (error instanceof VerificationGateError) {
   const kinds = error.gapKinds.slice(0, 4).join(", ") || "unknown";
   return "Verification stopped apply at the " + error.stage + " gate: " + error.score + "/100, " + error.gapCount +
