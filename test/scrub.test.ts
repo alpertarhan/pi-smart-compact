@@ -37,6 +37,23 @@ describe("SecretScrubber", () => {
     expect(cut).toContain("const next = 1;");
   });
 
+  it("redacts a truncated key that carries header lines", () => {
+    const scrubber = new SecretScrubber(true, false);
+    const body = "b3BlbnNzaC1rZXktdjEAAAAAsyntheticBodyLine\nsyntheticSecondLineAbCdEf";
+    for (const [begin, header] of [
+      ["OPENSSH", "Comment: bob@example.com"],
+      ["RSA", "Proc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123456789ABCDEF"],
+    ]) {
+      const text = "-----BEGIN " + begin + " PRIVATE KEY-----\n" + header + "\n\n" + body + "\n[output truncated]\nconst next = 1;";
+      const out = scrubber.scrubText(text).value;
+      expect(out).not.toContain("syntheticBody");
+      expect(out).not.toContain("syntheticSecond");
+      expect(out).toContain("const next = 1;");
+    }
+    const bare = scrubber.scrubText("-----BEGIN " + "RSA PRIVATE KEY-----\n[output truncated]\nconst next = 1;").value;
+    expect(bare).toContain("const next = 1;");
+  });
+
   it("does not redact benign short lookalikes", () => {
     const result = new SecretScrubber(true, false).scrubText(
       "sk-example and token=userToken and version 7.20.0",

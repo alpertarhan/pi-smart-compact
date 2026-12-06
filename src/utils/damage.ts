@@ -11,6 +11,7 @@ import {
   extractToolPath,
 } from "../domain/tool-semantics.ts";
 import { errorDetail, recordIssue } from "./issues.ts";
+import { isSharedProjectId } from "./fingerprint.ts";
 import { damageReportsFile, remediationHintsFile } from "../infra/paths.ts";
 import path from "node:path";
 import {
@@ -194,6 +195,7 @@ export function logDamageReport(
   projectId?: string,
   observationSource: "online-window" | "next-compaction" = "next-compaction",
 ): void {
+  if (projectId && isSharedProjectId(projectId)) return;
   const entry = {
     ts: new Date().toISOString(),
     runId: details.runId,
@@ -308,6 +310,7 @@ function hintsFresh(writtenAt: unknown): boolean {
 }
 
 function readRemediationFile(projectId: string): RemediationHintsFile {
+  if (isSharedProjectId(projectId)) return {};
   return readJsonSync<RemediationHintsFile>(remediationHintsFile(projectId)) ?? {};
 }
 
@@ -320,6 +323,7 @@ function writeRemediationFile(
   update: (current: RemediationHintsFile) => Partial<RemediationHintsFile> | null,
   what: string,
 ): void {
+  if (isSharedProjectId(projectId)) return;
   const file = remediationHintsFile(projectId);
   try {
     ensureDir(path.dirname(file));

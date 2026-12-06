@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { writeRemediationHints, readRemediationHints, writeVerificationGapHints, readVerificationGapHints } from "../src/utils/damage.ts";
-import { remediationHintsFile } from "../src/infra/paths.ts";
+import { writeRemediationHints, readRemediationHints, writeVerificationGapHints, readVerificationGapHints, logDamageReport } from "../src/utils/damage.ts";
+import { damageReportsFile, remediationHintsFile } from "../src/infra/paths.ts";
 
 // Per-test HOME swap so remediation hint files never touch the user's real
 // ~/.pi/agent/.cache (mirrors backup-prune.test.ts / fingerprint.test.ts).
@@ -18,6 +18,26 @@ beforeEach(() => {
 });
 afterEach(() => {
   process.env.HOME = prevHome;
+});
+
+describe("hints at a directory with no project id", () => {
+  it("never stores or offers hints under the shared unknown id", () => {
+    writeRemediationHints("unknown", ["src/a.ts"]);
+    writeVerificationGapHints("unknown", ["missing-goal"]);
+    expect(fs.existsSync(remediationHintsFile("unknown"))).toBe(false);
+    fs.mkdirSync(path.dirname(remediationHintsFile("unknown")), { recursive: true });
+    fs.writeFileSync(remediationHintsFile("unknown"), JSON.stringify({ files: ["old.ts"], gapKinds: ["missing-goal"], gapKindsUpdatedAt: Date.now() }));
+    expect(readRemediationHints("unknown")).toEqual([]);
+    expect(readVerificationGapHints("unknown")).toEqual([]);
+  });
+});
+
+describe("damage log at a directory with no project id", () => {
+  it("writes no report under the shared unknown id", async () => {
+    logDamageReport("s", { damageScore: 5, signals: [], summary: "x", reReadFiles: [] } as never, { runId: "r" } as never, "unknown");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fs.existsSync(damageReportsFile())).toBe(false);
+  });
 });
 
 describe("remediation hints", () => {
