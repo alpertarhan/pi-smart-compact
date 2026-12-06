@@ -480,6 +480,7 @@ export function buildSinglePassRequest(
  model: Model<Api>,
  budgetTokens: number,
  focus?: string,
+ note?: string,
 ): SynthesisRequest {
  const extractionCtx = buildExtractionContext(extraction);
  const explorationCtx = report ? buildExplorationContext(report) : "";
@@ -497,6 +498,7 @@ export function buildSinglePassRequest(
   (focus
    ? "## User Focus\nPreserve extra detail about: " + focus + "\n\n"
    : "") +
+  (note ? "## User Note\n" + note + "\n\n" : "") +
   fillTemplate(SINGLE_PASS_SUFFIX, {
    PREV_CONTEXT: prevContext,
    EXTRACTION_CONTEXT: extractionCtx,
@@ -742,11 +744,12 @@ export async function assembleLLM(
  services?: SmartCompactServices,
  focus?: string,
  continuity: CompactionState | null = null,
+ note?: string,
 ): Promise<string> {
  const pp = preProcessSummaries(summaries, budget, focus);
  const { modified: detModified, read: detRead, deleted: detDeleted } = deterministicFileEvidence(extraction, budget, continuity);
  const explorationCtx = report ? buildExplorationContext(report) : "";
- const dynamicSuffix = fillTemplate(ASSEMBLY_PROMPT_SUFFIX, {
+ const dynamicSuffix = (note ? "## User Note\n" + note + "\n\n" : "") + fillTemplate(ASSEMBLY_PROMPT_SUFFIX, {
   DECISIONS: pp.decisions.join("; ") || "None",
   MODIFIED: detModified.join(", ") || "None",
   READ: detRead.join(", ") || "None",

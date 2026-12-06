@@ -657,3 +657,46 @@ describe("pipeline integration: extract -> synthesize (single-pass)", () => {
     expect(calls).toBeGreaterThan(2);
   });
 });
+
+describe("--note reaches the synthesis prompts", () => {
+  const NOTE = "ZEBRA-NOTE-7731 keep the rollback plan";
+  const okSummary = "## Goal\nRefactor.\n\n## Open Loops\n- (none)\n\n## Key Decisions\n- x\n\n## Critical Context\nok\n";
+  const messages = [
+    userMsg("Help me refactor src/auth.ts to use async/await."),
+    assistantMsg("I'll start by reading the file."),
+    userMsg("Looks good. Now also update src/db.ts."),
+    assistantMsg("Done. Both files are updated."),
+  ];
+
+  it("puts the note in the single-pass request", async () => {
+    const bodies: string[] = [];
+    setLlmClient({ complete: async (_m: unknown, body: unknown) => { bodies.push(JSON.stringify(body)); return makeSummaryResponse(okSummary); } } as LlmClient);
+    const tiered = makeTieredRc(messages);
+    tiered.userNote = NOTE;
+    await summarizeConversation(extractWithCache(tiered));
+    const single = bodies.filter((b) => b.includes("Target summary length"));
+    expect(single.length).toBeGreaterThan(0);
+    expect(single.every((b) => b.includes("ZEBRA-NOTE-7731"))).toBe(true);
+  });
+
+  it("puts the note in the final assembly request", async () => {
+    const bodies: string[] = [];
+    setLlmClient({ complete: async (_m: unknown, body: unknown) => {
+      const b = JSON.stringify(body); bodies.push(b);
+      return makeSummaryResponse(b.includes("### CHUNK") && !b.includes("Target summary length") && !b.includes("{SUMMARIES}") && /CHUNK 1/.test(b) && bodies.length === 1
+        ? "### CHUNK 1: t\n**Summary**: s\n**Decisions**: None\n**Modified**: None\n**Read**: None\n**Deleted**: None\n**Priority**: high"
+        : okSummary);
+    } } as LlmClient);
+    const tiered = makeTieredRc(messages);
+    tiered.userNote = NOTE;
+    tiered.profileCfg.singlePassMaxTokens = 1;
+    tiered.profileCfg.batchMaxTokens = 100_000;
+    tiered.profileCfg.maxChunkTokens = 100_000;
+    const extracted = extractWithCache(tiered);
+    extracted.convTokens = 60_000;
+    const out = await summarizeConversation(extracted);
+    const last = bodies[bodies.length - 1]!;
+    expect(out.method).not.toBe("single-pass");
+    expect(last).toContain("ZEBRA-NOTE-7731");
+  });
+});

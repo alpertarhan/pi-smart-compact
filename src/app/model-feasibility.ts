@@ -114,7 +114,7 @@ export async function createModelFeasibilityResolver(
   const requests: Array<{ phase: string; request: SynthesisRequest }> = [];
   if (!zeroCall) {
    if (single) {
-    requests.push({ phase: "Single-pass summary", request: buildSinglePassRequest(data.convText, data.extraction, null, data.prevContext + data.projectContext, model, prepared.profileCfg.summaryBudgetTokens, config.focusWeighting ? steering.focus : undefined) });
+    requests.push({ phase: "Single-pass summary", request: buildSinglePassRequest(data.convText, data.extraction, null, data.prevContext + data.projectContext, model, prepared.profileCfg.summaryBudgetTokens, config.focusWeighting ? steering.focus : undefined, steering.userNote) });
    } else {
     const chunks = chunkLlmMessages(data.messages, heuristicTopicBoundaries(data.extraction), prepared.profileCfg, prepared.estimator, config.focusWeighting ? steering.focus : undefined);
     const batches = createBatches(chunks, prepared.profileCfg.batchMaxTokens);
