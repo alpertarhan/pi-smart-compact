@@ -1,5 +1,6 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
+import { rule } from "../../packages/shared/src/ui/rule.ts";
 import type { CompactMetricsEntry } from "../../packages/shared/src/types.ts";
 import {
   buildDashboardInsights,
@@ -184,7 +185,7 @@ export async function showMetricsDashboardUI(
           width,
         ),
         truncateToWidth(
-          theme.fg("borderMuted", "─".repeat(Math.max(0, width))),
+          rule(width, (text) => theme.fg("borderMuted", text)),
           width,
         ),
       ];

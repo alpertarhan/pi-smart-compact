@@ -9,6 +9,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { DynamicBorder, type ThemeColor } from "@earendil-works/pi-coding-agent";
 import { POST_SUMMARY_RESERVE_RATIO, TRUNC } from "../../packages/shared/src/constants.ts";
+import { rule } from "../../packages/shared/src/ui/rule.ts";
 import {
  Container,
  getKeybindings,
@@ -805,7 +806,7 @@ export async function showResultScreen(
 
    let offset = 0;
    let viewport = Number.MAX_SAFE_INTEGER;
-   const rule = (width: number) => theme.fg("accent", "─".repeat(Math.max(1, width)));
+   const accentRule = (width: number) => rule(width, (text) => theme.fg("accent", text));
    return {
     // Pi renders overlays without a height, so this screen sizes and scrolls
     // its own viewport against the same 85% cap as its overlay options.
@@ -831,17 +832,17 @@ export async function showResultScreen(
       : "";
      const middle = scrolls
       ? truncateToWidth(
-       rule(2) + theme.fg("dim", position) + rule(width - 2 - visibleWidth(position)),
+       accentRule(2) + theme.fg("dim", position) + accentRule(width - 2 - visibleWidth(position)),
        width,
        "",
       )
-      : rule(width);
+      : accentRule(width);
      return [
-      rule(width),
+      accentRule(width),
       ...visible,
       middle,
       ...(scrolls ? tallFooter : new Text(keys, 1, 0).render(width)),
-      rule(width),
+      accentRule(width),
      ];
     },
     invalidate: () => body.invalidate(),
@@ -968,28 +969,22 @@ export async function showCompactUI(
       const inner = Math.max(1, width - 2);
       const border = (text: string) => theme.fg("borderMuted", text);
       const cell = (text = "") => {
-       const clipped = truncateToWidth(text, inner, "");
-       return (
-        border("│") +
-        clipped +
-        " ".repeat(Math.max(0, inner - visibleWidth(clipped))) +
-        border("│")
-       );
+       return border("│") + truncateToWidth(text, inner, "", true) + border("│");
       };
       // Copy wraps inside the frame instead of clipping at narrow widths.
       const para = (text: string, color: ThemeColor, indent = 2) =>
        wrapTextWithAnsi(text, Math.max(1, inner - indent)).map((part) =>
         cell(" ".repeat(indent) + theme.fg(color, part)),
        );
-      const divider = border("├" + "─".repeat(inner) + "┤");
+      const divider = border("├" + rule(inner) + "┤");
       const title = truncateToWidth(" Smart Compact ", Math.max(0, inner - 1), "");
       const top =
        border("╭─") +
        theme.fg("accent", theme.bold(title)) +
        border(
-        "─".repeat(Math.max(0, inner - 1 - visibleWidth(title))) + "╮",
+        rule(inner - 1 - visibleWidth(title)) + "╮",
        );
-      const bottom = border("╰" + "─".repeat(inner) + "╯");
+      const bottom = border("╰" + rule(inner) + "╯");
       const selectedMode = PRIMARY_MODES[selected];
       const modeName = MODE_LABELS[selectedMode];
       const current = plans.get(selectedMode)!;

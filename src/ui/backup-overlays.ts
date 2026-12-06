@@ -12,6 +12,7 @@ import {
   type SelectItem,
 } from "@earendil-works/pi-tui";
 import { TRUNC } from "../../packages/shared/src/constants.ts";
+import { rule } from "../../packages/shared/src/ui/rule.ts";
 import { sanitizeVisible } from "../../packages/shared/src/ui/tool-rows.ts";
 import type { BackupEntry } from "../utils/backups.ts";
 
@@ -110,7 +111,7 @@ export async function showBackupViewer(
             ),
             truncateToWidth(theme.fg("dim", "  " + file), width),
             truncateToWidth(
-              theme.fg("borderMuted", "─".repeat(Math.max(0, width))),
+              rule(width, (text) => theme.fg("borderMuted", text)),
               width,
             ),
           ];
