@@ -511,6 +511,19 @@ describe("hindsight memory backend", () => {
     expect(deleted.details.remote.state).toBe("deleted");
   });
 
+  it("refuses a Hindsight ref while Mnemopi is selected without contacting the server or the store", async () => {
+    const harness = setup(hindsightSettings());
+    const saved = await harness.save({ content: FACT });
+    writeSettings({ memoryBackend: "mnemopi" });
+    const requests = fake.requests.length;
+    const refused = await harness.save({ status: "resolved", ref: saved.details.ref });
+    expect(refused.content[0].text).toContain("the Hindsight server was not contacted");
+    expect(fake.requests).toHaveLength(requests);
+    expect(fs.existsSync(path.join(home, ".pi", "agent", "smart-compact-memory", "mnemopi"))).toBe(false);
+    writeSettings(hindsightSettings());
+    expect((await harness.save({ status: "resolved", ref: saved.details.ref })).details.remote.state).toBe("deleted");
+  });
+
   it("skips remote recall for session scope and surfaces remote recall failures", async () => {
     const harness = setup(hindsightSettings());
     const session = await harness.recall({ query: "tags", scope: "session" });

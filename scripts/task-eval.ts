@@ -1458,9 +1458,7 @@ async function runArm(arm: ArmId, liveGuardParam?: BudgetedFetch): Promise<ArmRe
    toolInteractions: toolRuns,
    retrieval: observed.retrieval,
    compactions: observed.compactions,
-   memory: memoryAvailable
-    ? `saved ref ${capture.memorySavedRef ?? "none"}; recall hit at ${capture.probes.filter((p) => p.memoryRecallHit).length}/${capture.probes.length} probes`
-    : "unavailable: local project graph stays empty without compaction (policy consequence, not a failure)",
+   memory: `saved ref ${capture.memorySavedRef ?? "none"}; recall hit at ${capture.probes.filter((p) => p.memoryRecallHit).length}/${capture.probes.length} probes`,
    context: {
     eventCounts: events.reduce<Record<string, number>>((counts, type) => {
      counts[type] = (counts[type] ?? 0) + 1;
