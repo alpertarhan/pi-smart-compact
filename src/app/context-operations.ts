@@ -544,8 +544,7 @@ export function planContextTrim(branch: SessionEntry[], afterId?: string, option
   });
   const turnsSinceChange = branch.slice(lastChange + 1).filter(entry => entry.type === "message" && entry.message.role === "assistant").length;
   const cooldownTurns = lastChange < 0 ? 0 : Math.max(0, AUTO_TRIM_COOLDOWN_TURNS - turnsSinceChange);
-  const minSavingChars = options.minSavingChars ?? MIN_AUTO_TRIM_SAVING_CHARS;
-  const automatic = savedChars < minSavingChars ? "insufficient-savings" : cooldownTurns > 0 ? "cooldown" : "ready";
+  const automatic = savedChars < floorChars ? "insufficient-savings" : cooldownTurns > 0 ? "cooldown" : "ready";
   return { entries, references, archives, savedChars, automatic, cooldownTurns, superseded: supersededCount, blockedReason };
 }
 
