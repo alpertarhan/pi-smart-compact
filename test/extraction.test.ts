@@ -13,6 +13,7 @@ import {
   nestedToolCallId,
   collapseDecisionsByQuestion,
   isHarnessInjectedText,
+  textBlocks,
 } from "../src/utils/extraction.ts";
 import type { LlmMessage, ProfileConfig } from "../src/types.ts";
 import { EXTRACTION_LIMITS, PROFILES, VERSION } from "../src/constants.ts";
@@ -1623,5 +1624,23 @@ describe("incremental extraction after an unknown write", () => {
     const selection = select("git status");
     expect(selection.cache).toBe("incremental");
     expect(selection.extraction.readFiles).toEqual(["src/a.ts"]);
+  });
+});
+
+describe("textBlocks", () => {
+  const content = [
+    { type: "text", text: "one" },
+    { type: "thinking", text: "skipped" },
+    { type: "text" },
+    { type: "text", text: "two" },
+  ];
+
+  it("joins text blocks with a single newline by default, skipping other blocks", () => {
+    expect(textBlocks(content)).toBe("one\n\ntwo");
+  });
+
+  it("joins with the given separator", () => {
+    expect(textBlocks(content, "")).toBe("onetwo");
+    expect(textBlocks(content, "|")).toBe("one||two");
   });
 });

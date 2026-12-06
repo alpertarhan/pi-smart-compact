@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { BudgetGuard, createServices } from "../src/infra/services.ts";
-import { REASONING_OUTPUT_HEADROOM_TOKENS } from "../src/constants.ts";
+import { PROFILES, REASONING_OUTPUT_HEADROOM_TOKENS } from "../src/constants.ts";
 import { clearSynthesisCache } from "../src/infra/synthesis-cache.ts";
 import {
 	BatchSummaryFormatError,
@@ -11,6 +11,7 @@ import {
 	buildSinglePassRequest,
 	buildBatchRequest,
 	singlePassCompact,
+	chunkLlmMessages,
 } from "../src/phases/synthesize.ts";
 import type {
 	LlmChunk,
@@ -368,6 +369,32 @@ describe("summarizeBatch response validation", () => {
 			summarizeBatch([chunk, second], extraction, model, { apiKey: "test" }, undefined, services),
 		);
 		expect(calls).toBe(1);
+	});
+});
+
+describe("focus boost", () => {
+	const messages = [{ role: "user", content: [{ type: "text", text: "Keep Atomic writes" }] } as LlmMessage];
+	const priorityFor = (focus?: string) => chunkLlmMessages(messages, [], PROFILES.balanced, undefined, focus)[0]!.priority;
+
+	it("raises a matching normal chunk to high, case-insensitively", () => {
+		expect(priorityFor("atomic WRITES")).toBe("high");
+	});
+
+	it("leaves the priority alone without a match or without a focus", () => {
+		expect(priorityFor("unrelated")).toBe("normal");
+		expect(priorityFor()).toBe("normal");
+	});
+});
+
+describe("two-part prompt", () => {
+	it("sends the stable prefix first and the run-specific suffix second", () => {
+		const request = buildSinglePassRequest("the conversation", extraction, null, "", model, 1_000, "latency");
+		const texts = request.context.messages.map((m) => (m as { content: Array<{ text: string }> }).content[0]!.text);
+		expect(texts).toHaveLength(2);
+		expect(texts[0]).toContain("Target summary length: 1000 tokens.");
+		expect(texts[0]).not.toContain("the conversation");
+		expect(texts[1]).toStartWith("## User Focus\nPreserve extra detail about: latency\n\n");
+		expect(texts[1]).toContain("the conversation");
 	});
 });
 

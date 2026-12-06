@@ -4,6 +4,7 @@ import { readVerificationGapHints } from "../src/utils/damage.ts";
 import {
 	verifySummary,
 	patchDeterministic,
+	pathSets,
 	repairSummaryDeterministically,
 	hasSemanticContradiction,
 	isDeterministicallyPatchable,
@@ -313,6 +314,30 @@ Something
 		expect(
 			result.gaps.some((g) => formatVerificationGap(g).includes("Syntax error")),
 		).toBe(true);
+	});
+
+	it("pathSets lists extraction deleted files before continuity ones, deduplicated", () => {
+		const sets = pathSets(
+			makeExtraction({
+				modifiedFiles: [{ path: "a.ts" } as any],
+				readFiles: ["b.ts"],
+				deletedFiles: ["x.ts", "y.ts"],
+			}),
+			makeState({ deletedFiles: ["y.ts", "z.ts"] }),
+		);
+		expect(sets).toEqual({ modified: ["a.ts"], read: ["b.ts"], deleted: ["x.ts", "y.ts", "z.ts"] });
+	});
+
+	it("scores a missing resolved error at 2 points and flags it resolved", () => {
+		const summary = "## Goal\nSomething\n## Progress\n### Done\n- [x] all good\n## Critical Context\n- none\n";
+		const base = verifySummary(summary, makeExtraction());
+		const result = verifySummary(summary, makeExtraction({
+			errors: [{ index: 3, tool: "bash", message: "Syntax error at line 42", retryAttempted: true, resolved: true }],
+		}));
+		expect(result.gaps.filter((g) => g.kind === "missing-error")).toEqual([
+			{ kind: "missing-error", message: "Syntax error at line 42", resolved: true },
+		]);
+		expect(base.score - result.score).toBe(2);
 	});
 
 	it("detects missing high-confidence constraints", () => {
