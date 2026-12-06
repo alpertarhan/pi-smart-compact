@@ -609,6 +609,8 @@ export async function summarizeBatch(
    scope: cacheScope,
    provider: model.provider,
    model: model.id,
+   api: model.api,
+   baseUrl: model.baseUrl ?? "",
    dynamicSuffix,
    maxOutputTokens: maxOutputTokens ?? null,
    thinkingLevel: services?.thinkingLevels.summaryThinkingLevel ?? null,
