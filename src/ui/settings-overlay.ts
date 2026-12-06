@@ -917,7 +917,7 @@ function displayValue(
   return AGENT_ACCESS_LABELS[override];
 }
 
-const BRANCH_DESCRIPTION = "Overrides kept with this conversation branch only; saved settings stay unchanged.";
+const BRANCH_DESCRIPTION = "Overrides for this conversation branch only; saved settings stay unchanged.";
 
 function sessionOverrideCount(policy: SmartCompactPolicy): string {
   const count = Object.values(policy.branchOverrides()).filter((value) => value !== undefined).length;

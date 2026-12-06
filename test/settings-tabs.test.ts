@@ -341,7 +341,7 @@ describe("Branch tab status", () => {
     tabs.handleInput(LEFT);
     for (const _ of [0, 1]) {
       const shown = lines(tabs);
-      expect(shown[2]).toBe("Overrides kept with this conversation branch only; saved settings stay unchanged.");
+      expect(shown[2]).toBe("Overrides for this conversation branch only; saved settings stay unchanged.");
       expect(shown[3]).toBe("");
       expect(shown.join("\n")).not.toMatch(/overridden|follows global/);
       activeList(tabs).selectItem("autoTrigger");
