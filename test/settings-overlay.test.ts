@@ -272,3 +272,21 @@ describe("global boolean and enum settings", () => {
     expect(reopened.render(120).join("\n")).toContain("Thorough");
   });
 });
+
+describe("experimental setting marks", () => {
+  const labelOf = (category: string, row: string) =>
+    ((openRow(category, row).list as unknown as { items: Array<{ id: string; label: string }> }).items.find(
+      (item) => item.id === row,
+    ))!.label;
+
+  it("marks experimental rows and leaves core rows unmarked", () => {
+    expect(labelOf("hygiene", "visualArchiveEnabled")).toEndWith(" (experimental)");
+    expect(labelOf("hygiene", "providerContextEditing")).toEndWith(" (experimental)");
+    expect(labelOf("hygiene", "contextPressureOnly")).toEndWith(" (experimental)");
+    expect(labelOf("hygiene", "artifactOffloadEnabled")).toEndWith(" (experimental)");
+    expect(labelOf("advanced", "focusWeighting")).toEndWith(" (experimental)");
+    expect(labelOf("advanced", "adaptiveDamageFeedback")).toEndWith(" (experimental)");
+    expect(labelOf("advanced", "onlineDamageMonitor")).toEndWith(" (experimental)");
+    expect(labelOf("hygiene", "contextHygieneEnabled")).not.toContain("experimental");
+  });
+});

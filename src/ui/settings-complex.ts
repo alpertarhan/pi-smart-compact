@@ -165,7 +165,7 @@ export const LIMIT_SETTINGS: readonly InputSetting[] = [
   },
   {
     id: "codexMaxCallMs",
-    label: "Stuck-call timeout (ms)",
+    label: "Stuck-call timeout (ms) (experimental)",
     description: "Cancels a single model call that stops responding (mainly ChatGPT/Codex). 0 picks a value automatically.",
     placeholder: "0 or 5000–3600000; blank uses default",
     parse: numberParser(CONFIG_NUMERIC_LIMITS.codexMaxCallMs),

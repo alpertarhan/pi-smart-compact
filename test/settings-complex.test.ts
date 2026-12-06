@@ -17,6 +17,7 @@ import { CURSOR_MARKER } from "@earendil-works/pi-tui";
 import type { SettingsList } from "@earendil-works/pi-tui";
 import {
   complexConfigPaths,
+  LIMIT_SETTINGS,
   modelSettingsItems,
   profileBudgetsList,
 } from "../src/ui/settings-complex.ts";
@@ -301,5 +302,13 @@ describe("validated input settings", () => {
     failing.handleInput("r");
     await Bun.sleep(0);
     expect(errors).toEqual(["settings.json is read-only"]);
+  });
+});
+
+describe("experimental limit marks", () => {
+  it("marks the stuck-call timeout only", () => {
+    const label = (id: string) => LIMIT_SETTINGS.find((setting) => setting.id === id)!.label;
+    expect(label("codexMaxCallMs")).toEndWith(" (experimental)");
+    expect(label("pendingTtlMs")).not.toContain("experimental");
   });
 });
