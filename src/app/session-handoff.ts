@@ -15,7 +15,7 @@ import { loadScopedCompactionState, renderContinuityCapsule, isCompactionStateRe
 import { isRecord } from "../utils/type-guards.ts";
 import { lastAnchorBoundary } from "./context-operations.ts";
 import { ANCHOR_CUSTOM_TYPE, anchorFromEntry } from "./navigation-data.ts";
-import { executeRecall } from "./register-context-tools.ts";
+import { executeRecall } from "./register-memory-tools.ts";
 import { showHandoffPanel } from "../ui/handoff-overlay.ts";
 
 const QUERY_MAX_CHARS = 500;

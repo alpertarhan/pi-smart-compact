@@ -5,7 +5,7 @@ import path from "node:path";
 import { createEventBus, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { registerHindsightTracking } from "../src/app/hindsight-tracking.ts";
 import { registerCompactionDelivery } from "../src/app/compaction-delivery.ts";
-import { registerContextTools } from "../src/app/register-context-tools.ts";
+import { registerMemoryTools } from "../src/app/register-memory-tools.ts";
 import { refreshReceipt, saveHindsightMemory } from "../src/app/hindsight-memory.ts";
 import { listReceipts, updateReceiptState } from "../src/infra/hindsight-receipts.ts";
 import { manualMemoryId } from "../src/infra/memory-ref.ts";
@@ -88,7 +88,7 @@ async function waitUntil(check: () => boolean) {
 describe("background Hindsight tracking", () => {
   it("the actual save tool starts tracking without delaying its accepted result", async () => {
     const f = fixture();
-    registerContextTools(f.pi);
+    registerMemoryTools(f.pi);
     await f.emit("session_start");
     const result = await f.tools.get("smart_save_memory").execute("save", {
       kind: "decision", title: f.memory.title, content: f.memory.content,

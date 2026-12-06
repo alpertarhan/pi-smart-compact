@@ -67,7 +67,7 @@ import { injectVisualArchive } from "./app/visual-archive.ts";
 import { SecretScrubber } from "./domain/scrub.ts";
 import { compactionUsage } from "./domain/compaction-usage.ts";
 import { registerArtifactOffload } from "./app/tool-artifacts.ts";
-import { registerContextTools } from "./app/register-context-tools.ts";
+import { registerMemoryTools } from "./app/register-memory-tools.ts";
 import { resolveModels } from "./app/model-routing.ts";
 import { registerSmartCompactTool } from "./app/register-smart-compact-tool.ts";
 import { registerSmartContextTool } from "./app/register-smart-context-tool.ts";
@@ -335,7 +335,7 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
    }, ctx);
   }
  });
- registerContextTools(pi);
+ registerMemoryTools(pi);
  registerContextToolLoader(pi, toolExposure);
  navigation = registerNavigation(pi, {
   config: automaticConfig,
