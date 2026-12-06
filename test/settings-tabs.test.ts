@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { type ExtensionCommandContext, initTheme } from "@earendil-works/pi-coding-agent";
 import { type SettingsList, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { MODE_POLICIES } from "../src/app/mode-policy.ts";
 import type { DesiredSmartCompactPolicy, SmartCompactPolicy } from "../src/app/smart-compact-policy.ts";
 import { createHomeList, type HomeOptions } from "../src/ui/home-overlay.ts";
 import { createSettingsController, createSettingsTabs, GlobalSettingsCoordinator } from "../src/ui/settings-overlay.ts";
@@ -361,6 +362,48 @@ describe("Esc hints state what Esc does", () => {
     expect(hint(tabs)).toBe("back");
     tabs.handleInput(ESC);
     expect(stripTerminalSequences(tabs.render(100).join("\n"))).toContain("Tab tab");
+  });
+
+  // r must reach the nested list: the stored value is cleared, its sibling stays
+  // The reset write is fire-and-forget (no settled hook), so poll with a bound instead of a fixed sleep.
+  const resetDone = async (key: Parameters<typeof readGlobalConfigValue>[0]) => {
+    for (let tries = 0; tries < 100 && readGlobalConfigValue(key) !== undefined; tries++) await Bun.sleep(5);
+  };
+
+  it("r resets the selected row two lists deep", async () => {
+    const { tabs } = open();
+    for (let index = 0; index < 6; index++) tabs.handleInput(RIGHT);
+    await writeGlobalConfigValue("maxLlmCalls", 7);
+    await writeGlobalConfigValue("maxLatencyMs", 90000);
+    activeList(tabs).selectItem("limits");
+    tabs.handleInput(ENTER);
+    leaf(tabs).selectItem("maxLlmCalls");
+    tabs.handleInput("r");
+    await resetDone("maxLlmCalls");
+    expect(readGlobalConfigValue("maxLlmCalls")).toBeUndefined();
+    expect(readGlobalConfigValue("maxLatencyMs")).toBe(90000);
+  });
+
+  it("r resets the selected budget row four lists deep", async () => {
+    const { tabs } = open();
+    for (let index = 0; index < 6; index++) tabs.handleInput(RIGHT);
+    const profile = MODE_POLICIES.thorough.profile;
+    const budget = `profiles.${profile}.summaryBudgetTokens` as "profiles.light.summaryBudgetTokens";
+    const sibling = `profiles.${profile}.keepRecentTokens` as "profiles.light.keepRecentTokens";
+    await writeGlobalConfigValue(budget, 20000);
+    await writeGlobalConfigValue(sibling, 8000);
+    activeList(tabs).selectItem("limits");
+    tabs.handleInput(ENTER);
+    leaf(tabs).selectItem("profiles");
+    tabs.handleInput(ENTER);
+    leaf(tabs).selectItem("thorough");
+    tabs.handleInput(ENTER);
+    leaf(tabs).selectItem("summaryBudgetTokens");
+    tabs.handleInput("r");
+    await resetDone(budget);
+    expect(readGlobalConfigValue(budget)).toBeUndefined();
+    expect(readGlobalConfigValue(sibling)).toBe(8000);
+    expect(header(tabs)).toContain("[Advanced]");
   });
 });
 
