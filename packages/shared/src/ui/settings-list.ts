@@ -34,7 +34,7 @@ function internalsOf(list: SettingsList): SettingsListInternals | null {
  // SAFETY: pi-tui's SettingsList keeps `items`, `selectedIndex` and
  // `submenuComponent` as private instance fields (settings-list.d.ts). The
  // runtime checks below verify that shape before any field is used, and
- // test/settings-tui.test.ts fails if a pi-tui update renames them.
+ // test/settings-list-shape.test.ts fails if a pi-tui update renames them.
  const raw = list as unknown as Record<string, unknown>;
  if (!Array.isArray(raw.items) || typeof raw.selectedIndex !== "number" || !("submenuComponent" in raw)) {
   return null;
