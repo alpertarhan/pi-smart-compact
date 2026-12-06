@@ -37,8 +37,7 @@ import type { CompactConfig, LLMCallMetric } from "../types.ts";
 import { DEFAULT_CONFIG, METRICS_BUFFER_MAX, ONE_HOUR_MS } from "../constants.ts";
 import { TokenCalibrationStore } from "../utils/tokens.ts";
 import { SecretScrubber } from "../domain/scrub.ts";
-import { reportIssue } from "../utils/issues.ts";
-import { setDefaultJsonReadReporter } from "./fs.ts";
+
 
 /**
  * Bounded in-memory cache for "does this provider/model support tools?".
@@ -301,14 +300,6 @@ const processTokenCalibration = new TokenCalibrationStore();
 
 /** Production run services: per-run metrics/budgets, shared bounded provider knowledge. */
 
-// Wire the real issue log as fs.readJsonSync's reporter once, at startup;
-// fs.ts itself never imports utils/issues or utils/logger.
-try {
-  setDefaultJsonReadReporter((message, error) =>
-    reportIssue({ key: "read-json", message, error }));
-} catch {
-  // Wiring is best effort at import time; behavior without it is unchanged.
-}
 
 export function createProductionServices(overrides: ServiceOverrides = {}): SmartCompactServices {
   return createServices({
