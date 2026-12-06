@@ -97,6 +97,12 @@ function setup() {
 }
 
 const FACT = "Use violet quartz project boundaries for every durable memory";
+function writeSettings(extra: Record<string, unknown>): void {
+  fs.writeFileSync(path.join(home, ".pi", "agent", "settings.json"), JSON.stringify({
+    smartCompact: { toolLoading: "eager", memoryBackend: "mnemopi", ...extra },
+  }));
+  resetConfigCache();
+}
 const memoryDir = () => path.join(home, ".pi", "agent", "smart-compact-memory", "mnemopi");
 
 describe("Mnemopi confirmed project memory", () => {
@@ -294,6 +300,60 @@ describe("Mnemopi confirmed project memory", () => {
     const original = await setup().recall({ query: "violet quartz" });
     expect(original.details.mnemopi.facts.map(fact => fact.id)).toEqual([saved.details.mnemopi.id]);
   }, 30_000);
+
+  it("resolves a saved fact by the ref in recall output, not the truncated preview", async () => {
+    const harness = setup();
+    const long = FACT + " " + "boundary ".repeat(200);
+    const saved = await harness.save({ content: long });
+    const recalled = await harness.recall({ query: "violet quartz" });
+    expect(recalled.content[0].text).not.toContain(long.trim());
+    const ref = /^Ref: (\S+)$/m.exec(recalled.content[0].text)?.[1];
+    expect(ref).toBe(saved.details.ref);
+    const resolved = await harness.save({ status: "resolved", ref });
+    expect(resolved.details.mnemopi.closed).toBe(true);
+    expect((await harness.recall({ query: "violet quartz" })).details.mnemopi.facts).toEqual([]);
+  }, 30_000);
+
+  it("saves and resolves without a confirmation dialog, also headless, when requireApproval is off", async () => {
+    const harness = setup();
+    writeSettings({ requireApproval: false });
+    harness.ctx.hasUI = false;
+    const saved = await harness.save({ content: FACT });
+    expect(saved.details.mnemopi.state).toBe("saved");
+    const resolved = await harness.save({ status: "resolved", ref: saved.details.ref });
+    expect(resolved.details.mnemopi.closed).toBe(true);
+    expect(harness.confirmations).toHaveLength(0);
+  }, 30_000);
+
+  it("scrubs the resolve confirmation with the current privacy settings and keeps the ref identity", async () => {
+    const harness = setup();
+    const saved = await harness.save({ content: FACT });
+    const secret = "sk-" + "a1b2c3d4e5".repeat(4);
+    writeSettings({ scrubSecrets: true, scrubPii: true });
+    harness.confirmations.length = 0;
+    const resolved = await harness.save({
+      status: "resolved", ref: saved.details.ref,
+      content: "closing note token=" + secret + " contact alice@example.com",
+    });
+    expect(harness.confirmations).toHaveLength(1);
+    expect(harness.confirmations[0]).toContain("closing note");
+    expect(harness.confirmations[0]).not.toContain(secret);
+    expect(harness.confirmations[0]).not.toContain("alice@example.com");
+    expect(resolved.details.ref).toBe(saved.details.ref);
+    expect(resolved.details.mnemopi.closed).toBe(true);
+  }, 30_000);
+
+  it("reports a failed save without a ref when the store cannot be written", async () => {
+    const blocker = path.join(home, "not-a-directory");
+    fs.writeFileSync(blocker, "x");
+    const harness = setup();
+    writeSettings({ mnemopiDataDir: path.join(blocker, "store") });
+    const saved = await harness.save({ content: FACT });
+    expect(saved.details.mnemopi.state).toBe("failed");
+    expect(saved.content[0].text).toContain("Mnemopi FAILED");
+    expect(saved.details.ref).toBeUndefined();
+  }, 30_000);
+
   describe("recall rendering", () => {
     const recalled = (facts: Array<{ kind?: string; title: string; content: string }>) => formatMnemopiOutcome({
       state: "recalled",

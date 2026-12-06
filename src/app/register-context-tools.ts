@@ -576,7 +576,7 @@ async function executeSaveMemory(
    confirmBody +
    "\n\nDestination:\n- Local Mnemopi database " + target.dbPath +
    "\n- Project " + projectId + ", ref mnemopi:" + memoryId + "@" + mnemopiTargetDigest(target.dbPath) +
-   "\n- Full-text search only; no embeddings, downloads or model calls. No local-graph copy.",
+   "\n- Full-text search only; no embeddings, downloads or model calls. No other copy is kept.",
   ) : true;
   if (!approved || signal?.aborted) {
    return textResult("Project memory not changed: user did not approve.", {
