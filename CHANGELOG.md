@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### Changed
-
+- Extraction cache entries older than one hour are reused when prefix, generation and content-hash still match (the 1-hour TTL was removed; generation, entry-prefix, content-hash and unknown-write guards are unchanged).
 - Memory backends are Mnemopi (local, now the default) and Hindsight
   (remote). A stored `memoryBackend: "local"` now means Mnemopi and is
   reported as a settings issue. Mnemopi needs its optional component and
@@ -27,7 +27,6 @@
 - BREAKING CHANGE: the `contextGraphEnabled` setting. Settings files that
   still hold it load normally; the key is ignored. Memory tools now follow the
   selected backend only.
-
 - The provider-eval package script and the release channel in metrics and
   telemetry; old rows that carry a channel still load.
 - The package no longer ships `docs/`, `ARCHITECTURE.md` or

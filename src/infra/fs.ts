@@ -34,7 +34,6 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import { errorDetail, reportIssue } from "../utils/issues.ts";
-import * as log from "../utils/logger.ts";
 
 const LOCK_RETRY_MS = 25;
 const LOCK_MAX_RETRIES = 80; // ≈2s

@@ -45,7 +45,6 @@ import {
  writeJsonSync,
 } from "../infra/fs.ts";
 import {
- ONE_HOUR_MS,
  SEVEN_DAYS_MS,
  EXTRACTION_CACHE_PREFIX,
  RUNTIME_LOG_MAX_BYTES,
@@ -374,29 +373,22 @@ export function loadCachedExtraction(
  sessionId: string,
  options: { readOnly?: boolean } = {},
 ): CachedExtraction | null {
- const cached = readJsonSync<CachedExtraction>(getCachePath(sessionId));
- if (!cached) return null;
- if (Date.now() - cached.timestamp > EXTRACTION_CACHE_TTL_MS) return null; // 1hr TTL
  // Piggyback on every cache load to opportunistically prune sibling caches.
  // The actual scan is deferred to a later event-loop turn; collapse repeated
  // triggers with an in-flight guard.
  if (!options.readOnly) scheduleExtractionCacheCleanup();
+ const cached = readJsonSync<CachedExtraction>(getCachePath(sessionId));
+ if (!cached) return null;
  return cached;
 }
 
-const EXTRACTION_CACHE_TTL_MS = ONE_HOUR_MS;
 const EXTRACTION_CACHE_PRUNE_MAX_AGE_MS = SEVEN_DAYS_MS;
 
 /**
  * Stale extraction caches (sessions we'll never see again because the user
- * closed pi) accumulate in `~/.pi/agent/cache/` indefinitely. The TTL check
- * in `loadCachedExtraction` only filters at read time, never deletes; on a
- * heavy user's machine this can grow to thousands of files. We deferred-
- * prune on cache load, mirroring the backup-prune strategy in helpers.ts.
- *
- * - Schedule guard prevents repeated readdir during a single compaction.
- * - Files older than 7 days are unlinked (way beyond the 1-hour TTL, so
- *   we're only deleting caches that are definitely abandoned).
+ * closed pi) accumulate in `~/.pi/agent/cache/` indefinitely. They are
+ * pruned on cache loads; files older than the 7-day prune age are unlinked,
+ * so abandoned caches cannot grow the directory without bound.
  */
 let _extractionPruneInFlight = false;
 function scheduleExtractionCacheCleanup(): void {

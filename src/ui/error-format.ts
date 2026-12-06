@@ -1,9 +1,7 @@
-import { VerificationGateError } from "../phases/verify.ts";
-import { YieldGateError } from "../domain/yield-gate.ts";
 import { classifyTelemetryFailure } from "../domain/telemetry.ts";
 import type { TelemetryFailureKind } from "../types.ts";
 import { SecretScrubber } from "../domain/scrub.ts";
-import { ModelCapacityError } from "../domain/model-capacity.ts";
+import { ModelCapacityError, VerificationGateError, YieldGateError } from "../domain/error-classes.ts";
 
 const DETAIL_MAX_CHARS = 160;
 const detailScrubber = new SecretScrubber(true, false);
