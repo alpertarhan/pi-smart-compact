@@ -691,18 +691,6 @@ export interface LlmMessage {
  customType?: string;
 }
 
-export interface LlmTextBlock {
- type: "text";
- text: string;
-}
-export interface LlmToolCallBlock {
- type: "toolCall";
- id?: string;
- name: string;
- arguments: Record<string, unknown>;
-}
-export type LlmContentBlock = LlmTextBlock | LlmToolCallBlock | string;
-
 export interface CacheAwareOptions {
  apiKey?: string;
  headers?: ProviderHeaders;
