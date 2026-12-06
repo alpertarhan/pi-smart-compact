@@ -20,7 +20,7 @@ import type {
 	ContinuityOverride,
 	LlmMessage,
 	StructuredExtraction,
-} from "../src/types.ts";
+} from "../packages/shared/src/types.ts";
 
 function user(text: string): LlmMessage {
 	return { role: "user", content: text } as LlmMessage;

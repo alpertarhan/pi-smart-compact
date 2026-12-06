@@ -15,7 +15,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { planContextTrim, missesWholePrompt,
   trimBreakEvenRequests, trimTokens } from "../src/app/context-operations.ts";
-import { AUTO_TRIM_BREAK_EVEN_REQUESTS } from "../src/constants.ts";
+import { AUTO_TRIM_BREAK_EVEN_REQUESTS } from "../packages/shared/src/constants.ts";
 
 const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
 // write premium high enough that a bloated tail cannot pay back quickly:

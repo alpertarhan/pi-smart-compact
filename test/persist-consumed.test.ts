@@ -16,7 +16,7 @@ import { createCompactionCommitStore } from "../src/app/compaction-commit-store.
 import { loadProjectFingerprint } from "../packages/shared/src/utils/fingerprint.ts";
 import { loadCompactionState, loadScopedCompactionState } from "../src/utils/state.ts";
 import { readMetricsLog } from "../src/utils/cache.ts";
-import { VERSION } from "../src/constants.ts";
+import { VERSION } from "../packages/shared/src/constants.ts";
 const originalHome = process.env.HOME;
 
 let home: string;

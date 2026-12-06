@@ -5,7 +5,7 @@
 
 import path from "node:path";
 import crypto from "node:crypto";
-import type { StructuredExtraction } from "../../../../src/types.ts";
+import type { StructuredExtraction } from "../types.ts";
 import { errorDetail, recordIssue } from "./issues.ts";
 import { home, projectFingerprintFile } from "../infra/paths.ts";
 import {
@@ -15,7 +15,7 @@ import {
   readJsonSync,
 } from "../infra/fs.ts";
 import { findGitRoot as findGitRootCached } from "../infra/git.ts";
-import { THIRTY_DAYS_MS, ID_PREFIX, TRUNC } from "../../../../src/constants.ts";
+import { THIRTY_DAYS_MS, ID_PREFIX, TRUNC } from "../constants.ts";
 
 export interface ProjectFingerprint {
   id: string;

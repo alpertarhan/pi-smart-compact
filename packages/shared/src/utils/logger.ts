@@ -3,7 +3,7 @@
  * Respects DEBUG environment variable and adds consistent prefix.
  */
 
-import { LOG_PREFIX } from "../../../../src/constants.ts";
+import { LOG_PREFIX } from "../constants.ts";
 
 const DEBUG = process.env.DEBUG?.includes("smart-compact") ?? false;
 

@@ -23,11 +23,11 @@ import {
 import { assembleFallback } from "../src/phases/synthesize.ts";
 import { verifySummary } from "../src/phases/verify.ts";
 import { buildEntryIdFingerprint, hashMessages } from "../src/utils/id-fingerprint.ts";
-import { SecretScrubber } from "../src/domain/scrub.ts";
+import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
 import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
-import { EXTRACTION_LIMITS, PROFILES, VERSION } from "../src/constants.ts";
+import { EXTRACTION_LIMITS, PROFILES, VERSION } from "../packages/shared/src/constants.ts";
 import { normalizeFactKey } from "../src/utils/helpers.ts";
-import type { CompactionState, ContinuityOverride, LlmMessage, OpenLoop, StructuredExtraction } from "../src/types.ts";
+import type { CompactionState, ContinuityOverride, LlmMessage, OpenLoop, StructuredExtraction } from "../packages/shared/src/types.ts";
 
 const RULE = "Never force-push the shared release branch.";
 const RELEASED_RULE = "Do not push or open a PR yet; I want to test slice 2 locally first.";

@@ -28,9 +28,9 @@ import { findSection } from "../src/domain/summary-parse.ts";
 import { setLlmClient, resetLlmClient } from "../src/infra/llm-client.ts";
 import { createServices } from "../src/infra/services.ts";
 import { makeReaderTokenEstimator, makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
-import { PROFILES, VERSION } from "../src/constants.ts";
+import { PROFILES, VERSION } from "../packages/shared/src/constants.ts";
 import type { TieredRc } from "../src/app/run-context.ts";
-import type { CompactionState, LlmMessage, OpenLoop } from "../src/types.ts";
+import type { CompactionState, LlmMessage, OpenLoop } from "../packages/shared/src/types.ts";
 import { renderContinuityCapsule, saveCompactionState } from "../src/utils/state.ts";
 import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
 

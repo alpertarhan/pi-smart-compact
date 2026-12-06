@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { DEFAULT_CONFIG, PROFILES } from "../src/constants.ts";
+import { DEFAULT_CONFIG, PROFILES } from "../packages/shared/src/constants.ts";
 import { recentIssues, resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 import {
   loadConfig,

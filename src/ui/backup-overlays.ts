@@ -11,7 +11,7 @@ import {
   truncateToWidth,
   type SelectItem,
 } from "@earendil-works/pi-tui";
-import { TRUNC } from "../constants.ts";
+import { TRUNC } from "../../packages/shared/src/constants.ts";
 import { sanitizeVisible } from "./tool-rows.ts";
 import type { BackupEntry } from "../utils/backups.ts";
 

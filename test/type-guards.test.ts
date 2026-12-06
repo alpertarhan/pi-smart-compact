@@ -7,7 +7,7 @@ import {
   isValidSmartCompactDetails,
   sanitizeSmartCompactDetails,
 } from "../packages/shared/src/utils/type-guards.ts";
-import type { SmartCompactDetails } from "../src/types.ts";
+import type { SmartCompactDetails } from "../packages/shared/src/types.ts";
 
 /** A fully-populated details object that passes the validator. */
 function validDetails(

@@ -9,7 +9,7 @@ import {
   DEFAULT_CONFIG,
   VERSION,
   MIN_TOKEN_THRESHOLD,
-} from "../src/constants.ts";
+} from "../packages/shared/src/constants.ts";
 import pkg from "../package.json";
 
 describe("validateSmartCompactConfig", () => {

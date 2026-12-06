@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { ManualPreflight } from "../src/app/preflight.ts";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import type { CompactionWindowPlan } from "../src/app/run-context.ts";
 import { recommendPreflight, showCompactUI } from "../src/ui/overlays.ts";
 import { resolveModels } from "../src/index.ts";

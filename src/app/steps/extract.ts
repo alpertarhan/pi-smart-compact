@@ -25,7 +25,7 @@ import type {
  CachedExtraction,
  LlmMessage,
  ProfileConfig,
-} from "../../types.ts";
+} from "../../../packages/shared/src/types.ts";
 import { pruneRedundant } from "../../utils/pruning.ts";
 import { extractShellFileOperations, isShellTool } from "../../domain/tool-semantics.ts";
 import {
@@ -67,7 +67,7 @@ import {
  boundedBranchLineageIds,
  branchEntryIds,
 } from "../../../packages/shared/src/infra/session-identity.ts";
-import { EXTRACTION_LIMITS, VERSION } from "../../constants.ts";
+import { EXTRACTION_LIMITS, VERSION } from "../../../packages/shared/src/constants.ts";
 
 /** Shared continuity input; previews must request a read-only state load. */
 export function loadExtractionContinuity(

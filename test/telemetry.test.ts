@@ -4,7 +4,7 @@ import {
   buildPreparationStats, buildPrivacySafeTelemetry, buildQualityProvenanceStats,
   classifyTelemetryFailure, formatPrivacySafeTelemetry,
 } from "../src/domain/telemetry.ts";
-import type { CompactMetricsEntry } from "../src/types.ts";
+import type { CompactMetricsEntry } from "../packages/shared/src/types.ts";
 import { ModelCapacityError } from "../src/domain/error-classes.ts";
 
 function metric(

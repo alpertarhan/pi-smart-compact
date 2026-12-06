@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { PROFILES } from "../src/constants.ts";
+import { PROFILES } from "../packages/shared/src/constants.ts";
 import { createBatches } from "../src/utils/helpers.ts";
 
 // Packing pinned to 24k (a 40k ceiling is not better: repack re-partitions; 

@@ -1,6 +1,6 @@
 import { classifyTelemetryFailure } from "../domain/telemetry.ts";
-import type { TelemetryFailureKind } from "../types.ts";
-import { SecretScrubber } from "../domain/scrub.ts";
+import type { TelemetryFailureKind } from "../../packages/shared/src/types.ts";
+import { SecretScrubber } from "../../packages/shared/src/domain/scrub.ts";
 import { ModelCapacityError, VerificationGateError, YieldGateError } from "../domain/error-classes.ts";
 
 const DETAIL_MAX_CHARS = 160;

@@ -1,6 +1,6 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { CompactConfig } from "../types.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 
 /** Resolve a provider/id string through the host model registry. */
 export function findModelById(

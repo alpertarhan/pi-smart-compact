@@ -7,7 +7,7 @@ import {
   Text,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import type { CompactConfig } from "../types.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import { errorDetail } from "../../packages/shared/src/utils/issues.ts";
 import { loadConfig } from "../../packages/shared/src/utils/config.ts";
 import type { SmartCompactPolicy } from "../app/smart-compact-policy.ts";

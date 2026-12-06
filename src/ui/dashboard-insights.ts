@@ -2,7 +2,7 @@ import {
   buildPreparationStats, buildQualityProvenanceStats, countFailures, median,
   type PreparationPolicyStats, type QualityProvenanceStats,
 } from "../domain/telemetry.ts";
-import type { CompactMetricsEntry, ProviderRouteMetric, ProviderRouteStage, TelemetryFailureKind } from "../types.ts";
+import type { CompactMetricsEntry, ProviderRouteMetric, ProviderRouteStage, TelemetryFailureKind } from "../../packages/shared/src/types.ts";
 import { metricDuration } from "./dashboard-format.ts";
 
 export interface DashboardDataConfidence {

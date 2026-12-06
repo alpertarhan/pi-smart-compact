@@ -4,7 +4,7 @@ import type {
  ExtensionCommandContext,
  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { VERSION } from "../constants.ts";
+import { VERSION } from "../../packages/shared/src/constants.ts";
 import {
  buildRestoreMessage,
  listBackups,
@@ -32,7 +32,7 @@ import {
  resolveSessionId,
 } from "../../packages/shared/src/infra/session-identity.ts";
 import { metricsDashboardFile } from "../../packages/shared/src/infra/paths.ts";
-import type { CompactConfig } from "../types.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import {
  buildLocalDashboardInsights,
  buildMetricsReport,

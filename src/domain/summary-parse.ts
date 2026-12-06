@@ -12,14 +12,14 @@
  */
 
 import { createHash } from "node:crypto";
-import { PROFILES, TRUNC } from "../constants.ts";
-import { classifyHeading, canonicalHeading } from "./summary-schema.ts";
+import { PROFILES, TRUNC } from "../../packages/shared/src/constants.ts";
+import { classifyHeading, canonicalHeading } from "../../packages/shared/src/domain/summary-schema.ts";
 import type {
 	CanonicalSummary,
 	Section,
 	SectionKind,
-} from "./summary-schema.ts";
-import type { GoalEvidence } from "../types.ts";
+} from "../../packages/shared/src/domain/summary-schema.ts";
+import type { GoalEvidence } from "../../packages/shared/src/types.ts";
 
 /** H1/H2 always start sections; H3 starts one only when its kind is recognized. */
 const HEADING_RE = /^(#{1,3})\s+(.+?)\s*$/;

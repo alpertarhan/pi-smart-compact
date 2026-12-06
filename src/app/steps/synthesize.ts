@@ -25,7 +25,7 @@ import type {
  LlmChunk,
  StructuredExtraction,
  TopicBoundary,
-} from "../../types.ts";
+} from "../../../packages/shared/src/types.ts";
 import { showProgressOverlay } from "../../ui/overlays.ts";
 import { exploreConversation, shouldExplore, SYNTHESIS_CALL_RESERVE } from "../../phases/explore.ts";
 import {
@@ -39,7 +39,7 @@ import {
  assembleFallback,
  fallbackChunkSummary,
 } from "../../phases/synthesize.ts";
-import { MAX_EXPLORATION_ROUNDS } from "../../constants.ts";
+import { MAX_EXPLORATION_ROUNDS } from "../../../packages/shared/src/constants.ts";
 import {
  batchOutputLimit,
  continuityRisk,
@@ -105,7 +105,7 @@ export function repackBatchesForCallBudget(
  providerMaxOutputTokens: number,
  services: SmartCompactServices,
  allowedBatchCalls: number,
-): import("../../types.ts").LlmChunk[][] {
+): import("../../../packages/shared/src/types.ts").LlmChunk[][] {
  if (allowedBatchCalls < 1 || batches.length <= allowedBatchCalls) return batches;
  const batchOutput = MODE_POLICIES[mode].batchOutput;
  const perChunk = batchOutput.perChunk;
@@ -288,7 +288,7 @@ export async function summarizeConversation(
  let finalSummary: string;
  let method: "eesv" | "single-pass" | "heuristic";
  const summaries: ChunkSummary[] = [];
- let explorationReport: import("../../types.ts").ExplorationReport | null =
+ let explorationReport: import("../../../packages/shared/src/types.ts").ExplorationReport | null =
   null;
  let explorationRounds = 0;
  let chunkCount = 0;

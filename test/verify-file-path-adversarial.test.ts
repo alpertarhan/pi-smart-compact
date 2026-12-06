@@ -1,6 +1,6 @@
 // pi-lens-ignore: ts:2307
 import { describe, expect, it } from "bun:test";
-import { PROFILES } from "../src/constants.ts";
+import { PROFILES } from "../packages/shared/src/constants.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
 import {
 	repairSummaryDeterministically,
@@ -12,7 +12,7 @@ import type {
 	CompactionState,
 	LlmMessage,
 	StructuredExtraction,
-} from "../src/types.ts";
+} from "../packages/shared/src/types.ts";
 
 function extraction(
 	partial: Partial<StructuredExtraction> = {},

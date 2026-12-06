@@ -17,7 +17,7 @@ import type {
  StructuredExtraction,
  ExplorationReport,
  TopicBoundary,
-} from "../types.ts";
+} from "../../packages/shared/src/types.ts";
 import { getToolCallNames, filterToolCalls } from "../../packages/shared/src/utils/type-guards.ts";
 import {
  COMPACT_SYSTEM_PREFIX,
@@ -25,7 +25,7 @@ import {
  MAX_EXPLORATION_ROUNDS,
  MAX_EXPLORER_OUTPUT_CHARS,
  TRUNC,
-} from "../constants.ts";
+} from "../../packages/shared/src/constants.ts";
 import { extractText, extractMainGoal, isInjectedMessage, textBlocks } from "../utils/extraction.ts";
 import { classifyTool, type JsonCompatibleValue } from "../domain/tool-semantics.ts";
 import { trackedComplete } from "../utils/cache.ts";
@@ -37,7 +37,7 @@ import { getDefaultServices } from "../infra/services.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";
 import { buildExtractionContext } from "../utils/helpers.ts";
 import { classifyTelemetryFailure } from "../domain/telemetry.ts";
-import { SecretScrubber } from "../domain/scrub.ts";
+import { SecretScrubber } from "../../packages/shared/src/domain/scrub.ts";
 
 // Production services share bounded provider/model capability knowledge across
 // runs; tests keep isolated service bags. Only an explicit provider rejection

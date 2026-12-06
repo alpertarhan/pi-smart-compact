@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { AUTO_TRIM_BREAK_EVEN_REQUESTS, REBUILD_MIN_TOKENS } from "../src/constants.ts";
+import { AUTO_TRIM_BREAK_EVEN_REQUESTS, REBUILD_MIN_TOKENS } from "../packages/shared/src/constants.ts";
 import {
   formatReport, loadSession, policiesFor, PRESSURE_RATIO, replaySession, totals, type Catalog, type ModelInfo, type SessionResult,
 } from "./replay-eval-lib.ts";

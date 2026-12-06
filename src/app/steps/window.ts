@@ -15,7 +15,7 @@ import type {
  ProfileConfig,
  ProviderCapabilities,
  SessionMessageEntry,
-} from "../../types.ts";
+} from "../../../packages/shared/src/types.ts";
 import { MODE_POLICIES, modeFromLegacyProfile } from "../mode-policy.ts";
 import {
  advancePastToolCallBoundary,
@@ -29,7 +29,7 @@ import {
  MIN_COMPACTION_SAVING_RATIO,
  POST_SUMMARY_RESERVE_RATIO,
  TRUNC,
-} from "../../constants.ts";
+} from "../../../packages/shared/src/constants.ts";
 import { safeContextPercent, type TokenEstimator } from "../../../packages/shared/src/utils/tokens.ts";
 import { isRecord } from "../../../packages/shared/src/utils/type-guards.ts";
 import { contextMessageEntries } from "../../infra/ai-messages.ts";

@@ -8,14 +8,14 @@ import {
  DEFAULT_CONFIG,
  PROFILE_NUMERIC_BOUNDS,
  PROFILES,
-} from "../../../../src/constants.ts";
+} from "../constants.ts";
 import { acquireLock, atomicWriteFile } from "../infra/fs.ts";
 import { defaultBackupDir, settingsFile } from "../infra/paths.ts";
 import type {
  CompactConfig,
  CompressionProfile,
  ProfileConfig,
-} from "../../../../src/types.ts";
+} from "../types.ts";
 import * as log from "./logger.ts";
 import { errorDetail, reportIssue } from "./issues.ts";
 

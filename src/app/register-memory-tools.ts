@@ -7,9 +7,9 @@ import type {
 import { Text } from "@earendil-works/pi-tui";
 import { hasControlChars, stripControlChars } from "../../packages/shared/src/utils/text.ts";
 import { Type } from "typebox";
-import { SecretScrubber } from "../domain/scrub.ts";
-import { HINDSIGHT_RECALL_MAX_TOKENS } from "../constants.ts";
-import type { CompactConfig } from "../types.ts";
+import { SecretScrubber } from "../../packages/shared/src/domain/scrub.ts";
+import { HINDSIGHT_RECALL_MAX_TOKENS } from "../../packages/shared/src/constants.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import { describeHindsightTarget } from "../infra/hindsight-client.ts";
 import {
  hindsightTargetDigest,

@@ -9,7 +9,7 @@ import type {
 	ChunkSummary,
 	LlmChunk,
 	LlmMessage,
-} from "../src/types.ts";
+} from "../packages/shared/src/types.ts";
 
 function makeExtraction(
 	partial: Partial<StructuredExtraction> = {},

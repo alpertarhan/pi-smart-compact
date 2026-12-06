@@ -8,7 +8,7 @@ import {
   createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager,
   type AgentSession,
 } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { inspectContext, readContextReference } from "../src/app/context-operations.ts";
 import { anchorFromEntry } from "../src/app/navigation-data.ts";
 import { contextPressure } from "../src/app/background-preparation.ts";

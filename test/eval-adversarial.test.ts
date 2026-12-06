@@ -16,7 +16,7 @@ import { mergeExtractions } from "../src/utils/cache.ts";
 import { resolveCompactionWindow } from "../src/app/steps/window.ts";
 import { chunkLlmMessages } from "../src/phases/synthesize.ts";
 import { makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
-import { SecretScrubber } from "../src/domain/scrub.ts";
+import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
 import {
   BudgetExceededError,
   BudgetGuard,
@@ -24,12 +24,12 @@ import {
 } from "../src/infra/services.ts";
 import { trackedComplete } from "../src/utils/cache.ts";
 import { OnlineDamageMonitor } from "../src/utils/damage.ts";
-import { PROFILES } from "../src/constants.ts";
+import { PROFILES } from "../packages/shared/src/constants.ts";
 import type {
   LlmMessage,
   OpenLoop,
   StructuredExtraction,
-} from "../src/types.ts";
+} from "../packages/shared/src/types.ts";
 
 const extraction = (
   extra: Partial<StructuredExtraction> = {},

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { BudgetGuard, createServices } from "../src/infra/services.ts";
-import { PROFILES, REASONING_OUTPUT_HEADROOM_TOKENS } from "../src/constants.ts";
+import { PROFILES, REASONING_OUTPUT_HEADROOM_TOKENS } from "../packages/shared/src/constants.ts";
 import { clearSynthesisCache } from "../src/infra/synthesis-cache.ts";
 import {
 	BatchSummaryFormatError,
@@ -17,7 +17,7 @@ import type {
 	LlmChunk,
 	LlmMessage,
 	StructuredExtraction,
-} from "../src/types.ts";
+} from "../packages/shared/src/types.ts";
 
 const model = {
 	provider: "test-provider",

@@ -9,7 +9,7 @@ import type {
   StructuredExtraction,
   OpenLoop,
   MediaAttachment,
-} from "../types.ts";
+} from "../../packages/shared/src/types.ts";
 import {
   NO_OP_RE,
   SHIFT_RE,
@@ -21,7 +21,7 @@ import {
   ID_PREFIX,
   TUNING,
   EXTRACTION_LIMITS,
-} from "../constants.ts";
+} from "../../packages/shared/src/constants.ts";
 import { estimateTokens } from "../../packages/shared/src/utils/tokens.ts";
 import { isToolCallBlock, isTextBlock } from "../../packages/shared/src/utils/type-guards.ts";
 import { buildPathNeedles, GENERIC_BASENAMES } from "./file-needles.ts";

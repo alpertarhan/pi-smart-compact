@@ -1,4 +1,4 @@
-import { ESTIMATOR_ROUNDING_TOLERANCE_TOKENS, MIN_COMPACTION_SAVING_RATIO, YIELD_TARGET_TOLERANCE_RATIO } from "../constants.ts";
+import { ESTIMATOR_ROUNDING_TOLERANCE_TOKENS, MIN_COMPACTION_SAVING_RATIO, YIELD_TARGET_TOLERANCE_RATIO } from "../../packages/shared/src/constants.ts";
 import { YieldGateError, type CompactionYieldEstimate } from "./error-classes.ts";
 import type { CompactionWindowPlan } from "../app/run-context.ts";
 

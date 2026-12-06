@@ -13,7 +13,7 @@ import type { WindowedRc, RecoveredRc } from "../run-context.ts";
 import { advance } from "../run-context.ts";
 import { convertToLlm } from "@earendil-works/pi-coding-agent";
 import { asBranchMessage } from "../../infra/ai-messages.ts";
-import type { LlmMessage } from "../../types.ts";
+import type { LlmMessage } from "../../../packages/shared/src/types.ts";
 import { hasTruncatedMessages, resolveCompactionMessages } from "../../utils/session-log.ts";
 import { ATTENTION_CUSTOM_TYPE } from "../context-operations.ts";
 

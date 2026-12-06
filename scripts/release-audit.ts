@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { getNpmPackFilename } from "./release-audit-lib.ts";
-import { OPTIONAL_COMPONENTS } from "../src/constants.ts";
+import { OPTIONAL_COMPONENTS } from "../packages/shared/src/constants.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const workspace = mkdtempSync(join(tmpdir(), "pi-smart-compact-release-"));

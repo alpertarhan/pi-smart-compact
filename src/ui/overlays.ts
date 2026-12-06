@@ -8,7 +8,7 @@ import type {
  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { DynamicBorder, type ThemeColor } from "@earendil-works/pi-coding-agent";
-import { POST_SUMMARY_RESERVE_RATIO, TRUNC } from "../constants.ts";
+import { POST_SUMMARY_RESERVE_RATIO, TRUNC } from "../../packages/shared/src/constants.ts";
 import {
  Container,
  getKeybindings,
@@ -32,7 +32,7 @@ import type {
  ProgressState,
  SmartCompactDetails,
  StructuredExtraction,
-} from "../types.ts";
+} from "../../packages/shared/src/types.ts";
 import {
  createProductionServices,
  type SmartCompactServices,
@@ -51,7 +51,7 @@ import {
  type ManualPreflight,
 } from "../app/preflight.ts";
 import { compactionPlanReasonText } from "../app/steps/window.ts";
-import type { CompactMetricsEntry, EffectiveCompactionMode } from "../types.ts";
+import type { CompactMetricsEntry, EffectiveCompactionMode } from "../../packages/shared/src/types.ts";
 import { formatSummarySplit, summarySourceSplit } from "../domain/telemetry.ts";
 import path from "node:path";
 

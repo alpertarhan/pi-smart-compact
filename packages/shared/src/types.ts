@@ -9,7 +9,7 @@ import type {
  ProviderHeaders,
 } from "@earendil-works/pi-ai";
 import type { SectionKind } from "./domain/summary-schema.ts";
-import type { ReaderIdentity, TokenEstimator } from "../packages/shared/src/utils/tokens.ts";
+import type { ReaderIdentity, TokenEstimator } from "./utils/tokens.ts";
 
 /**
  * Run-scoped pricing for the active reader: one calibration snapshot, factors

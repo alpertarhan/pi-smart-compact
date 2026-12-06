@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { compactionUsage } from "../src/domain/compaction-usage.ts";
-import type { ProviderRouteMetric } from "../src/types.ts";
+import type { ProviderRouteMetric } from "../packages/shared/src/types.ts";
 
 const model = (provider: string, id: string, cost: { input: number; output: number; cacheRead: number; cacheWrite: number }) =>
   ({ provider, id, api: "openai-responses", contextWindow: 200_000, maxTokens: 8_192, cost }) as unknown as Model<Api>;

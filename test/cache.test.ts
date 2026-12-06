@@ -2,9 +2,9 @@ import { describe, it, expect } from "bun:test";
 import { mergeExtractions, saveCachedExtraction, loadCachedExtraction } from "../src/utils/cache.ts";
 import { pruneRedundant } from "../src/utils/pruning.ts";
 import { extractStructured, buildToolCallIndex, catalogErrors } from "../src/utils/extraction.ts";
-import { PROFILES } from "../src/constants.ts";
+import { PROFILES } from "../packages/shared/src/constants.ts";
 import { buildEntryIdFingerprint, isPrefixOf } from "../src/utils/id-fingerprint.ts";
-import type { LlmMessage, StructuredExtraction } from "../src/types.ts";
+import type { LlmMessage, StructuredExtraction } from "../packages/shared/src/types.ts";
 
 function makeExtraction(partial: Partial<StructuredExtraction> = {}): StructuredExtraction {
   return {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { aggregateProviderRoutes, providerStage } from "../src/domain/provider-evaluation.ts";
-import type { LLMCallMetric } from "../src/types.ts";
+import type { LLMCallMetric } from "../packages/shared/src/types.ts";
 
 describe("provider evaluation", () => {
   it("maps call phases to stage routes and aggregates calls", () => {

@@ -20,7 +20,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { extractText, TRUNCATE_RE } from "./extraction.ts";
-import type { LlmMessage, SessionMessageEntry } from "../types.ts";
+import type { LlmMessage, SessionMessageEntry } from "../../packages/shared/src/types.ts";
 import { convertToLlm, sessionEntryToContextMessages, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { asBranchMessage } from "../infra/ai-messages.ts";
 import {

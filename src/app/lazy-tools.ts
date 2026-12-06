@@ -11,7 +11,7 @@ import {
  tryRow,
 } from "../ui/tool-rows.ts";
 import { Type } from "typebox";
-import type { CompactConfig } from "../types.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import { loadConfig } from "../../packages/shared/src/utils/config.ts";
 import { readContextGuide } from "./context-guide.ts";
 

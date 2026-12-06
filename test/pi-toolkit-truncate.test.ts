@@ -18,7 +18,7 @@ import type {
 	LlmMessage,
 	ProfileConfig,
 	SessionMessageEntry,
-} from "../src/types.ts";
+} from "../packages/shared/src/types.ts";
 
 const PC: ProfileConfig = {
 	summaryBudgetTokens: 6000,

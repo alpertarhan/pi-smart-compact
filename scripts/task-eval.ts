@@ -57,7 +57,7 @@ import {
 } from "../src/app/context-operations.ts";
 import { readJsonlTail } from "../packages/shared/src/infra/fs.ts";
 import { damageReportsFile } from "../packages/shared/src/infra/paths.ts";
-import { SETTLED_TRIGGER_COOLDOWN_MS, VERSION } from "../src/constants.ts";
+import { SETTLED_TRIGGER_COOLDOWN_MS, VERSION } from "../packages/shared/src/constants.ts";
 import { buildPrivacySafeTelemetry } from "../src/domain/telemetry.ts";
 import {
  ARMS,

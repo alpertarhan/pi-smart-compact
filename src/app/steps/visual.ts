@@ -1,6 +1,6 @@
 /** Optional visual evidence is budgeted only after the text passes both verification gates. */
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import type { VisualArchive } from "../../types.ts";
+import type { VisualArchive } from "../../../packages/shared/src/types.ts";
 import { estimateVisualTokens, renderVisualPages, visualPageSize } from "../../infra/visual-renderer.ts";
 import { verifyCompactionYield } from "../../domain/yield-gate.ts";
 import { canReadVisual, selectVisualSources, validVisualArchive, visualEconomics, visualPages } from "../visual-archive.ts";

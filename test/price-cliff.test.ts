@@ -6,7 +6,7 @@
 // Exact first-party provider match only — proxies price differently.
 import { describe, expect, it } from "bun:test";
 import { contextPressure } from "../src/app/background-preparation.ts";
-import { LONG_CONTEXT_PRICING_THRESHOLD_TOKENS } from "../src/constants.ts";
+import { LONG_CONTEXT_PRICING_THRESHOLD_TOKENS } from "../packages/shared/src/constants.ts";
 
 const config = { minContextPercent: 80, prepareContextPercent: null, maxContextTokens: 0 };
 

@@ -1,4 +1,4 @@
-import type { CompactMetricsEntry } from "../types.ts";
+import type { CompactMetricsEntry } from "../../packages/shared/src/types.ts";
 import { metricsDashboardFile } from "../../packages/shared/src/infra/paths.ts";
 import { atomicWriteFileSync } from "../../packages/shared/src/infra/fs.ts";
 import { formatSummaryCounts, summarySourceSplit } from "../domain/telemetry.ts";

@@ -6,7 +6,7 @@ import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { resolveCompactionMessages } from "../src/utils/session-log.ts";
-import type { SessionMessageEntry } from "../src/types.ts";
+import type { SessionMessageEntry } from "../packages/shared/src/types.ts";
 
 describe("resolveCompactionMessages — Pi jsonl filename format", () => {
   const ORIGINAL_HOME = process.env.HOME;

@@ -1,4 +1,4 @@
-import type { PendingCompaction } from "../types.ts";
+import type { PendingCompaction } from "../../packages/shared/src/types.ts";
 
 interface Entry {
   pending: PendingCompaction;

@@ -1,12 +1,12 @@
 import path from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { AUTO_TRIGGER_TIMEOUT_CAP_MS, LARGE_CONTEXT_WINDOW_TOKENS, MIN_TOKEN_THRESHOLD, SETTLED_TRIGGER_COOLDOWN_MS } from "../constants.ts";
+import { AUTO_TRIGGER_TIMEOUT_CAP_MS, LARGE_CONTEXT_WINDOW_TOKENS, MIN_TOKEN_THRESHOLD, SETTLED_TRIGGER_COOLDOWN_MS } from "../../packages/shared/src/constants.ts";
 import { isChatGptCodex } from "../infra/llm-client.ts";
 import { componentInstalled, installCommand } from "../infra/optional-components.ts";
 import { home } from "../../packages/shared/src/infra/paths.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../packages/shared/src/infra/session-identity.ts";
-import type { CompactConfig } from "../types.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import { readMetricsLog } from "../utils/cache.ts";
 import { formatSummarySplit, summarySourceSplit } from "../domain/telemetry.ts";
 import { deriveProjectIdFromCwd } from "../../packages/shared/src/utils/fingerprint.ts";

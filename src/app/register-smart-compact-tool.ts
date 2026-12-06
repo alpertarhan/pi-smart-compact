@@ -2,7 +2,7 @@ import { readerUsage } from "./context-usage.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { MIN_TOKEN_THRESHOLD } from "../constants.ts";
+import { MIN_TOKEN_THRESHOLD } from "../../packages/shared/src/constants.ts";
 import {
   buildMetricsReport,
   writeMetricsDashboard,

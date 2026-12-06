@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createCompactionCommitStore } from "../src/app/compaction-commit-store.ts";
-import type { PendingCompaction } from "../src/types.ts";
+import type { PendingCompaction } from "../packages/shared/src/types.ts";
 
 function pending(runId: string, sessionId = "s"): PendingCompaction {
   return {

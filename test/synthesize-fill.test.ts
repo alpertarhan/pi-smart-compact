@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { buildSinglePassRequest } from "../src/phases/synthesize.ts";
-import type { StructuredExtraction } from "../src/types.ts";
+import type { StructuredExtraction } from "../packages/shared/src/types.ts";
 
 const extraction: StructuredExtraction = {
   modifiedFiles: [{ path: "src/MARKER_FILE.tsx", toolCalls: 1, lastModifiedIndex: 1 }], readFiles: [], deletedFiles: [],

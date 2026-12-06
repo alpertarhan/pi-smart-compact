@@ -6,7 +6,7 @@ import {
   buildSuccessMetrics,
   recordFailureMetrics,
 } from "../src/app/steps/metrics.ts";
-import { VERSION } from "../src/constants.ts";
+import { VERSION } from "../packages/shared/src/constants.ts";
 
 let cache: typeof import("../src/utils/cache.ts");
 let metricsReport: typeof import("../src/ui/metrics-report.ts");

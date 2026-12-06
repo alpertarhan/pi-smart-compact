@@ -4,11 +4,11 @@ import { StringEnum } from "../../packages/shared/src/infra/string-enum.ts";
 import type { CacheWarmingDecisionEvent, ContextWithSystemEvent, ExtensionAPI, ExtensionContext, SessionBoundaryDraft, SessionEntry, Theme, TurnEndEvent } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { SecretScrubber } from "../domain/scrub.ts";
+import { SecretScrubber } from "../../packages/shared/src/domain/scrub.ts";
 import { contextMessageEntries } from "../infra/ai-messages.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../packages/shared/src/infra/session-identity.ts";
-import { AGENT_TEXT_MAX_CHARS, AUTO_TRIM_BREAK_EVEN_REQUESTS, CACHE_WARMING_MIN_SAVINGS_USD } from "../constants.ts";
-import type { CompactConfig } from "../types.ts";
+import { AGENT_TEXT_MAX_CHARS, AUTO_TRIM_BREAK_EVEN_REQUESTS, CACHE_WARMING_MIN_SAVINGS_USD } from "../../packages/shared/src/constants.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import { loadConfig } from "../../packages/shared/src/utils/config.ts";
 import { boundText } from "../../packages/shared/src/utils/text.ts";
 import { compactionDue, contextPressure } from "./background-preparation.ts";
@@ -16,7 +16,7 @@ import { fingerprintContext } from "./pending-slot.ts";
 import { contextEvidence, evidencePage, MAX_READ_CHARS, noteArchivedReads } from "./context-evidence.ts";
 import { loadLineage } from "./session-lineage.ts";
 import { cacheLifetimeMs, cacheWriteTierMs } from "./host-cache-ledger.ts";
-import type { ContextEditKind } from "../types.ts";
+import type { ContextEditKind } from "../../packages/shared/src/types.ts";
 import {
  expandedRow,
  firstTextContent,

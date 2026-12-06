@@ -4,14 +4,14 @@ import { StringEnum } from "../../packages/shared/src/infra/string-enum.ts";
 import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { SecretScrubber } from "../domain/scrub.ts";
+import { SecretScrubber } from "../../packages/shared/src/domain/scrub.ts";
 import { resolveSessionId } from "../../packages/shared/src/infra/session-identity.ts";
-import type { CompactConfig } from "../types.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import { loadConfig } from "../../packages/shared/src/utils/config.ts";
 import { boundText, stripControlChars } from "../../packages/shared/src/utils/text.ts";
 import { notifyUser } from "../../packages/shared/src/utils/issues.ts";
 import { readContextGuide } from "./context-guide.ts";
-import type { ContextEditKind } from "../types.ts";
+import type { ContextEditKind } from "../../packages/shared/src/types.ts";
 import type { ContextPressureProvider } from "./navigation-types.ts";
 import { ANCHOR_CUSTOM_TYPE, NAVIGATION_TOOL_NAME, anchorFromEntry, getAnchors, getEditorInjectionFor, listAnchors, recallAnchors, resolveAnchorTarget } from "./navigation-data.ts";
 import {
@@ -87,7 +87,7 @@ function renderNavigationRow(
   return rawFallbackRow(theme, result, expanded);
 }
 import type { AnchorPage, AnchorRecallPage, AnchorState, NavigationPanelActions } from "./navigation-types.ts";
-import { AGENT_TEXT_MAX_CHARS } from "../constants.ts";
+import { AGENT_TEXT_MAX_CHARS } from "../../packages/shared/src/constants.ts";
 
 const STATUS = "smart-context-navigation";
 const APPLY_PREFIX = "context --apply=";

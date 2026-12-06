@@ -11,7 +11,7 @@ import {
 import { registerCompactionDelivery } from "../src/app/compaction-delivery.ts";
 import { createPendingSlot } from "../src/app/pending-slot.ts";
 import { createSettledAutoTrigger } from "../src/app/settled-auto-trigger.ts";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
 
 async function fixture(cancel = false) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FIVE_MINUTES_MS, ONE_HOUR_MS, REBUILD_MIN_TOKENS } from "../src/constants.ts";
+import { FIVE_MINUTES_MS, ONE_HOUR_MS, REBUILD_MIN_TOKENS } from "../packages/shared/src/constants.ts";
 import type { ModelPromptCache } from "@earendil-works/pi-ai";
 import { cacheLifetimeMs, cacheWriteTierMs, createHostCacheLedger, formatCacheLedgerSummary } from "../src/app/host-cache-ledger.ts";
 

@@ -2,7 +2,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import type { CompactConfig } from "../types.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import { loadConfig } from "../../packages/shared/src/utils/config.ts";
 import { errorDetail, reportIssue } from "../../packages/shared/src/utils/issues.ts";
 import * as log from "../../packages/shared/src/utils/logger.ts";

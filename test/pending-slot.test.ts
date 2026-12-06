@@ -17,7 +17,7 @@ import {
   createPendingSlot,
   type ConsumeResult,
 } from "../src/app/pending-slot.ts";
-import type { PendingCompaction } from "../src/types.ts";
+import type { PendingCompaction } from "../packages/shared/src/types.ts";
 import type { SessionIdentityContext } from "../packages/shared/src/infra/session-identity.ts";
 
 let runCounter = 0;

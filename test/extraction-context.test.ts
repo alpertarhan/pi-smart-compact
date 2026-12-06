@@ -3,7 +3,7 @@ import {
   buildExtractionContext,
   preProcessSummaries,
 } from "../src/utils/helpers.ts";
-import type { StructuredExtraction } from "../src/types.ts";
+import type { StructuredExtraction } from "../packages/shared/src/types.ts";
 
 function extraction(): StructuredExtraction {
   return {

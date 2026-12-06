@@ -13,7 +13,7 @@ import type {
   CompactConfig, ProfileConfig, ProviderCapabilities, SmartCompactDetails,
   CompactionState, ContinuityOverride, ContinuityScope, OpenLoop, Cell, PreparedConversationBackup, GoalEvidence,
   UsagePricing,
-} from "../types.ts";
+} from "../../packages/shared/src/types.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import type { PruningResult } from "../utils/pruning.ts";
 import type { CompactionTier } from "../utils/helpers.ts";
@@ -252,7 +252,7 @@ export interface VerifiedExt extends SynthesizedExt {
   readonly _verified: true;
   verificationScore: number;
   verificationGaps: string[];
-  verificationProvenance: import("../types.ts").VerificationProvenance;
+  verificationProvenance: import("../../packages/shared/src/types.ts").VerificationProvenance;
   verified: boolean;
 }
 export type VerifiedRc = RcBase & VerifiedExt;

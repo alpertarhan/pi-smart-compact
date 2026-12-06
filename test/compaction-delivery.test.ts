@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { createEventBus, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { registerCompactionDelivery } from "../src/app/compaction-delivery.ts";
 import { createSettledAutoTrigger } from "../src/app/settled-auto-trigger.ts";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });

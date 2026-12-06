@@ -1,8 +1,8 @@
 import { describe, it, expect } from "bun:test";
 import { parseExplorationReport, fallbackExplorationReport, shouldExplore, buildExplorationReportFromParsed, executeExplorationTool, exploreConversation } from "../src/phases/explore.ts";
 import { createServices } from "../src/infra/services.ts";
-import { MAX_EXPLORATION_ROUNDS, REASONING_OUTPUT_HEADROOM_TOKENS } from "../src/constants.ts";
-import type { LlmMessage } from "../src/types.ts";
+import { MAX_EXPLORATION_ROUNDS, REASONING_OUTPUT_HEADROOM_TOKENS } from "../packages/shared/src/constants.ts";
+import type { LlmMessage } from "../packages/shared/src/types.ts";
 
 describe("parseExplorationReport", () => {
   it("parses raw JSON", () => {
@@ -264,7 +264,7 @@ describe("tool capability caching", () => {
 
 describe("shouldExplore", () => {
   it("skips exploration for simple sessions", () => {
-    const extraction: import("../src/types.ts").StructuredExtraction = {
+    const extraction: import("../packages/shared/src/types.ts").StructuredExtraction = {
       modifiedFiles: [{ path: "src/index.ts", toolCalls: 2, lastModifiedIndex: 5 }],
       readFiles: [], deletedFiles: [],
       errors: [], decisions: [], constraints: [], topics: [
@@ -275,7 +275,7 @@ describe("shouldExplore", () => {
   });
 
   it("requires exploration for complex sessions", () => {
-    const extraction: import("../src/types.ts").StructuredExtraction = {
+    const extraction: import("../packages/shared/src/types.ts").StructuredExtraction = {
       modifiedFiles: [
         { path: "src/auth.ts", toolCalls: 3, lastModifiedIndex: 10 },
         { path: "src/db.ts", toolCalls: 2, lastModifiedIndex: 15 },

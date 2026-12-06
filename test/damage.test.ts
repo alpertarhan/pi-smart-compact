@@ -16,7 +16,7 @@
 
 import { describe, it, expect } from "bun:test";
 import { detectDamage, OnlineDamageMonitor } from "../src/utils/damage.ts";
-import type { LlmMessage, SmartCompactDetails } from "../src/types.ts";
+import type { LlmMessage, SmartCompactDetails } from "../packages/shared/src/types.ts";
 
 function userMsg(text: string): LlmMessage {
   return { role: "user", content: [{ type: "text", text }], timestamp: Date.now() };

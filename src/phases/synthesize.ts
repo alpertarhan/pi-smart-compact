@@ -13,7 +13,7 @@ import type {
  CompactionState,
  ContinuityOverride,
  GoalEvidence,
-} from "../types.ts";
+} from "../../packages/shared/src/types.ts";
 import {
  COMPACT_SYSTEM_PREFIX,
  SINGLE_PASS_PREFIX,
@@ -24,7 +24,7 @@ import {
  ASSEMBLY_PROMPT_SUFFIX,
  SESSION_TYPE_INSTRUCTIONS,
  TRUNC,
-} from "../constants.ts";
+} from "../../packages/shared/src/constants.ts";
 import {
  getProviderCaps,
  makeTokenEstimator,
@@ -348,7 +348,7 @@ function splitOversizedChunk(
 
 export function chunkLlmMessages(
  msgs: LlmMessage[],
- boundaries: import("../types.ts").TopicBoundary[],
+ boundaries: import("../../packages/shared/src/types.ts").TopicBoundary[],
  pc: ProfileConfig,
  estimator: TokenEstimator = makeTokenEstimator(),
  focus?: string,

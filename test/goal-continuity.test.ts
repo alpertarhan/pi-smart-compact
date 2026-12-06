@@ -25,7 +25,7 @@ import type {
 	GoalEvidence,
 	LlmMessage,
 	StructuredExtraction,
-} from "../src/types.ts";
+} from "../packages/shared/src/types.ts";
 
 function makeExtraction(
 	partial: Partial<StructuredExtraction> = {},

@@ -6,8 +6,8 @@
  * implicitly.
  */
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { CompactConfig } from "../types.ts";
-import { DEFAULT_CONFIG } from "../constants.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
+import { DEFAULT_CONFIG } from "../../packages/shared/src/constants.ts";
 import type { GlobalConfigPath, GlobalConfigValue } from "../../packages/shared/src/utils/config.ts";
 import { canReadVisual } from "../app/visual-archive.ts";
 

@@ -10,7 +10,7 @@ import {
   upsertReceipt,
 } from "../src/infra/hindsight-receipts.ts";
 import { resolveHindsightTarget } from "../src/app/hindsight-memory.ts";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 import { startHindsightFake, type HindsightFake } from "./hindsight-fake.ts";
 

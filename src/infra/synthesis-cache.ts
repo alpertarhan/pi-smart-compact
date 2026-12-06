@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import type { ChunkSummary, ExplorationReport } from "../types.ts";
-import { VERSION } from "../constants.ts";
+import type { ChunkSummary, ExplorationReport } from "../../packages/shared/src/types.ts";
+import { VERSION } from "../../packages/shared/src/constants.ts";
 import type { ExtractedRc } from "../app/run-context.ts";
 
 export interface CachedSynthesis {

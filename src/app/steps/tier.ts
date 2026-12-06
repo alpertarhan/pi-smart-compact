@@ -9,7 +9,7 @@
 import { notifyUser } from "../../../packages/shared/src/utils/issues.ts";
 import type { RecoveredRc, TieredRc, ActiveTier } from "../run-context.ts";
 import { advance } from "../run-context.ts";
-import { MIN_TOKEN_THRESHOLD } from "../../constants.ts";
+import { MIN_TOKEN_THRESHOLD } from "../../../packages/shared/src/constants.ts";
 import {
  computeToolCharPercentage,
  selectCompactionTier,

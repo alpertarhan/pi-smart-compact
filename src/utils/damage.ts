@@ -3,7 +3,7 @@
  * Monitors agent behavior after compaction to detect quality issues.
  */
 
-import type { LlmMessage, SmartCompactDetails } from "../types.ts";
+import type { LlmMessage, SmartCompactDetails } from "../../packages/shared/src/types.ts";
 import { isToolCallBlock } from "../../packages/shared/src/utils/type-guards.ts";
 import { extractText } from "./extraction.ts";
 import {
@@ -22,7 +22,7 @@ import {
   acquireLockSync,
   ensureDir,
 } from "../../packages/shared/src/infra/fs.ts";
-import { RUNTIME_LOG_MAX_BYTES, SEVEN_DAYS_MS, TRUNC } from "../constants.ts";
+import { RUNTIME_LOG_MAX_BYTES, SEVEN_DAYS_MS, TRUNC } from "../../packages/shared/src/constants.ts";
 import { extractCheckKeywords } from "../domain/keywords.ts";
 
 export interface RegressionSignal {

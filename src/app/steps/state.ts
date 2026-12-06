@@ -19,8 +19,8 @@ import {
 import { extractOpenLoops } from "../../utils/extraction.ts";
 import { readRemediationHints } from "../../utils/damage.ts";
 import { recordIssue } from "../../../packages/shared/src/utils/issues.ts";
-import type { SmartCompactDetails } from "../../types.ts";
-import { TRUNC, VERSION } from "../../constants.ts";
+import type { SmartCompactDetails } from "../../../packages/shared/src/types.ts";
+import { TRUNC, VERSION } from "../../../packages/shared/src/constants.ts";
 import {
   verifySummary, repairSummaryDeterministically,
 } from "../../phases/verify.ts";

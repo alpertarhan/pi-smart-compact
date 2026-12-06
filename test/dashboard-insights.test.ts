@@ -4,7 +4,7 @@ import {
   buildDashboardInsights, calculateDashboardDataConfidence,
   formatDashboardProviders, formatDashboardQuality,
 } from "../src/ui/dashboard-insights.ts";
-import type { CompactMetricsEntry } from "../src/types.ts";
+import type { CompactMetricsEntry } from "../packages/shared/src/types.ts";
 
 function run(patch: Partial<CompactMetricsEntry> = {}): CompactMetricsEntry {
   return {

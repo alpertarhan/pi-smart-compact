@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { applyProviderContextEditing, CONTEXT_MANAGEMENT_BETA, type ProviderContextEditing } from "../src/app/provider-context-editing.ts";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 
 const MODEL = { api: "anthropic-messages", provider: "anthropic", id: "claude-test", contextWindow: 200_000 };
 const ctx = { model: MODEL, getContextUsage: () => ({ tokens: 10_000 }) } as never;

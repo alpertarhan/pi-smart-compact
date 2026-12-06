@@ -8,7 +8,7 @@ import {
   createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager,
   type AgentSession,
 } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { inspectContext } from "../src/app/context-operations.ts";
 import { registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";
 

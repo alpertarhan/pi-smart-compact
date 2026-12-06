@@ -7,9 +7,9 @@ import {
   ONE_HOUR_MS,
   RESTORE_CUSTOM_TYPE,
   TRUNC,
-} from "../constants.ts";
+} from "../../packages/shared/src/constants.ts";
 import { atomicWriteFile } from "../../packages/shared/src/infra/fs.ts";
-import type { PreparedConversationBackup } from "../types.ts";
+import type { PreparedConversationBackup } from "../../packages/shared/src/types.ts";
 import { loadConfig } from "../../packages/shared/src/utils/config.ts";
 import { errorDetail, recordIssue, reportIssue } from "../../packages/shared/src/utils/issues.ts";
 import * as log from "../../packages/shared/src/utils/logger.ts";

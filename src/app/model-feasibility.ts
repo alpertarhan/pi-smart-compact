@@ -1,8 +1,8 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { CompactConfig, CompactionMode, CompactionState, LlmMessage, ProfileConfig, StructuredExtraction } from "../types.ts";
+import type { CompactConfig, CompactionMode, CompactionState, LlmMessage, ProfileConfig, StructuredExtraction } from "../../packages/shared/src/types.ts";
 import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
-import { SecretScrubber } from "../domain/scrub.ts";
+import { SecretScrubber } from "../../packages/shared/src/domain/scrub.ts";
 import { createProductionServices } from "../infra/services.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../packages/shared/src/infra/session-identity.ts";
 import { scrubLlmMessages, serializeConversationText } from "../infra/ai-messages.ts";

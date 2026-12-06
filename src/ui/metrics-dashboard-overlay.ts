@@ -1,6 +1,6 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
-import type { CompactMetricsEntry } from "../types.ts";
+import type { CompactMetricsEntry } from "../../packages/shared/src/types.ts";
 import {
   buildDashboardInsights,
   formatDashboardPreparation,

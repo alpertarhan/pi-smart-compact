@@ -13,7 +13,7 @@ import {
   compactionStateFile,
   scopedCompactionStateFile,
 } from "../packages/shared/src/infra/paths.ts";
-import type { CompactionState } from "../src/types.ts";
+import type { CompactionState } from "../packages/shared/src/types.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 const REAL_HOME = process.env.HOME;

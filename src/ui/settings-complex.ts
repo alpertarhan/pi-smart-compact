@@ -15,8 +15,8 @@ import {
   CONFIG_NUMERIC_LIMITS,
   PROFILE_NUMERIC_BOUNDS,
   PROFILES,
-} from "../constants.ts";
-import type { CompactConfig, CompressionProfile, EffectiveCompactionMode } from "../types.ts";
+} from "../../packages/shared/src/constants.ts";
+import type { CompactConfig, CompressionProfile, EffectiveCompactionMode } from "../../packages/shared/src/types.ts";
 import {
   type GlobalConfigPath,
   type GlobalConfigValue,

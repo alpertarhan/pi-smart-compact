@@ -16,7 +16,7 @@ import type {
  ContinuityScope,
  LlmMessage,
  GoalEvidence,
-} from "../types.ts";
+} from "../../packages/shared/src/types.ts";
 import {
  VERSION,
  SEVEN_DAYS_MS,
@@ -24,7 +24,7 @@ import {
  TRUNC,
  ID_PREFIX,
  MAX_STATE_OPEN_LOOPS,
-} from "../constants.ts";
+} from "../../packages/shared/src/constants.ts";
 import { inferSessionType, normalizeFactKey } from "./helpers.ts";
 import {
  isCompactionStatusText,

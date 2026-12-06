@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { SecretScrubber } from "../src/domain/scrub.ts";
+import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
 import { createServices } from "../src/infra/services.ts";
 import { trackedComplete } from "../src/utils/cache.ts";
 

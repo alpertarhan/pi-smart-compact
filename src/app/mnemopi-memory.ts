@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Check } from "typebox/value";
-import type { CompactConfig } from "../types.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import { home, piAgentDir } from "../../packages/shared/src/infra/paths.ts";
 import { acquireLock, ensureDir } from "../../packages/shared/src/infra/fs.ts";
 import { mnemopiTargetDigest, parseMemoryRef } from "../infra/memory-ref.ts";

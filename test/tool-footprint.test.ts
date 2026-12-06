@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { createContextToolExposure } from "../src/app/lazy-tools.ts";
-import { DEFAULT_CONFIG } from "../src/constants.ts";
-import type { CompactConfig } from "../src/types.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
+import type { CompactConfig } from "../packages/shared/src/types.ts";
 
 const base = ["read", "foreign_tool", "smart_tools"];
 const details = ["smart_navigation", "smart_context", "smart_recall", "smart_save_memory", "smart_compact"];

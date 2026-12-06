@@ -27,8 +27,8 @@ import type {
   StructuredExtraction,
   OpenLoop,
   CompactionState,
-} from "../src/types.ts";
-import { STATE_SNAPSHOT_MAX_FILES } from "../src/constants.ts";
+} from "../packages/shared/src/types.ts";
+import { STATE_SNAPSHOT_MAX_FILES } from "../packages/shared/src/constants.ts";
 import { normalizeFactKey } from "../src/utils/helpers.ts";
 
 function makeExtraction(

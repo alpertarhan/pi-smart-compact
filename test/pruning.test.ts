@@ -1,8 +1,8 @@
 import { describe, it, expect } from "bun:test";
 import { pruneRedundant } from "../src/utils/pruning.ts";
 import { extractStructured } from "../src/utils/extraction.ts";
-import { PROFILES } from "../src/constants.ts";
-import type { LlmMessage } from "../src/types.ts";
+import { PROFILES } from "../packages/shared/src/constants.ts";
+import type { LlmMessage } from "../packages/shared/src/types.ts";
 
 function makeMsg(role: LlmMessage["role"], content: string, extra?: Partial<LlmMessage>): LlmMessage {
   return { role, content: [{ type: "text", text: content }], ...extra };

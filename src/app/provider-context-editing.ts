@@ -9,7 +9,7 @@
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { CompactConfig } from "../types.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import { isReadOnlyResearchTool, isShellTool } from "../domain/tool-semantics.ts";
 import { contextPressure } from "./background-preparation.ts";
 import { isRecord } from "../../packages/shared/src/utils/type-guards.ts";

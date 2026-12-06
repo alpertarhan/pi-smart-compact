@@ -10,13 +10,13 @@ import {
  type ExtensionAPI,
  type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import type { PendingCompaction, PreparationDiscardReason } from "./types.ts";
+import type { PendingCompaction, PreparationDiscardReason } from "../packages/shared/src/types.ts";
 import {
  MIN_TOKEN_THRESHOLD,
  CACHE_INACTIVE_ROUTE_MIN_REQUESTS,
  AUTO_TRIGGER_TIMEOUT_CAP_MS,
  HANDOFF_RECALL_LIMIT,
-} from "./constants.ts";
+} from "../packages/shared/src/constants.ts";
 import { loadConfig } from "../packages/shared/src/utils/config.ts";
 import { effectiveContextWindow, getProviderCaps, safeContextPercent } from "../packages/shared/src/utils/tokens.ts";
 import { appendMetricsSnapshot, readMetricsLog } from "./utils/cache.ts";
@@ -66,7 +66,7 @@ import { createSettledAutoTrigger } from "./app/settled-auto-trigger.ts";
 import { contextPressure, createBackgroundPreparation } from "./app/background-preparation.ts";
 import { createHostCacheLedger, formatCacheLedgerSummary } from "./app/host-cache-ledger.ts";
 import { injectVisualArchive } from "./app/visual-archive.ts";
-import { SecretScrubber } from "./domain/scrub.ts";
+import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
 import { compactionUsage } from "./domain/compaction-usage.ts";
 import { registerArtifactOffload } from "./app/tool-artifacts.ts";
 import { executeRecall, registerMemoryTools } from "./app/register-memory-tools.ts";
@@ -727,7 +727,7 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
   try {
    const sessionId = resolveSessionId(ctx);
    const converted = convertToLlm([event.message as never])[0] as
-    | import("./types.ts").LlmMessage
+    | import("../packages/shared/src/types.ts").LlmMessage
     | undefined;
    if (!converted) return;
    const observation = damageMonitor.observe(sessionId, converted);

@@ -16,10 +16,10 @@ import { formatVerificationGap } from "../src/domain/error-classes.ts";
 import { normalizeFactKey } from "../src/utils/helpers.ts";
 import { previewMergedContinuity, renderContinuityCapsule, retireSupersededConstraints } from "../src/utils/state.ts";
 import { verifyAndPatch as runVerificationStep } from "../src/app/steps/verify.ts";
-import type { CompactionState, StructuredExtraction } from "../src/types.ts";
+import type { CompactionState, StructuredExtraction } from "../packages/shared/src/types.ts";
 import { createServices } from "../src/infra/services.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
-import { REASONING_OUTPUT_HEADROOM_TOKENS } from "../src/constants.ts";
+import { REASONING_OUTPUT_HEADROOM_TOKENS } from "../packages/shared/src/constants.ts";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 
 function makeExtraction(

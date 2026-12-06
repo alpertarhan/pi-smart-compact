@@ -13,7 +13,7 @@ import {
   type GlobalConfigValue,
   writeGlobalConfigValue,
 } from "../../packages/shared/src/utils/config.ts";
-import type { CompactConfig } from "../types.ts";
+import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import {
   BACKUP_DIR_SETTING,
   countChangedPaths,
@@ -37,7 +37,7 @@ import {
 } from "./settings-complex.ts";
 import type { ModelFeasibility } from "../app/model-feasibility.ts";
 import { CHANGED_MARK, SmartSettingsList } from "./settings-list.ts";
-import { DEFAULT_CONFIG } from "../constants.ts";
+import { DEFAULT_CONFIG } from "../../packages/shared/src/constants.ts";
 import { notifyUser, recentIssues } from "../../packages/shared/src/utils/issues.ts";
 import type {
   SmartCompactPolicy,

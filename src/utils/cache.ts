@@ -18,7 +18,7 @@ import type {
  CacheAwareOptions,
  CompactMetricsEntry,
  LlmMessage,
-} from "../types.ts";
+} from "../../packages/shared/src/types.ts";
 import {
  flattenToolCallBlock,
  isTransientToolDiagnostic,
@@ -52,7 +52,7 @@ import {
  ERROR_RESOLVE_WINDOW,
  EXTRACTION_LIMITS,
  VERSION,
-} from "../constants.ts";
+} from "../../packages/shared/src/constants.ts";
 import { buildEntryIdFingerprint, hashMessages } from "./id-fingerprint.ts";
 import {
  getDefaultServices,

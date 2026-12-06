@@ -5,7 +5,7 @@ import { verifySummary } from "../src/phases/verify.ts";
 import { previewMergedContinuity } from "../src/utils/state.ts";
 import { createServices } from "../src/infra/services.ts";
 import { makeReaderTokenEstimator, makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
-import type { CompactionState, StructuredExtraction } from "../src/types.ts";
+import type { CompactionState, StructuredExtraction } from "../packages/shared/src/types.ts";
 
 describe("buildState continuity integration", () => {
   it("injects prior unresolved facts into the final summary and persisted details", () => {

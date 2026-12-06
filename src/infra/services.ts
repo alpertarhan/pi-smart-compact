@@ -23,10 +23,10 @@ import { systemClock } from "./clock.ts";
 import type { LlmClient, LlmModelRuntime } from "./llm-client.ts";
 import { createModelRuntimeLlmClient, getLlmClient } from "./llm-client.ts";
 import crypto from "node:crypto";
-import type { CompactConfig, LLMCallMetric } from "../types.ts";
-import { DEFAULT_CONFIG, METRICS_BUFFER_MAX, ONE_HOUR_MS } from "../constants.ts";
+import type { CompactConfig, LLMCallMetric } from "../../packages/shared/src/types.ts";
+import { DEFAULT_CONFIG, METRICS_BUFFER_MAX, ONE_HOUR_MS } from "../../packages/shared/src/constants.ts";
 import { TokenCalibrationStore } from "../../packages/shared/src/utils/tokens.ts";
-import { SecretScrubber } from "../domain/scrub.ts";
+import { SecretScrubber } from "../../packages/shared/src/domain/scrub.ts";
 
 /**
  * Bounded in-memory cache for "does this provider/model support tools?".

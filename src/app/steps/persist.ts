@@ -23,7 +23,7 @@ import type {
   MetricsSnapshot,
   PendingCompaction,
   LlmMessage,
-} from "../../types.ts";
+} from "../../../packages/shared/src/types.ts";
 import { isSharedProjectId, saveProjectFingerprint } from "../../../packages/shared/src/utils/fingerprint.ts";
 import { saveCompactionState } from "../../utils/state.ts";
 import { appendMetricsSnapshot } from "../../utils/cache.ts";

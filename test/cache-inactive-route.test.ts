@@ -7,7 +7,7 @@ import type { ModelPromptCache } from "@earendil-works/pi-ai";
 import {
   CACHE_INACTIVE_ROUTE_MIN_PROMPT_TOKENS,
   CACHE_INACTIVE_ROUTE_MIN_REQUESTS,
-} from "../src/constants.ts";
+} from "../packages/shared/src/constants.ts";
 import { createHostCacheLedger, formatCacheLedgerSummary } from "../src/app/host-cache-ledger.ts";
 
 const MINUTE = 60_000;
