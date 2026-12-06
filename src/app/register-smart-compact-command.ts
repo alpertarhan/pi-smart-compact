@@ -43,13 +43,9 @@ import {
  GlobalSettingsCoordinator,
  showSmartCompactSettings,
 } from "../ui/settings-overlay.ts";
-import {
- showBackupViewer,
- showCompactUI,
- showOpenLoopsUI,
- showRestoreAction,
- showRestorePicker,
-} from "../ui/overlays.ts";
+import { showCompactUI } from "../ui/overlays.ts";
+import { showBackupViewer, showRestoreAction, showRestorePicker } from "../ui/backup-overlays.ts";
+import { showOpenLoopsUI } from "../ui/open-loops-overlay.ts";
 import { formatCompactErrorForUi } from "../ui/error-format.ts";
 import { findModelById, resolveModels } from "./model-routing.ts";
 import type { PendingSlot } from "./pending-slot.ts";

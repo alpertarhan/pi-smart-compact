@@ -1217,10 +1217,3 @@ export async function showCompactUI(
   return { model: selectedModel, mode: action };
  }
 }
-
-export {
- showBackupViewer,
- showRestoreAction,
- showRestorePicker,
-} from "./backup-overlays.ts";
-export { showOpenLoopsUI } from "./open-loops-overlay.ts";
