@@ -524,7 +524,7 @@ const CATEGORIES: ReadonlyArray<{
     {
       id: "advanced",
       label: "Advanced",
-      description: "Footer, tuning, telemetry tag, and limits",
+      description: "Footer, tuning, and limits",
       rows: [
         {
           kind: "choice",
@@ -569,16 +569,6 @@ const CATEGORIES: ReadonlyArray<{
             label: "Watch for lost details",
             description: "After a compaction, notices when you ask about something the summary dropped and records it.",
             values: BOOLEAN_VALUES,
-          },
-        },
-        {
-          kind: "choice",
-          setting: {
-            id: "telemetryChannel",
-            label: "Metrics tag",
-            description: "Labels your local metrics Stable or Canary. Nothing is sent anywhere.",
-            values: ["stable", "canary"],
-            labels: { stable: "Stable", canary: "Canary" },
           },
         },
         {

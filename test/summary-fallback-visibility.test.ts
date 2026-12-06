@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { buildSuccessMetrics } from "../src/app/steps/metrics.ts";
 import {
-  assessCanary, formatPrivacySafeTelemetry, buildPrivacySafeTelemetry,
   formatSummarySplit, summarySourceOf, summarySourceSplit,
 } from "../src/domain/telemetry.ts";
 import { createServices } from "../src/infra/services.ts";
@@ -73,17 +72,12 @@ describe("summary fallback in metrics and telemetry", () => {
     });
   });
 
-  it("shows the split in the canary report and metrics summary; gates keep their meaning", () => {
+  it("shows the split in the metrics summary", () => {
     const entries = [
       ...Array.from({ length: 3 }, () => run({ releaseChannel: "stable", method: "eesv" })),
       ...Array.from({ length: 3 }, () => run({ method: "heuristic" })),
     ];
-    const canary = assessCanary(entries, [], { version: "1.0.0", minCanaryRuns: 5 });
-    expect(canary.canary.summaries).toMatchObject({ llm: 0, fallback: 3 });
-    expect(canary.canary.avgQuality).toBe(100);
-    const telemetry = formatPrivacySafeTelemetry(buildPrivacySafeTelemetry(entries, [], { version: "1.0.0", minCanaryRuns: 5 }));
-    expect(telemetry).toContain("| LLM summaries | 3/3 | 0/3 (3 deterministic fallback) |");
-    expect(buildMetricsReport(entries, [])).toContain("LLM summaries: 3/6 (3 deterministic fallback) across applied runs");
+    expect(buildMetricsReport(entries)).toContain("LLM summaries: 3/6 (3 deterministic fallback) across applied runs");
   });
 });
 

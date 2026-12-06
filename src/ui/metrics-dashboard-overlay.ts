@@ -3,7 +3,6 @@ import { Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import type { CompactMetricsEntry } from "../types.ts";
 import {
   buildDashboardInsights,
-  formatDashboardCanary,
   formatDashboardPreparation,
   formatDashboardProviders,
   formatDashboardQuality,
@@ -24,7 +23,6 @@ type DashboardView =
   | "overview"
   | "quality"
   | "providers"
-  | "canary"
   | "preparation"
   | "latest"
   | "session"
@@ -83,15 +81,6 @@ export async function showMetricsDashboardUI(
       desc:
         insights.providers.length + " stage/provider/model comparison row(s)",
     },
-    {
-      view: "canary",
-      label: "Canary vs stable",
-      desc:
-        insights.canary.decision.toUpperCase() +
-        " · " +
-        insights.canary.dataConfidence +
-        "% canary confidence",
-    },
     ...(insights.preparation.preparedRuns > 0
       ? [
           {
@@ -148,8 +137,6 @@ export async function showMetricsDashboardUI(
             return formatDashboardQuality(insights);
           case "providers":
             return formatDashboardProviders(insights);
-          case "canary":
-            return formatDashboardCanary(insights);
           case "preparation":
             return formatDashboardPreparation(insights);
           case "session":

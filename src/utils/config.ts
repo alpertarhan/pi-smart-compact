@@ -283,18 +283,6 @@ function validateBasicFields(sc: Record<string, unknown>): void {
    "', expected auto|fast|balanced|thorough. Using default 'auto'.",
   );
  }
- if (
-  "telemetryChannel" in sc &&
-  sc.telemetryChannel !== "stable" &&
-  sc.telemetryChannel !== "canary"
- ) {
-  discard(
-   sc,
-   "telemetryChannel",
-   "smart-compact config: telemetryChannel must be stable|canary, got " +
-   String(sc.telemetryChannel),
-  );
- }
  if ("profile" in sc && !VALID_PROFILES.includes(sc.profile as never)) {
   discard(
    sc,
@@ -750,8 +738,9 @@ export function validateSmartCompactConfig(sc: Record<string, unknown>): void {
  validatePrepareContextPercent(sc);
  validateMemoryBackend(sc);
  validateMnemopiDataDir(sc);
- // Removed setting: old settings files may still hold it; ignore it silently.
+ // Removed settings: old settings files may still hold them; ignore silently.
  delete sc.compactionEngines;
+ delete sc.telemetryChannel;
 }
 
 /**

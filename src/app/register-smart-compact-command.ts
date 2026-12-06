@@ -133,7 +133,7 @@ async function showMetrics(
  const selected = await showMetricsDashboardUI(ctx, {
   entries,
   currentSessionId: sessionId,
-  report: state + "\n\n" + formatRecentIssues() + "\n\n" + buildMetricsReport(entries, undefined, insights),
+  report: state + "\n\n" + formatRecentIssues() + "\n\n" + buildMetricsReport(entries, insights),
   insights,
  });
  if (selected !== "html") return;

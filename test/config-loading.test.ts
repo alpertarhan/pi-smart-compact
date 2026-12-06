@@ -43,6 +43,13 @@ describe("loadConfig", () => {
     expect("compactionEngines" in config).toBe(false);
   });
 
+  it("ignores the removed telemetryChannel setting", () => {
+    writeSettings({ smartCompact: { telemetryChannel: "canary", mode: "fast" } });
+    const config = loadConfig() as unknown as Record<string, unknown>;
+    expect(config.mode).toBe("fast");
+    expect("telemetryChannel" in config).toBe(false);
+  });
+
   it("falls back safely when the settings root is not an object", () => {
     writeSettings(["unexpected"]);
     const config = loadConfig();

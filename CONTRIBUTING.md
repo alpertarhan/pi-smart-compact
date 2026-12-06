@@ -201,7 +201,7 @@ server evaluations without explicit approval of their cost and data exposure.
 4. Spot-check docs for drift.
 
 See [`docs/RELEASE.md`](./docs/RELEASE.md) for the full checklist, including
-canary gates and approval requirements.
+approval requirements.
 
 ## Security and privacy
 

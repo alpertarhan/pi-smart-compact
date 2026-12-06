@@ -48,7 +48,6 @@ describe("dashboard format helpers", () => {
     expect(isDashboardTitleLine("No run recorded yet.")).toBe(false);
     expect(isDashboardTitleLine("Quality drilldown")).toBe(true);
     expect(isDashboardTitleLine("Provider routes")).toBe(true);
-    expect(isDashboardTitleLine("Canary / stable control")).toBe(true);
     expect(isDashboardTitleLine("Overview report")).toBe(false);
   });
 

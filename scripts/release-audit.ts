@@ -548,7 +548,7 @@ console.log("missing bun component fails closed with its install command");
     rmSync(missingWorkspace, { recursive: true, force: true });
   }
   rmSync(settingsPath);
-  run(["bun", "run", join(root, "scripts", "telemetry-report.ts"), "--min-canary-runs=5"]);
+  run(["bun", "run", join(root, "scripts", "telemetry-report.ts")]);
 
   console.log("Release artifact audit passed: " + sourceManifest.name + "@" + sourceManifest.version +
     " (" + files.length + " packed files, runtime-only dist; frozen install without optional components, source eval CLIs, Node Mnemopi worker on the user-installed bun " +

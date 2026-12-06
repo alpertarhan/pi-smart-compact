@@ -17,7 +17,7 @@ Related pages: [user guide](./guide.md) · [configuration](./configuration.md) �
 [release gates](#deterministic-release-gates) ·
 [provider routing](#provider-routing-evidence) ·
 [paired task evaluation](#paired-continuation-and-memory-evaluation) ·
-[telemetry and canary gates](#telemetry-and-canary-gates) ·
+[telemetry report](#telemetry-report) ·
 [replay estimates](#replay-estimates) ·
 [pilots and dated reports](#pilots-and-dated-reports)
 
@@ -42,7 +42,7 @@ one class to another.
 Rules that apply everywhere:
 
 - A green deterministic or offline result never implies live quality, real
-  token savings, or a `PROMOTE` decision.
+  token savings, or readiness to promote.
 - Live runs are never part of `release:check`. Each live run needs a fresh,
   explicit approval of the model, request count and token/cost exposure before
   it starts. No approval carries over from an earlier run or document.
@@ -256,18 +256,18 @@ fields remain null. Whole-arm time also includes tools and local oracles.
 
 ChatGPT/Codex is refused by default: `--accept-codex-soft-cap` explicitly
 selects unbounded output and can never satisfy a hard output-token budget.
-Neither an offline loopback smoke nor one live paired sample satisfies the
-production promotion gates below.
+Neither an offline loopback smoke nor one live paired sample is production
+evidence.
 
-## Telemetry and canary gates
+## Telemetry report
 
 Raw local JSONL stays available to the interactive dashboard. The aggregate
 report contains no session or project IDs, prompts, summaries, paths or error
 text:
 
 ```bash
-bun run telemetry-report                        # --min-canary-runs defaults to 20 (minimum 5)
-bun run telemetry-report --min-canary-runs=20 --json
+bun run telemetry-report
+bun run telemetry-report --json
 ```
 
 Failures use a stable content-free taxonomy (cancelled, timeout, rate limit,
@@ -275,68 +275,12 @@ authentication, budget, output limit, provider, persistence, validation,
 verification, yield, internal). Verification and yield failures keep only
 content-free diagnostics.
 
-### Cohorts
+### Data Confidence
 
-Set `telemetryChannel: "canary"` only on an externally selected canary
-installation; the default is `stable`. Canary evidence is limited to schema-v2
-runs of the version under evaluation. Entries without an explicit release
-channel are reported as unattributed and excluded from both cohorts, never
-treated as stable. Reports separate total, attempted and host-confirmed applied
-runs. Dry runs, staged or discarded preparations and voluntary cancellations are
-not applied evidence; cancellations are neutral, while real timeouts and
-provider failures count.
-
-### Decision rules
-
-The report returns `ROLLBACK`, `HOLD` or `PROMOTE` (implemented in
-`src/domain/telemetry.ts`). It never deploys, rolls back or edits
-configuration; promotion authority stays with the release owner.
-
-Rollback is evaluated once the canary has at least three attempted runs. Any
-trigger returns `ROLLBACK`:
-
-| Metric | Trigger |
-| --- | --- |
-| Failure rate | Canary above 5% absolute, or at least 5pp above stable |
-| Verifier quality | Canary average below 85, or at least 5 points below stable |
-| p95 duration | At least +50% versus stable (stable p95 at least 1 s) |
-| Average tokens | At least +50% versus stable (stable average at least 1,000) |
-| Fallback rate | At least +10pp versus stable |
-
-The `LLM summaries` row (LLM-written / attempted applied summaries) is
-reported for both cohorts but is not a rollback trigger; fallback runs still
-count in verifier quality and in the fallback rate exactly as before.
-| Damage rate | At least +10pp versus stable |
-
-Without a trigger, `PROMOTE` requires all of the following; otherwise the
-result is `HOLD` with the first missing reason:
-
-- at least `--min-canary-runs` (default 20) host-applied canary runs;
-- a stable baseline of at least `max(20, --min-canary-runs)` applied runs;
-- at least 70% verifier-quality coverage in both cohorts;
-- at least 70% run-correlated damage-observation coverage in both cohorts;
-- canary average verifier quality of at least 85 and success of at least 95%;
-- canary data confidence of at least 85;
-- once the canary has at least 5 applied runs that planned an LLM summary,
-  at least 10% of them committed an LLM summary. Zero-call and native runs are
-  not attempts. A deterministic fallback verifies at 100, so an all-fallback
-  canary would otherwise promote whenever stable is equally broken; partial
-  regressions above 10% stay with the relative fallback-rate trigger.
-
-Damage observations join their originating compaction by run ID and are
-deduplicated per run. Missing observations are missing evidence, never clean
-runs.
-
-### Two confidence scores
-
-Both are completeness heuristics, not statistical confidence:
-
-| Score | Where | Components |
-| --- | --- | --- |
-| Canary data confidence | `telemetry-report` | canary sample 25, stable sample 15, canary quality coverage 20, canary damage coverage 20, stable damage coverage 20 |
-| Dashboard Data Confidence | `/smart-compact dashboard` | recent sample 25, schema-v2 share 25, quality coverage 20, field completeness 20, freshness 10 (last complete run within 7 days) |
-
-Legacy or incompatible evidence stays missing and lowers both. Dashboards also
+A completeness heuristic, not statistical confidence. `/smart-compact dashboard`
+scores recent sample 25, schema-v2 share 25, quality coverage 20, field
+completeness 20 and freshness 10 (last complete run within 7 days).
+Legacy or incompatible evidence stays missing and lowers it. Dashboards also
 show initial score, patch, LLM-repair and deterministic-floor provenance instead
 of hiding repair behind the final score.
 

@@ -582,7 +582,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `zeroCallEnabled` | boolean | `true` | `Local summaries` |
 | `onlineDamageMonitor` | boolean | `true` | `Watch for lost details` |
 | `adaptiveDamageFeedback` | boolean | `false` | `Learn from lost details` |
-| `telemetryChannel` | `stable` \| `canary` | `stable` | `Metrics tag`; local only, see [telemetry and canary gates](./evaluation.md#telemetry-and-canary-gates) |
 
 Notes on specific keys:
 

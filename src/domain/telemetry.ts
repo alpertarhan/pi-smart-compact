@@ -60,51 +60,6 @@ export function formatSummarySplit(split: SummarySourceSplit): string | undefine
  return counts && "LLM summaries " + counts;
 }
 
-export interface DamageTelemetryEntry {
- ts?: string;
- /** Originating compaction run; required for trustworthy quality/damage joins. */
- runId?: string;
- version?: string;
- releaseChannel?: "stable" | "canary";
- observationSource?: "online-window" | "next-compaction";
- damageScore?: number;
-}
-
-export interface TelemetryWindowStats {
- runs: number;
- /** Host-confirmed applies only (status success). */
- appliedRuns: number;
- /** Real non-dry, non-cancel attempts backing the failure-rate signal. */
- attemptedRuns: number;
- successRate: number;
- avgQuality: number | null;
- qualityCoverage: number;
- p95LatencyMs: number;
- avgTokens: number;
- fallbackRate: number;
- /** Applied runs by summary source; verifier quality of a fallback is not LLM quality. */
- summaries: SummarySourceSplit;
- damageRate: number;
- damageCoverage: number;
-}
-
-export interface CanaryTrigger {
- metric: "failure-rate" | "quality" | "latency" | "tokens" | "fallback" | "damage";
- baseline: number;
- canary: number;
- threshold: string;
-}
-
-export interface CanaryAssessment {
- version: string;
- decision: "promote" | "hold" | "rollback";
- dataConfidence: number;
- baseline: TelemetryWindowStats;
- canary: TelemetryWindowStats;
- triggers: CanaryTrigger[];
- reasons: string[];
-}
-
 export interface PrivacySafeTelemetryAggregate {
  version: string;
  /** "unknown" when an entry carries no explicit channel; never silently stable. */
@@ -159,7 +114,6 @@ export interface PrivacySafeTelemetry {
  totalRuns: number;
  aggregates: PrivacySafeTelemetryAggregate[];
  failures: Partial<Record<TelemetryFailureKind, number>>;
- canary: CanaryAssessment;
  preparation: PreparationPolicyStats;
  qualityProvenance: QualityProvenanceStats;
  privacy: "aggregate-only; no session ids, project ids, prompts, summaries, paths, or error text";
@@ -202,12 +156,6 @@ export function classifyTelemetryFailure(error: unknown, timedOut = false): Tele
  return "internal";
 }
 
-function p95(values: number[]): number {
- if (!values.length) return 0;
- const sorted = [...values].sort((a, b) => a - b);
- return sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)] ?? 0;
-}
-
 function median(values: number[]): number | null {
  if (!values.length) return null;
  const sorted = [...values].sort((a, b) => a - b);
@@ -225,182 +173,6 @@ function median(values: number[]): number | null {
 function neutralRun(entry: CompactMetricsEntry): boolean {
  return entry.status === "dry-run" || entry.status === "cancelled" || entry.status === "discarded"
   || (entry.status === "error" && entry.failureKind === "cancelled");
-}
-
-function stats(entries: CompactMetricsEntry[], damage: readonly DamageTelemetryEntry[]): TelemetryWindowStats {
- const evidence = entries.filter(entry => !neutralRun(entry));
- const successfulRuns = evidence.filter(entry => entry.status === "success");
- const quality = successfulRuns.filter(entry => typeof entry.verificationScore === "number");
- const appliedRunIds = new Set(successfulRuns
-  .filter(entry => typeof entry.runId === "string" && entry.runId.length >= 8)
-  .map(entry => entry.runId!));
- const observedScores = new Map<string, number>();
- for (const observation of damage) {
-  if (!observation.runId || !appliedRunIds.has(observation.runId)
-   || typeof observation.damageScore !== "number" || !Number.isFinite(observation.damageScore)) continue;
-  observedScores.set(observation.runId, Math.max(
-   observedScores.get(observation.runId) ?? 0,
-   Math.max(0, Math.min(100, observation.damageScore)),
-  ));
- }
- const damaging = [...observedScores.values()].filter(score => score > 0).length;
- return {
-  runs: entries.length,
-  // Host-confirmed applies only; staged-but-unapplied and cancelled runs
-  // are not promotion evidence.
-  appliedRuns: successfulRuns.length,
-  attemptedRuns: evidence.length,
-  successRate: evidence.length ? successfulRuns.length / evidence.length : 1,
-  avgQuality: quality.length ? quality.reduce((sum, entry) => sum + (entry.verificationScore ?? 0), 0) / quality.length : null,
-  qualityCoverage: evidence.length ? quality.length / evidence.length : 0,
-  p95LatencyMs: p95(evidence.map(entry => entry.durationMs ?? entry.avgLatency).filter(Number.isFinite)),
-  avgTokens: evidence.length ? evidence.reduce((sum, entry) =>
-   sum + entry.totalInput + entry.totalCacheHit + (entry.totalCacheWrite ?? 0) + entry.totalOutput, 0) / evidence.length : 0,
-  fallbackRate: evidence.length ? evidence.filter(entry =>
-   entry.method === "heuristic" || (Array.isArray(entry.providerRoutes) && entry.providerRoutes.some(route => route.successes < route.calls)),
-  ).length / evidence.length : 0,
-  summaries: summarySourceSplit(entries),
-  damageRate: observedScores.size ? damaging / observedScores.size : 0,
-  // Missing correlation ids are missing evidence, not silently excluded
-  // from the denominator.
-  damageCoverage: successfulRuns.length ? observedScores.size / successfulRuns.length : 0,
- };
-}
-
-function roundStats(value: TelemetryWindowStats): TelemetryWindowStats {
- return {
-  ...value,
-  successRate: Math.round(value.successRate * 1_000) / 1_000,
-  avgQuality: value.avgQuality == null ? null : Math.round(value.avgQuality * 10) / 10,
-  qualityCoverage: Math.round(value.qualityCoverage * 1_000) / 1_000,
-  p95LatencyMs: Math.round(value.p95LatencyMs),
-  avgTokens: Math.round(value.avgTokens),
-  fallbackRate: Math.round(value.fallbackRate * 1_000) / 1_000,
-  damageRate: Math.round(value.damageRate * 1_000) / 1_000,
-  damageCoverage: Math.round(value.damageCoverage * 1_000) / 1_000,
- };
-}
-
-/**
- * HOLD rule: a canary whose planned LLM summaries almost never succeed cannot
- * promote. Below 10% LLM summaries are effectively absent; partial regressions
- * above it are the relative fallback trigger's job. Zero-call and native runs
- * are not attempts.
- */
-const SUMMARY_HOLD_MIN_ATTEMPTS = 5;
-const SUMMARY_HOLD_MIN_LLM_SHARE = 0.1;
-
-function summaryHold(split: SummarySourceSplit): boolean {
- const attempts = split.llm + split.fallback;
- return attempts >= SUMMARY_HOLD_MIN_ATTEMPTS && split.llm / attempts < SUMMARY_HOLD_MIN_LLM_SHARE;
-}
-
-export function assessCanary(
- entries: readonly CompactMetricsEntry[],
- damageEntries: readonly DamageTelemetryEntry[],
- options: { version: string; minCanaryRuns?: number; baselineRuns?: number },
-): CanaryAssessment {
- const minCanaryRuns = Math.max(5, options.minCanaryRuns ?? 20);
- const canaryEntries = entries.filter(entry =>
-  entry.metricsSchemaVersion === 2 && entry.version === options.version && entry.releaseChannel === "canary",
- ).slice(-Math.max(100, minCanaryRuns));
- // Unknown channels are never silently stable: entries without an explicit
- // releaseChannel are excluded from the baseline and surfaced as a reason.
- const baselineEntries = entries.filter(entry =>
-  entry.metricsSchemaVersion === 2 && entry.releaseChannel === "stable",
- ).slice(-(options.baselineRuns ?? Math.max(50, minCanaryRuns * 2)));
- const unattributedRuns = entries.filter(entry =>
-  entry.metricsSchemaVersion === 2 && entry.releaseChannel !== "stable" && entry.releaseChannel !== "canary",
- ).length;
- // Join observations by local runId instead of aligning unrelated JSONL
- // tails. Duplicate online/next-compaction observations collapse to the
- // highest score for their originating compaction.
- const baseline = stats(baselineEntries, damageEntries);
- const canary = stats(canaryEntries, damageEntries);
- const triggers: CanaryTrigger[] = [];
- const failureBaseline = 1 - baseline.successRate;
- const failureCanary = 1 - canary.successRate;
- if (canary.attemptedRuns >= 3 && (failureCanary > 0.050_001 || failureCanary - failureBaseline >= 0.050_001)) {
-  triggers.push({
-   metric: "failure-rate", baseline: failureBaseline, canary: failureCanary,
-   threshold: failureCanary > 0.050_001 ? ">5% absolute" : "+5pp regression",
-  });
- }
- if (canary.avgQuality != null && (canary.avgQuality < 85
-  || (baseline.avgQuality != null && baseline.avgQuality - canary.avgQuality >= 5))) {
-  triggers.push({
-   metric: "quality", baseline: baseline.avgQuality ?? 0, canary: canary.avgQuality,
-   threshold: canary.avgQuality < 85 ? "<85 absolute" : "-5 points",
-  });
- }
- if (baseline.p95LatencyMs >= 1_000 && canary.p95LatencyMs >= baseline.p95LatencyMs * 1.5) {
-  triggers.push({ metric: "latency", baseline: baseline.p95LatencyMs, canary: canary.p95LatencyMs, threshold: "+50% p95" });
- }
- if (baseline.avgTokens >= 1_000 && canary.avgTokens >= baseline.avgTokens * 1.5) {
-  triggers.push({ metric: "tokens", baseline: baseline.avgTokens, canary: canary.avgTokens, threshold: "+50%" });
- }
- if (canary.fallbackRate - baseline.fallbackRate >= 0.1) {
-  triggers.push({ metric: "fallback", baseline: baseline.fallbackRate, canary: canary.fallbackRate, threshold: "+10pp" });
- }
- if (canary.damageRate - baseline.damageRate >= 0.1) {
-  triggers.push({ metric: "damage", baseline: baseline.damageRate, canary: canary.damageRate, threshold: "+10pp" });
- }
-
- const canarySampleAdequacy = Math.min(1, canary.appliedRuns / minCanaryRuns);
- const baselineSampleAdequacy = Math.min(1, baseline.appliedRuns / Math.max(20, minCanaryRuns));
- const dataConfidence = Math.round(100 * (
-  canarySampleAdequacy * 0.25
-  + baselineSampleAdequacy * 0.15
-  + canary.qualityCoverage * canarySampleAdequacy * 0.2
-  + canary.damageCoverage * canarySampleAdequacy * 0.2
-  + baseline.damageCoverage * baselineSampleAdequacy * 0.2
- ));
- const reasons: string[] = [];
- let decision: CanaryAssessment["decision"] = "hold";
- if (triggers.length && canary.attemptedRuns >= 3) {
-  decision = "rollback";
-  reasons.push(...triggers.map(trigger => trigger.metric + " crossed " + trigger.threshold));
- } else if (summaryHold(canary.summaries)) {
-  reasons.push("LLM summaries " + canary.summaries.llm + "/" + (canary.summaries.llm + canary.summaries.fallback)
-   + " in the canary: below " + SUMMARY_HOLD_MIN_LLM_SHARE * 100 + "% after at least " + SUMMARY_HOLD_MIN_ATTEMPTS
-   + " applied LLM summary attempts; deterministic fallbacks verify at 100 and are not quality evidence");
- } else if (canary.appliedRuns < minCanaryRuns) {
-  reasons.push("need " + (minCanaryRuns - canary.appliedRuns) + " more canary runs with host-applied outcomes");
- } else if (baseline.appliedRuns < Math.max(20, minCanaryRuns)) {
-  reasons.push("stable baseline is too small");
- } else if (canary.qualityCoverage < 0.7) {
-  reasons.push("schema-v2 quality coverage is below 70%");
- } else if (baseline.qualityCoverage < 0.7) {
-  reasons.push("stable baseline quality coverage is below 70%");
- } else if (canary.damageCoverage < 0.7) {
-  reasons.push("correlated canary damage-observation coverage is below 70%");
- } else if (baseline.damageCoverage < 0.7) {
-  reasons.push("correlated stable damage-observation coverage is below 70%");
- } else if ((canary.avgQuality ?? 0) < 85) {
-  reasons.push("absolute verifier quality is below 85");
- } else if (canary.successRate < 0.949_999) {
-  reasons.push("absolute success rate is below 95%");
- } else if (dataConfidence < 85) {
-  reasons.push("data confidence " + dataConfidence + "% is below the agreed 85% promotion floor");
- } else {
-  decision = "promote";
-  reasons.push("sample, absolute quality, reliability, latency, token, fallback, damage, and data-confidence gates passed");
- }
- if (unattributedRuns > 0) {
-  // Visible but non-gating: the rows are already excluded from every
-  // cohort; stale unattributed history must not permanently block a
-  // fully-evidenced promotion.
-  reasons.push(unattributedRuns + " schema-v2 run(s) without an explicit release channel were excluded from both cohorts");
- }
- return {
-  version: options.version,
-  decision,
-  dataConfidence,
-  baseline: roundStats(baseline),
-  canary: roundStats(canary),
-  triggers,
-  reasons,
- };
 }
 
 function safeMetricLabel(value: unknown, fallback: string): string {
@@ -479,8 +251,6 @@ export function buildQualityProvenanceStats(
 
 export function buildPrivacySafeTelemetry(
  entries: readonly CompactMetricsEntry[],
- damageEntries: readonly DamageTelemetryEntry[],
- options: { version: string; minCanaryRuns?: number },
 ): PrivacySafeTelemetry {
  const groups = new Map<string, {
   version: string; channel: PrivacySafeTelemetryAggregate["channel"]; provider: string; model: string;
@@ -535,7 +305,6 @@ export function buildPrivacySafeTelemetry(
   totalRuns: entries.length,
   aggregates,
   failures,
-  canary: assessCanary(entries, damageEntries, options),
   preparation: buildPreparationStats(entries),
   qualityProvenance: buildQualityProvenanceStats(entries),
   privacy: "aggregate-only; no session ids, project ids, prompts, summaries, paths, or error text",
@@ -556,24 +325,6 @@ export function formatPrivacySafeTelemetry(report: PrivacySafeTelemetry): string
    "ms | " + item.inputTokens + " | " + item.cacheReadTokens + "/" + item.cacheWriteTokens +
    " | " + item.outputTokens + " |");
  }
- lines.push("", "## Canary: " + report.canary.decision.toUpperCase() + " (data confidence " + report.canary.dataConfidence + "%)", "");
- const baseline = report.canary.baseline;
- const canary = report.canary.canary;
- lines.push(
-  "| Gate | Stable baseline | Canary |",
-  "|---|---:|---:|",
-  "| Runs (total/attempted/applied) | " + baseline.runs + "/" + baseline.attemptedRuns + "/" + baseline.appliedRuns + " | " + canary.runs + "/" + canary.attemptedRuns + "/" + canary.appliedRuns + " |",
-  "| Success | " + Math.round(baseline.successRate * 100) + "% | " + Math.round(canary.successRate * 100) + "% |",
-  "| Verify quality | " + (baseline.avgQuality ?? "n/a") + " | " + (canary.avgQuality ?? "n/a") + " |",
-  "| p95 duration | " + baseline.p95LatencyMs + "ms | " + canary.p95LatencyMs + "ms |",
-  "| Avg tokens | " + baseline.avgTokens + " | " + canary.avgTokens + " |",
-  "| Fallback | " + Math.round(baseline.fallbackRate * 100) + "% | " + Math.round(canary.fallbackRate * 100) + "% |",
-  "| LLM summaries | " + (formatSummaryCounts(baseline.summaries) ?? "n/a") + " | " + (formatSummaryCounts(canary.summaries) ?? "n/a") + " |",
-  "| Damage | " + Math.round(baseline.damageRate * 100) + "% | " + Math.round(canary.damageRate * 100) + "% |",
-  "| Damage observed | " + Math.round(baseline.damageCoverage * 100) + "% | " + Math.round(canary.damageCoverage * 100) + "% |",
-  "",
- );
- for (const reason of report.canary.reasons) lines.push("- " + reason);
  const failureText = Object.entries(report.failures).map(([kind, count]) => kind + "=" + count).join(", ");
  lines.push("", "Failures: " + (failureText || "none classified"));
  const prep = report.preparation;

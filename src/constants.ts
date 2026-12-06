@@ -203,7 +203,6 @@ export const DEFAULT_CONFIG = {
  contextAnchorStatusEnabled: true,
  contextGuidanceEnabled: true,
  promptCacheRoutingEnabled: false,
- telemetryChannel: "stable" as const,
  adaptiveDamageFeedback: false,
  onlineDamageMonitor: true,
  pinPaths: [] as string[],

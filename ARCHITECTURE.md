@@ -936,7 +936,7 @@ events). After the host emits the matching `session_compact`,
 and success telemetry. Aborted or unconfirmed candidates write none of them.
 The UI reports `Applied` only after that correlated commit and warns separately
 if any durable side effect was partial. Cost-only discarded-preparation records
-cannot commit reusable state, backups or applied-canary evidence.
+cannot commit reusable state, backups or applied evidence.
 
 `ui/error-format.ts` turns verification/yield failures into one bounded,
 content-free diagnostic and next action. Per-call categories survive in route
@@ -1099,8 +1099,7 @@ host's decision, never an implicit fallback promised to manual callers.
 aggregates call telemetry into per-stage provider route rows.
 [`src/domain/telemetry.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/src/domain/telemetry.ts) maps exceptions to a
 content-free failure taxonomy, aggregates schema-v2 quality without IDs or
-conversation data, and compares an explicit `canary` cohort with `stable`
-history. `src/ui/dashboard-insights.ts` computes the dashboard's Data
+conversation data. `src/ui/dashboard-insights.ts` computes the dashboard's Data
 Confidence heuristic. `scripts/task-eval.ts` and `task-eval-case.ts` pair the
 same task across no-compaction, hygiene, EESV and hybrid stock-Pi sessions;
 `scripts/replay-eval.ts` replays recorded sessions under alternative trim
@@ -1206,7 +1205,7 @@ Pure semantics: no I/O, no async, no globals.
 | `domain/model-capacity.ts` | per-request output clamping and capacity reasons |
 | `domain/yield-gate.ts` | final yield proof and content-free `YieldGateError` |
 | `domain/provider-evaluation.ts` | route telemetry aggregation |
-| `domain/telemetry.ts` | privacy-safe aggregates, failure taxonomy and canary decision rules |
+| `domain/telemetry.ts` | privacy-safe aggregates and failure taxonomy |
 
 ### Algorithm layer (`src/phases/`)
 
@@ -1279,7 +1278,7 @@ All external-world interaction.
 | `ui/settings-list.ts` | settings list with per-row `r` reset and dimmed inactive rows |
 | `ui/error-format.ts` | one-line failure text with the scrubbed first provider error line |
 | `ui/dashboard-format.ts` | shared pure formatters for metrics surfaces |
-| `ui/dashboard-insights.ts` | Data Confidence, quality/provider drilldowns, canary trust views |
+| `ui/dashboard-insights.ts` | Data Confidence, quality/provider drilldowns |
 | `ui/metrics-report.ts` | text report + local HTML metrics dashboard |
 | `ui/message-renderers.ts` | plain transcript rows for memory-status and anchor custom messages |
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   buildDashboardInsights, calculateDashboardDataConfidence,
-  formatDashboardCanary, formatDashboardProviders, formatDashboardQuality,
+  formatDashboardProviders, formatDashboardQuality,
 } from "../src/ui/dashboard-insights.ts";
 import type { CompactMetricsEntry } from "../src/types.ts";
 
@@ -77,20 +77,14 @@ describe("dashboard trust insights", () => {
     expect(insights.providers.find(route => route.stage === "verify")?.avgQuality).toBeNull();
   });
 
-  it("builds provider, quality repair, failure, and canary drilldowns", () => {
+  it("builds provider, quality repair, and failure drilldowns", () => {
     const entries = [
-      // Floor runs sit in stable: a canary whose every summary was floored HOLDs (0 LLM summaries).
       ...Array.from({ length: 20 }, () => run({ qualityFloorUsed: true })),
-      ...Array.from({ length: 20 }, () => run({ releaseChannel: "canary" })),
+      ...Array.from({ length: 20 }, () => run()),
       run({ status: "error", failureKind: "provider", verificationScore: undefined }),
       run({ status: "error", failureKind: "yield", verificationScore: undefined }),
     ];
-    const damage = entries
-      .filter(entry => entry.status === "success")
-      .map(entry => ({ runId: entry.runId, damageScore: 0 }));
-    const insights = buildDashboardInsights(entries, damage, {
-      version: "8.0.0", minCanaryRuns: 20,
-    });
+    const insights = buildDashboardInsights(entries);
     expect(insights.quality.measuredRuns).toBe(40);
     expect(insights.quality.qualityFloorRuns).toBe(20);
     expect(insights.quality.averageRepairGain).toBe(10);
@@ -99,11 +93,7 @@ describe("dashboard trust insights", () => {
     });
     expect(insights.failures.provider).toBe(1);
     expect(insights.failures.yield).toBe(1);
-    expect(insights.canary.decision).toBe("promote");
     expect(formatDashboardQuality(insights).join("\n")).toContain("Data Confidence");
     expect(formatDashboardProviders(insights).join("\n")).toContain("openai/gpt");
-    const canaryText = formatDashboardCanary(insights).join("\n");
-    expect(canaryText).toContain("PROMOTE");
-    expect(canaryText).toContain("Runs (total/attempted/applied): stable 22/22/20 | canary 20/20/20");
   });
 });

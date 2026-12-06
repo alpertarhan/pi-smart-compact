@@ -152,7 +152,6 @@ export interface CompactConfig {
   * gateways may reject the field; enable for GPT-5.6+ / Azure routes.
   */
  promptCacheRoutingEnabled: boolean;
- telemetryChannel: "stable" | "canary";
  adaptiveDamageFeedback: boolean;
  onlineDamageMonitor: boolean;
  /** File paths that must always survive compaction, regardless of what the
