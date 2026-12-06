@@ -744,8 +744,8 @@ restore the original target configuration first.
 
 Earlier versions kept a local context graph and indexed compaction state into
 it. It was removed: its facts are not migrated, and `/smart-compact forget` no
-longer exists. The old files stay where they were and are never read or
-deleted by Smart Compact:
+longer exists. These legacy files from before the removal may still be on
+disk. Smart Compact does not read, write or delete them, so they are unused:
 
 ```text
 ~/.pi/agent/.cache/smart-compact/context-graph.sqlite
@@ -753,7 +753,8 @@ deleted by Smart Compact:
 ~/.pi/agent/.cache/smart-compact/context-graph.sqlite-shm
 ```
 
-Delete them yourself when you no longer need them. To keep a fact, save it
+They are safe to delete. Smart Compact no longer shows their contents, so to
+keep a fact, open `context-graph.sqlite` in a SQLite viewer first and save it
 again with `smart_save_memory` under Mnemopi or Hindsight. Old `local:` refs are
 refused with a clear message and change nothing.
 
