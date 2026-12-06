@@ -27,6 +27,8 @@
 - BREAKING CHANGE: the `contextGraphEnabled` setting. Settings files that
   still hold it load normally; the key is ignored. Memory tools now follow the
   selected backend only.
+- BREAKING CHANGE: the `SMART_COMPACT_LOG_CACHE_MAX` environment variable.
+  It is ignored; the session-log caches keep 8 entries.
 - The provider-eval package script and the release channel in metrics and
   telemetry; old rows that carry a channel still load.
 - The package no longer ships `docs/`, `ARCHITECTURE.md` or
