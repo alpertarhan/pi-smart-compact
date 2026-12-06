@@ -398,6 +398,81 @@ describe("two-part prompt", () => {
 	});
 });
 
+describe("summarizeBatch per-chunk summary fallbacks are unreachable", () => {
+	const second = { ...chunk, topic: "Follow-up", startIndex: 1, endIndex: 1 };
+	const run = (batch: LlmChunk[], text: string) =>
+		summarizeBatch(
+			batch,
+			extraction,
+			model,
+			{ apiKey: "test" },
+			undefined,
+			createServices({ llm: { complete: async () => response(text) } }),
+		);
+	const rejects = async (p: Promise<unknown>, message: RegExp) => {
+		let err: unknown;
+		try {
+			await p;
+		} catch (e) {
+			err = e;
+		}
+		expect(err).toBeInstanceOf(BatchSummaryFormatError);
+		expect((err as Error).message).toMatch(message);
+	};
+
+	it("rejects a whitespace-only Summary instead of falling back to the section body", async () => {
+		const text = withoutField("Summary") + "\n**Summary**:   ";
+		await rejects(run([chunk], text), /missing usable Summary for chunk\(s\): 1/);
+	});
+
+	it("rejects a None Summary in any case", async () => {
+		for (const none of ["None", "none", "NONE"]) {
+			await rejects(
+				run([chunk], valid.replace("Atomic writes remain required.", none)),
+				/missing usable Summary for chunk\(s\): 1/,
+			);
+		}
+	});
+
+	it("rejects a section with a header but no body instead of using chunk text", async () => {
+		await rejects(run([chunk], "### CHUNK 1: Persistence\n"), /chunk 1 missing field\(s\): Priority, Summary/);
+	});
+
+	it("rejects empty and prose-only output instead of using chunk text", async () => {
+		await rejects(run([chunk], ""), /missing chunk section\(s\): 1/);
+		await rejects(run([chunk], "Sorry, I cannot summarize this."), /missing chunk section\(s\): 1/);
+	});
+
+	it("rejects a skipped chunk section in a multi-chunk batch", async () => {
+		await rejects(run([chunk, second], valid), /missing chunk section\(s\): 2/);
+	});
+
+	it("rejects an empty or malformed retry after a length stop", async () => {
+		for (const retryText of ["", withoutField("Summary")]) {
+			let calls = 0;
+			const services = createServices({
+				llm: { complete: async () => (calls++ === 0 ? response(valid, "length") : response(retryText)) },
+			});
+			await rejects(
+				summarizeBatch([chunk], extraction, model, { apiKey: "test" }, undefined, services, 1_000),
+				/missing chunk section|missing field/,
+			);
+			expect(calls).toBe(2);
+		}
+	});
+
+	it("returns the model Summary line for the smallest accepted response", async () => {
+		const result = await run([chunk], valid);
+		expect(result[0].summary).toBe("Atomic writes remain required.");
+	});
+
+	it("takes the next line as Summary when the value is blank but not last", async () => {
+		const text = valid.replace("Atomic writes remain required.", "");
+		const result = await run([chunk], text);
+		expect(result[0].summary).toBe("**Decisions**: Keep atomic writes");
+	});
+});
+
 describe("prompt placeholders", () => {
 	const dollars = "echo $$ then $& and $` and $' end";
 	const singlePass = (convText: string): string => {
