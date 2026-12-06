@@ -193,7 +193,6 @@ export const DEFAULT_CONFIG = {
  contextNavigationEnabled: true,
  contextRecallEnabled: true,
  contextPivotEnabled: true,
- contextAnchorStatusEnabled: true,
  contextGuidanceEnabled: true,
  promptCacheRoutingEnabled: false,
  adaptiveDamageFeedback: false,

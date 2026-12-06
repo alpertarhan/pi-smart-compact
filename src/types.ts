@@ -127,7 +127,6 @@ export interface CompactConfig {
  contextNavigationEnabled: boolean;
  contextRecallEnabled: boolean;
  contextPivotEnabled: boolean;
- contextAnchorStatusEnabled: boolean;
  /** Read the context-management guide only on explicit demand. */
  contextGuidanceEnabled: boolean;
  /**

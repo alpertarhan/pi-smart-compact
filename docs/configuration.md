@@ -464,7 +464,6 @@ Settings → **Agent tools & navigation**.
 | `contextNavigationEnabled` | `Session navigation` | `true` | Anchors, search and returning to an anchor. Off hides the panel and `smart_navigation`; recorded anchors and the keys below are kept. |
 | `contextRecallEnabled` | `Search other sessions` | `true` | Read-only search of anchors saved by earlier sessions, this project by default. |
 | `contextPivotEnabled` | `Return to an anchor` | `true` | Returning to an anchor on a new branch with a required carryover. |
-| `contextAnchorStatusEnabled` | `Anchor status` | `true` | Shows the newest anchor on this branch in Pi's footer; display only. |
 | `contextGuidanceEnabled` | `Navigation guide` | `true` | Lets you or the agent open the navigation guide on request; the full guide is never injected automatically. Context fullness is never reported to the agent: pressure is acted on by the host (automatic cleanup/compaction) and shown to you in the status line and Home. |
 
 Group permissions apply in both `lazy` and `eager` modes: `compaction` follows
@@ -546,7 +545,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `contextNavigationEnabled` | boolean | `true` | `Session navigation` |
 | `contextRecallEnabled` | boolean | `true` | `Search other sessions` |
 | `contextPivotEnabled` | boolean | `true` | `Return to an anchor` |
-| `contextAnchorStatusEnabled` | boolean | `true` | `Anchor status` |
 | `contextGuidanceEnabled` | boolean | `true` | `Navigation guide` |
 | `scrubSecrets` | boolean | `true` | `Scrub secrets` |
 | `scrubPii` | boolean | `false` | `Scrub personal data` |
@@ -637,6 +635,7 @@ on eval or issue evidence, or is removed in the next major release.
 | `autoTrimBreakEvenRequests` | Removed; fixed at 24 requests. Ignored, with a notice unless the value is `24` |
 | `autoTrimMinSavingChars` | Removed; fixed at 16384 characters. Ignored, with a notice unless the value is `16384` |
 | `contextAnchorCacheEnabled` | Removed; the Anthropic prompt-cache marker on the newest anchor is always on while session navigation is on. Ignored, with a notice unless the value is `true` |
+| `contextAnchorStatusEnabled` | Removed; the footer status is always on while session navigation is on. Ignored, with a notice unless the value is `true` |
 | `hindsightRecallMaxTokens` | Removed; fixed at 2048 tokens per recall (rendered output is also capped locally at about 3000 characters). Ignored, with a notice unless the value is `2048` |
 | `profile` | Removed. While `mode` is absent from `settings.json`, a stored `light`, `balanced` or `aggressive` still selects `thorough`, `balanced` or `fast`; the `Mode` row notes this. Once `mode` is saved, `profile` has no effect. Ignored with a notice unless the value is the old default (`"balanced"`) |
 | `contextGraphEnabled` | Removed; ignored, with a notice unless the value is the old default (`true`) |

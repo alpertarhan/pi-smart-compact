@@ -150,7 +150,7 @@ export function registerNavigation(pi: ExtensionAPI, options: {
   if (had && ctx && reason) notifyUser(ctx, "Context pivot cancelled: " + reason, "warning");
  };
  const footer = (ctx: ExtensionContext) => {
-  if (!ctx.hasUI || !config().contextNavigationEnabled || !config().contextAnchorStatusEnabled) {
+  if (!ctx.hasUI || !config().contextNavigationEnabled) {
    ctx.ui.setStatus(STATUS, undefined);
    return;
   }

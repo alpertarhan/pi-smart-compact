@@ -561,15 +561,15 @@ Returning to an anchor:
 
 Settings → **Agent tools & navigation** has the switches: **Session
 navigation** (off hides the panel and the agent tool; recorded anchors and the
-other switches are kept), **Search other sessions**, **Return to an anchor**,
-**Anchor status** (footer, display only) and **Navigation guide**. On Anthropic
-models a prompt-cache marker stays on the newest anchor so an unchanged prefix
-can be reused while later turns change; hits still depend on provider caching
+other switches are kept), **Search other sessions**, **Return to an anchor** and
+**Navigation guide**. The footer shows the newest anchor (display only). On
+Anthropic models a prompt-cache marker stays on the newest anchor so an
+unchanged prefix can be reused while later turns change; hits still depend on provider caching
 and expiry.
 
 ### Context status line
 
-When **Context anchor status** (`contextAnchorStatusEnabled`) is on, the
+While session navigation is on, the
 footer shows the context as a percentage, followed by what is available:
 `ctx 72% · cleanup available` or `ctx 80% · compaction due`. The size of
 the window is on the Home screen.
