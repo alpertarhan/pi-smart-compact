@@ -27,6 +27,8 @@ export interface UsagePricing {
   factors: () => string;
 }
 
+export type ContextEditKind = "trim" | "rewind" | "navigation" | "compaction";
+
 /** Session type classification */
 export type SessionType =
  | "implementation"
