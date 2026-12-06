@@ -266,6 +266,13 @@ describe("Mnemopi confirmed project memory", () => {
     expect(capped).toContain("(" + (10 - shown) + " more result(s) omitted by the render cap)");
   });
 
+  it("prints a Ref only for an id the resolver would accept", () => {
+    const fact = (memoryId: string) => ({ id: "i", memoryId, kind: "decision", title: "t", content: "c", score: 1 });
+    const text = formatMnemopiOutcome({ state: "recalled", dbPath: "/tmp/f.sqlite", facts: [fact("not-a-ref-id"), fact("cg-0123456789abcdef01234567")] });
+    expect(text.match(/^Ref: /gm)).toHaveLength(1);
+    expect(text).toContain("Ref: mnemopi:cg-0123456789abcdef01234567@");
+  });
+
   it("never claims an uncertain locked write changed nothing", () => {
     const text = formatMnemopiOutcome({ state: "unknown", reason: "database is locked", dbPath: "/tmp/fixture.sqlite" });
     expect(text).toContain("write outcome remains unknown");
