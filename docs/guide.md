@@ -753,7 +753,8 @@ disk. Smart Compact does not read, write or delete them, so they are unused:
 ~/.pi/agent/.cache/smart-compact/context-graph.sqlite-shm
 ```
 
-They are safe to delete. To keep a fact, save it
+They are safe to delete. Smart Compact no longer shows their contents, so to
+keep a fact, open `context-graph.sqlite` in a SQLite viewer first and save it
 again with `smart_save_memory` under Mnemopi or Hindsight. Old `local:` refs are
 refused with a clear message and change nothing.
 
