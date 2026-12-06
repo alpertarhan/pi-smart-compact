@@ -8,7 +8,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { anchorFromEntry } from "../packages/shared/src/app/navigation-data.ts";
-import { registerNavigation } from "../src/app/register-navigation.ts";
+import { registerNavigation } from "../packages/session/src/app/register-navigation.ts";
 import { buildSummaryAnchor } from "../src/app/summary-anchor.ts";
 
 it("keeps a human anchor and its summary when native Pi returns to it, even with agent tools off", async () => {
