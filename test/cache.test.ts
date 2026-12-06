@@ -2,7 +2,9 @@ import { describe, it, expect } from "bun:test";
 import { mergeExtractions, saveCachedExtraction, loadCachedExtraction } from "../src/utils/cache.ts";
 import { pruneRedundant } from "../src/utils/pruning.ts";
 import { extractStructured, buildToolCallIndex, catalogErrors } from "../src/utils/extraction.ts";
-import { PROFILES } from "../packages/shared/src/constants.ts";
+import { selectCachedExtraction } from "../src/app/steps/extract.ts";
+import { hashMessages } from "../src/utils/id-fingerprint.ts";
+import { PROFILES, VERSION } from "../packages/shared/src/constants.ts";
 import { buildEntryIdFingerprint, isPrefixOf } from "../src/utils/id-fingerprint.ts";
 import type { LlmMessage, StructuredExtraction } from "../packages/shared/src/types.ts";
 
@@ -652,5 +654,29 @@ describe("saveCachedExtraction / loadCachedExtraction", () => {
     // If current ids are ["entry-X", "entry-Z"], this would fail → full extraction
     const idsMatch = loaded!.firstEntryId === "entry-X" && loaded!.lastEntryId === "entry-Z";
     expect(idsMatch).toBe(false);
+  });
+});
+
+describe("selectCachedExtraction — deletes in the delta", () => {
+  const call = (id: string, name: string, args: Record<string, unknown>): LlmMessage => ({ role: "assistant", content: [{ type: "toolCall", id, name, arguments: args }] }) as never;
+  const result = (id: string, text: string): LlmMessage => ({ role: "toolResult", toolCallId: id, isError: false, content: [{ type: "text", text }] }) as never;
+
+  it("matches cold extraction when the delta deletes a cached write and reads it again", () => {
+    const prefix: LlmMessage[] = [
+      { role: "user", content: [{ type: "text", text: "go" }] } as never,
+      call("w", "write", { path: "src/a.ts", content: "x" }),
+      result("w", "Successfully wrote 1 bytes to src/a.ts"),
+    ];
+    const messages = [...prefix, call("d", "bash", { command: "rm src/a.ts" }), result("d", ""), call("r", "read", { path: "src/a.ts" }), result("r", "export const a = 1;")];
+    const ids = messages.map((_, index) => "m-" + index);
+    const prefixIds = ids.slice(0, prefix.length);
+    const selection = selectCachedExtraction({
+      llmMessages: messages, profileCfg: PROFILES.balanced, currentEntryIds: ids, currentKeptEntryIds: ids,
+      cachedExt: { lastMessageIndex: prefix.length - 1, extraction: extractStructured(prefix, PROFILES.balanced), messageCount: prefix.length,
+        timestamp: 1, generation: VERSION, entryIds: prefixIds, keptEntryIds: prefixIds, messagePrefixHash: hashMessages(prefix) },
+    });
+    const cold = extractStructured(messages, PROFILES.balanced);
+    expect(selection.extraction.modifiedFiles.map((f) => f.path)).toEqual(cold.modifiedFiles.map((f) => f.path));
+    expect(selection.extraction.deletedFiles).toEqual(cold.deletedFiles);
   });
 });
