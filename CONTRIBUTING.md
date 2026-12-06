@@ -74,15 +74,18 @@ cross-session memory.
 src/
   index.ts            extension entry point (commands, hooks, tools)
   rtk.ts              optional RTK companion entry point
-  constants.ts        version, thresholds, prompts, config keys
-  types.ts            shared types and discriminated unions
   app/                orchestration: pipeline, context control, memory, policy
     steps/            ten typed pipeline stages (prepare … metrics) + visual
   domain/             pure semantics, no I/O
   phases/             algorithms (explore / synthesize / verify)
   infra/              external-world adapters (fs, llm, sqlite, hindsight, …)
   ui/                 TUI Home, settings, overlays, dashboard
-  utils/              focused helpers (extraction, state, tokens, cache, …)
+  utils/              focused helpers (extraction, state, cache, …)
+packages/shared/src/  source shared with src/, bundled into dist
+  constants.ts        version, thresholds, prompts, config keys
+  types.ts            shared types and discriminated unions
+  app/ domain/ infra/ ui/ utils/
+                      config, scrubbing, paths, tokens, navigation data, …
 
 assets/               shipped runtime files (packed)
   DejaVuSansMono.ttf  font for the optional visual renderer, with its license
