@@ -479,16 +479,14 @@ Settings → **Agent tools & navigation**.
 | `contextGuidanceEnabled` | `Navigation guide` | `true` | Lets you or the agent open the navigation guide on request; the full guide is never injected automatically. Context fullness is never reported to the agent: pressure is acted on by the host (automatic cleanup/compaction) and shown to you in the status line and Home. |
 
 Group permissions apply in both `lazy` and `eager` modes: `compaction` follows
-`agentToolAccess`, `memory` needs `contextGraphEnabled` or a non-local
-`memoryBackend`, and `navigation` needs `contextNavigationEnabled`. Tools hidden
+`agentToolAccess`, `memory` is always permitted, and `navigation` needs `contextNavigationEnabled`. Tools hidden
 with Pi's `/tools` stay hidden until you show them again.
 
 ## Memory
 
 | Key | TUI label | Default | Notes |
 | --- | --- | --- | --- |
-| `contextGraphEnabled` | `Project memory` | `true` | Local store: index verified compaction state and enable recall/save. Explicit Hindsight/Mnemopi stores keep their tools with this off. |
-| `memoryBackend` | `Memory store` | `local` | `local` (`This machine`), `hindsight` (`Hindsight server`), `mnemopi` (`Mnemopi (local SQLite)`; needs the optional `@oh-my-pi/pi-mnemopi` component and Bun 1.3.14+ on `PATH` or the optional `bun` component — `Readiness & details` shows the install command, see [Optional components](../README.md#optional-components)) |
+| `memoryBackend` | `Memory store` | `mnemopi` | `mnemopi` (`Mnemopi (local SQLite)`, default; needs the optional `@oh-my-pi/pi-mnemopi` component and Bun 1.3.14+ on `PATH` or the optional `bun` component — `Readiness & details` shows the install command, see [Optional components](../README.md#optional-components)) |
 | `hindsightBaseUrl` | `Server URL` | `null` | HTTPS, no credentials, query or fragment; plain HTTP only for loopback |
 | `hindsightBankId` | `Memory bank` | `null` | Required; 1–128 letters, digits, `.`, `_`, `-`, starting with a letter or digit; never guessed |
 | `hindsightApiKeyEnv` | `API key variable` | `null` | Name of the environment variable holding the key, not the key: 1–128 uppercase letters, digits and `_`, not starting with a digit |
@@ -570,8 +568,7 @@ settings. Tracking does not retry writes or start an agent turn.
 | `scrubPii` | boolean | `false` | `Scrub personal data` |
 | `backupEnabled` | boolean | `true` | `Backups` |
 | `backupDir` | string | `""` | `Backup folder` |
-| `contextGraphEnabled` | boolean | `true` | `Project memory` |
-| `memoryBackend` | `local` \| `hindsight` \| `mnemopi` | `local` | `Memory store` |
+| `memoryBackend` | `mnemopi` \| `hindsight` | `mnemopi` | `Memory store` |
 | `hindsightBaseUrl` | URL \| `null` | `null` | `Server URL` |
 | `hindsightBankId` | string \| `null` | `null` | `Memory bank` |
 | `hindsightApiKeyEnv` | env var name \| `null` | `null` | `API key variable` |
@@ -630,6 +627,8 @@ Malformed or still-truncated responses continue to use deterministic fallback.
 | `agentToolEnabled` | Converted to `agentToolAccess` (`enabled`/`disabled`) with a warning |
 | `mode: "aggressive"` | Converted to `fast` with a warning |
 | `hindsightLocalFallback` | Removed; reported as stale and ignored |
+| `memoryBackend: "local"` | The local context graph was removed; reported and treated as `mnemopi`. Its facts are not migrated and its files stay on disk |
+| `contextGraphEnabled` | Removed; ignored without a notice |
 
 ## Examples
 

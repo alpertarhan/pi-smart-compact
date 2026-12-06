@@ -64,8 +64,8 @@ default.
 
 | Status | Features |
 | --- | --- |
-| On by default | Pressure-gated batched cleanup, idle compaction at 80%, stable permitted agent tools, **Compact now**, `/smart-compact trim`, session navigation, local project memory, backups, secret scrubbing |
-| Optional, off until selected | **Offload huge outputs**, economic/cold-cache cleanup, `Prepare in background`, the Hindsight and Mnemopi memory stores, personal-data scrubbing |
+| On by default | Pressure-gated batched cleanup, idle compaction at 80%, stable permitted agent tools, **Compact now**, `/smart-compact trim`, session navigation, Mnemopi project memory, backups, secret scrubbing |
+| Optional, off until selected | **Offload huge outputs**, economic/cold-cache cleanup, `Prepare in background`, the Hindsight memory store, personal-data scrubbing |
 | Experimental | [Image snapshots](#summary-format-images) and the [RTK companion](#rtk-companion-optional-experimental) |
 
 Settings and defaults are listed in the
@@ -123,7 +123,7 @@ Optional components need a separate, deliberate update. If you use Mnemopi or
 image snapshots, follow [Optional components](../README.md#optional-components)
 and use **Readiness & details** for the command targeting your Pi package
 directory. Do not install or switch to a memory backend just to update the
-extension; the default local store needs none of these components.
+extension.
 
 ## Upgrade from 9.x
 
@@ -141,9 +141,9 @@ and stored paths keep their names; do not rename existing data directories.
    to keep tool definitions stable. Existing explicit `toolLoading: "lazy"`
    settings remain respected.
 4. Review **Memory store** if you use project memory. Exactly one backend is
-   used, with no silent fallback. Mnemopi and image snapshots now require
-   [separately installed optional components](../README.md#optional-components);
-   the default local memory store does not.
+   used, with no silent fallback. The local graph store (`local`) is gone and
+   `local` now means Mnemopi; Mnemopi and image snapshots require
+   [separately installed optional components](../README.md#optional-components).
 
 By default, cleanup is pressure-gated and enabled. Early
 offload, background preparation and images remain opt-in. Existing compaction permissions
@@ -163,7 +163,7 @@ The header shows `Context:` (current usage or why compaction is blocked) and
 | **Compact now** | Opens the compact picker to choose a mode and summary model. Shows `unavailable` with a reason when blocked. |
 | **Clean up tool output** | Queues local cleanup (`no model call`). Applies at the next completed turn. Shows `held for a cold cache` with the reason when automatic cleanup is holding a batch; selecting it applies that batch at the next completed turn instead. |
 | **Settings** | `How it runs`, `Summary format`, `Models`, `Memory`, `Agent tools & navigation`, `Advanced settings`. |
-| **History & recovery** | `Session navigation`, `Hand off to a new session`, `Restore a backup`, `Unfinished tasks`, `Storage`, `Forget local project memory`. |
+| **History & recovery** | `Session navigation`, `Hand off to a new session`, `Restore a backup`, `Unfinished tasks`, `Storage`. |
 | **Status & help** | `Readiness & details`, `Which action should I use?`, `Metrics` (`Report`, `Dashboard`). |
 
 Keys on every list: `↑`/`↓` choose, `Enter` select, `Esc` back (from Home,
@@ -688,8 +688,8 @@ project memory.
 
 | State | Purpose | Scope | Removed by |
 | --- | --- | --- | --- |
-| Continuity state | Goals, decisions, constraints, errors and open loops carried between compactions | Project, session and branch | Bounded retention; not affected by `forget` |
-| Project memory | Facts `smart_recall` can find in later sessions | Project, in the selected store only | Resolve; `forget` (local store only) |
+| Continuity state | Goals, decisions, constraints, errors and open loops carried between compactions | Project, session and branch | Bounded retention |
+| Project memory | Facts `smart_recall` can find in later sessions | Project, in the selected store only | Resolve |
 | Backups | Pre-compaction text for restore | Per compaction | Bounded retention |
 | Artifacts | Archived tool output for retrieval | Per origin session | Only you, by hand |
 
@@ -706,9 +706,12 @@ migrated or cleared.
 
 | `Memory store` | Where facts go | Recall | `scope: "session"` |
 | --- | --- | --- | --- |
-| `This machine` (`local`, default) | Local SQLite context graph: facts you confirm plus verified state from applied compactions | Full-text plus one-hop file links | Supported |
+| `Mnemopi (local SQLite)` (default) | A separate SQLite database per project; confirmed saves only | Bounded full-text search, no embeddings | **Not supported**: skipped, nothing else is read |
 | `Hindsight server` | Your existing Hindsight server and bank only; confirmed saves only, never transcripts | Strict project-tag-scoped section of that bank | **Not supported**: reads nothing |
-| `Mnemopi (local SQLite)` | A separate SQLite database per project | Bounded full-text search, no embeddings | **Not supported**: skipped, nothing else is read |
+
+A stored `memoryBackend: "local"` now means Mnemopi (a warning is shown). The
+old local context graph was removed; its facts are not migrated and its files
+are left on disk (see [Migrating from the local graph](#migrating-from-the-local-graph)).
 
 - Hindsight: Smart Compact never installs, starts or configures a server. See
   [Hindsight memory backend](./hindsight-memory.md).
@@ -734,21 +737,25 @@ restore the original target configuration first.
 
 | Store | Effect of resolve |
 | --- | --- |
-| Local | Soft-closes the fact and its links; not a physical deletion |
 | Mnemopi | Deletes that one fact from its original database |
 | Hindsight | Deletes the named remote document and reports the receipt state |
 
-### Forget local project memory
+### Migrating from the local graph
 
-`/smart-compact forget` (or History & recovery → **Forget local project
-memory**) needs the TUI and applies only to the local store. It offers:
+Earlier versions kept a local context graph and indexed compaction state into
+it. It was removed: its facts are not migrated, and `/smart-compact forget` no
+longer exists. The old files stay where they were and are never read or
+deleted by Smart Compact:
 
-- **Learned from compactions only**: deletes compaction-derived items and keeps
-  confirmed facts and legacy items without provenance;
-- **Everything in the local project graph**.
+```text
+~/.pi/agent/.cache/smart-compact/context-graph.sqlite
+~/.pi/agent/.cache/smart-compact/context-graph.sqlite-wal
+~/.pi/agent/.cache/smart-compact/context-graph.sqlite-shm
+```
 
-It shows counts and asks for confirmation. Mnemopi, Hindsight, continuity
-state, backups and artifacts are not affected.
+Delete them yourself when you no longer need them. To keep a fact, save it
+again with `smart_save_memory` under Mnemopi or Hindsight. Old `local:` refs are
+refused with a clear message and change nothing.
 
 ## Pi host integration
 
@@ -919,7 +926,6 @@ and its files are `0600`; a custom backup folder gets the same protection.
 | `.cache/smart-compact/states/` | Continuity state and loop overrides | Per branch |
 | `.cache/smart-compact/run-locks/` | Cross-process run leases | Transient |
 | `.cache/smart-compact/native-continuity/` | One-shot handoffs | Transient |
-| `.cache/smart-compact/context-graph.sqlite` | Local project memory | Bounded per project |
 | `.cache/smart-compact/hindsight-receipts.json` | Hindsight submission receipts (only when selected) | Small |
 | `.cache/smart-compact/damage-reports.jsonl` | Post-compaction damage reports | 5 MiB cap |
 | `.cache/smart-compact/remediation-<projectId>.json` | Files to preserve after damage | Small |
@@ -990,7 +996,6 @@ Without a UI, warnings and errors go to stderr.
 /smart-compact dashboard               interactive metrics dashboard (TUI only)
 /smart-compact restore                 browse and restore backups
 /smart-compact loops                   manage open loops
-/smart-compact forget                  forget local project memory (TUI only)
 /smart-compact handoff [-- note]       new session seeded with anchor, ledger, pinned files, recall
 /smart-compact handoff dry-run [-- note]   preview the seed; opens nothing
 ```

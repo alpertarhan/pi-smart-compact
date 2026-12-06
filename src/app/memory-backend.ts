@@ -77,7 +77,7 @@ export function inactiveBackendRefusal(
  if (config.memoryBackend === ref.backend) return null;
  const store =
   ref.backend === "local"
-   ? "the local context graph"
+   ? "the removed local graph"
    : ref.backend === "mnemopi"
     ? "the Mnemopi store"
     : "the Hindsight server";

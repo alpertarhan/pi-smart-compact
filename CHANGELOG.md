@@ -2,7 +2,27 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Memory backends are Mnemopi (local, now the default) and Hindsight
+  (remote). A stored `memoryBackend: "local"` now means Mnemopi and is
+  reported as a settings issue. Mnemopi needs its optional component and
+  Bun; until they are installed, Readiness & details shows the install command.
+- Mnemopi recall output goes through the same control-character stripping and
+  evidence wrapper as Hindsight recall.
+
 ### Removed
+
+- BREAKING CHANGE: the local context graph. Compactions no longer index
+  state into it, `smart_recall` and `smart_save_memory` no longer have a
+  local backend, and `/smart-compact forget` and the Home row for it are
+  gone. Its facts are not migrated, and its files are left in place on disk:
+  `~/.pi/agent/.cache/smart-compact/context-graph.sqlite` with its `-wal`
+  and `-shm` files. Delete them yourself when you no longer need them. Old
+  `local:` refs are refused without changing anything.
+- BREAKING CHANGE: the `contextGraphEnabled` setting. Settings files that
+  still hold it load normally; the key is ignored. Memory tools now follow the
+  selected backend only.
 
 - The provider-eval package script and the release channel in metrics and
   telemetry; old rows that carry a channel still load.
