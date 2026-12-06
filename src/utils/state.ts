@@ -120,6 +120,11 @@ function isExpiredState(
  return now - ((updatedAt || mtimeMs()) as number) > SEVEN_DAYS_MS;
 }
 
+const STATE_ARRAY_FIELDS = [
+ "constraints", "decisions", "unresolvedErrors", "resolvedErrors", "openLoops",
+ "criticalContext", "modifiedFiles", "readFiles", "deletedFiles", "topics", "nextActions",
+] as const;
+
 function freshState(
  fp: string,
  data: CompactionState | null,
@@ -143,6 +148,8 @@ function freshState(
   }
   return null;
  }
+ // The merge and sanitize steps dereference these; a damaged file is no state.
+ if (!STATE_ARRAY_FIELDS.every((key) => Array.isArray(data[key]))) return null;
  return sanitizeCompactionStateEvidence(data);
 }
 
