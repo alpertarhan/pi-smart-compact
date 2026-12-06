@@ -931,9 +931,7 @@ export function assembleFallback(
 /**
  * Build a placeholder {@link ChunkSummary} when a batch never got an LLM
  * summary, so the assembly step still has something deterministic to merge
- * rather than dropping the segment silently. Co-located with
- * `assembleFallback` so both fallback contracts live in the algorithm layer
- * (no I/O, trivially testable).
+ * rather than dropping the segment silently.
  *
  * The placeholder text comes from the chunk's structured evidence (user
  * requests, modified files, decisions, unresolved errors in its index range),

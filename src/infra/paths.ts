@@ -1,19 +1,8 @@
 /**
  * Centralized filesystem path resolution.
  *
- * Every disk-bound subsystem in the extension (extraction cache, metrics log,
- * project fingerprints, compaction state, damage reports, backups, session
- * logs) used to compute its own `path.join(process.env.HOME …)` on every call.
- * That made it impossible to:
- *
- *  - test path layout deterministically (HOME changes per test, but module
- *    state captured an old HOME),
- *  - swap roots in worktree / CI scenarios,
- *  - reason about file ownership when adding atomic writes and locking.
- *
- * This module is intentionally **stateless**: every function reads
- * `process.env.HOME` at call time. That way tests can override HOME in
- * `beforeEach` and the next call sees the new root.
+ * Stateless: every function reads `process.env.HOME` at call time, so tests can
+ * override HOME in `beforeEach` and the next call sees the new root.
  */
 
 import path from "node:path";

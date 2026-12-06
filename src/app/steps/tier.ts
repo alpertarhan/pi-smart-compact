@@ -1,12 +1,9 @@
 /**
- * Step 4: apply the admission gate and record context-pressure tier.
+ * Step 4: apply the admission gate and record context-pressure tier
+ * (`RecoveredRc` → `TieredRc | null`; `null` for tier="none").
  *
- * Stage: `RecoveredRc` → `TieredRc | null`.
- *
- * Returns `null` for tier="none" so the orchestrator can short-circuit. The
- * "light" / "full" value is a telemetry and UI pressure label; Fast,
- * Balanced, and Thorough modes independently control downstream strategy.
- * `ActiveTier` statically proves that an admitted run cannot carry "none".
+ * "light" / "full" is a telemetry and UI pressure label only; the mode
+ * controls downstream strategy. `ActiveTier` proves an admitted run is never "none".
  */
 
 import { notifyUser } from "../../utils/issues.ts";

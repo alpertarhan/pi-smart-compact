@@ -1,7 +1,8 @@
 /**
  * Per-run pipeline context as a typed stage chain: each step takes the previous stage type and
  * returns the next, so skipping or reordering a step is a compile error. Steps mutate and cast
- * the same object (no per-step copy of ~30 fields); the _brand field is checked by advance() at runtime.
+ * the same object (no per-step copy of ~30 fields); advance() verifies the stage marker fields
+ * (_prepared ... _stated) and each stage's required fields at runtime.
  */
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -50,9 +51,7 @@ export interface ResolvedAuth {
 
 // ── Stage 0: Base ────────────────────────────────────────────────────────────
 //
-// Fields that are guaranteed before any step runs. The orchestrator's
-// `makeBase()` populates this from `SmartCompactOptions`. Everything below
-// adds to this base via intersection types.
+// Guaranteed before any step runs; later stages add to it via intersection types.
 
 export interface RcBase {
   /** Unique id for correlating staged and applied compaction lifecycle events. */
@@ -92,12 +91,9 @@ export interface RcBase {
 }
 
 // ── Stage 1: Prepared ────────────────────────────────────────────────────────
-//
-// After `prepareRun` resolves config, provider capabilities, and budgets.
-// Stage credentials remain optional and are lazily populated before use.
 
 export interface PreparedExt {
-  /** Discriminator field; never read at runtime. */
+  /** Stage marker: set by advance(), which checks it before any later stage. */
   readonly _prepared: true;
   config: CompactConfig;
   readerSignature?: string;
@@ -263,9 +259,8 @@ export type VerifiedRc = RcBase & VerifiedExt;
 
 // ── Stage 8: Stated (final) ──────────────────────────────────────────────────
 //
-// After `buildState`. From here `applyCompaction`, `runDamageDetection`, and
-// `recordSuccessMetrics` all have compile-time guarantees on the fields they
-// touch — no more `rc.details!`.
+// After `buildState`: `applyCompaction`, `runDamageDetection` and
+// `recordSuccessMetrics` rely on these fields.
 
 export interface StatedExt extends VerifiedExt {
   readonly _stated: true;

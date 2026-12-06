@@ -3,6 +3,8 @@
  * Extracted from types.ts to keep type definitions pure.
  */
 
+import type { SmartCompactDetails } from "../types.ts";
+
 /** Narrow an unknown object before reading keyed fields. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -31,21 +33,6 @@ export function filterToolCalls(content: unknown): Array<{ type: "toolCall"; id?
 }
 
 /**
- * Best-effort runtime validator for `SmartCompactDetails` payloads that we
- * read back from compaction entries on the branch.
- *
- * The branch can contain compactions written by:
- *  - an older version of this extension (different shape),
- *  - a completely different compaction extension (arbitrary shape),
- *  - a corrupted session file.
- *
- * Damage detection passes these straight to `new Set([...])`, so a `null` or a
- * non-array `modifiedFiles` would crash the post-success path. We narrow the
- * shape just enough for `detectDamage` and refuse anything that fails.
- */
-import type { SmartCompactDetails } from "../types.ts";
-
-/**
  * Field validators. We deliberately accept anything reasonable rather than
  * strict-checking every field so that older v7.x entries with slightly
  * different shapes still pass — the goal is "safe to feed into
@@ -71,6 +58,19 @@ function isStringArray(v: unknown): v is string[] {
   return Array.isArray(v) && v.every(x => typeof x === "string");
 }
 
+/**
+ * Best-effort runtime validator for `SmartCompactDetails` payloads that we
+ * read back from compaction entries on the branch.
+ *
+ * The branch can contain compactions written by:
+ *  - an older version of this extension (different shape),
+ *  - a completely different compaction extension (arbitrary shape),
+ *  - a corrupted session file.
+ *
+ * Damage detection passes these straight to `new Set([...])`, so a `null` or a
+ * non-array `modifiedFiles` would crash the post-success path. We narrow the
+ * shape just enough for `detectDamage` and refuse anything that fails.
+ */
 export function isValidSmartCompactDetails(d: unknown): d is SmartCompactDetails {
   if (!d || typeof d !== "object") return false;
   const r = d as Record<string, unknown>;

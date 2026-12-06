@@ -171,7 +171,7 @@ export function planCompactionWindow(
  // Host usage can include system prompt, tool schemas, images, and provider
  // accounting that are absent from our message estimator. Treat any positive
  // remainder as uncompactable fixed context. Scaling message estimates up to
- // the whole usage (the old overflow path) double-counted that overhead as
+ // the whole usage double-counted that overhead as
  // compactable and could approve a plan that still exceeded the model window.
  const messageScale =
   totalTokens > 0 && allMessageTokens > totalTokens

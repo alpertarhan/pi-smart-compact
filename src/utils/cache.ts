@@ -428,17 +428,7 @@ function scheduleExtractionCacheCleanup(): void {
  });
 }
 
-/**
- * Merge a delta extraction into a base extraction, offsetting all
- * index-bearing fields so they align with the global message array.
- *
- * When `extractStructured` is called on `msgs.slice(cached.lastMessageIndex + 1)`
- * the delta's indexes start at 0 in the slice — but in the full conversation
- * they start at `baseMsgCount` (= `cached.messageCount` = `cached.lastMessageIndex + 1`).
- *
- * Without this offset, incremental extraction produces corrupted indexes that
- * break timeline ordering, topic segmentation, and downstream verification.
- */
+/** Re-check cached unresolved errors against the delta messages for later same-signature retries. */
 function reconcileCachedErrors(
  errors: StructuredExtraction["errors"],
  deltaMessages: LlmMessage[],
@@ -522,6 +512,17 @@ function recentUnique(items: string[], limit: number): BoundedEvidence<string> {
  };
 }
 
+/**
+ * Merge a delta extraction into a base extraction, offsetting all
+ * index-bearing fields so they align with the global message array.
+ *
+ * When `extractStructured` is called on `msgs.slice(cached.lastMessageIndex + 1)`
+ * the delta's indexes start at 0 in the slice — but in the full conversation
+ * they start at `baseMsgCount` (= `cached.messageCount` = `cached.lastMessageIndex + 1`).
+ *
+ * Without this offset, incremental extraction produces corrupted indexes that
+ * break timeline ordering, topic segmentation, and downstream verification.
+ */
 export function mergeExtractions(
  base: StructuredExtraction,
  delta: StructuredExtraction,
@@ -769,10 +770,7 @@ export async function appendMetricsLog(
  * Read the last `limit` valid entries from the metrics log without loading
  * the whole file. We start from the tail, walking backwards in 64 KB chunks
  * until we have enough lines (`limit * 4` raw lines is a generous safety
- * factor against corrupt entries that get filtered out). The old
- * implementation read the entire log into memory before slicing, which on
- * a long-lived install with a multi-megabyte log was a noticeable IO + GC
- * hit on every dashboard render.
+ * factor against corrupt entries that get filtered out).
  *
  * Behavior guarantees:
  *   - At most `limit` entries returned (always sliced from the tail).

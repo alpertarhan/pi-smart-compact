@@ -2,18 +2,8 @@
  * Service container — the dependency-injection backbone for one
  * `runSmartCompact` invocation.
  *
- * Background: the original codebase relied on module-level mutable singletons
- * for everything that needed cross-call state — the metrics array in
- * `cache.ts`, `_toolSupportCache` in `explore.ts`, the config cache in
- * `helpers.ts`, the calibration map in `tokens.ts`. Each singleton is
- * convenient on the happy path but breaks down once you run two pi sessions
- * simultaneously or write tests that need isolation:
- *
- *   - `_metrics` is shared across sessions, so one session's summary
- *     reset wipes another's in-flight call record.
- *   - `_toolSupportCache` carries TTL'd state into every test run; a flaky
- *     test that toggles tool support leaks into the next describe block.
- *   - Hot path metrics writes contend on the same array indices.
+ * Module-level mutable singletons would be shared across concurrent pi
+ * sessions and leak state between tests, so cross-call state lives here.
  *
  * The `SmartCompactServices` bag gives every run its own metrics, budget,
  * scrubber, and prompt namespace. Production runs deliberately share only
@@ -78,11 +68,8 @@ export class ToolSupportCache {
 }
 
 /**
- * Per-run metrics sink.
- *
- * Caps at `maxEntries` and trims from the front so a runaway test or a long
- * batch synthesis doesn't grow unbounded. `summary()` is O(n) but n is bounded
- * by `maxEntries`, so it's safe to call from the result screen.
+ * Per-run metrics sink. Capped at `maxEntries`, trimmed from the front, so
+ * `summary()` stays O(maxEntries).
  */
 export class MetricsSink {
   private readonly buf: LLMCallMetric[] = [];
@@ -125,12 +112,6 @@ export class MetricsSink {
   }
 }
 
-/**
- * Per-run extraction cache stats.
- *
- * Tracks hits vs misses on `loadCachedExtraction`. Surfaced into the metrics
- * dashboard so we can tune the prefix-match tolerance over time.
- */
 export class BudgetExceededError extends Error {
   constructor(readonly reason: "calls" | "latency" | "tokens") {
     super("Smart Compact " + reason + " budget exhausted");
@@ -221,6 +202,12 @@ export class BudgetGuard {
   reason(): "calls" | "latency" | "tokens" | null { return this.lastReason; }
 }
 
+/**
+ * Per-run extraction cache stats.
+ *
+ * Tracks hits vs misses on `loadCachedExtraction`. Surfaced into the metrics
+ * dashboard so we can tune the prefix-match tolerance over time.
+ */
 export class ExtractionCacheStats {
   private hits = 0;
   private misses = 0;

@@ -170,17 +170,7 @@ function deriveFromRelativePaths(paths: string[]): string {
   return hashProjectId(topEntries.join(",") + "|" + stableDirs.join(","));
 }
 
-/**
- * Generate a stable project ID.
- *
- * Priority:
- *  1. cwd / git root — most reliable, survives discussion-only sessions
- *  2. Extraction file paths — absolute → deep ancestor, relative → dir fingerprint
- *  3. sessionId — last resort, never collides but never shares state either
- *
- * Using cwd/git-root as primary prevents cross-project fingerprint contamination
- * when a session has no file operations (review, discussion, debugging).
- */
+/** Project id from the cwd (or its git root); null for an empty cwd, HOME or the filesystem root. */
 export function deriveProjectIdFromCwd(cwd: string): string | null {
   if (typeof cwd !== "string" || !cwd.trim()) return null;
   const resolved = path.resolve(cwd);
@@ -198,6 +188,17 @@ export function isSharedProjectId(projectId: string): boolean {
   return projectId === "unknown";
 }
 
+/**
+ * Generate a stable project ID.
+ *
+ * Priority:
+ *  1. cwd / git root — most reliable, survives discussion-only sessions
+ *  2. Extraction file paths — absolute → deep ancestor, relative → dir fingerprint
+ *  3. sessionId — last resort, never collides but never shares state either
+ *
+ * Using cwd/git-root as primary prevents cross-project fingerprint contamination
+ * when a session has no file operations (review, discussion, debugging).
+ */
 export function deriveProjectId(
   cwd: string,
   extraction: StructuredExtraction,

@@ -101,23 +101,8 @@ export function pruneRedundant(msgs: LlmMessage[], precomputedTcIdx?: ToolCallIn
   // prefix alone must never authorize dropping a user's instructions.
 
   // ── 4. Truncate long tool result outputs + build final list in one pass ──
-  //
-  // The previous implementation materialized a `kept` array, then walked
-  // the original `msgs` again to build the final list, then walked both
-  // arrays a third+fourth time inside two `estimateTokens(map+join)` calls
-  // just to compute the saving. On 5k-message sessions that's ~40-60ms of
-  // pure overhead. We fold all of it into a single forward pass.
-  //
-  // Important: this is not just a perf rewrite — it also FIXES a latent
-  // accuracy bug. `estimateTokens` applies a JSON-shape penalty only when
-  // the *first* character of the input looks like JSON (`{` / `[`). With
-  // `map(...).join("")` the global string almost never starts with JSON,
-  // so the penalty fired for at most one of N messages. Estimating per
-  // message means JSON-heavy tool outputs are now counted accurately, and
-  // `prunedTokenSaving` reflects the true token reduction the pruning
-  // achieved. The trade-off is N calls to `estimateTokens` instead of 2,
-  // which is still net cheaper because each call sees a much smaller
-  // string and we no longer build a multi-MB concatenation.
+  // Single forward pass builds the final list. estimateTokens runs per message, so JSON-heavy
+  // outputs are counted individually and prunedTokenSaving reflects the real reduction.
   const keptIndices: number[] = [];
   const finalMsgs: LlmMessage[] = [];
   let originalTokens = 0;

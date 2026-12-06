@@ -527,9 +527,6 @@ export interface ModelOption {
   *   true   - confirmed (cached or known-good provider)
   *   false  - confirmed unsupported (cached after a failed probe)
   *   "probe" - unknown; will be runtime-probed during exploration
-  * The previous boolean form always set `true` in the UI, which silently
-  * lied to the user about providers like LM Studio that don't actually
-  * support function calling.
   */
  supportsTools: boolean | "probe";
 }

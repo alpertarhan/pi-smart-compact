@@ -1,22 +1,13 @@
 /**
  * Session-identity resolution.
  *
- * Pi's `sessionManager.getSessionId()` is typed as `string` and in normal
- * operation always returns a real id. We still defend against a transient
- * `undefined` (older host versions, mocked test contexts, race conditions
- * during shutdown) — but the previous fallback used a *sentinel literal*
- * (`"unknown"`) which silently re-opened the very cross-session leak that
- * `PendingCompaction.sessionId` was introduced to close:
- *
- *   Session A: getSessionId() → undefined → stored as "unknown"
- *   Session B: getSessionId() → undefined → compared as "unknown"
- *   "unknown" === "unknown"  ⇒  payload from A is applied to B.
- *
- * The fix is to make the fallback *unforgeable*: every unresolved call
- * yields a fresh, namespaced id (`unresolved:<random>`). Two unresolved
- * sessions therefore can never collide. The `unresolved:` prefix is also
- * a useful diagnostic signal — debug logs / metrics can see at a glance
- * that the host did not surface a real session id.
+ * Pi's `sessionManager.getSessionId()` is typed as `string`, but can be
+ * `undefined` on older hosts, in mocked contexts, or during shutdown. A shared
+ * sentinel literal (`"unknown"`) would compare equal across two unresolved
+ * sessions and apply one session's `PendingCompaction` payload to the other.
+ * So every unresolved call yields a fresh, namespaced id
+ * (`unresolved:<random>`) that can never collide; the prefix also shows in
+ * debug logs / metrics that the host did not surface a real session id.
  *
  * Centralizing the helper guarantees the producer (window stage) and the
  * consumer (session_before_compact guard) agree on the exact contract;
@@ -27,14 +18,7 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { deriveProjectIdFromCwd } from "../utils/fingerprint.ts";
 
-/**
- * Minimal structural slice of `ExtensionContext` we need. Using
- * `Pick<ExtensionContext, "sessionManager">` instead of an ad-hoc
- * `interface CtxLike` ties the helper to the real host contract: if the
- * upstream surface changes, this signature changes with it and the
- * compiler flags every caller — we can no longer silently accept any
- * object that happens to expose a `sessionManager` field.
- */
+/** Structural slice of ExtensionContext; Pick keeps it tied to the host contract. */
 export type SessionIdentityContext = Pick<ExtensionContext, "sessionManager">;
 
 const UNRESOLVED_PREFIX = "unresolved:";
@@ -78,9 +62,8 @@ export function boundedBranchLineageIds(
  * another id from the same process is meaningful (which is precisely the
  * cross-session-leak guard's contract).
  *
- * The fallback uses `crypto.randomUUID()` (122 bits of randomness, ~12x
- * more entropy than the previous 48-bit hex) and is the idiomatic Node /
- * Bun way to obtain a process-unique token without external deps.
+ * The fallback uses `crypto.randomUUID()` (122 bits of randomness), a
+ * process-unique token without external deps.
  */
 export function resolveSessionId(ctx: SessionIdentityContext): string {
   // The defensive optional chain stays even though `getSessionId` is typed

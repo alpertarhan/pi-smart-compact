@@ -1,18 +1,11 @@
 /**
  * Step 10: record metrics for the run.
  *
- * Two paths:
+ *   - `recordSuccessMetrics` runs after a full pipeline completion.
+ *   - `recordFailureMetrics` runs from the orchestrator's catch block, possibly
+ *     before stage data exists; missing `fields` fall through to undefined.
  *
- *   - `recordSuccessMetrics(rc: StatedRc, status)` runs after a full pipeline
- *     completion. Every field on the metric record is statically known.
- *
- *   - `recordFailureMetrics(rc, err, fields)` runs from the catch block in
- *     the orchestrator and may execute before the pipeline ever populated
- *     stage data. The `fields` bag carries whatever the orchestrator managed
- *     to collect before the throw; missing values fall through to undefined.
- *
- * Metrics writes are intentionally append-only and idempotent — they target
- * the JSONL log and never throw past the cache.ts boundary.
+ * Writes are append-only and idempotent, and never throw past the cache.ts boundary.
  */
 
 import type { RcBase, StatedRc } from "../run-context.ts";

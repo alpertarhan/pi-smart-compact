@@ -3,26 +3,19 @@
  *
  * Why this module exists:
  *
- *  - Several disk writes (extraction cache, project fingerprint, compaction
- *    state, metrics dashboard) used `fs.writeFileSync` directly. A process
- *    crash mid-write leaves the JSON half-truncated, and the next load throws
- *    on `JSON.parse`. We now write to `<file>.tmp.<pid>.<rand>` then rename,
- *    so readers either see the previous payload or the new one — never both.
+ *  - A process crash mid-write would leave the JSON half-truncated and the
+ *    next load would throw on `JSON.parse`. Writes go to
+ *    `<file>.tmp.<pid>.<rand>` then rename, so readers see either the previous
+ *    payload or the new one — never a mix.
  *
- *  - The append-only metrics log was written with `appendFileSync`. Multiple
- *    pi sessions writing concurrently could interleave bytes mid-line and
- *    produce a single corrupted JSON record. We hold a short-lived file lock
- *    while opening and appending, so contiguous lines stay intact.
+ *  - Concurrent pi sessions appending to the metrics log could interleave
+ *    bytes mid-line. A short-lived file lock held while opening and appending
+ *    keeps lines intact.
  *
- *  - Several pieces of code re-checked `existsSync` then `mkdirSync`. The
- *    `ensureDir` helper deduplicates that pattern.
+ *  - `ensureDir` is the one existsSync-then-mkdirSync helper.
  *
- * Sync vs async:
- *  - The extension runs inside the pi event loop. The hot path through
- *    `runSmartCompact` already does many sync FS calls; turning every helper
- *    into async would balloon the diff. We expose both shapes:
- *    `atomicWriteFileSync` for the existing call sites (kept simple) and
- *    `atomicWriteFile` for new async-friendly callers (background metrics).
+ * Both shapes exist: `atomicWriteFileSync` for sync call sites and
+ * `atomicWriteFile` for async-friendly callers (background metrics).
  *
  * Lock acquisition is fail-closed: callers never continue an append/trim
  * without ownership. A lock whose owner pid is dead (or that outlived the

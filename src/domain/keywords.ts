@@ -3,8 +3,7 @@
  *
  * Pure (no I/O) — lives in the domain layer so both the verify phase and the
  * damage detector share one implementation instead of each re-deriving a
- * "first N long words" heuristic (which picked positional noise and missed the
- * real term further into the text).
+ * "first N long words" heuristic.
  *
  * ponytail ceiling: this is still keyword/substring matching. A paraphrase
  * ("TS" vs "TypeScript") can't be recognized — an inherent limit of the cheap
