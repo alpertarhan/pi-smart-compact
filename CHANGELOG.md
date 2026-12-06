@@ -1,6 +1,6 @@
 # Changelog
 
-> Older history lives in git tags and releases before 10.0.
+> Older entries are in the git history of this file.
 
 ## [Unreleased]
 
@@ -12,6 +12,8 @@
   Bun; until they are installed, Readiness & details shows the install command.
 - Mnemopi recall output goes through the same control-character stripping and
   evidence wrapper as Hindsight recall.
+- The published runtime JavaScript is minified: the build passes `--minify`
+  for the extension, the RTK companion and the Mnemopi worker.
 
 ### Removed
 
@@ -28,6 +30,8 @@
 
 - The provider-eval package script and the release channel in metrics and
   telemetry; old rows that carry a channel still load.
+- The package no longer ships `docs/`, `ARCHITECTURE.md` or
+  `assets/README.md`; read them on the repository.
 
 ## [10.9.0] - 2026-11-26
 

@@ -99,9 +99,11 @@ docs/                 guide, configuration, evaluation, release, migration
 dist/                 build output (generated; not committed)
 ```
 
-The npm package contains `dist/`, `docs/` without `reports/` and `findings/`,
-`assets/`, and the root README, ARCHITECTURE, CHANGELOG, LICENSE, SECURITY and
-SUPPORT files (`package.json#files`, enforced by `bun run release:audit`).
+The npm package contains `dist/`, `assets/skills/`,
+`assets/DejaVuSansMono.ttf` and `assets/DejaVu-LICENSE.txt` (not
+`assets/README.md`), plus the root README.md, LICENSE, CHANGELOG.md,
+SECURITY.md and SUPPORT.md (`package.json#files`, enforced by
+`bun run release:audit`).
 Shipped docs link to repository-only files, such as reports, findings or this
 guide, with absolute GitHub URLs; other links stay relative.
 
