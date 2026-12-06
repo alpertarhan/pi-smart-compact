@@ -1,20 +1,7 @@
 /**
- * Orchestrator: thread the typed run context through every stage in order.
- *
- * Each step is now a typed transition (see `app/run-context.ts`): the input
- * is the previous stage type, the output is the next. Skipping a step or
- * reordering them is a TypeScript error rather than a runtime crash.
- *
- * Responsibilities owned by this file:
- *
- *  - The try/finally that maintains `isRunning`.
- *  - The timeout `setTimeout` handle (set in prepare, cleared in finally).
- *  - The decision to bail out without side effects when the auto-trigger
- *    hard-timeout fires.
- *  - The post-success result screen + apply-compaction trigger.
- *
- * The function intentionally has no clever control flow: every cross-step
- * dependency is data on the stage type, every conditional is a boolean flag.
+ * Orchestrator: threads the typed run context through every stage (see run-context.ts), owns the
+ * try/finally that maintains isRunning, the timeout handle, the auto-trigger hard-timeout bail-out
+ * and the post-success result screen + apply-compaction trigger.
  */
 
 import { readerUsage } from "./context-usage.ts";
@@ -32,9 +19,10 @@ import * as log from "../utils/logger.ts";
 import { safeContextPercent } from "../utils/tokens.ts";
 
 import type {
- Notifier, RcBase, PendingRef, StatedRc, WindowedRc,
+ Notifier, RcBase, StatedRc, WindowedRc,
 } from "./run-context.ts";
 import { markPhase } from "./run-context.ts";
+import type { PendingSlot } from "./pending-slot.ts";
 import { createProductionServices } from "../infra/services.ts";
 import { usesOAuth } from "../infra/llm-client.ts";
 import { prepareRun } from "./steps/prepare.ts";
@@ -90,7 +78,7 @@ export interface SmartCompactOptions {
  mode?: CompactionMode;
  verbose?: boolean;
  dryRun?: boolean;
- pendingRef: PendingRef;
+ pendingRef: PendingSlot;
  isRunning: Cell<boolean> | SessionRunLock;
  autoTriggered?: boolean;
  userNote?: string;
