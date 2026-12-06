@@ -72,6 +72,14 @@ describe("appendLineLockedAsync", () => {
   });
 
 
+  it("keeps a whole line when the retention cut lands on a line start", async () => {
+    const target = path.join(tmp, "aligned.jsonl");
+    fs.writeFileSync(target, [1, 2, 3, 4, 5, 6, 7, 8].map(n => "aaa" + n + "\n").join(""));
+    // 40-byte file, 5-byte payload, cap 40: keeps the last 15 bytes, which begin exactly at line 6.
+    await appendLineLockedAsync(target, "bbbb", 40);
+    expect(fs.readFileSync(target, "utf8")).toBe("aaa6\naaa7\naaa8\nbbbb\n");
+  });
+
   it("returns a release function after acquiring a lock", async () => {
     const target = path.join(tmp, "log2.jsonl");
     const release = acquireLockSync(target);
