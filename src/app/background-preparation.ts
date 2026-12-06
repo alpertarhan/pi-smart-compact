@@ -138,7 +138,6 @@ interface Preparation {
  readyAt?: number;
  pending?: PendingCompaction;
  discardReason?: PreparationDiscardReason;
- ctx: ExtensionContext;
 }
 
 export function createBackgroundPreparation(options: {
@@ -212,8 +211,6 @@ export function createBackgroundPreparation(options: {
    entry.type === "context_edit" || entry.type === "compaction",
   ) ? null : "branch";
  };
- const valid = (task: Preparation, ctx: ExtensionContext, config: CompactConfig): boolean =>
-  invalidationReason(task, ctx, config) === null;
 
  const observe = (ctx: ExtensionContext, config: CompactConfig): void => {
   if (current) {
@@ -236,7 +233,7 @@ export function createBackgroundPreparation(options: {
   if (!originId) return;
   const task: Preparation = {
    sessionId, originId, signature: signatureOf(ctx, config),
-   controller: new AbortController(), createdAt: now(), ctx,
+   controller: new AbortController(), createdAt: now(),
   };
   current = task;
   lastAttempt = { sessionId, at: now() };
@@ -244,7 +241,7 @@ export function createBackgroundPreparation(options: {
   const preparationConfig = { ...config, minContextPercent: startTokens / window * 100 };
   track(Promise.resolve().then(() => {
    if (current !== task || task.controller.signal.aborted) return null;
-   if (!valid(task, ctx, config)) { cancel("config"); return null; }
+   if (invalidationReason(task, ctx, config) !== null) { cancel("config"); return null; }
    return options.prepare(snapshot, preparationConfig, task.controller.signal);
   })
    .then(pending => {

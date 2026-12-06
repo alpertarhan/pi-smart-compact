@@ -205,7 +205,6 @@ export function contextUsage(ctx: UsageContext, pricing?: UsagePricing): (Return
     // reader measurement for pending/attention/pressure consumers.
     provablyStale = !!producer?.provider
       && (!!pricing ? !sameReader(producer, pricing.reader) : !!activeModel?.provider && !sameReader(producer, activeModel));
-    const stale = !!pricing && provablyStale;
     if (!edited && !provablyStale) {
       return usage;
     }
@@ -213,7 +212,7 @@ export function contextUsage(ctx: UsageContext, pricing?: UsagePricing): (Return
       // Labeled but unpriced: display paths keep the number, apply gates refuse.
       return { ...usage, basis: "unavailable" as const, staleProducer: true, producerEvidence: producer };
     }
-    if (!stale) {
+    if (!provablyStale) {
       // Same-reader (or legacy unknown-producer) paths keep today's behavior exactly.
       const anchored = anchoredContextTokens(branch);
       if (anchored === null) return { ...usage, basis: "measured" as const };

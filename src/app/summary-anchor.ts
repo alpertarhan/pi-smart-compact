@@ -1,10 +1,8 @@
 /** Summary pseudo-anchor (C): the compaction summary as a recall surface and pivot target. */
 
 import type { AnchorState } from "./navigation-types.ts";
-import { ANCHOR_CUSTOM_TYPE, anchorFromEntry } from "./navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry } from "./navigation-data.ts";
 
-const ANCHOR_NAME_LIMIT = 120;
-const ANCHOR_SUMMARY_LIMIT = 12_000;
 const SCRUB_RE = /[\x00-\x1f\x7f]/g;
 
 interface SummaryAnchorSession {

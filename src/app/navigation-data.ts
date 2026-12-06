@@ -22,6 +22,8 @@ export const NAVIGATION_TOOL_NAME = "smart_navigation";
 /** Tool name used by pi-toolkit; its recorded anchors stay readable as session data. */
 export const LEGACY_CONTEXT_TOOL_NAME = "context";
 export const ANCHOR_CUSTOM_TYPE = "smart-context-anchor";
+export const ANCHOR_NAME_LIMIT = 120;
+export const ANCHOR_SUMMARY_LIMIT = 12_000;
 
 const LIST_DEFAULT_LIMIT = 30;
 const RECALL_DEFAULT_LIMIT = 10;
