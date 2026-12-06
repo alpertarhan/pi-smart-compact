@@ -12,12 +12,12 @@ import type {
   ExplorationReport, ChunkSummary, SessionMessageEntry, PipelinePhaseTiming,
   CompactConfig, ProfileConfig, ProviderCapabilities, SmartCompactDetails,
   CompactionState, ContinuityOverride, ContinuityScope, OpenLoop, Cell, PreparedConversationBackup, GoalEvidence,
+  UsagePricing,
 } from "../types.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import type { PruningResult } from "../utils/pruning.ts";
 import type { CompactionTier } from "../utils/helpers.ts";
 import type { TokenEstimator } from "../utils/tokens.ts";
-import type { UsagePricing } from "./context-usage.ts";
 import type { SmartCompactServices } from "../infra/services.ts";
 import type { SessionRunLock } from "./session-run-lock.ts";
 

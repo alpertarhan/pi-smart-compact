@@ -9,6 +9,23 @@ import type {
  ProviderHeaders,
 } from "@earendil-works/pi-ai";
 import type { SectionKind } from "./domain/summary-schema.ts";
+import type { ReaderIdentity, TokenEstimator } from "./utils/tokens.ts";
+
+/**
+ * Run-scoped pricing for the active reader: one calibration snapshot, factors
+ * captured at creation (and at first use per identity) so a mid-run summary
+ * calibration can never silently reprice an in-flight basis. The estimator
+ * functions only ever read messages; they never rewrite signed content.
+ */
+export interface UsagePricing {
+  reader: ReaderIdentity;
+  /** Reader-domain message price (replay rules included). */
+  estimate: TokenEstimator;
+  /** Producer-domain price for the model that measured the anchor. */
+  estimateAs: (identity: { provider: string; model: string; api?: string }) => TokenEstimator;
+  /** Factor fingerprint for memo keying; contains no secrets. */
+  factors: () => string;
+}
 
 /** Session type classification */
 export type SessionType =
@@ -475,7 +492,7 @@ export interface PendingCompaction {
   * lives in the in-memory pending slot (with its callbacks) and is never serialized;
   * this lets revalidation reprice a proven-stale measurement in the same domain.
   */
- usagePricing?: import("./app/context-usage.ts").UsagePricing;
+ usagePricing?: UsagePricing;
  /**
   * Runtime raw kept-tail baseline advanced on every successful revalidation,
   * so revalidating a returned candidate is idempotent: an append is charged
