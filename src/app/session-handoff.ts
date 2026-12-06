@@ -13,7 +13,7 @@ import { deriveProjectIdFromCwd } from "../utils/fingerprint.ts";
 import { errorDetail, notifyUser } from "../utils/issues.ts";
 import { loadScopedCompactionState, renderContinuityCapsule, isCompactionStateRecord } from "../utils/state.ts";
 import { isRecord } from "../utils/type-guards.ts";
-import { lastAnchorBoundary } from "./context-operations.ts";
+import { lastAnchorBoundary } from "./navigation-data.ts";
 import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry } from "./navigation-data.ts";
 import { showHandoffPanel } from "../ui/handoff-overlay.ts";
 
