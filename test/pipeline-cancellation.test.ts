@@ -228,3 +228,26 @@ describe("cancelled pipeline outcomes", () => {
     expect(metrics.map(entry => ({ status: entry.status, failureKind: entry.failureKind }))).toEqual([{ status, failureKind: source === "host" ? "cancelled" : "timeout" }]);
   });
 });
+
+describe("run setup failure", () => {
+  it("releases the run lock when building the run base throws", async () => {
+    const manager = SessionManager.inMemory(home);
+    manager.appendMessage({ role: "user", content: "hello", timestamp: 1 });
+    const ctx = {
+      cwd: home, hasUI: false, model, sessionManager: manager,
+      ui: { notify() { }, setWidget() { }, setStatus() { } },
+      modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "offline" }) },
+      getContextUsage: () => { throw new Error("stale ctx"); },
+      compact: () => { },
+    } as unknown as ExtensionContext;
+    const isRunning = { value: false };
+    const options = {
+      ctx, summaryModel: model, segModel: model, mode: "fast" as const, dryRun: true,
+      config: { ...DEFAULT_CONFIG, mode: "fast" as const, minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
+      pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning,
+    };
+    await expect(runSmartCompact(options)).rejects.toThrow("stale ctx");
+    expect(isRunning.value).toBe(false);
+    await expect(runSmartCompact(options)).rejects.toThrow("stale ctx");
+  });
+});

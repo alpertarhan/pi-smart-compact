@@ -188,12 +188,13 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
  const say = (message: string, type: "info" | "warning" | "error" = "info"): void => {
   if (resolveSessionId(opts.ctx) === runSessionId) notifyUser(opts.ctx, message, type);
  };
+ // Built first: a throw here must not leave the lock held.
+ const base = makeBase(opts);
  if (!acquireRunLock(opts.isRunning, runSessionId)) {
   if (!opts.autoTriggered) notifyUser(opts.ctx, "Smart compact is already running for this session.", "warning");
   return { kind: "skipped", reason: "already-running" };
  }
 
- const base = makeBase(opts);
  let externallyAborted = false;
  const abortFromHost = () => {
   externallyAborted = true;
