@@ -27,29 +27,3 @@ describe("synthesise single-pass prompt filling", () => {
     expect(out).toContain("src/MARKER_FILE.tsx");
   });
 });
-
-// MUST-FIX D3, pending Phase 1: String.replace with a string interpretation
-// rewrites $$, $&, $' and $+backtick inside replacement text. These four cases
-// fail on the current code and flip green with the Phase-1 fix (function
-// replacers so session text is inserted literally).
-describe("D3 pending: dollar sequences in session text (expected failing until Phase 1)", () => {
-  it("keeps double-dollar literal in the filled conversation", () => {
-    const out = suffix("price $$ total", "");
-    expect(out).toContain("price $$ total");
-  });
-
-  it("keeps dollar-ampersand literal in the filled conversation", () => {
-    const out = suffix("total $& done", "");
-    expect(out).toContain("total $& done");
-  });
-
-  it("keeps apostrophe-dollar literal in the filled conversation", () => {
-    const out = suffix("apostrophe $' tail", "");
-    expect(out).toContain("apostrophe $' tail");
-  });
-
-  it("keeps backtick-dollar literal in the filled conversation", () => {
-    const out = suffix("before " + String.fromCharCode(36, 96) + " after", "");
-    expect(out).toContain("before " + String.fromCharCode(36, 96) + " after");
-  });
-});

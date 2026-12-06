@@ -40,8 +40,8 @@ function capture(): { ctx: never; component: () => Component | undefined } {
 }
 
 const backups: BackupEntry[] = [
-  { path: "/b/one.json", date: 1, sizeBytes: 2_048, sessionId: "sess-one" },
-  { path: "/b/two.json", date: 2, sizeBytes: 8_192, sessionId: "sess-two" },
+  { path: "/b/one.json", date: "2026-01-01", sizeBytes: 2_048, sessionId: "sess-one" },
+  { path: "/b/two.json", date: "2026-01-02", sizeBytes: 8_192, sessionId: "sess-two" },
 ];
 
 describe("backup overlays characterization", () => {
