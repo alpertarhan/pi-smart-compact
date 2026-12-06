@@ -34,7 +34,7 @@ one class to another.
 | Class | Examples | Can show | Cannot show |
 | --- | --- | --- | --- |
 | Deterministic checks | `release:check`, `gate`, `bench`, unit tests | Contracts, invariants, bounded hot paths, packed-install behavior | Model quality, real savings, provider behavior |
-| Offline lifecycle runs | `task-eval` (default), `session-pilot`, `context-compat-pilot` | Real Pi `AgentSession`/tool/storage lifecycle with scripted model transport; oracle plumbing | Autonomous model decisions, live token cost or billing |
+| Offline lifecycle runs | `task-eval` (default) | Real Pi `AgentSession`/tool/storage lifecycle with scripted model transport; oracle plumbing | Autonomous model decisions, live token cost or billing |
 | Opt-in live probes | `provider-eval:live`, `task-eval --live`, `visual-pilot --live`, Hindsight live canary | One bounded sample on one date, model and account | Production quality, other models, invoice-level cost |
 | Local telemetry | `telemetry-report`, dashboards | Aggregates over runs recorded on this machine | Anything about runs not recorded, or statistical confidence |
 | Replay estimates | `replay-eval` | Estimated prompt tokens and catalog-priced deltas for recorded sessions under alternative trim policies | Real savings, provider cache behavior, billing |
@@ -358,8 +358,6 @@ no provider request.
 
 | Command | Default | Purpose |
 | --- | --- | --- |
-| `bun scripts/session-pilot.ts` | Offline | Real `AgentSession` with scripted model transport, Smart Compact only: tools, anchor and pivot with carryover, trimming/retrieval, rewind, compaction and reopen |
-| `bun run scripts/rtk-pilot.ts /absolute/path/to/rtk` | Local only | Synthetic RTK rewrite contract; characters, not provider tokens |
 | `bun run scripts/visual-pilot.ts --model=provider/id` | Offline planning | Bitmap versus text evidence; `--live` authorizes at most 9 sequential requests and needs explicit approval |
 | `PSC_HINDSIGHT_LIVE=1 … bun run test/hindsight-live.canary.ts` | Not run by `bun test` | Live Hindsight contract with a hard call budget; see [Hindsight memory](./hindsight-memory.md#tests) |
 
