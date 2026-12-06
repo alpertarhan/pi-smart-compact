@@ -5,7 +5,7 @@ import { createBatches } from "../src/utils/helpers.ts";
 // Characterization tests for the batch packer before the balanced ceiling
 // moves 24000 -> 40000 (perf/batch-ceiling, recommendation (1)).
 
-const chunk = (topic: string, tokenEstimate: number) => ({ topic, tokenEstimate, startIndex: 0, endIndex: 1 });
+const chunk = (topic: string, tokenEstimate: number) => ({ topic, tokenEstimate, startIndex: 0, endIndex: 1, priority: "normal" as const, messages: [] });
 
 describe("createBatches packing", () => {
   it("packs chunks greedily at the current balanced ceiling", () => {
