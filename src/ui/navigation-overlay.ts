@@ -323,7 +323,7 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
   };
 
   const textScreen = (lines: () => string[]): Screen => {
-    const screen: Screen = new TextPanel(lines, () => stack.pop(screen));
+    const screen: Screen = new TextPanel(lines, () => stack.pop(screen), () => (stack.isFirst(screen) ? "close" : "back"));
     return screen;
   };
 

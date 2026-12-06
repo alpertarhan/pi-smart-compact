@@ -50,7 +50,7 @@ function anchor(index: number): AnchorRecord {
   };
 }
 
-function harness(overrides: { mutationBlocked?: string; pivot?: boolean } = {}, count = 3, failCreates = 0) {
+function harness(overrides: { mutationBlocked?: string; pivot?: boolean; enabled?: boolean } = {}, count = 3, failCreates = 0) {
   const anchors = Array.from({ length: count }, (_, index) => anchor(index));
   const calls = {
     list: [] as AnchorQuery[],
@@ -494,5 +494,19 @@ describe("Esc hint", () => {
     expect(hint(h)).toBe("close");
     h.panel.handleInput(ESC);
     expect(h.closed()).toBe(true);
+  });
+
+  it("text panels: the hint matches what Esc does", () => {
+    const off = harness({ enabled: false }); // the text panel is the first screen
+    expect(hint(off)).toBe("close");
+    off.panel.handleInput(ESC);
+    expect(off.closed()).toBe(true);
+
+    const guide = harness(); // opened from the root list
+    for (let row = 0; row < 3; row++) guide.panel.handleInput(DOWN);
+    guide.panel.handleInput(ENTER);
+    expect(hint(guide)).toBe("back");
+    guide.panel.handleInput(ESC);
+    expect(guide.closed()).toBe(false);
   });
 });
