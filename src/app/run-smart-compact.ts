@@ -280,6 +280,7 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   if (base.cancellation.timeoutId) clearTimeout(base.cancellation.timeoutId);
   releaseRunLock(opts.isRunning, runSessionId);
   if (!keepApplyProgress) clearCompactProgress(base.ctx);
+  // A timed-out run stages and applies nothing; failure metrics and the visual archive may already have run.
   // Cancelled work must never remain available to a later compaction hook.
   if (base.cancellation.signal.aborted) {
    base.pendingRef.clear(runSessionId);
