@@ -19,6 +19,10 @@ import type {
 	ProfileConfig,
 	SessionMessageEntry,
 } from "../packages/shared/src/types.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { resolveCompactionMessages } from "../src/utils/session-log.ts";
 
 const PC: ProfileConfig = {
 	summaryBudgetTokens: 6000,
@@ -477,15 +481,28 @@ describe("pi-toolkit truncation regression — expected behavior", () => {
 		// explicitly marked no-op should be treated as modified
 	});
 
-	it("reads original session log when branch is truncated", () => {
-		// This test documents the desired behavior:
-		// When branch messages are truncated, pi-smart-compact should
-		// read the original session .jsonl file instead of getBranch()
-		// to get untruncated tool results.
+	it("reads original session log when branch is truncated", async () => {
+		const original = "File written successfully.\n".repeat(20);
+		const msgs: LlmMessage[] = [
+			makeToolCall("tc1", "write", { path: "/src/auth.ts", content: "export const auth = true;" }),
+			makeToolResult("tc1", original),
+		];
+		const truncated = applyPiToolkitTruncation(msgs, [makeAnchor(3)]);
+		expect(extractText(truncated[1].content)).toMatch(/…✂\d+$/);
 
-		// We can't test this without filesystem access to session logs,
-		// but we document the expectation:
-		expect(true).toBe(true); // placeholder
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "psc-truncated-log-"));
+		const sessionFile = path.join(dir, "session.jsonl");
+		fs.writeFileSync(sessionFile, JSON.stringify({ id: "entry-tc1", type: "message", message: msgs[1] }) + "\n");
+		const resolved = await resolveCompactionMessages(
+			"truncated-session",
+			[{ type: "message", id: "entry-tc1", message: truncated[1] as unknown as SessionMessageEntry["message"] }],
+			dir,
+			sessionFile,
+		);
+		fs.rmSync(dir, { recursive: true, force: true });
+
+		expect(resolved).toHaveLength(1);
+		expect(extractText(resolved![0].message.content)).toBe(original);
 	});
 });
 
