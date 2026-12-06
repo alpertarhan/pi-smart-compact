@@ -7,6 +7,7 @@ import { contextGraphFile } from "../src/infra/paths.ts";
 import {
   hindsightReceiptsFile,
   MAX_HINDSIGHT_RECEIPTS,
+  upsertReceipt,
 } from "../src/infra/hindsight-receipts.ts";
 import { resolveHindsightTarget } from "../src/app/hindsight-memory.ts";
 import { DEFAULT_CONFIG } from "../src/constants.ts";
@@ -415,6 +416,22 @@ describe("hindsight memory backend", () => {
     expect(fake.requests.some((request) => request.path.endsWith("/memories"))).toBe(false);
     const after = JSON.parse(fs.readFileSync(hindsightReceiptsFile(), "utf8")).receipts;
     expect(after).toHaveLength(MAX_HINDSIGHT_RECEIPTS);
+  });
+
+  it("never prunes the only deleted receipt of a document, which carries its generation", () => {
+    fs.mkdirSync(path.dirname(hindsightReceiptsFile()), { recursive: true });
+    const base = { baseUrl: fake.url, bankId: "bank-a", projectId: "p", revision: "r", kind: "decision", title: "t" };
+    const receipts = Array.from({ length: MAX_HINDSIGHT_RECEIPTS }, (_, index) => ({
+      ...base, key: "k" + index, documentId: "d" + index, operationId: "o" + index,
+      state: index === 0 ? "deleted" : "completed", createdAt: 1, updatedAt: index === 0 ? 1 : 10 + index,
+    }));
+    fs.writeFileSync(hindsightReceiptsFile(), JSON.stringify({ version: 1, receipts }));
+    upsertReceipt({ ...base, key: "new", documentId: "dnew", operationId: "onew", state: "accepted", createdAt: 99, updatedAt: 99 } as never);
+    const keys = JSON.parse(fs.readFileSync(hindsightReceiptsFile(), "utf8")).receipts.map((item: { key: string }) => item.key);
+    expect(keys).toHaveLength(MAX_HINDSIGHT_RECEIPTS);
+    expect(keys).toContain("k0");
+    expect(keys).toContain("new");
+    expect(keys).not.toContain("k1");
   });
 
   it("refuses resolve and save on an unreadable receipt ledger and leaves it byte-identical", async () => {

@@ -201,6 +201,8 @@ export function deriveProjectId(
   // Priority 1: cwd / git root (most stable across sessions)
   const cwdProjectId = deriveProjectIdFromCwd(cwd);
   if (cwdProjectId) return cwdProjectId;
+  // A real cwd that is refused (HOME, filesystem root) must not fall back to paths or the session.
+  if (typeof cwd === "string" && cwd.trim()) return "unknown";
 
   // Priority 2: file paths from extraction
   const allPaths = [

@@ -125,9 +125,10 @@ export function createSessionRunLock(
         active.set(sessionId, {});
         return true;
       }
+      let session: FileLease | null = null;
       try {
         const sessionHash = createHash("sha256").update(sessionId).digest("hex").slice(0, 24);
-        const session = acquireFileLease(path.join(leaseDir, "session-" + sessionHash + ".lock"), staleMs);
+        session = acquireFileLease(path.join(leaseDir, "session-" + sessionHash + ".lock"), staleMs);
         if (!session) return false;
         let slot: FileLease | null = null;
         for (let index = 0; index < capacity && !slot; index++) {
@@ -141,6 +142,7 @@ export function createSessionRunLock(
         return true;
       } catch {
         // Failing closed is safer than silently defeating the global budget.
+        releaseFileLease(session ?? undefined);
         return false;
       }
     },

@@ -321,6 +321,16 @@ describe("deriveProjectId — cwd/git-root priority", () => {
     expect(deriveProjectIdFromCwd(path.parse(process.cwd()).root)).toBeNull();
   });
 
+  it("does not derive a project id from files or session when cwd is HOME or the root", () => {
+    const ext = makeExtraction({
+      modifiedFiles: [{ path: "/work/proj/a.ts", toolCalls: 1, lastModifiedIndex: 1 }],
+      readFiles: ["/work/proj/b.ts", "/work/proj/c.ts"],
+    });
+    for (const cwd of [process.env.HOME!, path.parse(process.cwd()).root]) {
+      expect(deriveProjectId(cwd, ext, "sess-1")).toBe("unknown");
+    }
+  });
+
   it("fails closed for the OS home when HOME is unavailable", () => {
     const previousHome = process.env.HOME;
     const previousUserProfile = process.env.USERPROFILE;
