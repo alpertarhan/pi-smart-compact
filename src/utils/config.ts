@@ -49,7 +49,6 @@ const BOOLEAN_KEYS = [
  "contextNavigationEnabled",
  "contextRecallEnabled",
  "contextPivotEnabled",
- "contextAnchorCacheEnabled",
  "contextAnchorStatusEnabled",
  "contextGuidanceEnabled",
  "promptCacheRoutingEnabled",
@@ -731,6 +730,7 @@ const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, h
  ["autoTrimBreakEvenRequests", 24],
  ["autoTrimMinSavingChars", 16_384],
  ["hindsightRecallMaxTokens", 2048],
+ ["contextAnchorCacheEnabled", true],
 ];
 
 /** Silent for the old default; a different value is user intent that is now lost, so say so. */

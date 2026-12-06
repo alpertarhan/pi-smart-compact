@@ -39,6 +39,9 @@
 - BREAKING CHANGE: the `hindsightRecallMaxTokens` setting. Hindsight recall
   always asks for 2048 tokens; a stored value is ignored, so a non-default
   value no longer changes the request, and it is reported as a settings issue.
+- BREAKING CHANGE: the `contextAnchorCacheEnabled` setting. The anchor prompt-cache
+  marker is always on; a stored value is ignored and, when it differs from the
+  default, reported as a settings issue.
 - BREAKING CHANGE: the `SMART_COMPACT_LOG_CACHE_MAX` environment variable.
   It is ignored; the session-log caches keep 8 entries.
 - BREAKING CHANGE: the provider-native compaction engine and the

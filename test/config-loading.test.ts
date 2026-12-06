@@ -46,6 +46,7 @@ describe("loadConfig", () => {
     ["autoTrimBreakEvenRequests", 10, 24],
     ["autoTrimMinSavingChars", 0, 16_384],
     ["hindsightRecallMaxTokens", 512, 2048],
+    ["contextAnchorCacheEnabled", false, true],
   ];
 
   for (const [key, changed, original] of REMOVED_KEYS) {

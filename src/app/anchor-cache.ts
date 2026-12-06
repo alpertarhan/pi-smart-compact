@@ -35,7 +35,7 @@ import { isRecord } from "../utils/type-guards.ts";
 import { getProviderCacheCaps } from "../utils/tokens.ts";
 import { anchorFromMessage } from "./navigation-data.ts";
 
-type AnchorCacheConfig = Pick<CompactConfig, "contextNavigationEnabled" | "contextAnchorCacheEnabled">;
+type AnchorCacheConfig = Pick<CompactConfig, "contextNavigationEnabled">;
 
 interface CacheControl {
   type: "ephemeral";
@@ -95,7 +95,7 @@ function applyAnchorCache(
   if (!isAnthropicPayload(payload)) return undefined;
   if (!listMarkers(payload).some((m) => m.section === "messages")) return undefined;
   const settings = config();
-  if (!settings.contextNavigationEnabled || !settings.contextAnchorCacheEnabled) return undefined;
+  if (!settings.contextNavigationEnabled) return undefined;
 
   // Providers documented to ignore message-level markers (Moonshot's
   // Anthropic-compatible endpoint reads only a top-level cache_control field)
