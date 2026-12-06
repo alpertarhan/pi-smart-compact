@@ -93,8 +93,7 @@ export function shouldExplore(extraction: StructuredExtraction): boolean {
 // only ever *serialize* the schema (anthropic reads `properties`/`required`;
 // google/mistral strip symbol keys via Object.entries; openai forwards and
 // relies on JSON dropping symbols), so a real typebox schema is wire-identical
-// to the plain JSON-schema objects used here previously — but now type-checks
-// without a cast and survives any future typebox-aware validation.
+// to plain JSON-schema objects and type-checks without a cast.
 const EXPLORATION_TOOLS: Tool[] = [
  {
   name: "get_message_range",
@@ -415,10 +414,6 @@ export function parseExplorationReport(
  const md = text.match(/```(?:json)?\s*([\s\S]*?)```/);
  if (md) json = md[1].trim();
 
- // Note: `startIdx`/`endIdx` (not `s`/`e`) so the `catch (err)` blocks below
- // cannot accidentally shadow a single-letter outer binding. Earlier code
- // used `e` for both lastIndexOf and the catch error, which compiled but
- // was a confusing trap for future edits.
  const startIdx = json.indexOf("{"),
   endIdx = json.lastIndexOf("}");
  if (startIdx === -1 || endIdx === -1)
@@ -711,10 +706,8 @@ export async function exploreConversation(
    // Conversation buffer for the explore-tool feedback loop, kept in
    // pi-ai's native `Message[]` shape so it can be fed straight to
    // `complete()` with no cast. The assistant turn is the *whole*
-   // `AssistantMessage` returned by `trackedComplete` — previously the
-   // code downcast it to `LlmMessage` and discarded
-   // `usage`/`api`/`provider`/`model`/`stopReason`, then cast back to
-   // `Message[]` at the call site. Keeping the real object avoids both.
+   // `AssistantMessage` returned by `trackedComplete`, keeping
+   // `usage`/`api`/`provider`/`model`/`stopReason` and avoiding casts.
    const messages: Message[] = [
     {
      role: "user",

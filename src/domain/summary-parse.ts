@@ -1,18 +1,11 @@
 /**
  * Markdown ↔ CanonicalSummary parser.
  *
- * The synthesis phase produces markdown because LLMs and humans both read it
- * well. Verification, patching, and delta-injection used to operate by
- * lowercasing the markdown and substring-scanning for headings, which gave
- * us a long tail of regex fragility: `## Goal` matched but `### Goal` did not,
- * `Files Modified` matched but `Files modified` had to be lowercased first,
- * etc.
- *
- * This module performs one structural parse up front: H1/H2 headings and
- * recognized canonical H3 headings start sections. Unknown H3 headings remain
- * in their parent body so Progress subsections retain their structure. After
- * that, the rest of the code can ask `findSection(summary, "goal")` and let
- * the classifier handle aliases.
+ * The synthesis phase produces markdown. This module performs one structural
+ * parse up front: H1/H2 headings and recognized canonical H3 headings start
+ * sections. Unknown H3 headings remain in their parent body so Progress
+ * subsections retain their structure. The rest of the code asks
+ * `findSection(summary, "goal")` and lets the classifier handle aliases.
  *
  * Duplicate recognized kinds are merged at their first position with exact
  * duplicate body lines removed. Unknown sections remain independent.
