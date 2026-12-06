@@ -29,6 +29,7 @@ import type {
   CompactionState,
 } from "../src/types.ts";
 import { STATE_SNAPSHOT_MAX_FILES } from "../src/constants.ts";
+import { normalizeFactKey } from "../src/utils/helpers.ts";
 
 function makeExtraction(
   partial: Partial<StructuredExtraction> = {},
@@ -1652,5 +1653,37 @@ describe("saveCompactionState / loadCompactionState", () => {
     expect(merged.criticalContext).toContain(
       "Superseded decision: Use sessions",
     );
+  });
+});
+
+describe("goal identity when only the goal's text source changed", () => {
+  const raw = "Add rate limiting to the login endpoint";
+  const carried = "Implement rate limiting on login";
+  const first = makeFullState({ goal: carried, goalKey: normalizeFactKey(raw) });
+  const second = makeFullState({
+    goal: carried,
+    goalKey: normalizeFactKey(carried),
+  });
+
+  it("adds no Previous goal line equal to the current goal", () => {
+    const merged = mergeCompactionStates(first, second);
+    expect(
+      merged.criticalContext.filter((line) => line.startsWith("Previous goal: ")),
+    ).toEqual([]);
+  });
+
+  it("reports no goal shift in the delta or its rendered section", () => {
+    const delta = computeDelta(first, second);
+    expect(delta.goalChanged).toBe(false);
+    expect(delta.previousGoal).toBeNull();
+    expect(formatDeltaSection(delta)).not.toContain("Goal shifted");
+  });
+
+  it("still records a real shift", () => {
+    const shifted = makeFullState({ goal: "Build frontend" });
+    expect(
+      mergeCompactionStates(first, shifted).criticalContext,
+    ).toContain("Previous goal: " + carried);
+    expect(computeDelta(first, shifted).goalChanged).toBe(true);
   });
 });

@@ -743,7 +743,11 @@ export function mergeCompactionStates(
   (line) => !line.startsWith(PREV_GOAL_PREFIX),
  );
  const oldGoal =
-  previousGoalKey && currentGoalKey && previousGoalKey !== currentGoalKey
+  previousGoalKey &&
+  currentGoalKey &&
+  previousGoalKey !== currentGoalKey &&
+  normalizeFactKey(activePrevious.goal ?? "") !==
+   normalizeFactKey(activeCurrent.goal ?? "")
    ? [PREV_GOAL_PREFIX + activePrevious.goal]
    : [];
  return applyContinuityOverrides(
@@ -1117,7 +1121,10 @@ export function computeDelta(
  const currentGoalKey =
   current.goalKey ?? (current.goal ? normalizeFactKey(current.goal) : "");
  const goalChanged = Boolean(
-  previousGoalKey && currentGoalKey && previousGoalKey !== currentGoalKey,
+  previousGoalKey &&
+   currentGoalKey &&
+   previousGoalKey !== currentGoalKey &&
+   normalizeFactKey(prev.goal ?? "") !== normalizeFactKey(current.goal ?? ""),
  );
 
  return {
