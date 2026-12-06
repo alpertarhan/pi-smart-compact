@@ -64,7 +64,7 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function clip(text: string, max: number): string {
+export function clip(text: string, max: number): string {
   return truncateToWidth(sanitizeVisible(text), max, "…");
 }
 

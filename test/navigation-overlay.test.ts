@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type ExtensionCommandContext, initTheme, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
-import { type Component, getKeybindings, type TUI } from "@earendil-works/pi-tui";
+import { type Component, getKeybindings, type TUI, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import type {
   AnchorQuery,
   AnchorRecallQuery,
@@ -13,7 +13,7 @@ import type {
 import type { SmartCompactPolicy } from "../src/app/smart-compact-policy.ts";
 import { createHomeList, type HomeAction, type HomeOptions, showSmartCompactHome } from "../src/ui/home-overlay.ts";
 import type { DeferredTrim } from "../src/app/register-smart-context-tool.ts";
-import { createNavigationPanel, type DeferredNavigation } from "../src/ui/navigation-overlay.ts";
+import { clip, createNavigationPanel, type DeferredNavigation } from "../src/ui/navigation-overlay.ts";
 import { INACTIVE_PREFIX, type SmartSettingsList } from "../packages/shared/src/ui/settings-list.ts";
 import { GlobalSettingsCoordinator, settingsCategoryItems } from "../src/ui/settings-overlay.ts";
 import { readGlobalConfigValue, resetConfigCache, writeGlobalConfigValue } from "../packages/shared/src/utils/config.ts";
@@ -508,5 +508,18 @@ describe("Esc hint", () => {
     expect(hint(guide)).toBe("back");
     guide.panel.handleInput(ESC);
     expect(guide.closed()).toBe(false);
+  });
+});
+
+describe("clip", () => {
+  it("cuts by display width: wide characters count two columns", () => {
+    const clipped = clip("漢字漢字漢字漢", 7);
+    expect(visibleWidth(clipped)).toBe(7);
+    expect(stripTerminalSequences(clipped)).toBe("漢字漢…");
+  });
+
+  it("returns text under the budget unchanged", () => {
+    expect(clip("short", 7)).toBe("short");
+    expect(clip("漢字漢", 7)).toBe("漢字漢");
   });
 });
