@@ -11,8 +11,8 @@ Smart Compact is a context-management extension for
 tool-output noise, turns long conversations into checked working summaries,
 and keeps evidence, decisions and unfinished work within reach.
 
-[Get started](#get-started) · [User guide](./docs/guide.md) ·
-[Configuration](./docs/configuration.md) · [Documentation](./docs/README.md)
+[Get started](#get-started) · [User guide](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md) ·
+[Configuration](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/configuration.md) · [Documentation](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/README.md)
 
 ## Get started
 
@@ -40,13 +40,13 @@ Review is on by default. Turning off `requireApproval` also removes the
 confirmation dialogs for memory save/resolve and early anchors; an early
 anchor is then saved without its cleanup.
 Without a UI, the bare command runs compaction rather than opening Home.
-[First-run details](./docs/guide.md#install-and-first-run)
+[First-run details](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#install-and-first-run)
 
 > **Release channels:** the command above installs npm `latest`. A release
 > candidate is installed explicitly with `pi install npm:pi-smart-compact@next`.
 > Check the [changelog](./CHANGELOG.md) for the scope of each version.
 
-Already installed? Follow [Update an existing installation](./docs/guide.md#update-an-existing-installation).
+Already installed? Follow [Update an existing installation](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#update-an-existing-installation).
 
 ## What it does
 
@@ -57,7 +57,7 @@ Smart Compact can archive eligible old output behind a small retrieval marker.
 Instructions, failures, recent work and other protected content stay in context.
 The agent can search and read the recorded evidence again.
 
-[Cleanup and archives](./docs/guide.md#clean-up-tool-output)
+[Cleanup and archives](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#clean-up-tool-output)
 
 ### Carry the task through compaction
 
@@ -68,7 +68,7 @@ planned budget; backups are enabled by default.
 
 **Extract → Explore → Synthesize → Verify.** Exploration and model use depend
 on the mode. Verification is a guard, not a promise of lossless memory.
-[Compaction workflow](./docs/guide.md#compact-now) · [Architecture](./ARCHITECTURE.md)
+[Compaction workflow](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#compact-now) · [Architecture](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md)
 
 ### Take a detour without losing the route back
 
@@ -77,8 +77,8 @@ report. Name milestones with anchors, revisit one on a new branch with explicit
 carryover, or hand recorded state to a fresh session. These operations move
 conversation context—not files, processes or external side effects.
 
-[Checkpoint and rewind](./docs/guide.md#checkpoint-and-rewind) ·
-[Navigation and handoff](./docs/guide.md#session-navigation)
+[Checkpoint and rewind](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#checkpoint-and-rewind) ·
+[Navigation and handoff](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#session-navigation)
 
 ### Remember project facts deliberately
 
@@ -92,7 +92,7 @@ A later status message distinguishes completion from acceptance without waking
 the agent. Resume/reload collects the older tracked group into one short status
 summary, not one message per record. No automatic resubmission or remote
 transcript upload is performed.
-[Memory workflows](./docs/guide.md#memory-what-is-stored-where)
+[Memory workflows](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#memory-what-is-stored-where)
 
 ### Let notifications wait for a safe boundary
 
@@ -103,7 +103,7 @@ are not blocked by a failed sender.
 
 This is an **opt-in extension protocol**, not interception of every Pi message.
 Both sender and receiver need compatible versions. The queue is in memory and
-does not survive reload. [Message delivery](./docs/message-delivery.md)
+does not survive reload. [Message delivery](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/message-delivery.md)
 
 ## One Home, five choices
 
@@ -129,7 +129,7 @@ Cleanup is queued: the first next request remains untrimmed, and the edit commit
 at the next natural completed-turn boundary. Agent tools are normally visible
 from session start to keep tool definitions stable; action permissions and
 pressure gates still apply.
-[All commands](./docs/guide.md#command-reference) · [Agent tools](./docs/guide.md#agent-tools)
+[All commands](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#command-reference) · [Agent tools](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#agent-tools)
 
 ## Optional components
 
@@ -155,32 +155,32 @@ synchronized with the versions listed above. To refresh Mnemopi components you
 already use, rerun the command above; **Readiness & details** supplies the prefix
 for your actual installation. These components live in Pi's package directory,
 not in a global npm install.
-[Memory setup](./docs/guide.md#memory-store-memorybackend)
+[Memory setup](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#memory-store-memorybackend)
 
 ## Boundaries worth knowing
 
 - **Recovery is bounded.** Archived evidence contains what Pi actually recorded;
   it cannot recover bytes a tool omitted. Rewind is not filesystem rollback.
 - **A smaller prompt is not proof of savings.** Retrieval, cache rebuilds and
-  discarded summary preparation can cost. [Evaluation limits](./docs/evaluation.md)
+  discarded summary preparation can cost. [Evaluation limits](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/evaluation.md)
 - **Verification is not semantic proof.** Review important constraints and
   decisions.
 - **Privacy has limits.** Secret scrubbing reduces exposure; it is not a DLP
   system. Raw session logs and debug output may contain sensitive content.
-  [Security](./SECURITY.md) · [Storage](./docs/guide.md#storage-and-privacy)
+  [Security](./SECURITY.md) · [Storage](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#storage-and-privacy)
 - **Provider integrations differ.** Claude OAuth needs a compatible adapter
   for nested requests; image snapshots need a supported reader and cost check.
-  [Compatibility details](./docs/guide.md#summary-format-images)
+  [Compatibility details](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#summary-format-images)
 
 ## Documentation and development
 
 | For | Start here |
 | --- | --- |
-| Everyday use and recovery | [User guide](./docs/guide.md) |
-| Settings, defaults and model routes | [Configuration](./docs/configuration.md) |
-| Design and extension integrations | [Architecture](./ARCHITECTURE.md) · [Message delivery](./docs/message-delivery.md) |
-| Development and releases | [Contributing](https://github.com/alpertarhan/pi-smart-compact/blob/main/CONTRIBUTING.md) · [Release checklist](./docs/RELEASE.md) |
-| Help, naming and visual assets | [Support](./SUPPORT.md) · [Identity](./docs/identity.md) · [All docs](./docs/README.md) |
+| Everyday use and recovery | [User guide](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md) |
+| Settings, defaults and model routes | [Configuration](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/configuration.md) |
+| Design and extension integrations | [Architecture](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md) · [Message delivery](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/message-delivery.md) |
+| Development and releases | [Contributing](https://github.com/alpertarhan/pi-smart-compact/blob/main/CONTRIBUTING.md) · [Release checklist](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/RELEASE.md) |
+| Help, naming and visual assets | [Support](./SUPPORT.md) · [Identity](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/identity.md) · [All docs](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/README.md) |
 
 **One name throughout:** Smart Compact. Package `pi-smart-compact`, command
 `/smart-compact`, tools `smart_*`, settings `smartCompact`. No data migration.
