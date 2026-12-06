@@ -25,7 +25,7 @@ import type { SessionRunLock } from "./session-run-lock.ts";
 import { acquireRunLock, releaseRunLock } from "./session-run-lock.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../infra/session-identity.ts";
 import type { Model, Api } from "@earendil-works/pi-ai";
-import type { CompactionMode, CompressionProfile } from "../types.ts";
+import type { CompactionMode } from "../types.ts";
 import { MODE_POLICIES, modeFromLegacyProfile, resolveMode } from "./mode-policy.ts";
 import { clearCompactProgress, showProgressOverlay, showResultScreen } from "../ui/overlays.ts";
 import * as log from "../utils/logger.ts";
@@ -86,9 +86,8 @@ export interface SmartCompactOptions {
  segModel: Model<Api>;
  /** Optional explicit verification/repair route; defaults to the summary model. */
  verifyModel?: Model<Api>;
- /** New execution preset. Omit to preserve the legacy profile mapping. */
+ /** Execution preset. Omit for the default (balanced) mapping. */
  mode?: CompactionMode;
- profile?: CompressionProfile;
  verbose?: boolean;
  dryRun?: boolean;
  pendingRef: PendingRef;
@@ -140,7 +139,7 @@ function makeBase(opts: SmartCompactOptions): RcBase {
  };
  const vlog = (msg: string) => { if (opts.verbose) log.info(msg); };
  const pipelineStart = Date.now();
- const requestedMode = opts.mode ?? modeFromLegacyProfile(opts.profile ?? "balanced");
+ const requestedMode = opts.mode ?? modeFromLegacyProfile("balanced");
  const entryServices = createProductionServices({
   modelRuntime: opts.ctx.modelRegistry,
   isUsingOAuth: (model) => usesOAuth(opts.ctx, model),
@@ -151,7 +150,7 @@ function makeBase(opts: SmartCompactOptions): RcBase {
   ? reportedPercent as number
   : safeContextPercent(usage?.tokens, opts.ctx.model?.contextWindow);
  const mode = resolveMode(requestedMode, contextPercent);
- const profile = opts.mode ? MODE_POLICIES[mode].profile : (opts.profile ?? MODE_POLICIES[mode].profile);
+ const profile = MODE_POLICIES[mode].profile;
  return {
   runId: randomUUID(),
   ctx: opts.ctx,
