@@ -466,10 +466,14 @@ describe("summarizeBatch per-chunk summary fallbacks are unreachable", () => {
 		expect(result[0].summary).toBe("Atomic writes remain required.");
 	});
 
-	it("takes the next line as Summary when the value is blank but not last", async () => {
+	it("rejects a blank Summary followed by another field instead of taking that field line", async () => {
 		const text = valid.replace("Atomic writes remain required.", "");
-		const result = await run([chunk], text);
-		expect(result[0].summary).toBe("**Decisions**: Keep atomic writes");
+		await rejects(run([chunk], text), /missing usable Summary for chunk\(s\): 1/);
+	});
+
+	it("still parses a same-line Summary with extra spacing around the value", async () => {
+		const result = await run([chunk], valid.replace("**Summary**: ", "**Summary**:\t  ").replace("required.", "required.  "));
+		expect(result[0].summary).toBe("Atomic writes remain required.");
 	});
 });
 
