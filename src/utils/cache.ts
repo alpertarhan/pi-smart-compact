@@ -770,10 +770,7 @@ export async function appendMetricsLog(
  * Read the last `limit` valid entries from the metrics log without loading
  * the whole file. We start from the tail, walking backwards in 64 KB chunks
  * until we have enough lines (`limit * 4` raw lines is a generous safety
- * factor against corrupt entries that get filtered out). The old
- * implementation read the entire log into memory before slicing, which on
- * a long-lived install with a multi-megabyte log was a noticeable IO + GC
- * hit on every dashboard render.
+ * factor against corrupt entries that get filtered out).
  *
  * Behavior guarantees:
  *   - At most `limit` entries returned (always sliced from the tail).

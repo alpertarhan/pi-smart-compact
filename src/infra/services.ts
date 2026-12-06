@@ -2,18 +2,8 @@
  * Service container — the dependency-injection backbone for one
  * `runSmartCompact` invocation.
  *
- * Background: the original codebase relied on module-level mutable singletons
- * for everything that needed cross-call state — the metrics array in
- * `cache.ts`, `_toolSupportCache` in `explore.ts`, the config cache in
- * `helpers.ts`, the calibration map in `tokens.ts`. Each singleton is
- * convenient on the happy path but breaks down once you run two pi sessions
- * simultaneously or write tests that need isolation:
- *
- *   - `_metrics` is shared across sessions, so one session's summary
- *     reset wipes another's in-flight call record.
- *   - `_toolSupportCache` carries TTL'd state into every test run; a flaky
- *     test that toggles tool support leaks into the next describe block.
- *   - Hot path metrics writes contend on the same array indices.
+ * Module-level mutable singletons would be shared across concurrent pi
+ * sessions and leak state between tests, so cross-call state lives here.
  *
  * The `SmartCompactServices` bag gives every run its own metrics, budget,
  * scrubber, and prompt namespace. Production runs deliberately share only
