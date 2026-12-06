@@ -12,7 +12,7 @@ import {
   type SelectItem,
 } from "@earendil-works/pi-tui";
 import { TRUNC } from "../../packages/shared/src/constants.ts";
-import { sanitizeVisible } from "./tool-rows.ts";
+import { sanitizeVisible } from "../../packages/shared/src/ui/tool-rows.ts";
 import type { BackupEntry } from "../utils/backups.ts";
 
 /** Picker for `/smart-compact restore` — list backups, return the chosen path. */

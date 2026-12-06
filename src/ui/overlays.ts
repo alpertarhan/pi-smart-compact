@@ -43,7 +43,7 @@ import {
  getMetricsSummary,
 } from "../utils/cache.ts";
 import { getProviderCaps } from "../../packages/shared/src/utils/tokens.ts";
-import { sanitizeVisible } from "./tool-rows.ts";
+import { sanitizeVisible } from "../../packages/shared/src/ui/tool-rows.ts";
 import {
  planManualPreflight,
  preflightDamageMedian,

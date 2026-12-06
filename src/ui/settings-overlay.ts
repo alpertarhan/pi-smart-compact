@@ -36,7 +36,7 @@ import {
   profileConfigPaths,
 } from "./settings-complex.ts";
 import type { ModelFeasibility } from "../app/model-feasibility.ts";
-import { CHANGED_MARK, SmartSettingsList } from "./settings-list.ts";
+import { CHANGED_MARK, SmartSettingsList } from "../../packages/shared/src/ui/settings-list.ts";
 import { DEFAULT_CONFIG } from "../../packages/shared/src/constants.ts";
 import { notifyUser, recentIssues } from "../../packages/shared/src/utils/issues.ts";
 import type {

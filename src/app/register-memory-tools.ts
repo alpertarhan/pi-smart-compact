@@ -28,7 +28,7 @@ import {
  statusLabel,
  summarizeLine,
  tryRow,
-} from "../ui/tool-rows.ts";
+} from "../../packages/shared/src/ui/tool-rows.ts";
 import {
  describeRemoteResolve,
  describeRemoteSave,

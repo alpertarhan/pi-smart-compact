@@ -11,8 +11,8 @@ import type { CompactConfig } from "../../packages/shared/src/types.ts";
 import { errorDetail } from "../../packages/shared/src/utils/issues.ts";
 import { loadConfig } from "../../packages/shared/src/utils/config.ts";
 import type { SmartCompactPolicy } from "../app/smart-compact-policy.ts";
-import { SmartSettingsList } from "./settings-list.ts";
-import { TextPanel } from "./text-panel.ts";
+import { SmartSettingsList } from "../../packages/shared/src/ui/settings-list.ts";
+import { TextPanel } from "../../packages/shared/src/ui/text-panel.ts";
 import type { EffectiveReadiness } from "../app/effective-state.ts";
 import {
   appliedConfigWriter,

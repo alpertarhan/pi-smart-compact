@@ -8,7 +8,7 @@ import {
   invalidSettingsLine,
   settingsCategoryItems,
 } from "../src/ui/settings-overlay.ts";
-import { SmartSettingsList } from "../src/ui/settings-list.ts";
+import { SmartSettingsList } from "../packages/shared/src/ui/settings-list.ts";
 import {
   loadConfig,
   readGlobalConfigValue,

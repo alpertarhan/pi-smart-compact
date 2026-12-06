@@ -14,7 +14,7 @@ import type { SmartCompactPolicy } from "../src/app/smart-compact-policy.ts";
 import { createHomeList, type HomeAction, type HomeOptions, showSmartCompactHome } from "../src/ui/home-overlay.ts";
 import type { DeferredTrim } from "../src/app/register-smart-context-tool.ts";
 import { createNavigationPanel, type DeferredNavigation } from "../src/ui/navigation-overlay.ts";
-import { INACTIVE_PREFIX, type SmartSettingsList } from "../src/ui/settings-list.ts";
+import { INACTIVE_PREFIX, type SmartSettingsList } from "../packages/shared/src/ui/settings-list.ts";
 import { GlobalSettingsCoordinator, settingsCategoryItems } from "../src/ui/settings-overlay.ts";
 import { readGlobalConfigValue, resetConfigCache, writeGlobalConfigValue } from "../packages/shared/src/utils/config.ts";
 

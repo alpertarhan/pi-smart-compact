@@ -26,7 +26,7 @@ import {
  statusLabel,
  summarizeLine,
  tryRow,
-} from "../ui/tool-rows.ts";
+} from "../../packages/shared/src/ui/tool-rows.ts";
 import {
   CONTEXT_CONTROL_TYPE, contextControlEntry, describeTrimSkip, inspectContext, MIN_AUTO_TRIM_SAVING_CHARS, planContextRewind, planContextTrim, trimRoi,
   thinkingEditReason, trimBreakEvenRequests, trimEntries, trimTokens,

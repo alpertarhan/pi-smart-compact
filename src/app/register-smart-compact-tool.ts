@@ -24,7 +24,7 @@ import {
  statusLabel,
  summarizeLine,
  tryRow,
-} from "../ui/tool-rows.ts";
+} from "../../packages/shared/src/ui/tool-rows.ts";
 import type { SessionRunLock } from "./session-run-lock.ts";
 import { parseSmartCompactTool } from "./smart-compact-input.ts";
 import type { SmartCompactPolicy } from "./smart-compact-policy.ts";

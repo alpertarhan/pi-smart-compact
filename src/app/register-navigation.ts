@@ -24,7 +24,7 @@ import {
  statusLabel,
  summarizeLine,
  tryRow,
-} from "../ui/tool-rows.ts";
+} from "../../packages/shared/src/ui/tool-rows.ts";
 
 interface RenderableResult {
   content?: ReadonlyArray<{ type: string; text?: string }>;
