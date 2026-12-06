@@ -47,7 +47,7 @@ flowchart LR
 | [1. Context hygiene](#1-context-hygiene) | How do we keep noise out of the working set? | `rtk.ts`, `app/tool-artifacts.ts`, `app/context-operations.ts` | Preserve protected content and retain retrieval paths for eligible offloaded output |
 | [2. Recoverable continuity](#2-recoverable-continuity) | How does removed or old evidence stay reachable on the same branch? | `app/register-smart-context-tool.ts`, `app/context-evidence.ts`, `app/artifact-storage.ts` | Access follows active-branch provenance; the host session log stays authoritative |
 | [3. Verified compaction](#3-verified-compaction) | How do we replace history when pressure demands it? | `app/run-smart-compact.ts`, `app/steps/*`, `phases/*` | Facts first, synthesis second, verification before apply; rejected custom summaries are not staged or applied |
-| [4. Cross-session memory](#4-optional-cross-session-memory) | What should a later session know? | `app/memory-backend.ts`, `infra/context-graph.ts`, Hindsight and Mnemopi modules | One selected backend; explicit saves follow `requireApproval`, while enabled local indexing follows host-confirmed compaction |
+| [4. Cross-session memory](#4-optional-cross-session-memory) | What should a later session know? | `app/memory-backend.ts`, Hindsight and Mnemopi modules | One selected backend; explicit saves follow `requireApproval` |
 
 Quality means retained constraints, trustworthy failure evidence and low
 retrieval churn, not merely fewer tokens. There are no recurring
@@ -95,7 +95,7 @@ Registered in [`src/index.ts`](https://github.com/alpertarhan/pi-smart-compact/b
 | `smart_navigation` tool | `view`/`recall` anchors, `anchor` this point, or `pivot` to an anchor with required carryover; a pivot terminates the turn and is applied by the host only after the batch settles and revalidation passes. |
 | `smart_compact` tool | Agent-callable. Prepares a pending summary; never compacts mid-turn. |
 | `smart_context` tool | Session-local checkpoint/rewind, safe trimming, and bounded original-output retrieval via native boundary drafts. |
-| `smart_recall` tool | Searches the selected memory backend only. `scope: "session"` is local-graph-only; remote backends skip it and read nothing else. |
+| `smart_recall` tool | Searches the selected memory backend only. `scope: "session"` is not supported by either backend; it is skipped and nothing else is read. |
 | `smart_save_memory` tool | Saves a host-confirmed scrubbed fact through the selected backend, or resolves the exact store named by a target-bound ref. |
 
 `app/compaction-delivery.ts` coordinates participating notification extensions
@@ -159,7 +159,7 @@ keys; existing settings are never migrated, and branch overrides stay separate.
 
 `app/effective-state.ts` gives Home (`Status & help → Readiness & details`),
 preflight, metrics and dashboard one local-evidence view. It resolves routes,
-reports credential presence without calling `getApiKey`, checks local backend
+reports credential presence without calling `getApiKey`, checks memory backend
 prerequisites and reads pure runtime state. It never refreshes OAuth, probes a
 provider or server, creates a store or acquires a lease. Pi's effective
 auto-compaction setting is not available through the public extension API, so
@@ -873,20 +873,15 @@ samples, not production or cross-model accuracy evidence.
 ## 4. Optional cross-session memory
 
 Memory is exactly one selected backend at a time (`app/memory-backend.ts`):
-`local`, `hindsight` or `mnemopi`. The selected backend is the only store read
-or written. With Hindsight or Mnemopi selected, the local context graph is
-neither indexed by compaction nor consulted, no local copy exists, and inactive
-stores are preserved untouched. Hindsight means the user's existing configured
-server; nothing installs or starts one. Continuity state, backups and artifact
+`mnemopi` (default) or `hindsight`. The selected backend is the only store read
+or written; no local copy exists and inactive stores are preserved untouched. Hindsight means the user's existing
+configured server; nothing installs or starts one. Continuity state, backups and artifact
 spill are session mechanisms outside this choice. When `requireApproval` is on,
-manual saves require host confirmation of the complete scrubbed content. Only the
-local backend also indexes derived facts, and only from apply-confirmed
-compactions; remote backends receive no facts automatically.
+manual saves require host confirmation of the complete scrubbed content. No
+backend receives facts automatically from compactions. A ref with the old `local:`
+prefix is refused. The former local context graph was removed; its files are not
+read, migrated or deleted.
 
-- **Local** (`infra/context-graph.ts`): project-partitioned SQLite FTS5 facts
-  and file edges, indexed from apply-confirmed compactions plus confirmed
-  manual memories. Details are in
-  [state, caching and persistence](#state-caching-and-persistence).
 - **Hindsight** (`app/hindsight-memory.ts`, `infra/hindsight-client.ts`,
   `infra/hindsight-receipts.ts`): four fixed routes (retain, status, recall,
   delete one document), no generic request, origin/bank/project-scoped receipts
@@ -914,11 +909,11 @@ compactions; remote backends receive no facts automatically.
   model download or silent backend fallback is enabled.
 
 `infra/memory-ref.ts` supplies opaque backend/id refs with mandatory 96-bit
-target digests. Local and Mnemopi refs bind their store path; Hindsight also
+target digests. Mnemopi refs bind their store path; Hindsight also
 binds server, bank, project and document. Resolution compares current target
 configuration rather than reading a destination from untrusted input. These are
 routing checks, not authorization tokens or remote-content attestations; the
-configured host approval policy remains enforced. Local and Mnemopi resolve inspects the stored
+configured host approval policy remains enforced. Mnemopi resolve inspects the stored
 fact; Hindsight does not claim its confirmation is a document read. Unknown
 retain outcomes, including lost operation status, block remote deletion until
 terminal evidence; bounded recall refresh never evicts uncertainty.
@@ -965,40 +960,10 @@ metrics records).
 | Session-log recovery | `utils/session-log.ts` | async bounded-memory JSONL scan; recovers only truncated, unedited messages by entry ID without resurrecting intentional replacements or omissions |
 | Project fingerprint | `utils/fingerprint.ts` | locked read/merge/write; bounded language/framework/key dirs; `sessionCount` tracks distinct hashed sessions |
 | Damage detection | `utils/damage.ts` | best-effort post-compaction regression signals |
-| Context graph | `infra/context-graph.ts` | SQLite FTS5 facts + file edges; 2,000 active derived nodes and 2,000 resolved/superseded tombstones per project |
-
-Apply-confirmed state is queued, and duplicate updates coalesce only for the
-exact project/session/branch head. Replacing an existing key refreshes that
-pending value even at capacity; a divergent 65th key is rejected rather than
-evicting accepted work. A microtask drains the batch through one reused SQLite
-connection. Every caller awaits the transaction result, so persistence
-telemetry completes only after indexing succeeds; permanent open/write failures
-settle once as `context graph` failures and are never zero-delay retried. All
-graph surfaces share one process-wide connection cached by database path, so
-environments that relocate the cache directory reopen cleanly. The same
-fail-closed transaction contract runs on `bun:sqlite` in Bun tests and
-`node:sqlite` `DatabaseSync` in Pi's Node runtime; the packed release audit
-exercises both.
-
-Later cumulative state can supersede a failed derived update; user-confirmed
-memory is not derived. Fact occurrences are branch-head scoped; state, recall
-and resolution use the complete host-visible branch ancestry before equivalent
-facts are deduplicated. Schema v1 preserves user-confirmed manual memory but
-resets older derived compaction nodes once so sibling branches cannot inherit a
-last-writer identity. Recall starts from FTS5 lexical matches whose rowids are
-the owning `context_nodes` rowids, expands one hop through file-reference
-edges, then weights session, branch, fact kind, confidence, recency and
-explicit memory. Resolved or superseded state leaves the active FTS index;
-another project's rows are never eligible. The forget command distinguishes a
-derived-only reset from confirmed all-project graph deletion; neither changes
-Mnemopi/Hindsight, compaction state or backups. Closing a local ref only marks
-its node resolved.
 
 **Retention limits:** pending in-memory compaction `pendingTtlMs` (default 5 min) · exploration
 tool-support cache 1 h / 128 routes · token calibration 128 routes · extraction
-cache 1 h · compaction state 7 d / 64 snapshots · context graph 2,000
-active derived fact nodes, 2,000 tombstones (resolved facts and closed manual
-memories), 64 pending branch-head updates and 500 active manual
+cache 1 h · compaction state 7 d / 64 snapshots · 500 active manual
 memories per project · remediation hints 7 d · metrics and damage JSONL logs
 5 MiB each · one exploration tool result 12,000 characters. File locations are
 listed in the guide's [storage and privacy](./docs/guide.md#storage-and-privacy)
@@ -1141,7 +1106,7 @@ stores by default.
 | File | Responsibility |
 | --- | --- |
 | `app/run-smart-compact.ts` | top-level pipeline orchestrator and engine chain |
-| `app/register-smart-compact-command.ts` | manual command adapter: Home, preflight args, trim/storage/forget/restore/loops actions |
+| `app/register-smart-compact-command.ts` | manual command adapter: Home, preflight args, trim/storage/restore/loops actions |
 | `app/register-smart-compact-tool.ts` | bounded agent-tool adapter |
 | `app/smart-compact-input.ts` | command and tool argument parsing |
 | `app/register-context-tools.ts` | project-scoped recall/save-memory adapters |
@@ -1229,7 +1194,6 @@ All external-world interaction.
 | `infra/services.ts` | per-run services container |
 | `infra/session-identity.ts` | session-ID resolution with opaque `unresolved:` fallback |
 | `infra/ai-messages.ts` | validated message upcasts and recursive pre-serialization redaction |
-| `infra/context-graph.ts` | local SQLite FTS5 context graph |
 | `infra/synthesis-cache.ts` | behavior-keyed synthesis cache |
 | `infra/hindsight-client.ts` | four fixed Hindsight routes; no generic request |
 | `infra/hindsight-receipts.ts` | origin/bank/project-scoped submission receipts; never evicts unconfirmed ones |
@@ -1305,8 +1269,7 @@ the bundles.
   state keeps full paths.
 - The recent tail stays live outside the compacted region.
 - Memory is confined to one selected backend; explicit saves need per-fact
-  host confirmation, and only the local backend indexes derived facts, from
-  apply-confirmed compactions.
+  host confirmation, and no backend receives facts automatically.
 
 ## Extending the system
 

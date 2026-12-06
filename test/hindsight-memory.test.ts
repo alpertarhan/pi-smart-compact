@@ -3,7 +3,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
-import { contextGraphFile } from "../src/infra/paths.ts";
 import {
   documentLedger,
   hindsightReceiptsFile,
@@ -114,13 +113,13 @@ function readLedger(): { version: 1; receipts: any[] } {
 const FACT = "Use strict project tags for every Hindsight recall because shared banks mix projects";
 
 describe("hindsight memory backend", () => {
-  it("never contacts a server with the default local backend", async () => {
-    const harness = setup({});
+  it("saves without a dialog when requireApproval is off, also in a headless host", async () => {
+    const harness = setup(hindsightSettings({ requireApproval: false }));
     const saved = await harness.save({ content: FACT });
-    expect(saved.content[0].text).toContain("Saved project memory");
-    expect(harness.confirmations[0].message).not.toContain("Destination");
-    await harness.recall({ query: "strict project tags" });
-    expect(fake.requests).toHaveLength(0);
+    expect(saved.details.remote.state).toBe("completed");
+    const headless = await harness.save({ content: FACT + " again" }, { ...harness.ctx, hasUI: false });
+    expect(headless.details.remote.state).toBe("completed");
+    expect(harness.confirmations).toHaveLength(0);
   });
 
   it("shows the exact remote destination in the confirmation and reports completion", async () => {
@@ -135,7 +134,6 @@ describe("hindsight memory backend", () => {
     expect(saved.content[0].text).toContain("Hindsight: completed");
     expect(saved.details.remote.state).toBe("completed");
     expect(saved.details.local).toBeUndefined();
-    expect(fs.existsSync(contextGraphFile())).toBe(false);
     const retain = fake.requests.find((request) => request.path.endsWith("/memories"))!;
     expect(retain.body.items[0].tags).toContain(HINDSIGHT_TAG_SOURCE);
     expect(retain.body.items[0].document_id).toBe(saved.details.remote.documentId);
@@ -198,7 +196,6 @@ describe("hindsight memory backend", () => {
     const failed = await harness.save({ content: FACT });
     expect(failed.content[0].text).toContain("Hindsight: FAILED");
     expect(failed.details.local).toBeUndefined();
-    expect(fs.existsSync(contextGraphFile())).toBe(false);
   });
 
   it("treats a lost response as unknown, retries with the same operation id, and never falls back to a local store", async () => {
@@ -209,14 +206,12 @@ describe("hindsight memory backend", () => {
     expect(unknown.content[0].text).toContain("may have accepted");
     expect(unknown.details.remote.state).toBe("unknown");
     expect(unknown.details.local).toBeUndefined();
-    expect(fs.existsSync(contextGraphFile())).toBe(false);
 
     const retried = await harness.save({ content: FACT });
     expect(retried.details.remote.operationId).toBe(unknown.details.remote.operationId);
     expect(retried.details.remote.state).toBe("completed");
     expect(fake.docs.size).toBe(1);
     expect(fake.operations.size).toBe(1);
-    expect(fs.existsSync(contextGraphFile())).toBe(false);
   });
 
   it("reports an unreachable server as unknown, never completed", async () => {
@@ -234,7 +229,6 @@ describe("hindsight memory backend", () => {
     expect(saved.content[0].text).toContain("hindsightBankId is not configured");
     expect(saved.content[0].text).toContain("nothing was saved");
     expect(saved.details.remote.state).toBe("not-configured");
-    expect(fs.existsSync(contextGraphFile())).toBe(false);
     expect(fake.requests).toHaveLength(0);
   });
 
@@ -333,7 +327,7 @@ describe("hindsight memory backend", () => {
   });
 
   it("does not offer deletion refs for documents without confirmed-save provenance", async () => {
-    const harness = setup(hindsightSettings({ contextGraphEnabled: false }));
+    const harness = setup(hindsightSettings());
     const saved = await harness.save({ content: FACT });
     const owned = fake.docs.get("bank-a/" + saved.details.remote.documentId)!;
     fake.leakFacts.push({
@@ -348,7 +342,7 @@ describe("hindsight memory backend", () => {
   });
 
   it("keeps Hindsight refs bound to their project and document", async () => {
-    const harness = setup(hindsightSettings({ contextGraphEnabled: false }));
+    const harness = setup(hindsightSettings());
     const saved = await harness.save({ content: FACT });
     const foreignCwd = path.join(home, "another-project");
     fs.mkdirSync(foreignCwd);
@@ -373,7 +367,7 @@ describe("hindsight memory backend", () => {
   });
 
   it("blocks deletion while a retain's outcome is unknown, until terminal status", async () => {
-    const harness = setup(hindsightSettings({ contextGraphEnabled: false }));
+    const harness = setup(hindsightSettings());
     fake.retainStatus = "processing";
     const saved = await harness.save({ content: FACT });
     const operationId = saved.details.remote.operationId;
@@ -491,8 +485,8 @@ describe("hindsight memory backend", () => {
     expect(fs.readFileSync(hindsightReceiptsFile(), "utf8")).toBe(corrupt);
   });
 
-  it("keeps tools visible for hindsight when the local graph is disabled and never reads it", async () => {
-    const harness = setup(hindsightSettings({ contextGraphEnabled: false }));
+  it("keeps tools visible for hindsight and saves no local copy", async () => {
+    const harness = setup(hindsightSettings());
     expect([...harness.active]).toContain("smart_save_memory");
     const saved = await harness.save({ content: FACT });
     expect(harness.confirmations[0].message).not.toContain("Local copy");
@@ -504,34 +498,17 @@ describe("hindsight memory backend", () => {
     expect(recalled.details.results).toBeUndefined();
   });
 
-  it("keeps the same fact isolated across two stores when switching backends", async () => {
-    // Save once under the default local backend.
-    const localHarness = setup({});
-    const localSaved = await localHarness.save({ content: FACT });
-    expect(String(localSaved.details.ref).startsWith("local:")).toBe(true);
-    expect(fs.existsSync(contextGraphFile())).toBe(true);
-
-    // Switch to Hindsight: the same fact lands in the remote store only, and
-    // recall never reads the local graph.
-    const remoteHarness = setup(hindsightSettings());
-    const remoteSaved = await remoteHarness.save({ content: FACT });
-    expect(String(remoteSaved.details.ref).startsWith("hindsight:")).toBe(true);
-    const remoteRecall = await remoteHarness.recall({ query: "strict project tags" });
-    expect(remoteRecall.details.results).toBeUndefined();
-
-    // A local ref is refused while Hindsight is selected: the inactive store
-    // is not operated, and its data is unchanged.
-    await remoteHarness.save({ status: "resolved", ref: localSaved.details.ref });
-
-    // Deleting the remote document leaves the local copy untouched.
-    const deleted = await remoteHarness.save({ status: "resolved", ref: remoteSaved.details.ref });
+  it("refuses a ref from the removed local graph and still deletes the remote document", async () => {
+    const harness = setup(hindsightSettings());
+    const saved = await harness.save({ content: FACT });
+    expect(String(saved.details.ref).startsWith("hindsight:")).toBe(true);
+    const requests = fake.requests.length;
+    const localRef = "local:cg-0123456789abcdef01234567@0123456789abcdef01234567";
+    const refused = await harness.save({ status: "resolved", ref: localRef });
+    expect(refused.content[0].text).toContain("removed local graph");
+    expect(fake.requests).toHaveLength(requests);
+    const deleted = await harness.save({ status: "resolved", ref: saved.details.ref });
     expect(deleted.details.remote.state).toBe("deleted");
-
-    // Switching back finds the local fact exactly as it was saved.
-    const backHarness = setup({});
-    const backRecall = await backHarness.recall({ query: "strict project tags" });
-    expect(backRecall.details.results.map((item: { id: string }) => item.id))
-      .toEqual([localSaved.details.memory.id]);
   });
 
   it("skips remote recall for session scope and surfaces remote recall failures", async () => {
@@ -666,8 +643,8 @@ describe("resolveHindsightTarget", () => {
     expect(JSON.stringify(missing)).not.toContain("secret");
   });
 
-  it("is disabled for the local backend and never infers a bank", () => {
-    expect(resolveHindsightTarget({ ...base, memoryBackend: "local" }, {})).toEqual({ enabled: false });
+  it("is disabled for the mnemopi backend and never infers a bank", () => {
+    expect(resolveHindsightTarget({ ...base, memoryBackend: "mnemopi" }, {})).toEqual({ enabled: false });
     expect(resolveHindsightTarget({ ...base, hindsightBankId: null }, { KEY_ENV: "s" })).toMatchObject({
       ok: false,
     });

@@ -3,7 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { PROFILES } from "../src/constants.ts";
+import { DEFAULT_CONFIG, PROFILES } from "../src/constants.ts";
+import { recentIssues, resetIssuesForTests } from "../src/utils/issues.ts";
 import {
   loadConfig,
   resetConfigCache,
@@ -48,6 +49,30 @@ describe("loadConfig", () => {
     const config = loadConfig() as unknown as Record<string, unknown>;
     expect(config.mode).toBe("fast");
     expect("telemetryChannel" in config).toBe(false);
+  });
+
+  it("ignores the removed contextGraphEnabled setting", () => {
+    writeSettings({ smartCompact: { contextGraphEnabled: false, mode: "fast" } });
+    const config = loadConfig() as unknown as Record<string, unknown>;
+    expect(config.mode).toBe("fast");
+    expect("contextGraphEnabled" in config).toBe(false);
+  });
+
+  it("defaults the memory backend to mnemopi", () => {
+    expect(DEFAULT_CONFIG.memoryBackend).toBe("mnemopi");
+  });
+
+  it("maps a stored local memory backend to mnemopi with a warning", () => {
+    resetIssuesForTests();
+    writeSettings({ smartCompact: { memoryBackend: "local" } });
+    expect(loadConfig().memoryBackend).toBe("mnemopi");
+    const issue = recentIssues().find((i) => i.key === "config.memoryBackend");
+    expect(issue?.message).toContain("Mnemopi");
+  });
+
+  it("keeps a stored hindsight memory backend", () => {
+    writeSettings({ smartCompact: { memoryBackend: "hindsight" } });
+    expect(loadConfig().memoryBackend).toBe("hindsight");
   });
 
   it("falls back safely when the settings root is not an object", () => {

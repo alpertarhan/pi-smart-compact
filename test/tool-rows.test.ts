@@ -16,9 +16,8 @@ beforeEach(() => {
     path.join(home, ".pi", "agent", "settings.json"),
     JSON.stringify({
       smartCompact: {
-        contextGraphEnabled: true,
         toolLoading: "lazy",
-        memoryBackend: "local",
+        memoryBackend: "mnemopi",
         contextNavigationEnabled: true,
         contextRecallEnabled: true,
         contextPivotEnabled: true,
@@ -313,20 +312,6 @@ describe("tool row rendering (all six tools, native hooks)", () => {
     const tools = registeredTools();
     const save = tools.get("smart_save_memory");
 
-    const localClosed = renderResult(save, {
-      content: text("Resolved local project memory [decision] X."),
-      details: { ref: "local:cg-a@d", closed: 1 },
-    }).join("\n");
-    expect(localClosed).toContain("<success>done</>");
-
-    const localMiss = renderResult(save, {
-      content: text("No active local project memory matches ref local:cg-a@d; nothing changed."),
-      details: { ref: "local:cg-a@d", closed: 0 },
-    }).join("\n");
-    expect(localMiss).toContain("<dim>skipped</>");
-    expect(localMiss).toContain("no active match");
-    expect(localMiss).not.toContain("<success>");
-
     const mnemopiClosed = renderResult(save, {
       content: text("Mnemopi: resolved the saved fact."),
       details: { mnemopi: { state: "resolved", closed: true }, ref: "mnemopi:cg-b@d" },
@@ -357,7 +342,7 @@ describe("tool row rendering (all six tools, native hooks)", () => {
     // Ref-only details (inactive backend / wrong digest / missing fact) are
     // refusals: the actual result text renders, never a green resolved.
     const refusal = renderResult(save, {
-      content: text("Project memory not changed: this ref belongs to a different local graph. Use the original agent profile; nothing was closed."),
+      content: text("Project memory not changed: this ref belongs to a different store. Use the original agent profile; nothing was closed."),
       details: { ref: "local:cg-z@wrong" },
     }, { expanded: true }).join("\n").replace(/\s+/g, " ");
     expect(refusal).toContain("nothing was closed");
@@ -405,13 +390,6 @@ describe("tool row rendering (all six tools, native hooks)", () => {
     }).join("\n");
     expect(failed).toContain("<error>failed</>");
     expect(failed).toContain("server unreachable");
-
-    const local = renderResult(recall, {
-      content: text("results"),
-      details: { results: [{ kind: "decision", title: "Queue bounds" }] },
-    }).join("\n");
-    expect(local).toContain("1 local match(es)");
-    expect(local).toContain("[decision] Queue bounds");
   });
 
   it("context rows: readable status/plan, queued edits never render as applied", () => {

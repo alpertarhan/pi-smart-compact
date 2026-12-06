@@ -198,7 +198,7 @@ describe("/smart-compact handoff", () => {
   it("opens a new session seeded with a resolvable handoff anchor", async () => {
     fs.mkdirSync(path.join(home, ".pi", "agent"), { recursive: true });
     fs.writeFileSync(path.join(home, ".pi", "agent", "settings.json"),
-      JSON.stringify({ smartCompact: { contextGraphEnabled: false, pinPaths: ["src/keep.ts"] } }));
+      JSON.stringify({ smartCompact: { memoryBackend: "hindsight", pinPaths: ["src/keep.ts"] } }));
     resetConfigCache();
     const sm = SessionManager.create(cwd, path.join(home, "sessions"));
     withAnchor(sm);
@@ -220,7 +220,7 @@ describe("/smart-compact handoff", () => {
     expect(content).toContain("## Note\ncontinue parser");
     expect(content).toContain("## Last anchor: reviewed\nANCHOR_FACT_913");
     expect(content).toContain("## Always-kept files\n- src/keep.ts");
-    expect(content).toContain("Query: continue parser\n\nSmart Recall is disabled by contextGraphEnabled=false.");
+    expect(content).toContain("Query: continue parser\n\nHindsight recall not contacted:");
     expect((first.details as { handoff?: unknown }).handoff).toEqual({
       fromSessionId: sm.getSessionId(), branchHeadId: sm.getLeafId(), sources: ["note", "anchor", "pinned files", "recall"],
     });

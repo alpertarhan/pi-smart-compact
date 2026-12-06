@@ -76,7 +76,7 @@ describe("auth-wait cancellation (A10)", () => {
       let settled = false;
       const running = runSmartCompact({
         ctx, summaryModel: model, segModel: model, mode: "fast", dryRun: true,
-        config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false, contextGraphEnabled: false },
+        config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
         pendingRef, isRunning, cancellationOut, abortSignal: host.signal,
       }).then((outcome) => { settled = true; return outcome; });
 
@@ -142,7 +142,7 @@ describe("auth-wait cancellation (A10)", () => {
     try {
       outcome = await runSmartCompact({
         ctx, summaryModel: model, segModel: model, mode: "fast", dryRun: true,
-        config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false, contextGraphEnabled: false },
+        config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
         pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false },
         cancellationOut, abortSignal: host.signal,
       });
@@ -169,7 +169,7 @@ describe("auth-wait cancellation (A10)", () => {
     } as unknown as ExtensionContext;
     const result = await runSmartCompact({
       ctx, summaryModel: model, segModel: model, mode: "fast", dryRun: true,
-      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false, contextGraphEnabled: false },
+      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
       pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false },
       abortSignal: host.signal,
     });
@@ -215,7 +215,7 @@ describe("cancelled pipeline outcomes", () => {
     const isRunning = { value: false };
     const result = await runSmartCompact({
       ctx, summaryModel: model, segModel: model, mode: "fast", dryRun,
-      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false, contextGraphEnabled: false },
+      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
       pendingRef, isRunning, cancellationOut, abortSignal: hostCancellation.signal,
     });
     expect(providerCalls).toBe(1);

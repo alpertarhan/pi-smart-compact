@@ -18,12 +18,12 @@ The extension can send explicitly requested project memories, subject to your
 `requireApproval` policy, to
 an existing [Hindsight](https://hindsight.vectorize.io) server, and include a
 bounded, project-scoped Hindsight recall in `smart_recall`. The default backend
-is `local`, which never contacts any server.
+is `mnemopi`, which never contacts any server.
 
 **One exclusive backend.** `memoryBackend` selects the single store used by
-`smart_save_memory` / `smart_recall` — local graph, Hindsight, or Mnemopi.
+`smart_save_memory` / `smart_recall` — Mnemopi or Hindsight.
 While Hindsight is selected, no other memory store is read, written, indexed,
-or started: there is no local-graph copy of confirmed saves, no Mnemopi
+or started: there is no local copy of confirmed saves, no Mnemopi
 worker, and no fallback to any other store if the server fails or its outcome
 is unknown. Switching backends never moves, merges, or deletes existing
 memories; data saved earlier in another store stays on disk, inactive and
@@ -81,7 +81,7 @@ In `~/.pi/agent/settings.json` (only this global file is read):
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `memoryBackend` | `"local"` | `local`, `hindsight`, or `mnemopi` (local SQLite full-text store). The selected backend is the only store contacted. |
+| `memoryBackend` | `"mnemopi"` | `mnemopi` (local SQLite full-text store) or `hindsight`. The selected backend is the only store contacted. |
 | `hindsightBaseUrl` | `null` | HTTPS URL. Plain `http` only for loopback (`localhost`, `127.x`, `::1`). Credentials, query and fragment are rejected. Redirects are refused. |
 | `hindsightBankId` | `null` | Required. Never inferred. `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`. |
 | `hindsightApiKeyEnv` | `null` | Optional. **Name** of the environment variable that holds the API key (`[A-Z_][A-Z0-9_]*`, at most 128 characters), sent as `Authorization: Bearer`. With `null`, requests carry no `Authorization` header. The key itself never goes into settings, receipts, tool output or errors. If the variable is named but unset, Hindsight is treated as not configured: saves and recalls are refused and nothing is written anywhere else. |
@@ -96,9 +96,7 @@ The historical `hindsightLocalFallback` setting (`always` / `on-failure` /
 policy exists. A stale key still present in `settings.json` is ignored with a
 one-time notice and otherwise left alone.
 
-With `memoryBackend: "hindsight"`, the memory tools stay available regardless
-of `contextGraphEnabled`; that flag only governs the local backend (and its
-compaction-state indexing). Saves and recalls contact only the server.
+With `memoryBackend: "hindsight"`, saves and recalls contact only the server.
 
 ## Data that leaves the machine
 
@@ -154,14 +152,13 @@ What to save:
 
 - **Memory refs:** saves and recall results for facts confirmed through Smart
   Compact carry a ref naming the backend, stable id, and a mandatory
-  96-bit target digest: `local:cg-…@…`, `mnemopi:cg-…@…`,
-  `hindsight:cg-…@…`. The target is the local graph file, Mnemopi database
-  path, or Hindsight server+bank respectively. Hindsight additionally binds
+  96-bit target digest: `mnemopi:cg-…@…` or
+  `hindsight:cg-…@…` (the removed `local:` prefix is refused). The target is the Mnemopi database
+  path or Hindsight server+bank respectively. Hindsight additionally binds
   the project and document id: a copied ref or a document id combined with
   another project's target cannot delete across projects. Unsuffixed or
   altered refs are rejected; there is no legacy retargeting path.
-  Compaction-derived graph items and unrelated remote documents have no
-  actionable ref. Resolving (`smart_save_memory` with `status: "resolved"`)
+  Unrelated remote documents have no actionable ref. Resolving (`smart_save_memory` with `status: "resolved"`)
   requires the ref; recall renders truncated previews, so exact-text matching
   is gone. A ref never
   embeds a URL, bank, or path: the destination is re-derived from current
@@ -175,8 +172,7 @@ What to save:
   Switch back to that backend to act on the ref; its data is unchanged.
   Saving the same fact to two backends (by switching between two saves) yields
   two distinct refs and two independent copies that never observe each other.
-- **Local close vs remote delete:** a `local:` ref soft-closes the graph node
-  (status=resolved); `mnemopi:` and `hindsight:` refs delete the stored fact.
+- **Delete:** `mnemopi:` and `hindsight:` refs delete the stored fact.
 - **Document id:** `psc-` + the local manual memory id. That id is a hash of
   the project, kind and normalized content, so the same fact always maps to
   the same document. Retains use `update_mode: "replace"`.
@@ -191,7 +187,7 @@ What to save:
   If the server acknowledges a different operation id, the receipt stores it
   and status checks use the server's id.
 - **Receipts:** stored at `~/.pi/agent/.cache/smart-compact/hindsight-receipts.json`
-  (next to the context graph). They are keyed by origin, bank, project,
+  (in the Smart Compact cache directory). They are keyed by origin, bank, project,
   document and revision, so changing the target can never resolve or report
   another server's state. There are at most 500 receipts. Completed, failed
   and deleted receipts are pruned oldest-first; the deleted and failed ones
@@ -277,7 +273,6 @@ for the selected store only. It is read-only and sends nothing:
   configured and, when `hindsightApiKeyEnv` is set, that the variable is
   present. Server reachability, authentication and server-side models are
   **not** verified, and no server is installed, started, or configured.
-- **Local:** reflects `contextGraphEnabled`.
 - **Mnemopi:** checks the optional component, the worker file, and a usable
   Bun executable: first the optional `bun` component installed beside the
   extension (resolved from package metadata and the installed layout, never
@@ -316,10 +311,8 @@ not in the npm package.
   neutralization.
 - `test/hindsight-config.test.ts`: validation, defaults, stale-key removal
   and hot-apply.
-- `test/context-tools.test.ts` and `test/context-graph.test.ts`:
-  backend-exclusivity regressions at the tool and index layers (mnemopi-only
-  recall cannot see local facts, mid-drain backend switches cancel queued
-  index jobs without creating the graph).
+- `test/context-tools.test.ts`: tool-layer validation and the refusal of
+  removed `local:` refs.
 - `test/memory-backend.test.ts`: Bun executable resolution (installed
   component metadata/layout, placeholder rejection, platform fallback,
   traversal refusal), version gate, readiness evidence, and the

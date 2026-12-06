@@ -33,7 +33,7 @@ export interface ProfileConfig {
  batchMaxTokens: number;
 }
 
-export type MemoryBackend = "local" | "hindsight" | "mnemopi";
+export type MemoryBackend = "hindsight" | "mnemopi";
 /**
  * What wrote the committed summary. `fallback`: an LLM summary was planned or
  * attempted, but deterministic text was committed. `zero-call`: a deterministic
@@ -95,7 +95,6 @@ export interface CompactConfig {
  pendingFingerprintTtlMs: number;
  focusWeighting: boolean;
  zeroCallEnabled: boolean;
- contextGraphEnabled: boolean;
  /**
   * Ordered, unique, non-empty engine priority; the first success applies.
   * Independent of mode (fast/balanced/thorough).

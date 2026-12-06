@@ -97,13 +97,11 @@ describe("context tool exposure", () => {
     const h = harness({
       settings: {
         toolLoading: "eager", contextNavigationEnabled: false,
-        contextGraphEnabled: false, memoryBackend: "local", agentToolAccess: "disabled",
+        memoryBackend: "mnemopi", agentToolAccess: "disabled",
       }
     });
-    expect(h.active()).toEqual(["foreign_tool", "read", "smart_context"]);
+    expect(h.active()).toEqual(["foreign_tool", "read", "smart_context", "smart_recall", "smart_save_memory"].sort());
     expect(() => h.exposure.load("compaction")).toThrow();
-    expect(() => h.exposure.load("memory")).toThrow();
-    h.settings.memoryBackend = "hindsight";
     h.settings.contextNavigationEnabled = true;
     h.exposure.apply();
     expect(h.active()).toEqual(["foreign_tool", "read", "smart_context", "smart_navigation", "smart_recall", "smart_save_memory"].sort());

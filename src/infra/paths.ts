@@ -41,7 +41,7 @@ function cacheDir(): string {
 }
 
 /** Smart-compact specific cache root (`~/.pi/agent/.cache/smart-compact`). */
-function smartCompactCacheDir(): string {
+export function smartCompactCacheDir(): string {
  return path.join(cacheDir(), "smart-compact");
 }
 
@@ -88,11 +88,6 @@ export function nativeContinuityDir(): string {
 /** Durable, private tool-output spill files, distinct from disposable caches. */
 export function toolArtifactsDir(): string {
  return path.join(piAgentDir(), "smart-compact-artifacts");
-}
-
-/** Project-scoped persistent context graph (SQLite + FTS5). */
-export function contextGraphFile(): string {
- return path.join(smartCompactCacheDir(), "context-graph.sqlite");
 }
 
 /** Damage reports JSONL log. */

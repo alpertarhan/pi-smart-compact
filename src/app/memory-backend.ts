@@ -3,10 +3,9 @@
  *
  * Exactly one backend is selected (`memoryBackend`). Confirmed save, recall
  * and ref-resolve only ever operate the selected backend's store; every other
- * store is preserved untouched and inactive, and compaction-state graph
- * indexing is likewise local-backend-only. Helpers here are shared by the
- * context tools, the persist step, the effective-state report and the Mnemopi
- * worker path so the invariant cannot drift between call sites.
+ * store is preserved untouched and inactive. Helpers here are shared by the
+ * context tools, the effective-state report and the Mnemopi worker path so
+ * the invariant cannot drift between call sites.
  */
 import { execFile } from "node:child_process";
 import { existsSync, accessSync, constants as fsConstants, readFileSync, statSync } from "node:fs";
@@ -18,13 +17,6 @@ import type { MemoryRef } from "../infra/memory-ref.ts";
 import { componentInstalled, installCommand } from "../infra/optional-components.ts";
 import { resolveHindsightTarget } from "./hindsight-memory.ts";
 
-/** Local context-graph operations run only for an exclusively selected local backend. */
-export function localGraphOpsAllowed(
- config: Pick<CompactConfig, "memoryBackend" | "contextGraphEnabled">,
-): boolean {
- return config.memoryBackend === "local" && config.contextGraphEnabled;
-}
-
 export interface MemoryBackendReadiness {
  backend: MemoryBackend;
  /** Selected backend only: its prerequisites are satisfiable without side effects. */
@@ -35,8 +27,6 @@ export interface MemoryBackendReadiness {
   * only, and only for the selected backend.
   */
  reason: string;
- /** Local context-graph read/write is permitted for this selection. */
- localOpsAllowed: boolean;
 }
 
 /**
@@ -51,7 +41,6 @@ export async function describeMemoryBackendReadiness(
  config: Pick<
   CompactConfig,
   | "memoryBackend"
-  | "contextGraphEnabled"
   | "hindsightBaseUrl"
   | "hindsightBankId"
   | "hindsightApiKeyEnv"
@@ -59,17 +48,7 @@ export async function describeMemoryBackendReadiness(
  >,
  env: Record<string, string | undefined> = process.env,
 ): Promise<MemoryBackendReadiness> {
- const localOpsAllowed = localGraphOpsAllowed(config);
  switch (config.memoryBackend) {
-  case "local":
-   return {
-    backend: "local",
-    ready: localOpsAllowed,
-    reason: localOpsAllowed
-     ? "local graph enabled; no server required; store file and session scope are checked at use"
-     : "unavailable: contextGraphEnabled=false while local is the selected backend; no other store is used",
-    localOpsAllowed,
-   };
   case "hindsight": {
    const target = resolveHindsightTarget(config, env);
    const ok = "ok" in target && target.ok;
@@ -79,11 +58,10 @@ export async function describeMemoryBackendReadiness(
     reason: ok
      ? "configuration complete (server URL, explicit bank, named key environment variable present); server reachability, authentication and server-side models NOT verified"
      : "unavailable — check the existing Hindsight URL, explicit bank and configured key environment variable; no local fallback exists and none is started",
-    localOpsAllowed,
    };
   }
   case "mnemopi":
-   return { backend: "mnemopi", ...(await describeMnemopiRuntime()), localOpsAllowed };
+   return { backend: "mnemopi", ...(await describeMnemopiRuntime()) };
  }
 }
 
@@ -99,7 +77,7 @@ export function inactiveBackendRefusal(
  if (config.memoryBackend === ref.backend) return null;
  const store =
   ref.backend === "local"
-   ? "the local context graph"
+   ? "the removed local graph"
    : ref.backend === "mnemopi"
     ? "the Mnemopi store"
     : "the Hindsight server";

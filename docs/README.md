@@ -45,8 +45,8 @@ session state—it does not undo file or process changes.
 
 **Project memory** is a separate, selected store for facts across sessions.
 It is not the archive, a backup, or an automatic remote transcript upload.
-Explicit writes follow `requireApproval`; only the local graph can also index
-state from confirmed compactions.
+Explicit writes follow `requireApproval`; nothing is saved from compactions
+automatically.
 
 **Staged** means prepared, not applied. **Accepted** means acknowledged, not
 completed. Those distinctions are intentional in both tools and the UI.

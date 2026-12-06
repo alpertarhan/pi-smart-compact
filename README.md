@@ -82,10 +82,10 @@ conversation context—not files, processes or external side effects.
 
 ### Remember project facts deliberately
 
-Use one selected store: the built-in local graph, an optional local Mnemopi
-engine, or your existing Hindsight server. Stores are project-scoped and never
-silently fall back to one another. Explicit saves follow your approval policy;
-only the local graph can also index state from confirmed compactions.
+Use one selected store: the local Mnemopi engine (default) or your existing
+Hindsight server. Stores are project-scoped and never silently fall back to one
+another. Explicit saves follow your approval policy; nothing is saved
+automatically from compactions.
 
 Hindsight submissions are tracked in the background for up to two minutes.
 A later status message distinguishes completion from acceptance without waking

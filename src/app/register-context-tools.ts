@@ -9,24 +9,13 @@ import { hasControlChars, stripControlChars } from "../utils/helpers.ts";
 import { Type } from "typebox";
 import { SecretScrubber } from "../domain/scrub.ts";
 import type { CompactConfig } from "../types.ts";
-import {
- closeContextMemoryByRef,
- formatRecallResults,
- getContextMemoryByRef,
- manualMemoryId,
- recallContext,
- saveContextMemory,
- type ContextGraphScope,
- type ContextMemoryKind,
-} from "../infra/context-graph.ts";
 import { describeHindsightTarget } from "../infra/hindsight-client.ts";
 import {
  hindsightTargetDigest,
- localTargetDigest,
+ manualMemoryId,
  mnemopiTargetDigest,
  parseMemoryRef,
 } from "../infra/memory-ref.ts";
-import { contextGraphFile } from "../infra/paths.ts";
 import {
  expandHint,
  expandedRow,
@@ -56,11 +45,7 @@ import {
 import { registerHindsightTracking } from "./hindsight-tracking.ts";
 import { inactiveBackendRefusal } from "./memory-backend.ts";
 import { formatMnemopiOutcome, mnemopiTarget, runMnemopi } from "./mnemopi-memory.ts";
-import {
- boundedBranchLineageIds,
- isUnresolvedSessionId,
- resolveSessionId,
-} from "../infra/session-identity.ts";
+import { resolveSessionScope } from "../infra/session-identity.ts";
 import { loadConfig } from "../utils/config.ts";
 import { deriveProjectIdFromCwd } from "../utils/fingerprint.ts";
 import * as log from "../utils/logger.ts";
@@ -80,27 +65,6 @@ const RECALL_KINDS = [
  "procedure",
  "context",
 ] as const;
-
-export function resolveGraphScope(
- ctx: ExtensionContext,
-): ContextGraphScope | null {
- const projectId = deriveProjectIdFromCwd(ctx.cwd);
- const sessionId = resolveSessionId(ctx);
- if (!projectId || isUnresolvedSessionId(sessionId)) return null;
- const ancestryIds = boundedBranchLineageIds(
-  ctx.sessionManager.getBranch() as Array<{
-   id?: string;
-   parentId?: string | null;
-   type?: string;
-  }>,
- );
- return {
-  projectId,
-  sessionId,
-  branchHeadId: ancestryIds.at(-1),
-  branchEntryIds: ancestryIds,
- };
-}
 
 export function registerContextTools(pi: ExtensionAPI): void {
  const tracking = registerHindsightTracking(pi);
@@ -262,28 +226,6 @@ function renderRecallRow(
  if (!details) return rawFallbackRow(theme, result, expanded);
  const lines: string[] = [];
 
- if (Array.isArray(details.results)) {
-  const results = details.results as Array<{ kind?: string; title?: string; content?: string; source?: string }>;
-  lines.push(
-   statusLabel(theme, results.length ? "done" : "skipped") +
-   " " +
-   theme.fg("muted", results.length + " local match(es)"),
-  );
-  if (!expanded) {
-   lines.push(
-    ...previewBlock(
-     results.map((item) =>
-      "[" + (item.kind ?? "fact") + "] " + summarizeLine(item.title ?? "", 100) +
-      (item.content ? " — " + summarizeLine(item.content, 80) : ""),
-     ),
-     false,
-     3,
-    ),
-   );
-  }
-  return expanded ? expandedRow(theme, result, lines) : new Text(lines.join("\n"), 0, 0);
- }
-
  const mnemopi = details.mnemopi as { state?: string; reason?: string; facts?: Array<{ kind?: string; title?: string; content?: string }> } | undefined;
  if (mnemopi) {
   if (mnemopi.state === "recalled") {
@@ -381,34 +323,6 @@ function renderSaveRow(
   return finish();
  }
 
- // Local resolve outcome: only a positive closed count means resolved; a
- // bare ref is a refusal (inactive backend, wrong digest, missing fact) and
- // must never render green.
- if (typeof details.closed === "number") {
-  if (details.closed > 0) {
-   lines.push(statusLabel(theme, "done") + " " + theme.fg("muted", "resolved"));
-   if (expanded && typeof details.ref === "string") {
-    lines.push(metaLine(theme, "ref", details.ref));
-   }
-  } else {
-   lines.push(statusLabel(theme, "skipped") + " " + theme.fg("muted", "no active match — nothing changed"));
-   if (expanded && typeof details.ref === "string") {
-    lines.push(metaLine(theme, "ref", details.ref));
-   }
-  }
-  return finish();
- }
-
- const local = details.memory as { kind?: string; title?: string } | undefined;
- if (local && typeof details.ref === "string") {
-  lines.push(statusLabel(theme, "done") + " " + theme.fg("muted", "saved locally"));
-  const fact = "[" + (local.kind ?? "memory") + "] " + (local.title ?? "");
-  if (fact.trim() !== "[]") lines.push(metaLine(theme, "fact", fact));
-  if (expanded) lines.push(metaLine(theme, "ref", details.ref));
-  else lines.push(expandHint(theme));
-  return finish();
- }
-
  const mnemopi = details.mnemopi as { state?: string; reason?: string; closed?: boolean; memoryId?: string } | undefined;
  if (mnemopi) {
   if (mnemopi.state === "saved") {
@@ -495,24 +409,6 @@ export async function executeRecall(
  if (signal?.aborted) return textResult("Cancelled");
  const config = loadConfig();
  const projectId = deriveProjectIdFromCwd(ctx.cwd);
-
- if (config.memoryBackend === "local") {
-  if (!config.contextGraphEnabled) {
-   return textResult("Smart Recall is disabled by contextGraphEnabled=false.");
-  }
-  const scope = resolveGraphScope(ctx);
-  if (!scope) {
-   return textResult(
-    "Smart Recall must run from a project directory and needs a persisted session id.",
-   );
-  }
-  const results = recallContext(scope, params.query, {
-   limit: params.limit,
-   sessionOnly: params.scope === "session",
-   kinds: params.kinds as ContextMemoryKind[] | undefined,
-  });
-  return textResult(formatRecallResults(results), { results });
- }
 
  const scrubber = new SecretScrubber(config.scrubSecrets, config.scrubPii);
  if (config.memoryBackend === "mnemopi") {
@@ -634,7 +530,7 @@ async function executeSaveMemory(
 ): Promise<ToolResult> {
  if (signal?.aborted) return textResult("Cancelled");
  const config = loadConfig();
- const scope = resolveGraphScope(ctx);
+ const scope = resolveSessionScope(ctx);
  const projectId = scope?.projectId ?? deriveProjectIdFromCwd(ctx.cwd);
  if (!projectId) {
   return textResult(
@@ -672,33 +568,6 @@ async function executeSaveMemory(
   return scrubber.scrubText(error instanceof Error ? error.message : String(error)).value;
  };
 
- if (config.memoryBackend === "local") {
-  if (!config.contextGraphEnabled) {
-   return textResult("Project memory is disabled by contextGraphEnabled=false.");
-  }
-  if (!scope) {
-   return textResult(
-    "Saving project memory must run from a project directory and needs a persisted session id.",
-   );
-  }
-  const approved = config.requireApproval ? await confirmClean(ctx, "Save Project Memory", confirmBody) : true;
-  if (!approved || signal?.aborted) {
-   return textResult("Project memory not changed: user did not approve.", {
-    approved: false,
-   });
-  }
-  try {
-   const memory = saveContextMemory(scope, { kind, title, content, relatedPaths });
-   const ref = "local:" + memory.id + "@" + localTargetDigest(contextGraphFile());
-   return textResult(
-    "Saved project memory: [" + memory.kind + "] " + memory.title + " (ref " + ref + ")",
-    { memory, redactions: scrubber.count(), ref },
-   );
-  } catch (error) {
-   throw new Error("Project memory could not be saved: " + persistError(error));
-  }
- }
-
  if (config.memoryBackend === "mnemopi") {
   const target = mnemopiTarget(config, projectId);
   const memoryId = manualMemoryId(projectId, kind, content);
@@ -707,7 +576,7 @@ async function executeSaveMemory(
    confirmBody +
    "\n\nDestination:\n- Local Mnemopi database " + target.dbPath +
    "\n- Project " + projectId + ", ref mnemopi:" + memoryId + "@" + mnemopiTargetDigest(target.dbPath) +
-   "\n- Full-text search only; no embeddings, downloads or model calls. No local-graph copy.",
+   "\n- Full-text search only; no embeddings, downloads or model calls. No other copy is kept.",
   ) : true;
   if (!approved || signal?.aborted) {
    return textResult("Project memory not changed: user did not approve.", {
@@ -820,6 +689,9 @@ async function resolveMemoryByRef(
    "previews, so re-typing the content cannot close a fact; nothing changed.",
   );
  }
+ if (ref.backend === "local") {
+  return textResult("Project memory not changed: this ref belongs to the removed local graph; nothing changed.", { ref: params.ref });
+ }
  const mismatch = inactiveBackendRefusal(config, ref);
  if (mismatch) {
   return textResult(mismatch, { ref: params.ref });
@@ -833,46 +705,6 @@ async function resolveMemoryByRef(
  const description = params.content?.trim()
   ? "\n\nCaller description (not read from storage):\n" + scrubber.scrubText(params.content).value
   : "";
-
- if (ref.backend === "local") {
-  if (!config.contextGraphEnabled) {
-   return textResult("Project memory not changed: the local graph is disabled (contextGraphEnabled=false); nothing was closed.", { ref: params.ref });
-  }
-  if (ref.target !== localTargetDigest(contextGraphFile())) {
-   return textResult("Project memory not changed: this ref belongs to a different local graph. Use the original agent profile, or recall a ref from this graph; nothing was closed.", { ref: params.ref });
-  }
-  const stored = getContextMemoryByRef(projectId, ref.id);
-  if (!stored) {
-   return textResult(
-    "No active local project memory matches ref " + params.ref + " in this project; nothing changed.",
-    { ref: params.ref },
-   );
-  }
-  const approved = config.requireApproval ? await confirmClean(ctx, 
-   "Resolve Project Memory",
-   "Ref: " + params.ref +
-   "\nSource: local context graph " + contextGraphFile() + " (project " + projectId + ")" +
-   "\n\nStored fact:\n[" +
-   stored.kind +
-   "] " +
-   scrubber.scrubText(stored.title).value +
-   "\n" +
-   scrubber.scrubText(stored.content).value +
-   (stored.relatedPaths.length ? "\n\nPaths: " + scrubber.scrubText(stored.relatedPaths.join(", ")).value : "") +
-   description +
-   "\n\nAction: close this local memory (status=resolved); it stops appearing in recall.",
-  ) : true;
-  if (!approved || signal?.aborted) {
-   return textResult("Project memory not changed: user did not approve.", { approved: false });
-  }
-  const closed = closeContextMemoryByRef(projectId, ref.id);
-  return textResult(
-   closed
-    ? "Resolved local project memory [" + closed.kind + "] " + scrubber.scrubText(closed.title).value + " (ref " + params.ref + ")."
-    : "No active local project memory matches ref " + params.ref + "; nothing changed.",
-   { ref: params.ref, closed: closed?.closed ?? 0 },
-  );
- }
 
  if (ref.backend === "mnemopi") {
   const target = mnemopiTarget(config, projectId);
@@ -913,6 +745,7 @@ async function resolveMemoryByRef(
    ")" +
    "\n\nStored fact:\n[" +
    inspect.fact.kind +
+   "] " +
    inspect.fact.title +
    "\n" +
    inspect.fact.content +

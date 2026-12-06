@@ -41,7 +41,6 @@ const BOOLEAN_KEYS = [
  "scrubPii",
  "focusWeighting",
  "zeroCallEnabled",
- "contextGraphEnabled",
  "visualArchiveEnabled",
  "artifactOffloadEnabled",
  "contextHygieneEnabled",
@@ -654,16 +653,22 @@ function validateMnemopiDataDir(sc: Record<string, unknown>): void {
 }
 
 function validateMemoryBackend(sc: Record<string, unknown>): void {
- if (
+ if (sc.memoryBackend === "local") {
+  // Nearest local equivalent of the removed context graph; its facts are not migrated.
+  configIssue(
+   "memoryBackend",
+   "memoryBackend 'local' no longer exists: the local context graph was removed and 'local' now means Mnemopi. Using 'mnemopi'; old graph facts are not migrated.",
+  );
+  sc.memoryBackend = "mnemopi";
+ } else if (
   "memoryBackend" in sc &&
-  sc.memoryBackend !== "local" &&
   sc.memoryBackend !== "hindsight" &&
   sc.memoryBackend !== "mnemopi"
  ) {
   discard(
    sc,
    "memoryBackend",
-   "smart-compact config: memoryBackend must be local|hindsight|mnemopi; using 'local'.",
+   "smart-compact config: memoryBackend must be mnemopi|hindsight; using 'mnemopi'.",
   );
  }
  if ("hindsightLocalFallback" in sc) {
@@ -741,6 +746,7 @@ export function validateSmartCompactConfig(sc: Record<string, unknown>): void {
  // Removed settings: old settings files may still hold them; ignore silently.
  delete sc.compactionEngines;
  delete sc.telemetryChannel;
+ delete sc.contextGraphEnabled;
 }
 
 /**

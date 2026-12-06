@@ -1024,11 +1024,8 @@ async function runArm(arm: ArmId, liveGuardParam?: BudgetedFetch): Promise<ArmRe
      extensionErrors.push(event.message.errorMessage);
    });
    // The paired protocol runs the same approved memory task in every arm.
-   // The product gates memory tools on a non-empty local graph; the graph is
-   // only populated by compaction indexing, which would silently skip the
-   // memory task in the no-compaction arms. The host's public tool
-   // activation API turns the tools on explicitly here; once the first save
-   // lands, the graph is non-empty and the product heuristic keeps them on.
+   // The host's public tool activation API turns the memory tools on
+   // explicitly so every arm runs the memory task.
    const activeTools = active.getActiveToolNames();
    if (!activeTools.includes("smart_save_memory"))
     active.setActiveToolsByName([...activeTools, "smart_save_memory", "smart_recall"]);

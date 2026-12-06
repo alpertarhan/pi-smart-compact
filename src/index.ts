@@ -32,6 +32,7 @@ import {
  branchEntryIds,
  resolveSessionId,
  isUnresolvedSessionId,
+ resolveSessionScope,
 } from "./infra/session-identity.ts";
 import {
  createPendingSlot,
@@ -66,10 +67,7 @@ import { injectVisualArchive } from "./app/visual-archive.ts";
 import { SecretScrubber } from "./domain/scrub.ts";
 import { compactionUsage } from "./domain/compaction-usage.ts";
 import { registerArtifactOffload } from "./app/tool-artifacts.ts";
-import {
- registerContextTools,
- resolveGraphScope,
-} from "./app/register-context-tools.ts";
+import { registerContextTools } from "./app/register-context-tools.ts";
 import { resolveModels } from "./app/model-routing.ts";
 import { registerSmartCompactTool } from "./app/register-smart-compact-tool.ts";
 import { registerSmartContextTool } from "./app/register-smart-context-tool.ts";
@@ -680,7 +678,7 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
 
  pi.on("before_agent_start", async (_event, ctx) => {
   flushIssues(ctx);
-  const scope = resolveGraphScope(ctx);
+  const scope = resolveSessionScope(ctx);
   if (!scope?.branchHeadId) return;
   const content = nativeContinuity.take({
    projectId: scope.projectId,

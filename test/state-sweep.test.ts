@@ -258,6 +258,12 @@ describe("state store sweep", () => {
     touch(f, 9 * DAY);
     sweepStateStore();
     expect(exists(f)).toBe(true);
+    const loaded = loadScopedCompactionState(
+      { projectId: "p", sessionId: "s", branchHeadId: "a" },
+      ["a"],
+      { readOnly: true },
+    );
+    expect(loaded?.scope?.branchHeadId).toBe("a");
   });
 
   it("rewind lookup still finds the nearest live ancestor after a sweep", () => {

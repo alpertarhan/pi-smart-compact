@@ -13,7 +13,6 @@ export interface SmartCompactInput {
     | "restore"
     | "loops"
     | "settings"
-    | "forget"
     | "storage"
     | "trim"
     | "handoff";
@@ -134,7 +133,6 @@ const ACTIONS: Record<string, SmartCompactInput["action"]> = {
   restore: "restore",
   loops: "loops",
   settings: "settings",
-  forget: "forget",
   storage: "storage",
   trim: "trim",
   handoff: "handoff",

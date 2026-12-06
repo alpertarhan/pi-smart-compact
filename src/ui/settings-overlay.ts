@@ -319,26 +319,17 @@ const CATEGORIES: ReadonlyArray<{
     {
       id: "memory",
       label: "Memory",
-      description: "Project memory across sessions: this machine, a Hindsight server, or Mnemopi",
+      description: "Project memory across sessions: Mnemopi on this machine, or a Hindsight server",
       rows: [
-        {
-          kind: "choice",
-          setting: {
-            id: "contextGraphEnabled",
-            label: "Project memory",
-            description: "Remembers decisions and state across sessions of this project, on this machine.",
-            values: BOOLEAN_VALUES,
-          },
-        },
         {
           kind: "choice",
           setting: {
             id: "memoryBackend",
             label: "Memory store",
             description:
-              "This machine: local project memory. Hindsight server: uses only your existing server; nothing is stored or searched locally. Mnemopi: separate local SQLite store per project, text search only (no embeddings or model calls); needs the optional Mnemopi component and Bun 1.3.14+ (Readiness & details shows the install command).",
-            values: ["local", "hindsight", "mnemopi"],
-            labels: { local: "This machine", hindsight: "Hindsight server", mnemopi: "Mnemopi (local SQLite)" },
+              "Hindsight server: uses only your existing server; nothing is stored or searched locally. Mnemopi: separate local SQLite store per project, text search only (no embeddings or model calls); needs the optional Mnemopi component and Bun 1.3.14+ (Readiness & details shows the install command).",
+            values: ["mnemopi", "hindsight"],
+            labels: { hindsight: "Hindsight server", mnemopi: "Mnemopi (local SQLite)" },
           },
         },
         {

@@ -4,7 +4,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { AUTO_TRIGGER_TIMEOUT_CAP_MS, LARGE_CONTEXT_WINDOW_TOKENS, MIN_TOKEN_THRESHOLD, SETTLED_TRIGGER_COOLDOWN_MS } from "../constants.ts";
 import { isChatGptCodex } from "../infra/llm-client.ts";
 import { componentInstalled, installCommand } from "../infra/optional-components.ts";
-import { contextGraphFile, home } from "../infra/paths.ts";
+import { home } from "../infra/paths.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../infra/session-identity.ts";
 import type { CompactConfig } from "../types.ts";
 import { readMetricsLog } from "../utils/cache.ts";
@@ -171,11 +171,8 @@ export async function describeEffectiveState(
   } else if (config.memoryBackend === "hindsight") {
     const target = resolveHindsightTarget(config);
     if ("ok" in target && target.ok) lines.push("Existing server: " + label(target.target.baseUrl) + "; bank " + label(target.target.bankId));
-    lines.push("Hindsight only: no local graph/Mnemopi access or fallback; no server is installed.");
-  } else if (config.memoryBackend === "local") {
-    lines.push("Store: " + displayPath(contextGraphFile()));
+    lines.push("Hindsight only: no Mnemopi access or local fallback; no server is installed.");
   }
-  lines.push("Local graph: " + (memory.localOpsAllowed ? "active" : "inactive") + "; changing backend leaves other stores untouched and inactive");
   if (config.visualArchiveEnabled) {
     lines.push("Image snapshots: renderer @resvg/resvg-js " + (componentInstalled("resvg") ? "installed" : "not installed (text fallback; install it with: " + installCommand(["resvg"]) + ")"));
   }

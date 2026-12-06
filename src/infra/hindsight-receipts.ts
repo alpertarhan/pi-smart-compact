@@ -10,7 +10,7 @@ import path from "node:path";
 import { errorDetail, reportIssue } from "../utils/issues.ts";
 import { isRecord } from "../utils/type-guards.ts";
 import { acquireLockSync, ensureDir, writeJsonSync } from "./fs.ts";
-import { contextGraphFile } from "./paths.ts";
+import { smartCompactCacheDir } from "./paths.ts";
 
 export type HindsightReceiptState =
   /** Request sent, no response yet (process died mid-flight). */
@@ -76,7 +76,7 @@ export function isOpenReceipt(receipt: HindsightReceipt): boolean {
 }
 
 export function hindsightReceiptsFile(): string {
-  return path.join(path.dirname(contextGraphFile()), "hindsight-receipts.json");
+  return path.join(smartCompactCacheDir(), "hindsight-receipts.json");
 }
 
 function hash(parts: string[]): string {

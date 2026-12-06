@@ -71,7 +71,7 @@ function fixture(turns = 64) {
   const profile = { ...PROFILES.balanced, keepRecentTokens: 1000, summaryBudgetTokens: 1024, minChunkTokens: 300, maxChunkTokens: 1800, batchMaxTokens: 4000, singlePassMaxTokens: 1000 };
   const config: CompactConfig = {
     ...DEFAULT_CONFIG, mode: "balanced", zeroCallEnabled: false, adaptiveDamageFeedback: false,
-    contextGraphEnabled: false, summaryModel: null, segmentationModel: null, verificationModel: null,
+    summaryModel: null, segmentationModel: null, verificationModel: null,
     profiles: { ...DEFAULT_CONFIG.profiles, balanced: profile, aggressive: { ...profile, singlePassMaxTokens: 500_000 } },
   };
   return { ctx, cwd, manager, reader, small, tiny, config, appendTurns, authCalls: () => authCalls };

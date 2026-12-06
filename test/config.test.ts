@@ -58,15 +58,13 @@ describe("validateSmartCompactConfig", () => {
       scrubPii: false,
       focusWeighting: true,
       zeroCallEnabled: true,
-      contextGraphEnabled: true,
-      adaptiveDamageFeedback: false,
+          adaptiveDamageFeedback: false,
       onlineDamageMonitor: true,
     };
     validateSmartCompactConfig(sc);
     expect(sc.requireApproval).toBeUndefined();
     expect(sc.scrubSecrets).toBe(true);
     expect(sc.zeroCallEnabled).toBe(true);
-    expect(sc.contextGraphEnabled).toBe(true);
   });
 
   it("validates optional call and latency budgets", () => {
@@ -144,7 +142,6 @@ describe("validateSmartCompactConfig", () => {
     expect(DEFAULT_CONFIG.scrubSecrets).toBe(true);
     expect(DEFAULT_CONFIG.scrubPii).toBe(false);
     expect(DEFAULT_CONFIG.zeroCallEnabled).toBe(true);
-    expect(DEFAULT_CONFIG.contextGraphEnabled).toBe(true);
     expect(DEFAULT_CONFIG.adaptiveDamageFeedback).toBe(false);
     expect(DEFAULT_CONFIG.mode).toBe("auto");
     expect(DEFAULT_CONFIG.maxLlmCalls).toBe(8);

@@ -6,7 +6,6 @@ const suites = [
   "test/pipeline-integration.test.ts",
   "test/synthesize-fallback.test.ts",
   "test/continuity-context.test.ts",
-  "test/context-graph.test.ts",
   "test/context-tools.test.ts",
   "test/compaction-commit-store.test.ts",
   "test/mode-policy.test.ts",
