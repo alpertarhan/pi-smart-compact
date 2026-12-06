@@ -8,7 +8,8 @@
 import { describe, expect, it } from "bun:test";
 import { catalogErrors, mineConstraints, isNonLiveConstraintText } from "../src/utils/extraction.ts";
 import { retireSupersededConstraints, buildCompactionState } from "../src/utils/state.ts";
-import { formatVerificationGap, verifySummary, releasesConstraint } from "../src/phases/verify.ts";
+import { verifySummary, releasesConstraint } from "../src/phases/verify.ts";
+import { formatVerificationGap } from "../src/domain/error-classes.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
 import { buildState } from "../src/app/steps/state.ts";
 import { createServices } from "../src/infra/services.ts";

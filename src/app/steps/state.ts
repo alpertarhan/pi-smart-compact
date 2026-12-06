@@ -25,8 +25,9 @@ import { recordIssue } from "../../utils/issues.ts";
 import type { SmartCompactDetails } from "../../types.ts";
 import { TRUNC, VERSION } from "../../constants.ts";
 import {
-  verifySummary, repairSummaryDeterministically, formatVerificationGap, verificationFailureMessage, VerificationGateError,
+  verifySummary, repairSummaryDeterministically,
 } from "../../phases/verify.ts";
+import { formatVerificationGap, verificationFailureMessage, VerificationGateError } from "../../domain/error-classes.ts";
 import { verifyCompactionYield } from "../../domain/yield-gate.ts";
 import { findSection, summaryEvidenceLine } from "../../domain/summary-parse.ts";
 import { summarySourceOf } from "../../domain/telemetry.ts";
