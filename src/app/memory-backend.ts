@@ -228,7 +228,7 @@ export async function describeMnemopiRuntime(
  const unavailable = (reason: string) => ({ ready: false, reason: "unavailable: " + reason });
  if (!componentInstalled("mnemopi", parentUrl)) {
   return unavailable("the optional @oh-my-pi/pi-mnemopi component is not installed. Install it with: "
-   + installCommand(["mnemopi"], parentUrl));
+   + installCommand(["mnemopi", "bun"], parentUrl));
  }
  const worker = new URL(
   import.meta.url.endsWith(".ts") ? "./mnemopi-worker.ts" : "./mnemopi-worker.js",

@@ -223,7 +223,7 @@ console.log("installed extension smoke passed");
 
   // Before the user installs anything: the failure must hand over the exact
   // command for this install root, derived from the installed layout.
-  const expectedBunCommand = "npm install bun@" + bunPin + " --prefix " + piRoot + " --legacy-peer-deps";
+  const expectedInstallCommand = "npm install " + OPTIONAL_COMPONENTS.mnemopi.name + "@" + mnemopiPin + " bun@" + bunPin + " --prefix " + piRoot + " --legacy-peer-deps";
   writeFileSync(join(piRoot, "smoke-mnemopi-command.mjs"), `
 import extension from ${JSON.stringify(extensionEntry)};
 const tools = new Map();
@@ -242,7 +242,7 @@ const outcome = await tools.get("smart_save_memory").execute("save", {
   kind: "decision", title: "Missing components", content: "Violet quartz missing-components fact",
 }, new AbortController().signal, undefined, ctx);
 const evidence = outcome.content[0].text + " " + JSON.stringify(outcome.details.mnemopi);
-if (outcome.details.mnemopi.state !== "failed" || !evidence.includes(${JSON.stringify(expectedBunCommand)})) {
+if (outcome.details.mnemopi.state !== "failed" || !evidence.includes(${JSON.stringify(expectedInstallCommand)})) {
   throw new Error("missing components must fail closed naming the install command for this root, got: " + evidence);
 }
 console.log("missing components fail closed with the install command for " + ${JSON.stringify(piRoot)});
@@ -469,7 +469,7 @@ const outcome = await tools.get("smart_save_memory").execute("save", {
 }, new AbortController().signal, undefined, ctx);
 const mnemopi = outcome.details.mnemopi;
 const evidence = outcome.content[0].text + " " + JSON.stringify(mnemopi);
-if (mnemopi.state !== "failed" || !/npm install bun@/.test(evidence)) {
+if (mnemopi.state !== "failed" || !/npm install @oh-my-pi\\/pi-mnemopi@\\S+ bun@\\S+ --prefix \\S+ --legacy-peer-deps/.test(evidence)) {
   throw new Error("missing Bun must fail closed naming the bun component's install command, got " + mnemopi.state + ": " + outcome.content[0].text);
 }
 if (readdirSync(storeRoot, { recursive: true }).sort().join("\\n") !== before.join("\\n")) {

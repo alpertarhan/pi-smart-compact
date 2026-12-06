@@ -57,12 +57,12 @@ export async function runMnemopi(
       } catch { /* A partial worker response cannot prove whether a mutation committed. */ }
     }
     if (error?.code === "ENOENT") {
-      resolve({ state: "failed", reason: "Mnemopi needs Bun >=1.3.14 on PATH or the optional bun component (install it with: " + installCommand(["bun"]) + "); no memory was changed" });
+      resolve({ state: "failed", reason: "Mnemopi needs Bun >=1.3.14 on PATH or the optional bun component (install it with: " + installCommand(["mnemopi", "bun"]) + "); no memory was changed" });
       return;
     }
     resolve({
       state: request.operation === "recall" || !submitted ? "failed" : "unknown",
-      reason: "Mnemopi worker did not complete. Check Bun >=1.3.14 and the optional @oh-my-pi/pi-mnemopi component (" + installCommand(["mnemopi"]) + "). " +
+      reason: "Mnemopi worker did not complete. Check Bun >=1.3.14 and the optional @oh-my-pi/pi-mnemopi component (" + installCommand(["mnemopi", "bun"]) + "). " +
         (!submitted ? "No memory request was sent." : request.operation === "recall" ? "Recall unavailable." : "Write outcome unknown; repeating the same fact is idempotent."),
       dbPath: request.dbPath,
     });

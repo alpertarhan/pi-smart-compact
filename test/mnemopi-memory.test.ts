@@ -7,6 +7,8 @@ import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
 import { formatMnemopiOutcome, mnemopiTarget, runMnemopi } from "../src/app/mnemopi-memory.ts";
 import { resolveBunExecutable } from "../src/app/memory-backend.ts";
+import { OPTIONAL_COMPONENTS } from "../src/constants.ts";
+import { installRoot } from "../src/infra/optional-components.ts";
 import { deriveProjectIdFromCwd } from "../src/utils/fingerprint.ts";
 import { resetConfigCache } from "../src/utils/config.ts";
 
@@ -28,6 +30,9 @@ afterEach(() => {
   fs.rmSync(home, { recursive: true, force: true });
   resetConfigCache();
 });
+
+const COMBINED_INSTALL = "npm install @oh-my-pi/pi-mnemopi@" + OPTIONAL_COMPONENTS.mnemopi.version + " bun@" + OPTIONAL_COMPONENTS.bun.version
+  + " --prefix " + installRoot() + " --legacy-peer-deps";
 
 function setup() {
   const agentDir = path.join(home, ".pi", "agent");
@@ -226,9 +231,24 @@ describe("Mnemopi confirmed project memory", () => {
       }, undefined, { bunExecutable: null });
       expect(outcome.state).toBe("failed");
       expect(fs.existsSync(memoryDir())).toBe(false);
+      expect(outcome).toMatchObject({ reason: "Mnemopi needs Bun >=1.3.14 on PATH or the optional bun component (install it with: " + COMBINED_INSTALL + "); no memory was changed" });
     } finally {
       process.env.PATH = originalPath;
     }
+  });
+
+  it("names the combined install command when the worker does not complete", async () => {
+    const outcome = await runMnemopi({
+      dbPath: path.join(memoryDir(), "project-x", "memory.sqlite"),
+      projectId: "project-x",
+      operation: "recall",
+      query: "anything",
+      limit: 1,
+    } as never, undefined, { bunExecutable: { executable: "/bin/false", source: "path" } });
+    expect(outcome).toMatchObject({
+      state: "failed",
+      reason: "Mnemopi worker did not complete. Check Bun >=1.3.14 and the optional @oh-my-pi/pi-mnemopi component (" + COMBINED_INSTALL + "). No memory request was sent.",
+    });
   });
 
   it.skipIf(!resolveBunExecutable())("runs the worker via the package-owned Bun dependency even without PATH", async () => {
