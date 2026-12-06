@@ -113,7 +113,7 @@ const SECRET_PATTERNS: Pattern[] = [
   },
   {
     kind: "credential",
-    regex: /\b((?:AccountKey|SharedAccessKey)[ \t]*=[ \t]*)(?!\[REDACTED)[^;\s"']+/gi,
+    regex: /\b((?:AccountKey[ \t]*=|SharedAccessKey[ \t]*=|SharedAccessKey[ \t]*:(?=[ \t]*[^\s"']{16}))[ \t]*)(?!\[REDACTED)[^;\s"']+/gi,
     replacement: (name) => name + "[REDACTED:credential]",
   },
   {

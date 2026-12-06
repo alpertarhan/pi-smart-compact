@@ -283,6 +283,11 @@ describe("SecretScrubber", () => {
       expect(scrub('{"Cookie": "consent banner"}')).toBe('{"Cookie": "consent banner"}');
     });
 
+    it("redacts SharedAccessKey: value but not prose or type names", () => {
+      expect(scrub("SharedAccessKey: " + azureKey)).toBe("SharedAccessKey: [REDACTED:credential]");
+      expect(scrub("SharedAccessKey: string")).toBe("SharedAccessKey: string");
+    });
+
     it("redacts PGPASSWORD and MYSQL_PWD", () => {
       expect(scrub("PGPASSWORD=hunter2 psql")).not.toContain("hunter2");
       expect(scrub("PGPASSWORD=hunter2 psql")).toContain(" psql");
