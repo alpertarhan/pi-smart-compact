@@ -1,14 +1,9 @@
-// Cache-economy plumbing: D1 request-start estimate, F configurable limits, G inspect memo.
+// Cache-economy plumbing: D1 request-start estimate, G inspect memo.
 import { describe, expect, it } from "bun:test";
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { contextMessageEntries } from "../src/infra/ai-messages.ts";
 import { fingerprintContext } from "../src/app/pending-slot.ts";
-import {
-  AUTO_TRIM_BREAK_EVEN_REQUESTS,
-  DEFAULT_CONFIG,
-} from "../src/constants.ts";
-import { validateSmartCompactConfig } from "../src/utils/helpers.ts";
 import {
   CONTEXT_CONTROL_TYPE,
   clearInspectContextMemo,
@@ -272,95 +267,5 @@ describe("inspectContext memo (G)", () => {
     inspectContext(sm.getBranch(), sm.getSessionId());
     clearInspectContextMemo();
     expect(_inspectContextMemoSizeForTests()).toBe(0);
-  });
-});
-
-describe("auto-trim economy config (F)", () => {
-  it("defaults mirror the documented constants", () => {
-    expect(DEFAULT_CONFIG.autoTrimBreakEvenRequests).toBe(AUTO_TRIM_BREAK_EVEN_REQUESTS);
-    expect(DEFAULT_CONFIG.autoTrimMinSavingChars).toBe(16_384);
-  });
-
-  it("accepts in-range values including zero minimum savings", () => {
-    const sc: Record<string, unknown> = { autoTrimBreakEvenRequests: 10, autoTrimMinSavingChars: 0 };
-    validateSmartCompactConfig(sc);
-    expect(sc.autoTrimBreakEvenRequests).toBe(10);
-    expect(sc.autoTrimMinSavingChars).toBe(0);
-  });
-
-  it("discards out-of-range values", () => {
-    const sc: Record<string, unknown> = { autoTrimBreakEvenRequests: 0, autoTrimMinSavingChars: -5 };
-    validateSmartCompactConfig(sc);
-    expect("autoTrimBreakEvenRequests" in sc).toBe(false);
-    expect("autoTrimMinSavingChars" in sc).toBe(false);
-    const high: Record<string, unknown> = { autoTrimBreakEvenRequests: 1_001, autoTrimMinSavingChars: 10_000_001 };
-    validateSmartCompactConfig(high);
-    expect("autoTrimBreakEvenRequests" in high).toBe(false);
-    expect("autoTrimMinSavingChars" in high).toBe(false);
-    const nonNumber: Record<string, unknown> = { autoTrimBreakEvenRequests: "many", autoTrimMinSavingChars: true };
-    validateSmartCompactConfig(nonNumber);
-    expect("autoTrimBreakEvenRequests" in nonNumber).toBe(false);
-    expect("autoTrimMinSavingChars" in nonNumber).toBe(false);
-  });
-});
-
-describe("planContextTrim configurable savings floor", () => {
-  function researchSession(batches: number): SessionManager {
-    const sm = SessionManager.inMemory();
-    sm.appendMessage({ role: "user", content: "Find the parseConfig call sites", timestamp: 1 });
-    for (let i = 0; i < batches; i++) {
-      const callId = `call-${i}`;
-      sm.appendMessage(assistant(10 + i, {
-        content: [{ type: "toolCall", id: callId, name: "grep", arguments: { pattern: `parseConfig-${i}` } }],
-        stopReason: "toolUse",
-      }));
-      sm.appendMessage({
-        role: "toolResult",
-        toolCallId: callId,
-        toolName: "grep",
-        content: [{ type: "text", text: `match ${i}\n` + "x".repeat(5_000) }],
-        isError: false,
-        timestamp: 10 + i,
-      });
-    }
-    return sm;
-  }
-
-  it("defers a small batch under the default floor", () => {
-    const sm = researchSession(5);
-    const plan = planContextTrim(sm.getBranch());
-    expect(plan.automatic).toBe("insufficient-savings");
-  });
-
-  it("readies the same batch with a lowered floor", () => {
-    const sm = researchSession(5);
-    const plan = planContextTrim(sm.getBranch(), undefined, { minSavingChars: 1_000 });
-    expect(plan.automatic).toBe("ready");
-    expect(plan.savedChars).toBeGreaterThan(1_000);
-  });
-
-  it("keeps deferring when the custom floor still exceeds savings", () => {
-    const sm = researchSession(5);
-    const plan = planContextTrim(sm.getBranch(), undefined, { minSavingChars: 999_999 });
-    expect(plan.automatic).toBe("insufficient-savings");
-  });
-});
-
-describe("formatDeferredTrim configurable limit", () => {
-  const deferred = { savedTokens: 50_000, tailTokens: 10_000, breakEvenRequests: 30 };
-
-  it("uses the default limit", () => {
-    expect(formatDeferredTrim(deferred)).toContain("limit 24");
-  });
-
-  it("honors a custom limit", () => {
-    expect(formatDeferredTrim(deferred, 50)).toContain("limit 50");
-    expect(formatDeferredTrim(deferred, 50)).toContain("after 30 requests");
-  });
-
-  it("explains an unknown price without a limit claim", () => {
-    const text = formatDeferredTrim({ savedTokens: 1_000, tailTokens: 100, breakEvenRequests: null });
-    expect(text).toContain("cache price is unknown");
-    expect(text).not.toContain("limit");
   });
 });

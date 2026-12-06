@@ -309,16 +309,6 @@ timeout does not start Pi's compactor.
   Anthropic-shaped payloads and providers without a documented body routing
   key are never stamped.
 
-### Legacy `profile`
-
-`profile` (`light`, `balanced`, `aggressive`) is a legacy setting with no
-settings-screen row; `Mode` is the only selector. It selects the mode only when
-`mode` is absent from `settings.json` (`light` → `thorough`, `balanced` →
-`balanced`, `aggressive` → `fast`); the `Mode` row then notes that its current
-value comes from the legacy setting. Once `mode` is saved, including `auto`,
-each mode uses its own profile and `profile` does not change runs. Saving or
-resetting `Mode` never rewrites `profile` or the `profiles` budgets.
-
 ## Models and reasoning
 
 | Stage | Key | TUI label | Default |
@@ -419,8 +409,7 @@ covers every message: 6 of 11 observed trims there lost the whole cached prompt.
 catalog prices, `r = cacheRead / input` and `w = cacheWrite / input` (`w = 1`
 when no write price is listed). The trim pays back after
 `N* = ((w - r) × T) / (r × X)` further requests (`0` when cache reads are
-free). `N* ≤ 24` and the 16,384-character savings floor are defaults:
-`autoTrimBreakEvenRequests` and `autoTrimMinSavingChars` configure both.
+free). `N* ≤ 24` and the 16,384-character savings floor are fixed.
 Planning is tail-aware: eligible outputs sorted by branch position form a
 prefix-drop frontier, and the largest batch whose first edit still pays back
 its rewrite wins, so one early low-value output no longer blocks the rest.
@@ -491,7 +480,6 @@ with Pi's `/tools` stay hidden until you show them again.
 | `hindsightBankId` | `Memory bank` | `null` | Required; 1–128 letters, digits, `.`, `_`, `-`, starting with a letter or digit; never guessed |
 | `hindsightApiKeyEnv` | `API key variable` | `null` | Name of the environment variable holding the key, not the key: 1–128 uppercase letters, digits and `_`, not starting with a digit |
 | `hindsightTimeoutMs` | `Request timeout (ms)` | `12000` | 1,000–60,000 |
-| `hindsightRecallMaxTokens` | `Recall size (tokens)` | `2048` | 128–4,096; output is also capped locally |
 | `mnemopiDataDir` | `Mnemopi data folder` | `null` | Absolute or `~/` path; relative paths rejected. Default `~/.pi/agent/smart-compact-memory/mnemopi/<projectId>/` |
 
 Selection rules:
@@ -526,7 +514,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | Key | Type or range | Default | TUI label |
 | --- | --- | --- | --- |
 | `mode` | `auto` \| `fast` \| `balanced` \| `thorough` | `auto` | `Mode` |
-| `profile` | `light` \| `balanced` \| `aggressive` | `balanced` | none (legacy; see [Legacy `profile`](#legacy-profile)) |
 | `profiles` | per-profile numeric overrides | built-in | `› Mode budgets` |
 | `summaryModel` | `provider/model` \| `null` | `null` | `Summary model` |
 | `segmentationModel` | `provider/model` \| `null` | `null` | `Topic split model` |
@@ -549,8 +536,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `codexMaxCallMs` | `0` or integer 5,000–3,600,000 | `0` (auto 15–90 s) | `Stuck-call timeout (ms)` |
 | `pendingTtlMs` | integer 1,000–3,600,000 | `300000` | `Prepared summary lifetime (ms)` |
 | `pendingFingerprintTtlMs` | `0` or integer 60,000–3,600,000 | `0` | `Extend pending lifetime while the context fingerprint matches` |
-| `autoTrimBreakEvenRequests` | integer 1–1000 | `24` | `Automatic trim payback limit (requests)` |
-| `autoTrimMinSavingChars` | integer 0–10000000 | `16384` | `Minimum net characters per automatic trim` |
 | `promptCacheRoutingEnabled` | boolean | `false` | `Stamp per-session prompt_cache_key on OpenAI-shaped requests` |
 | `contextHygieneEnabled` | boolean | `true` | `Automatic cleanup` |
 | `contextPressureOnly` | boolean | `true` | `Cleanup timing` |
@@ -573,7 +558,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `hindsightBankId` | string \| `null` | `null` | `Memory bank` |
 | `hindsightApiKeyEnv` | env var name \| `null` | `null` | `API key variable` |
 | `hindsightTimeoutMs` | integer 1,000–60,000 | `12000` | `Request timeout (ms)` |
-| `hindsightRecallMaxTokens` | integer 128–4,096 | `2048` | `Recall size (tokens)` |
 | `mnemopiDataDir` | absolute or `~/` path \| `null` | `null` | `Mnemopi data folder` |
 | `focusWeighting` | boolean | `true` | `Prioritize current task` |
 | `zeroCallEnabled` | boolean | `true` | `Local summaries` |
@@ -628,7 +612,13 @@ Malformed or still-truncated responses continue to use deterministic fallback.
 | `mode: "aggressive"` | Converted to `fast` with a warning |
 | `hindsightLocalFallback` | Removed; reported as stale and ignored |
 | `memoryBackend: "local"` | The local context graph was removed; reported and treated as `mnemopi`. Its facts are not migrated and its files stay on disk |
-| `contextGraphEnabled` | Removed; ignored without a notice |
+| `compactionEngines` | Removed; ignored, with a notice unless the value is the old default (`["eesv"]`) |
+| `telemetryChannel` | Removed; ignored, with a notice unless the value is the old default (`"stable"`) |
+| `autoTrimBreakEvenRequests` | Removed; fixed at 24 requests. Ignored, with a notice unless the value is `24` |
+| `autoTrimMinSavingChars` | Removed; fixed at 16384 characters. Ignored, with a notice unless the value is `16384` |
+| `hindsightRecallMaxTokens` | Removed; fixed at 2048 tokens per recall (rendered output is also capped locally at about 3000 characters). Ignored, with a notice unless the value is `2048` |
+| `profile` | Removed. While `mode` is absent from `settings.json`, a stored `light`, `balanced` or `aggressive` still selects `thorough`, `balanced` or `fast`; the `Mode` row notes this. Once `mode` is saved, `profile` has no effect. Ignored with a notice unless the value is the old default (`"balanced"`) |
+| `contextGraphEnabled` | Removed; ignored, with a notice unless the value is the old default (`true`) |
 
 ## Examples
 

@@ -239,14 +239,6 @@ export const HINDSIGHT_SETTINGS: readonly InputSetting[] = [
     parse: numberParser(CONFIG_NUMERIC_LIMITS.hindsightTimeoutMs),
     format: scalarFormat,
   },
-  {
-    id: "hindsightRecallMaxTokens",
-    label: "Recall size (tokens)",
-    description: "How much the server may return per recall. Output is also capped locally.",
-    placeholder: "128–4096; blank uses default",
-    parse: numberParser(CONFIG_NUMERIC_LIMITS.hindsightRecallMaxTokens),
-    format: scalarFormat,
-  },
 ];
 
 export const MNEMOPI_DATA_DIR_SETTING: InputSetting = {

@@ -27,7 +27,7 @@ import {
  tryRow,
 } from "../ui/tool-rows.ts";
 import {
-  CONTEXT_CONTROL_TYPE, contextControlEntry, describeTrimSkip, inspectContext, lastAnchorBoundary, planContextRewind, planContextTrim, trimRoi,
+  CONTEXT_CONTROL_TYPE, contextControlEntry, describeTrimSkip, inspectContext, lastAnchorBoundary, MIN_AUTO_TRIM_SAVING_CHARS, planContextRewind, planContextTrim, trimRoi,
   thinkingEditReason, trimBreakEvenRequests, trimEntries, trimTokens,
 } from "./context-operations.ts";
 
@@ -220,7 +220,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
       const branch = ctx.sessionManager.getBranch();
       const state = inspectContext(branch, sessionId);
       if (params.action === "plan") {
-        const plan = planContextTrim(branch, state.checkpoint?.originId, { readerApi: ctx.model?.api, minSavingChars: config().autoTrimMinSavingChars, economy: { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: config().autoTrimBreakEvenRequests } });
+        const plan = planContextTrim(branch, state.checkpoint?.originId, { readerApi: ctx.model?.api, economy: { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
         // Fullness and saving estimates are for the human renderer:
         // the agent gets the decision inputs, the numbers ride in display.
         const pressure = contextPressure(ctx, config());
@@ -256,7 +256,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
         const evidence = contextEvidence(branch, sessionId, new SecretScrubber(settings.scrubSecrets, settings.scrubPii), lineage);
         if (params.action === "status") {
           const sources = evidence.list.slice(offset, offset + limit);
-          const plan = planContextTrim(branch, state.checkpoint?.originId, { readerApi: ctx.model?.api, minSavingChars: settings.autoTrimMinSavingChars, economy: { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: settings.autoTrimBreakEvenRequests } });
+          const plan = planContextTrim(branch, state.checkpoint?.originId, { readerApi: ctx.model?.api, economy: { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
           const pressure = contextPressure(ctx, settings);
           const cleanup = {
             enabled: settings.contextHygieneEnabled || (settings.autoTrigger && settings.autoTriggerStrategy === "background"),
@@ -290,7 +290,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
               savedChars: plan.savedChars,
               trimRoi: roi,
               deferredTrim: held,
-              breakEvenLimit: settings.autoTrimBreakEvenRequests,
+              breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS,
               checkpoint: payload.checkpoint?.label ?? null,
               pending: payload.pending ?? null,
               archivedOutputs: payload.archivedOutputs,
@@ -549,7 +549,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
         applied = null;
       } else {
         // A cold prefix makes the rewrite free, so the frontier need not pay it back.
-        const plan = planContextTrim(branch, state.checkpoint?.originId, { anchorBoundary: request?.anchorBoundary, readerApi: ctx.model?.api, minSavingChars: settings.autoTrimMinSavingChars, economy: coldCache ? undefined : { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: settings.autoTrimBreakEvenRequests } });
+        const plan = planContextTrim(branch, state.checkpoint?.originId, { anchorBoundary: request?.anchorBoundary, readerApi: ctx.model?.api, economy: coldCache ? undefined : { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
         if (plan.blockedReason) return request ? cancelled(event, plan.blockedReason) : undefined;
         if (request) {
           const human = request.manual || request.userConfirmed;
@@ -558,8 +558,8 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
           if (!human && !urgentPressure) {
             const { savedTokens, tailTokens } = trimTokens(branch, plan.entries, ctx.model?.provider, ctx.model?.id, ctx.model?.api);
             const breakEven = trimBreakEvenRequests(ctx.model?.cost, savedTokens, tailTokens);
-            if (breakEven !== null && breakEven > settings.autoTrimBreakEvenRequests) {
-              return cancelled(event, `This trim pays back its prompt-cache rewrite only after ~${Math.ceil(breakEven)} requests (limit ${settings.autoTrimBreakEvenRequests}); history left unchanged.`);
+            if (breakEven !== null && breakEven > AUTO_TRIM_BREAK_EVEN_REQUESTS) {
+              return cancelled(event, `This trim pays back its prompt-cache rewrite only after ~${Math.ceil(breakEven)} requests (limit ${AUTO_TRIM_BREAK_EVEN_REQUESTS}); history left unchanged.`);
             }
           }
           entries = trimEntries(plan, human ? "manual" : "agent");
@@ -575,7 +575,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
             const cause = urgentPressure ? "pressure" : undefined;
             const economics = cause ? undefined : trimTokens(branch, plan.entries, ctx.model?.provider, ctx.model?.id, ctx.model?.api);
             const breakEvenRequests = economics ? trimBreakEvenRequests(ctx.model?.cost, economics.savedTokens, economics.tailTokens) : null;
-            const breakEvenLimit = settings.autoTrimBreakEvenRequests;
+            const breakEvenLimit = AUTO_TRIM_BREAK_EVEN_REQUESTS;
             if (economics && (breakEvenRequests === null || breakEvenRequests > breakEvenLimit)) {
               if (settings.contextPressureOnly || !settings.contextHygieneEnabled) return;
               const edits = new Map(plan.entries.flatMap(entry => entry.type === "context_edit" && typeof entry.replacement?.content === "string"
@@ -638,9 +638,9 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
       const origin = anchor ? branch.findIndex(entry => entry.id === anchor.originId) : -1;
       if (anchor && origin < 0) return { state: "unavailable", notice: "Anchor origin is no longer on this branch." };
       const anchorBoundary = anchor ? lastAnchorBoundary(branch, origin + 1) ?? null : undefined;
-      const plan = planContextTrim(branch, inspectContext(branch, sessionId).checkpoint?.originId, { anchorBoundary, readerApi: ctx.model?.api, minSavingChars: config().autoTrimMinSavingChars, economy: { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: config().autoTrimBreakEvenRequests } });
+      const plan = planContextTrim(branch, inspectContext(branch, sessionId).checkpoint?.originId, { anchorBoundary, readerApi: ctx.model?.api, economy: { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
       if (!plan.entries.length || (anchor?.callId && !userConfirmed && plan.automatic !== "ready")) {
-        return { state: "no-eligible", notice: plan.blockedReason ?? describeTrimSkip(plan, config().autoTrimMinSavingChars) };
+        return { state: "no-eligible", notice: plan.blockedReason ?? describeTrimSkip(plan, MIN_AUTO_TRIM_SAVING_CHARS) };
       }
       mark = null;
       queued = {

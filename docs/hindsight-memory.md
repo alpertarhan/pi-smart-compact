@@ -73,8 +73,7 @@ In `~/.pi/agent/settings.json` (only this global file is read):
     "hindsightBaseUrl": "https://hindsight.example.com",
     "hindsightBankId": "my-agents",
     "hindsightApiKeyEnv": "HINDSIGHT_API_TOKEN",
-    "hindsightTimeoutMs": 12000,
-    "hindsightRecallMaxTokens": 2048
+    "hindsightTimeoutMs": 12000
   }
 }
 ```
@@ -86,7 +85,6 @@ In `~/.pi/agent/settings.json` (only this global file is read):
 | `hindsightBankId` | `null` | Required. Never inferred. `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`. |
 | `hindsightApiKeyEnv` | `null` | Optional. **Name** of the environment variable that holds the API key (`[A-Z_][A-Z0-9_]*`, at most 128 characters), sent as `Authorization: Bearer`. With `null`, requests carry no `Authorization` header. The key itself never goes into settings, receipts, tool output or errors. If the variable is named but unset, Hindsight is treated as not configured: saves and recalls are refused and nothing is written anywhere else. |
 | `hindsightTimeoutMs` | `12000` | Per-request timeout, 1000–60000. |
-| `hindsightRecallMaxTokens` | `2048` | Server-side recall budget, 128–4096. Rendered output is additionally capped locally at about 3000 characters, 600 per fact. |
 
 Invalid values are dropped with a warning and the defaults apply. Rejected
 values are never echoed, because they may be pasted secrets.

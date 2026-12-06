@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
  CONFIG_NUMERIC_LIMITS,
  CONFIG_KEY,
@@ -532,32 +533,6 @@ const NUMERIC_RULES: readonly NumericRule[] = [
    "smart-compact config: hindsightTimeoutMs must be 1000–60000; using default.",
  },
  {
-  key: "hindsightRecallMaxTokens",
-  valid: (value) => validNumericLimit("hindsightRecallMaxTokens", value),
-  message: () =>
-   "smart-compact config: hindsightRecallMaxTokens must be 128–4096; using default.",
- },
- {
-  key: "autoTrimBreakEvenRequests",
-  valid: (value) => validNumericLimit("autoTrimBreakEvenRequests", value),
-  message: (value) =>
-   "smart-compact config: autoTrimBreakEvenRequests must be 1–1000, got " +
-   value +
-   ". Using default " +
-   DEFAULT_CONFIG.autoTrimBreakEvenRequests +
-   ".",
- },
- {
-  key: "autoTrimMinSavingChars",
-  valid: (value) => validNumericLimit("autoTrimMinSavingChars", value),
-  message: (value) =>
-   "smart-compact config: autoTrimMinSavingChars must be 0–10000000, got " +
-   value +
-   ". Using default " +
-   DEFAULT_CONFIG.autoTrimMinSavingChars +
-   ".",
- },
- {
   key: "minContextPercent",
   valid: (value) => validNumericLimit("minContextPercent", value),
   message: (value) =>
@@ -743,10 +718,30 @@ export function validateSmartCompactConfig(sc: Record<string, unknown>): void {
  validatePrepareContextPercent(sc);
  validateMemoryBackend(sc);
  validateMnemopiDataDir(sc);
- // Removed settings: old settings files may still hold them; ignore silently.
- delete sc.compactionEngines;
- delete sc.telemetryChannel;
- delete sc.contextGraphEnabled;
+ dropRemovedKeys(sc);
+}
+
+/** Removed settings and the default each had. Add one row per removal; stored copies are ignored. */
+const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, hint?: string]> = [
+ ["compactionEngines", ["eesv"]],
+ ["telemetryChannel", "stable"],
+ ["contextGraphEnabled", true],
+ // loadConfig reads it first: while mode is unset a stored profile still picks the mode.
+ ["profile", "balanced", "Set mode instead."],
+ ["autoTrimBreakEvenRequests", 24],
+ ["autoTrimMinSavingChars", 16_384],
+ ["hindsightRecallMaxTokens", 2048],
+];
+
+/** Silent for the old default; a different value is user intent that is now lost, so say so. */
+function dropRemovedKeys(sc: Record<string, unknown>): void {
+ for (const [key, lastDefault, hint] of REMOVED_KEYS) {
+  if (!(key in sc)) continue;
+  if (!isDeepStrictEqual(sc[key], lastDefault)) {
+   configIssue(key, key + " was removed and is ignored." + (hint ? " " + hint : ""));
+  }
+  delete sc[key];
+ }
 }
 
 /**
@@ -866,13 +861,15 @@ export function loadConfig(): CompactConfig {
   if (sc !== configured) {
    configIssue("smartCompact", "smartCompact must be an object; using defaults.");
   }
+  // Validation drops the removed key, so read it first.
+  const legacyProfile = sc.profile;
   validateSmartCompactConfig(sc);
   const merged = { ...defaultConfig(), ...sc } as CompactConfig;
-  if (!("mode" in sc) && "profile" in sc) {
+  if (!("mode" in sc) && VALID_PROFILES.includes(legacyProfile as never)) {
    merged.mode =
-    sc.profile === "light"
+    legacyProfile === "light"
      ? "thorough"
-     : sc.profile === "aggressive"
+     : legacyProfile === "aggressive"
       ? "fast"
       : "balanced";
   }

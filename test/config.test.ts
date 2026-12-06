@@ -19,10 +19,10 @@ describe("validateSmartCompactConfig", () => {
     expect("profile" in sc).toBe(false);
   });
 
-  it("keeps valid profile", () => {
+  it("drops a valid profile (loadConfig derives mode from it first)", () => {
     const sc = { profile: "light" };
     validateSmartCompactConfig(sc);
-    expect(sc.profile).toBe("light");
+    expect("profile" in sc).toBe(false);
   });
 
   it("validates the three optimization modes and migrates legacy aggressive to Fast", () => {

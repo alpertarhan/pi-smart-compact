@@ -95,46 +95,8 @@ interface LogMessage {
 
 const LOG_PATH_CACHE_TTL_MS = 30_000;
 
-const DEFAULT_CACHE_MAX_ENTRIES = 8;
-
-/**
- * Maximum entries kept per cache. Both caches were previously unbounded:
- * `logPathCache` had a TTL but no size cap, and `messageMapCache` had no
- * eviction at all (only mtime-driven overwrite). In long-running pi
- * processes that hop between many sessions — sub-agent workflows are a
- * common offender — the message-map cache can hold dozens of giant
- * Map<entryId, LlmMessage> instances indefinitely, each potentially many
- * megabytes. We cap both with a tiny LRU: cheap to maintain, never holds
- * more than `getMaxEntries()` sessions, and re-fetching an evicted entry
- * is a single mtime+stream-parse — already fast and rarely triggered.
- *
- * The default (8) is tuned for a typical interactive workflow. Heavy
- * sub-agent orchestration may want a larger window; set
- * `SMART_COMPACT_LOG_CACHE_MAX` in the environment to override. Invalid
- * values (non-numeric, <=0) silently fall back to the default so a typo
- * in `.env` never disables the cache entirely.
- *
- * We read the env on every call (rather than memoizing at module load) so
- * tests can mutate `process.env.SMART_COMPACT_LOG_CACHE_MAX` between cases
- * without reloading the module. The cost is one env lookup + one parseInt
- * per cache write, which is negligible compared with the surrounding fs
- * stat + JSONL parse.
- */
-/**
- * @internal Exposed for unit tests; production callers should NOT depend on
- * this directly. Reads `SMART_COMPACT_LOG_CACHE_MAX` from the environment
- * on every call so tests can mutate process.env between cases.
- */
-export function _getMaxEntriesForTests(): number {
-  return getMaxEntries();
-}
-
-function getMaxEntries(): number {
-  const raw = process.env.SMART_COMPACT_LOG_CACHE_MAX;
-  if (!raw) return DEFAULT_CACHE_MAX_ENTRIES;
-  const n = Number.parseInt(raw, 10);
-  return Number.isFinite(n) && n > 0 ? n : DEFAULT_CACHE_MAX_ENTRIES;
-}
+/** LRU cap for both caches: bounds the per-session message maps a long-running process would otherwise keep. */
+const CACHE_MAX_ENTRIES = 8;
 
 const logPathCache = new Map<
   string,
@@ -194,7 +156,7 @@ function findSessionLogFile(sessionId: string, cwd?: string): string | null {
       logPathCache,
       cacheKey,
       { path: foundPath, expiresAt: now + LOG_PATH_CACHE_TTL_MS, home },
-      getMaxEntries(),
+      CACHE_MAX_ENTRIES,
     );
     return foundPath;
   };
@@ -336,7 +298,7 @@ async function readOriginalMessageMap(
         requestedIds: new Set(wantedIds),
         map,
       },
-      getMaxEntries(),
+      CACHE_MAX_ENTRIES,
     );
     return map;
   } catch (error) {
