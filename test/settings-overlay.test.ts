@@ -292,7 +292,10 @@ describe("experimental setting marks", () => {
 
   it("keeps the prefix when a narrow width truncates the label", () => {
     const { list } = openRow("hygiene", "artifactOffloadEnabled");
-    const rows = list.render(40).join("\n");
-    expect(rows).toContain("Exp · ");
+    const lines = list.render(40).map((line) => line.replace(/\x1b\[[0-9;]*m/g, ""));
+    const selected = lines.find((line) => line.includes("→"))!;
+    expect(selected).toContain("Exp · Offload huge ou…");
+    expect(selected).not.toContain("Exp · Offload huge outputs");
+    expect(lines.join("\n")).toContain("Exp · Offload huge outputs");
   });
 });
