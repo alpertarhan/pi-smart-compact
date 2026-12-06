@@ -54,7 +54,7 @@ import { formatCompactErrorForUi } from "../ui/error-format.ts";
 import { findModelById, resolveModels } from "./model-routing.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import { runSmartCompact } from "./run-smart-compact.ts";
-import { openHandoff, prepareHandoff, recallForHandoff, runHandoff } from "./session-handoff.ts";
+import { openHandoff, prepareHandoff, runHandoff, type HandoffRecall } from "./session-handoff.ts";
 import type { SessionRunLock } from "./session-run-lock.ts";
 import { parseSmartCompactCommand } from "./smart-compact-input.ts";
 import type { SmartCompactPolicy } from "./smart-compact-policy.ts";
@@ -76,6 +76,8 @@ interface SmartCompactCommandDependencies {
  /** Automatic trim held for a cold prompt cache in this session, if any. */
  deferredTrim?: (ctx: ExtensionContext) => DeferredTrim | null;
  navigation?: NavigationController;
+ /** Memory search for /smart-compact handoff; absent when no memory provider is wired. */
+ recall?: (ctx: ExtensionContext) => HandoffRecall;
  toolSummary?: () => string;
  /**
   * Runtime refresh after any global settings write, applied once for all
@@ -531,7 +533,7 @@ export function registerSmartCompactCommand(
      return;
     }
     if (input.action === "handoff") {
-     await runHandoff(ctx, input.note, { dryRun: input.dryRun });
+     await runHandoff(ctx, input.note, { dryRun: input.dryRun, recall: dependencies.recall?.(ctx) });
      return;
     }
     if (input.action === "settings") {
@@ -565,7 +567,7 @@ export function registerSmartCompactCommand(
       else if (action === "trim") queueLocalCleanup(ctx, dependencies);
       else if (action === "navigation" && dependencies.navigation) await showNavigationPanel(ctx, dependencies.navigation.panel(ctx));
       else if (action === "handoff") {
-       const prepared = await showHandoffPanel(ctx, { prepare: note => prepareHandoff(ctx, note, recallForHandoff(ctx)) });
+       const prepared = await showHandoffPanel(ctx, { prepare: note => prepareHandoff(ctx, note, dependencies.recall?.(ctx)) });
        if (prepared) await openHandoff(ctx, prepared);
       }
       break;

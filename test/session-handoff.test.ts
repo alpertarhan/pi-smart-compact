@@ -135,6 +135,14 @@ describe("collectHandoffSources", () => {
     expect(queries).toEqual(["continue parser", "reviewed ANCHOR_FACT_913"]);
   });
 
+  it("reports memory recall as unavailable when no recall provider is wired", async () => {
+    const sm = SessionManager.inMemory(cwd);
+    const collected = await collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: [] }, { note: "continue parser" });
+    expect(collected.recall).toEqual({ query: "continue parser", text: "Memory recall unavailable: no recall provider is installed." });
+    const handoff = buildHandoff(collected, scrubber());
+    expect(handoff.content).toContain("## Memory recall\nQuery: continue parser\n\nMemory recall unavailable:");
+  });
+
   it("skips a branch record it cannot render instead of failing the command", async () => {
     const sm = SessionManager.inMemory(cwd);
     withAnchor(sm);

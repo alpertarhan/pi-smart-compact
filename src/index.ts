@@ -15,6 +15,7 @@ import {
  MIN_TOKEN_THRESHOLD,
  CACHE_INACTIVE_ROUTE_MIN_REQUESTS,
  AUTO_TRIGGER_TIMEOUT_CAP_MS,
+ HANDOFF_RECALL_LIMIT,
 } from "./constants.ts";
 import { loadConfig } from "./utils/config.ts";
 import { effectiveContextWindow, getProviderCaps, safeContextPercent } from "./utils/tokens.ts";
@@ -67,7 +68,7 @@ import { injectVisualArchive } from "./app/visual-archive.ts";
 import { SecretScrubber } from "./domain/scrub.ts";
 import { compactionUsage } from "./domain/compaction-usage.ts";
 import { registerArtifactOffload } from "./app/tool-artifacts.ts";
-import { registerMemoryTools } from "./app/register-memory-tools.ts";
+import { executeRecall, registerMemoryTools } from "./app/register-memory-tools.ts";
 import { resolveModels } from "./app/model-routing.ts";
 import { registerSmartCompactTool } from "./app/register-smart-compact-tool.ts";
 import { registerSmartContextTool } from "./app/register-smart-context-tool.ts";
@@ -375,6 +376,7 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
   requestManualTrim: ctx => smartContext.requestManualTrim(ctx),
   deferredTrim: ctx => smartContext.deferredTrim(resolveSessionId(ctx)),
   navigation,
+  recall: ctx => async query => (await executeRecall({ query, limit: HANDOFF_RECALL_LIMIT }, undefined, ctx)).content.map(part => part.text).join("\n"),
   toolSummary: () => toolExposure.summary(),
   getRuntimeState: ctx => ({
    running: isRunning.isSessionActive(resolveSessionId(ctx)),
