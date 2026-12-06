@@ -310,6 +310,8 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   }
  }
 
+ // No clever control flow: every cross-step dependency is data on the stage type; the closure
+ // variables above only feed failure reporting and the finally block.
  async function runEesvEngine(
   windowed: WindowedRc,
  ): Promise<CompactOutcome> {
