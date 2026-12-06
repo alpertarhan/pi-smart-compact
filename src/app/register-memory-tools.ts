@@ -427,8 +427,16 @@ export async function executeRecall(
    query: scrubber.scrubText(params.query).value, limit: params.limit ?? 5, kinds: params.kinds,
   }, signal);
   if ("reason" in outcome) outcome.reason = scrubber.scrubText(outcome.reason).value.slice(0, 500);
-  // Facts saved before a privacy setting was turned on are scrubbed with the settings in force now.
-  return textResult(scrubber.scrubText(formatMnemopiOutcome(outcome)).value, { mnemopi: outcome, redactions: scrubber.count() });
+  // Facts saved before a privacy setting was turned on are scrubbed with the settings in force now,
+  // in the details too: the session file persists them. Ids stay untouched so refs still resolve.
+  if (outcome.state === "recalled") {
+   outcome.facts = outcome.facts.map((fact) => ({
+    ...fact,
+    title: scrubber.scrubText(fact.title).value,
+    content: scrubber.scrubText(fact.content).value,
+   }));
+  }
+  return textResult(formatMnemopiOutcome(outcome), { mnemopi: outcome, redactions: scrubber.count() });
  }
 
  const hindsight = resolveHindsightTarget(config);
