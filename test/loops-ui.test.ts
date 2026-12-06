@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { registerSmartCompactCommand } from "../src/app/register-smart-compact-command.ts";
 import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
+import { scopedCompactionStateFile } from "../packages/shared/src/infra/paths.ts";
 import { VERSION } from "../packages/shared/src/constants.ts";
 import { showOpenLoopsUI } from "../src/ui/open-loops-overlay.ts";
 import { applyLoopOverrides, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
@@ -79,5 +80,43 @@ describe("/smart-compact loops vs a state saved while the manager is open", () =
     const after = loadScopedCompactionState({ projectId, sessionId: "s-loops", branchHeadId: "H" }, ["H"]);
     expect(after?.loopOverrides?.[0]?.status).toBe("resolved");
     expect(after?.goal).toBe("new goal");
+  });
+
+  it("saves the overrides onto the copy loaded before the UI when the state file disappears meanwhile", async () => {
+    const cwd = path.join(root, "proj");
+    const projectId = deriveProjectIdFromCwd(cwd)!;
+    const scope = { schemaVersion: 2 as const, projectId, sessionId: "s-fallback", branchHeadId: "H", branchAncestryIds: ["H"] };
+    const state = {
+      goal: "g", decisions: [], constraints: [], modifiedFiles: [], readFiles: [], deletedFiles: [],
+      unresolvedErrors: [], resolvedErrors: [], openLoops: [loop], topics: [], nextActions: [], criticalContext: [],
+      sessionType: "implementation", compactionVersion: VERSION, updatedAt: Date.now() - 5000, scope,
+    } as never;
+    expect(saveCompactionState(projectId, state)).toBe(true);
+
+    let registered: { handler(args: string, ctx: unknown): Promise<void> } | undefined;
+    registerSmartCompactCommand(
+      { registerCommand: (_n: string, d: typeof registered) => { registered = d; } } as never,
+      {} as never,
+    );
+    const answers = ["1. [open/normal] Finish authentication tests", "Resolve", "Done"];
+    const ctx = {
+      cwd, hasUI: true, mode: "tui", waitForIdle: async () => {},
+      sessionManager: { getSessionId: () => "s-fallback", getBranch: () => [{ id: "H" }] },
+      modelRegistry: { getAvailable: () => [] },
+      ui: {
+        notify: () => {},
+        select: async () => {
+          const next = answers.shift();
+          if (next === "Done") {
+            fs.rmSync(path.dirname(scopedCompactionStateFile(projectId, "s-fallback", "x")), { recursive: true, force: true });
+          }
+          return next;
+        },
+      },
+    };
+    await registered!.handler("loops", ctx);
+    const after = loadScopedCompactionState({ projectId, sessionId: "s-fallback", branchHeadId: "H" }, ["H"]);
+    expect(after?.loopOverrides?.[0]?.status).toBe("resolved");
+    expect(after?.openLoops[0]?.status).toBe("resolved");
   });
 });
