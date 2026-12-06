@@ -1168,7 +1168,8 @@ Pure semantics: no I/O, no async, no globals.
 | `domain/scrub.ts` | pure secret/PII redaction primitives and run-scoped scrubber |
 | `domain/keywords.ts` | salient-keyword extraction shared by verify and damage detection |
 | `domain/model-capacity.ts` | per-request output clamping and capacity reasons |
-| `domain/yield-gate.ts` | final yield proof and content-free `YieldGateError` |
+| `domain/yield-gate.ts` | final yield proof |
+| `domain/error-classes.ts` | `YieldGateError`, `VerificationGateError`, `ModelCapacityError` and verification gap formatting |
 | `domain/provider-evaluation.ts` | route telemetry aggregation |
 | `domain/telemetry.ts` | privacy-safe aggregates and failure taxonomy |
 
