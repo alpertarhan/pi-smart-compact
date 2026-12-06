@@ -255,6 +255,17 @@ describe("Mnemopi confirmed project memory", () => {
     expect(text.match(/<smart_recall_evidence/g)).toHaveLength(1);
   });
 
+  it("marks cut facts as excerpts and reports results omitted by the render cap", () => {
+    const fact = (n: number, content: string) => ({ id: "i" + n, memoryId: "cg-0123456789abcdef0123456" + n, kind: "decision", title: "t" + n, content, score: 1 });
+    const cut = formatMnemopiOutcome({ state: "recalled", dbPath: "/tmp/f.sqlite", facts: [fact(1, "a".repeat(801)), fact(2, "short")] });
+    expect(cut.match(/\(excerpt; full memory not shown\)/g)).toHaveLength(1);
+    expect(cut).not.toContain("omitted by the render cap");
+    const capped = formatMnemopiOutcome({ state: "recalled", dbPath: "/tmp/f.sqlite", facts: Array.from({ length: 10 }, (_, n) => fact(n, "b".repeat(800))) });
+    const shown = capped.match(/<smart_recall_evidence /g)!.length;
+    expect(shown).toBeLessThan(10);
+    expect(capped).toContain("(" + (10 - shown) + " more result(s) omitted by the render cap)");
+  });
+
   it("never claims an uncertain locked write changed nothing", () => {
     const text = formatMnemopiOutcome({ state: "unknown", reason: "database is locked", dbPath: "/tmp/fixture.sqlite" });
     expect(text).toContain("write outcome remains unknown");
