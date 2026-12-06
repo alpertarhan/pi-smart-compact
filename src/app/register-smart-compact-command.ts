@@ -260,12 +260,14 @@ async function manageOpenLoops(ctx: ExtensionCommandContext): Promise<void> {
   notifyUser(ctx, "Open-loop manager closed without changes", "info");
   return;
  }
- state.loopOverrides = overrides;
- state.openLoops = applyLoopOverrides(state.openLoops, overrides);
+ // The UI can stay open for minutes; a compaction may have committed meanwhile.
+ const current = loadScopedCompactionState({ projectId, sessionId }, ancestry) ?? state;
+ current.loopOverrides = overrides;
+ current.openLoops = applyLoopOverrides(current.openLoops, overrides);
  const branchHeadId = ancestry.at(-1);
  if (branchHeadId) {
-  state.scope = {
-   ...state.scope,
+  current.scope = {
+   ...current.scope,
    schemaVersion: 2,
    projectId,
    sessionId,
@@ -273,8 +275,8 @@ async function manageOpenLoops(ctx: ExtensionCommandContext): Promise<void> {
    branchAncestryIds: ancestry.slice(-100),
   };
  }
- state.updatedAt = Date.now();
- if (!saveCompactionState(projectId, state)) {
+ current.updatedAt = Date.now();
+ if (!saveCompactionState(projectId, current)) {
   notifyUser(ctx, "Open-loop overrides could not be saved; see /smart-compact metrics for the reason", "error");
   return;
  }
