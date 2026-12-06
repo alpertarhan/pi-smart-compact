@@ -343,6 +343,15 @@ describe("Mnemopi confirmed project memory", () => {
     expect(resolved.details.mnemopi.closed).toBe(true);
   }, 30_000);
 
+  it("shows the stored fact as [kind] title in the resolve confirmation", async () => {
+    const harness = setup();
+    const saved = await harness.save({ content: FACT });
+    harness.confirmations.length = 0;
+    await harness.save({ status: "resolved", ref: saved.details.ref });
+    expect(harness.confirmations).toHaveLength(1);
+    expect(harness.confirmations[0]).toMatch(/Stored fact:\n\[[a-z-]+\] \S/);
+  }, 30_000);
+
   it("reports a failed save without a ref when the store cannot be written", async () => {
     const blocker = path.join(home, "not-a-directory");
     fs.writeFileSync(blocker, "x");

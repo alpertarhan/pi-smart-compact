@@ -745,6 +745,7 @@ async function resolveMemoryByRef(
    ")" +
    "\n\nStored fact:\n[" +
    inspect.fact.kind +
+   "] " +
    inspect.fact.title +
    "\n" +
    inspect.fact.content +
