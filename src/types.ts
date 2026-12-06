@@ -125,17 +125,6 @@ export interface CompactConfig {
  contextPressureOnly: boolean;
  /** Anthropic server-side context editing for the session model (default off): clears old shell/research tool results, optionally old thinking. */
  providerContextEditing: "off" | "tool-results" | "tool-results-and-thinking";
- /**
-  * Warm-cache payback ceiling (requests) for an automatic trim; batches beyond
-  * this payback wait for a cold prompt cache instead of rewriting a warm one.
-  * Default 24.
-  */
- autoTrimBreakEvenRequests: number;
- /**
-  * Minimum net characters an automatic trim batch must save to run at all.
-  * 0 permits arbitrarily small safe batches. Default 16384.
-  */
- autoTrimMinSavingChars: number;
  /** Session anchors and context navigation; independent of recoverable cleanup. */
  contextNavigationEnabled: boolean;
  contextRecallEnabled: boolean;

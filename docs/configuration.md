@@ -409,8 +409,7 @@ covers every message: 6 of 11 observed trims there lost the whole cached prompt.
 catalog prices, `r = cacheRead / input` and `w = cacheWrite / input` (`w = 1`
 when no write price is listed). The trim pays back after
 `N* = ((w - r) × T) / (r × X)` further requests (`0` when cache reads are
-free). `N* ≤ 24` and the 16,384-character savings floor are defaults:
-`autoTrimBreakEvenRequests` and `autoTrimMinSavingChars` configure both.
+free). `N* ≤ 24` and the 16,384-character savings floor are fixed.
 Planning is tail-aware: eligible outputs sorted by branch position form a
 prefix-drop frontier, and the largest batch whose first edit still pays back
 its rewrite wins, so one early low-value output no longer blocks the rest.
@@ -538,8 +537,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `codexMaxCallMs` | `0` or integer 5,000–3,600,000 | `0` (auto 15–90 s) | `Stuck-call timeout (ms)` |
 | `pendingTtlMs` | integer 1,000–3,600,000 | `300000` | `Prepared summary lifetime (ms)` |
 | `pendingFingerprintTtlMs` | `0` or integer 60,000–3,600,000 | `0` | `Extend pending lifetime while the context fingerprint matches` |
-| `autoTrimBreakEvenRequests` | integer 1–1000 | `24` | `Automatic trim payback limit (requests)` |
-| `autoTrimMinSavingChars` | integer 0–10000000 | `16384` | `Minimum net characters per automatic trim` |
 | `promptCacheRoutingEnabled` | boolean | `false` | `Stamp per-session prompt_cache_key on OpenAI-shaped requests` |
 | `contextHygieneEnabled` | boolean | `true` | `Automatic cleanup` |
 | `contextPressureOnly` | boolean | `true` | `Cleanup timing` |
@@ -619,6 +616,8 @@ Malformed or still-truncated responses continue to use deterministic fallback.
 | `memoryBackend: "local"` | The local context graph was removed; reported and treated as `mnemopi`. Its facts are not migrated and its files stay on disk |
 | `compactionEngines` | Removed; ignored, with a notice unless the value is the old default (`["eesv"]`) |
 | `telemetryChannel` | Removed; ignored, with a notice unless the value is the old default (`"stable"`) |
+| `autoTrimBreakEvenRequests` | Removed; fixed at 24 requests. Ignored, with a notice unless the value is `24` |
+| `autoTrimMinSavingChars` | Removed; fixed at 16384 characters. Ignored, with a notice unless the value is `16384` |
 | `profile` | Removed. While `mode` is absent from `settings.json`, a stored `light`, `balanced` or `aggressive` still selects `thorough`, `balanced` or `fast`; the `Mode` row notes this. Once `mode` is saved, `profile` has no effect. Ignored with a notice unless the value is the old default (`"balanced"`) |
 | `contextGraphEnabled` | Removed; ignored, with a notice unless the value is the old default (`true`) |
 

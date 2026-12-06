@@ -16,7 +16,7 @@ import { fingerprintContext } from "../src/app/pending-slot.ts";
 import { formatDeferredTrim, registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";
 import {
   CONTEXT_CONTROL_TYPE, describeTrimSkip, inspectContext, planContextTrim, planContextRewind, readContextReference,
-  lastAnchorBoundary, MAX_CONTEXT_EDITS, buildTrimMarker,
+  lastAnchorBoundary, MAX_CONTEXT_EDITS, MIN_AUTO_TRIM_SAVING_CHARS, buildTrimMarker,
 } from "../src/app/context-operations.ts";
 import { contextEvidence } from "../src/app/context-evidence.ts";
 import { registerNavigation } from "../src/app/register-navigation.ts";
@@ -1460,7 +1460,7 @@ describe("manual trim controller", () => {
     anchorBatch(empty.session, "gate");
     tail(empty.session);
     expect(empty.controller.requestManualTrim(empty.ctx)).toEqual({
-      state: "no-eligible", notice: describeTrimSkip({ entries: [], savedChars: 0, automatic: "insufficient-savings", cooldownTurns: 0 }, h.cfg.autoTrimMinSavingChars),
+      state: "no-eligible", notice: describeTrimSkip({ entries: [], savedChars: 0, automatic: "insufficient-savings", cooldownTurns: 0 }, MIN_AUTO_TRIM_SAVING_CHARS),
     });
   });
 

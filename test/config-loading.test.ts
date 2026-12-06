@@ -43,6 +43,8 @@ describe("loadConfig", () => {
     ["telemetryChannel", "canary", "stable"],
     ["contextGraphEnabled", false, true],
     ["profile", "aggressive", "balanced"],
+    ["autoTrimBreakEvenRequests", 10, 24],
+    ["autoTrimMinSavingChars", 0, 16_384],
   ];
 
   for (const [key, changed, original] of REMOVED_KEYS) {
