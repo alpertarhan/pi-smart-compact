@@ -457,6 +457,8 @@ describe("isReadOnlyShellCommand", () => {
     ["a build glued with &", "grep -q pat f& node build.js"],
     ["sort compress programs", "sort --compress-program=evil x"],
     ["sort compress programs with a separate word", "sort --compress-program evil x"],
+    ["sort compress program abbreviated", "sort --co=evil x"],
+    ["sort compress program abbreviated with a separate word", "sort --compress evil x"],
     ["paths as commands", "./rg foo"],
     ["assignments", "LC_ALL=C sort a.txt"],
     ["sort output files", "sort -o out.txt a.txt"],

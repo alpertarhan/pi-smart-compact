@@ -585,7 +585,7 @@ function readOnlyShellSegment(words: string[]): boolean {
   switch (head) {
     case "find": return !args.some(arg => FIND_UNSAFE_RE.test(arg));
     case "rg": return !args.some(arg => arg.startsWith("--pre"));
-    case "sort": return !args.some(arg => /^-[A-Za-z]*o/.test(arg) || arg.startsWith("--output") || arg.startsWith("--compress-program"));
+    case "sort": return !args.some(arg => /^-[A-Za-z]*o/.test(arg) || arg.startsWith("--output") || arg.startsWith("--co"));
     case "uniq": return args.filter(arg => !arg.startsWith("-")).length < 2; // a second operand is an output file
     case "sed": return readOnlySedArgs(args);
     case "git": return readOnlyGitArgs(args);
