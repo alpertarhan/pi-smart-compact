@@ -41,7 +41,6 @@ const BOOLEAN_KEYS = [
  "scrubPii",
  "focusWeighting",
  "zeroCallEnabled",
- "contextGraphEnabled",
  "visualArchiveEnabled",
  "artifactOffloadEnabled",
  "contextHygieneEnabled",
@@ -747,6 +746,7 @@ export function validateSmartCompactConfig(sc: Record<string, unknown>): void {
  // Removed settings: old settings files may still hold them; ignore silently.
  delete sc.compactionEngines;
  delete sc.telemetryChannel;
+ delete sc.contextGraphEnabled;
 }
 
 /**

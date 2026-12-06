@@ -327,7 +327,7 @@ describe("hindsight memory backend", () => {
   });
 
   it("does not offer deletion refs for documents without confirmed-save provenance", async () => {
-    const harness = setup(hindsightSettings({ contextGraphEnabled: false }));
+    const harness = setup(hindsightSettings());
     const saved = await harness.save({ content: FACT });
     const owned = fake.docs.get("bank-a/" + saved.details.remote.documentId)!;
     fake.leakFacts.push({
@@ -342,7 +342,7 @@ describe("hindsight memory backend", () => {
   });
 
   it("keeps Hindsight refs bound to their project and document", async () => {
-    const harness = setup(hindsightSettings({ contextGraphEnabled: false }));
+    const harness = setup(hindsightSettings());
     const saved = await harness.save({ content: FACT });
     const foreignCwd = path.join(home, "another-project");
     fs.mkdirSync(foreignCwd);
@@ -367,7 +367,7 @@ describe("hindsight memory backend", () => {
   });
 
   it("blocks deletion while a retain's outcome is unknown, until terminal status", async () => {
-    const harness = setup(hindsightSettings({ contextGraphEnabled: false }));
+    const harness = setup(hindsightSettings());
     fake.retainStatus = "processing";
     const saved = await harness.save({ content: FACT });
     const operationId = saved.details.remote.operationId;
@@ -486,7 +486,7 @@ describe("hindsight memory backend", () => {
   });
 
   it("keeps tools visible for hindsight when the local graph is disabled and never reads it", async () => {
-    const harness = setup(hindsightSettings({ contextGraphEnabled: false }));
+    const harness = setup(hindsightSettings());
     expect([...harness.active]).toContain("smart_save_memory");
     const saved = await harness.save({ content: FACT });
     expect(harness.confirmations[0].message).not.toContain("Local copy");

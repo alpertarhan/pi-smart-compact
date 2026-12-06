@@ -110,8 +110,7 @@ describe("describeMemoryBackendReadiness", () => {
   it("checks only the named Hindsight environment variable and never claims server verification", async () => {
     const base = {
       memoryBackend: "hindsight" as const,
-      contextGraphEnabled: true,
-      hindsightBaseUrl: "https://h.example.com",
+          hindsightBaseUrl: "https://h.example.com",
       hindsightBankId: "bank",
       hindsightApiKeyEnv: "KEY_ENV",
       hindsightTimeoutMs: 12_000,

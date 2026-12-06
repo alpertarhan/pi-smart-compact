@@ -51,6 +51,13 @@ describe("loadConfig", () => {
     expect("telemetryChannel" in config).toBe(false);
   });
 
+  it("ignores the removed contextGraphEnabled setting", () => {
+    writeSettings({ smartCompact: { contextGraphEnabled: false, mode: "fast" } });
+    const config = loadConfig() as unknown as Record<string, unknown>;
+    expect(config.mode).toBe("fast");
+    expect("contextGraphEnabled" in config).toBe(false);
+  });
+
   it("defaults the memory backend to mnemopi", () => {
     expect(DEFAULT_CONFIG.memoryBackend).toBe("mnemopi");
   });

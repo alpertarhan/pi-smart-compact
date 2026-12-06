@@ -95,7 +95,6 @@ export interface CompactConfig {
  pendingFingerprintTtlMs: number;
  focusWeighting: boolean;
  zeroCallEnabled: boolean;
- contextGraphEnabled: boolean;
  /**
   * Ordered, unique, non-empty engine priority; the first success applies.
   * Independent of mode (fast/balanced/thorough).

@@ -279,7 +279,7 @@ console.log("installed Node SQLite smoke passed (no Bun on PATH)");
   mkdirSync(join(mnemopiHome, ".pi", "agent"), { recursive: true });
   const settingsPath = join(mnemopiHome, ".pi", "agent", "settings.json");
   writeFileSync(settingsPath, JSON.stringify({
-    smartCompact: { memoryBackend: "mnemopi", contextGraphEnabled: false },
+    smartCompact: { memoryBackend: "mnemopi" },
   }));
   const memoryRoot = join(mnemopiHome, ".pi", "agent", "smart-compact-memory", "mnemopi");
   const extensionEntry = "./node_modules/pi-smart-compact/dist/index.js";

@@ -33,7 +33,7 @@ function setup() {
   const agentDir = path.join(home, ".pi", "agent");
   fs.mkdirSync(agentDir, { recursive: true });
   fs.writeFileSync(path.join(agentDir, "settings.json"), JSON.stringify({
-    smartCompact: { toolLoading: "eager", memoryBackend: "mnemopi", contextGraphEnabled: false },
+    smartCompact: { toolLoading: "eager", memoryBackend: "mnemopi" },
   }));
   resetConfigCache();
   const tools = new Map<string, MemoryTool>();
@@ -277,7 +277,7 @@ describe("Mnemopi confirmed project memory", () => {
     fs.writeFileSync(
       path.join(home, ".pi", "agent", "settings.json"),
       JSON.stringify({
-        smartCompact: { memoryBackend: "mnemopi", contextGraphEnabled: false, mnemopiDataDir: path.join(home, "other-root") },
+        smartCompact: { memoryBackend: "mnemopi", mnemopiDataDir: path.join(home, "other-root") },
       }),
     );
     resetConfigCache();

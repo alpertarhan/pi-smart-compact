@@ -84,7 +84,6 @@ export function armSmartCompactSettings(
   minContextPercent: 0,
   mode: "fast",
   backupEnabled: false,
-  contextGraphEnabled: true,
   requireApproval: false,
   zeroCallEnabled: false,
   summaryModel: "task-eval-offline/summary",

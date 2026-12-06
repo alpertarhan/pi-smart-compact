@@ -16,7 +16,6 @@ beforeEach(() => {
     path.join(home, ".pi", "agent", "settings.json"),
     JSON.stringify({
       smartCompact: {
-        contextGraphEnabled: true,
         toolLoading: "lazy",
         memoryBackend: "mnemopi",
         contextNavigationEnabled: true,

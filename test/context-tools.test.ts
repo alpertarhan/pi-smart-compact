@@ -18,15 +18,6 @@ afterEach(() => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-function writeContextGraphSetting(enabled: boolean): void {
-  fs.mkdirSync(path.join(home, ".pi", "agent"), { recursive: true });
-  fs.writeFileSync(
-    path.join(home, ".pi", "agent", "settings.json"),
-    JSON.stringify({ smartCompact: { contextGraphEnabled: enabled, toolLoading: "lazy" } }),
-  );
-  resetConfigCache();
-}
-
 function writeSmartCompactSettings(settings: Record<string, unknown>): void {
   fs.mkdirSync(path.join(home, ".pi", "agent"), { recursive: true });
   fs.writeFileSync(
@@ -37,12 +28,10 @@ function writeSmartCompactSettings(settings: Record<string, unknown>): void {
 }
 
 function registeredTools(options?: {
-  contextGraphEnabled?: boolean;
+  lazy?: boolean;
   activeTools?: string[];
 }) {
-  if (options?.contextGraphEnabled !== undefined) {
-    writeContextGraphSetting(options.contextGraphEnabled);
-  }
+  if (options?.lazy) writeSmartCompactSettings({ toolLoading: "lazy" });
   const tools = new Map<string, any>();
   const active = new Set<string>(
     options?.activeTools ?? ["read", "smart_tools", "smart_recall", "smart_save_memory"],
@@ -125,20 +114,18 @@ describe("terminal control characters in model text", () => {
 
 describe("context memory tools", () => {
   it("loads memory on demand without creating a store", async () => {
-    const empty = started(registeredTools({ contextGraphEnabled: true }));
+    const empty = started(registeredTools({ lazy: true }));
     expect([...empty.active]).toEqual(["read", "smart_tools"]);
     await empty.tools.get("smart_tools").execute("load-memory", { action: "load", group: "memory" }, undefined, undefined, context());
     expect([...empty.active]).toEqual(["read", "smart_tools", "smart_recall", "smart_save_memory"]);
   });
 
-  it("keeps the host allowlist when loading memory after permission is enabled", async () => {
+  it("keeps the host allowlist when loading memory", async () => {
     const extension = started(registeredTools({
-      contextGraphEnabled: false,
+      lazy: true,
       activeTools: ["read", "smart_tools", "smart_save_memory"],
     }));
     expect([...extension.active]).toEqual(["read", "smart_tools"]);
-    writeContextGraphSetting(true);
-    for (const handler of extension.handlers.get("session_start") ?? []) handler({}, context());
     await extension.tools.get("smart_tools").execute("load", { action: "load", group: "memory" }, undefined, undefined, context());
     expect([...extension.active]).toEqual(["read", "smart_tools", "smart_save_memory"]);
   });

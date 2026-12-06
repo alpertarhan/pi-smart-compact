@@ -27,8 +27,7 @@ fs.mkdirSync(agentDir, { recursive: true });
 fs.writeFileSync(path.join(agentDir, "settings.json"), JSON.stringify({
  smartCompact: {
   toolLoading: "eager", autoTrigger: false, contextHygieneEnabled: true, artifactOffloadEnabled: true,
-  minContextPercent: 0, mode: "fast", backupEnabled: false, contextGraphEnabled: false,
-  requireApproval: false, zeroCallEnabled: false, summaryModel: "offline-pilot/summary",
+  minContextPercent: 0, mode: "fast", backupEnabled: false,  requireApproval: false, zeroCallEnabled: false, summaryModel: "offline-pilot/summary",
   profiles: { aggressive: { keepRecentTokens: 6000, summaryBudgetTokens: 2000, singlePassMaxTokens: 100_000 } }
  },
 }));

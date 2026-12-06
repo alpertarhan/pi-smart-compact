@@ -24,7 +24,7 @@ process.env.PI_CODING_AGENT_DIR = path.join(scratch, ".pi", "agent");
 process.env.PI_CACHE_RETENTION = "long";
 fs.mkdirSync(process.env.PI_CODING_AGENT_DIR, { recursive: true });
 fs.writeFileSync(path.join(process.env.PI_CODING_AGENT_DIR, "settings.json"), JSON.stringify({
-  smartCompact: { toolLoading: "eager", autoTrigger: false, contextHygieneEnabled: true, artifactOffloadEnabled: true, minContextPercent: 80, contextGraphEnabled: false },
+  smartCompact: { toolLoading: "eager", autoTrigger: false, contextHygieneEnabled: true, artifactOffloadEnabled: true, minContextPercent: 80 },
 }));
 resetConfigCache();
 

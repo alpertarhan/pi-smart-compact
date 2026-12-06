@@ -324,15 +324,6 @@ const CATEGORIES: ReadonlyArray<{
         {
           kind: "choice",
           setting: {
-            id: "contextGraphEnabled",
-            label: "Project memory",
-            description: "Remembers decisions and state across sessions of this project, on this machine.",
-            values: BOOLEAN_VALUES,
-          },
-        },
-        {
-          kind: "choice",
-          setting: {
             id: "memoryBackend",
             label: "Memory store",
             description:

@@ -181,7 +181,6 @@ export const DEFAULT_CONFIG = {
  pendingFingerprintTtlMs: 0,
  focusWeighting: true,
  zeroCallEnabled: true,
- contextGraphEnabled: true,
  memoryBackend: "mnemopi" as const,
  hindsightBaseUrl: null as string | null,
  hindsightBankId: null as string | null,

@@ -47,7 +47,6 @@ beforeEach(() => {
             batchMaxTokens: 18_000,
           },
         },
-        contextGraphEnabled: false,
         requireApproval: false,
       },
     }),

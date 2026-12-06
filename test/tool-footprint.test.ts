@@ -97,7 +97,7 @@ describe("context tool exposure", () => {
     const h = harness({
       settings: {
         toolLoading: "eager", contextNavigationEnabled: false,
-        contextGraphEnabled: false, memoryBackend: "mnemopi", agentToolAccess: "disabled",
+        memoryBackend: "mnemopi", agentToolAccess: "disabled",
       }
     });
     expect(h.active()).toEqual(["foreign_tool", "read", "smart_context", "smart_recall", "smart_save_memory"].sort());
