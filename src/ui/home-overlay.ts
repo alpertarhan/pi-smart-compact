@@ -203,7 +203,7 @@ export function createHomeList(
   );
   const category = (id: string) => categories.find((item) => item.id === id)!;
   const memoryBackendLabel = (config: CompactConfig) =>
-    ({ local: "This machine", hindsight: "Hindsight server", mnemopi: "Mnemopi" })[config.memoryBackend];
+    ({ hindsight: "Hindsight server", mnemopi: "Mnemopi" })[config.memoryBackend];
 
   const compact: SettingItem = { id: "compact", label: "Compact now", currentValue: "" };
   const trim: SettingItem = {
@@ -267,7 +267,7 @@ export function createHomeList(
     models.currentValue = modelProfile.label;
     models.description = (modelProfile.detail ? modelProfile.detail + " " : "") +
       "Choose the summary model. Manual, agent and automatic runs use the same model settings.";
-    memory.currentValue = config.contextGraphEnabled ? memoryBackendLabel(config) : "off";
+    memory.currentValue = memoryBackendLabel(config);
     tools.description = toolsDescription + (options.toolSummary ? ". Now: " + options.toolSummary() : "");
     updateReadiness();
   };

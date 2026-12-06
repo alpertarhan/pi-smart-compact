@@ -113,16 +113,6 @@ function readLedger(): { version: 1; receipts: any[] } {
 const FACT = "Use strict project tags for every Hindsight recall because shared banks mix projects";
 
 describe("hindsight memory backend", () => {
-  it("refuses the removed local backend without contacting a server", async () => {
-    const harness = setup({ memoryBackend: "local" });
-    const saved = await harness.save({ content: FACT });
-    expect(saved.content[0].text).toContain("local context graph was removed");
-    const recalled = await harness.recall({ query: "strict project tags" });
-    expect(recalled.content[0].text).toContain("local context graph was removed");
-    expect(harness.confirmations).toHaveLength(0);
-    expect(fake.requests).toHaveLength(0);
-  });
-
   it("saves without a dialog when requireApproval is off, also in a headless host", async () => {
     const harness = setup(hindsightSettings({ requireApproval: false }));
     const saved = await harness.save({ content: FACT });
@@ -653,8 +643,8 @@ describe("resolveHindsightTarget", () => {
     expect(JSON.stringify(missing)).not.toContain("secret");
   });
 
-  it("is disabled for the local backend and never infers a bank", () => {
-    expect(resolveHindsightTarget({ ...base, memoryBackend: "local" }, {})).toEqual({ enabled: false });
+  it("is disabled for the mnemopi backend and never infers a bank", () => {
+    expect(resolveHindsightTarget({ ...base, memoryBackend: "mnemopi" }, {})).toEqual({ enabled: false });
     expect(resolveHindsightTarget({ ...base, hindsightBankId: null }, { KEY_ENV: "s" })).toMatchObject({
       ok: false,
     });

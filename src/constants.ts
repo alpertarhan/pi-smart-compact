@@ -182,7 +182,7 @@ export const DEFAULT_CONFIG = {
  focusWeighting: true,
  zeroCallEnabled: true,
  contextGraphEnabled: true,
- memoryBackend: "local" as const,
+ memoryBackend: "mnemopi" as const,
  hindsightBaseUrl: null as string | null,
  hindsightBankId: null as string | null,
  hindsightApiKeyEnv: null as string | null,

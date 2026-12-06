@@ -49,12 +49,6 @@ export async function describeMemoryBackendReadiness(
  env: Record<string, string | undefined> = process.env,
 ): Promise<MemoryBackendReadiness> {
  switch (config.memoryBackend) {
-  case "local":
-   return {
-    backend: "local",
-    ready: false,
-    reason: "unavailable: the local context graph was removed; select Mnemopi or Hindsight",
-   };
   case "hindsight": {
    const target = resolveHindsightTarget(config, env);
    const ok = "ok" in target && target.ok;

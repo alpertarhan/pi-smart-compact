@@ -107,12 +107,6 @@ describe("bunVersionSupported", () => {
 });
 
 describe("describeMemoryBackendReadiness", () => {
-  it("reports the removed local backend as not ready", async () => {
-    const local = await describeMemoryBackendReadiness({ ...DEFAULT_CONFIG, memoryBackend: "local" }, {});
-    expect(local).toMatchObject({ backend: "local", ready: false });
-    expect(local.reason).toContain("removed");
-  });
-
   it("checks only the named Hindsight environment variable and never claims server verification", async () => {
     const base = {
       memoryBackend: "hindsight" as const,

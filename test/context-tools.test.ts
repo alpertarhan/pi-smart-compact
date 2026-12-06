@@ -124,11 +124,7 @@ describe("terminal control characters in model text", () => {
 });
 
 describe("context memory tools", () => {
-  it("loads memory on demand without creating a store and refuses disabled local memory", async () => {
-    const disabled = started(registeredTools({ contextGraphEnabled: false }));
-    await expect(disabled.tools.get("smart_tools").execute("load-disabled", { action: "load", group: "memory" }, undefined, undefined, context())).rejects.toThrow();
-    expect([...disabled.active]).toEqual(["read", "smart_tools"]);
-
+  it("loads memory on demand without creating a store", async () => {
     const empty = started(registeredTools({ contextGraphEnabled: true }));
     expect([...empty.active]).toEqual(["read", "smart_tools"]);
     await empty.tools.get("smart_tools").execute("load-memory", { action: "load", group: "memory" }, undefined, undefined, context());

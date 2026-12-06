@@ -171,7 +171,7 @@ export async function describeEffectiveState(
   } else if (config.memoryBackend === "hindsight") {
     const target = resolveHindsightTarget(config);
     if ("ok" in target && target.ok) lines.push("Existing server: " + label(target.target.baseUrl) + "; bank " + label(target.target.bankId));
-    lines.push("Hindsight only: no local graph/Mnemopi access or fallback; no server is installed.");
+    lines.push("Hindsight only: no Mnemopi access or local fallback; no server is installed.");
   }
   if (config.visualArchiveEnabled) {
     lines.push("Image snapshots: renderer @resvg/resvg-js " + (componentInstalled("resvg") ? "installed" : "not installed (text fallback; install it with: " + installCommand(["resvg"]) + ")"));

@@ -53,7 +53,6 @@ export function createContextToolExposure(pi: Pick<ExtensionAPI, "getActiveTools
  const permitted = (group: ContextToolGroup, settings: CompactConfig): boolean => {
   if (settings.toolLoading === "off") return false;
   if (group === "navigation") return settings.contextNavigationEnabled;
-  if (group === "memory") return settings.contextGraphEnabled || settings.memoryBackend !== "local";
   if (group === "compaction") return options.compactionAccess() !== "disabled";
   return true;
  };

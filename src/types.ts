@@ -33,7 +33,7 @@ export interface ProfileConfig {
  batchMaxTokens: number;
 }
 
-export type MemoryBackend = "local" | "hindsight" | "mnemopi";
+export type MemoryBackend = "hindsight" | "mnemopi";
 /**
  * What wrote the committed summary. `fallback`: an LLM summary was planned or
  * attempted, but deterministic text was committed. `zero-call`: a deterministic

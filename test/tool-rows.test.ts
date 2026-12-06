@@ -18,7 +18,7 @@ beforeEach(() => {
       smartCompact: {
         contextGraphEnabled: true,
         toolLoading: "lazy",
-        memoryBackend: "local",
+        memoryBackend: "mnemopi",
         contextNavigationEnabled: true,
         contextRecallEnabled: true,
         contextPivotEnabled: true,

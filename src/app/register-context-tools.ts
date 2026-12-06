@@ -394,9 +394,6 @@ function textResult(text: string, details: unknown = undefined): ToolResult {
  return { content: [{ type: "text" as const, text }], details };
 }
 
-const LOCAL_REMOVED =
- "The local context graph was removed; set memoryBackend to mnemopi or hindsight. ";
-
 interface RecallParams {
  query: string;
  scope?: "project" | "session";
@@ -412,8 +409,6 @@ export async function executeRecall(
  if (signal?.aborted) return textResult("Cancelled");
  const config = loadConfig();
  const projectId = deriveProjectIdFromCwd(ctx.cwd);
-
- if (config.memoryBackend === "local") return textResult(LOCAL_REMOVED + "No memory was read.");
 
  const scrubber = new SecretScrubber(config.scrubSecrets, config.scrubPii);
  if (config.memoryBackend === "mnemopi") {
@@ -572,8 +567,6 @@ async function executeSaveMemory(
   log.debugError("Project memory persistence failed", error);
   return scrubber.scrubText(error instanceof Error ? error.message : String(error)).value;
  };
-
- if (config.memoryBackend === "local") return textResult(LOCAL_REMOVED + "Nothing was saved.");
 
  if (config.memoryBackend === "mnemopi") {
   const target = mnemopiTarget(config, projectId);
