@@ -143,6 +143,15 @@ describe("Mnemopi confirmed project memory", () => {
     expect(fs.existsSync(path.join(home, ".hermes"))).toBe(false);
   }, 30_000);
 
+  it("applies the privacy settings in force at recall time to recalled facts", async () => {
+    const harness = setup();
+    writeSettings({ scrubPii: false });
+    await harness.save({ content: "contact alice@example.com about violet quartz" });
+    writeSettings({ scrubPii: true });
+    const recalled = await harness.recall({ query: "violet quartz" });
+    expect(recalled.content[0].text).not.toContain("alice@example.com");
+  }, 30_000);
+
   it("isolates projects and kinds, and resolves only the exact approved fact", async () => {
     const harness = setup();
     const decision = await harness.save({ content: FACT });

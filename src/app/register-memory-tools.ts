@@ -427,7 +427,8 @@ export async function executeRecall(
    query: scrubber.scrubText(params.query).value, limit: params.limit ?? 5, kinds: params.kinds,
   }, signal);
   if ("reason" in outcome) outcome.reason = scrubber.scrubText(outcome.reason).value.slice(0, 500);
-  return textResult(formatMnemopiOutcome(outcome), { mnemopi: outcome, redactions: scrubber.count() });
+  // Facts saved before a privacy setting was turned on are scrubbed with the settings in force now.
+  return textResult(scrubber.scrubText(formatMnemopiOutcome(outcome)).value, { mnemopi: outcome, redactions: scrubber.count() });
  }
 
  const hindsight = resolveHindsightTarget(config);
@@ -487,7 +488,7 @@ export async function executeRecall(
   ? "Receipts refreshed: " + buckets.done + " completed, " + buckets.pending +
   " pending, " + buckets.failed + " failed, " + buckets.unknown + " unknown."
   : "";
- return textResult(formatHindsightFacts(hindsight.target, projectId, facts) + pendingNote + (receiptSummary ? "\n" + receiptSummary : ""), {
+ return textResult(scrubber.scrubText(formatHindsightFacts(hindsight.target, projectId, facts) + pendingNote + (receiptSummary ? "\n" + receiptSummary : "")).value, {
   remote: {
    state: "ok",
    target: describeHindsightTarget(hindsight.target),
@@ -497,7 +498,7 @@ export async function executeRecall(
     type: fact.type,
     mentionedAt: fact.mentionedAt,
     // Bounded display preview from the result that already came back.
-    preview: fact.text.replace(/\s+/g, " ").slice(0, 160),
+    preview: scrubber.scrubText(fact.text.replace(/\s+/g, " ")).value.slice(0, 160),
    })),
    redactions: scrubber.count(),
    receipts: refreshed.map((receipt) => ({
