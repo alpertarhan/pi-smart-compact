@@ -20,6 +20,7 @@ import {
   Input,
   type SettingItem,
   Text,
+  truncateToWidth,
   type TUI,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
@@ -64,8 +65,7 @@ function errorText(error: unknown): string {
 }
 
 function clip(text: string, max: number): string {
-  text = sanitizeVisible(text);
-  return text.length > max ? text.slice(0, max - 1).trimEnd() + "…" : text;
+  return truncateToWidth(sanitizeVisible(text), max, "…");
 }
 
 function when(timestamp: string): string {
