@@ -11,7 +11,6 @@ import type {
  OpenLoop,
  CompactionState,
  ExplorationReport,
- SessionType,
  LoopOverride,
  ContinuityOverride,
  ContinuityScope,

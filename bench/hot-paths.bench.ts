@@ -356,4 +356,3 @@ if (regressions.length) {
         .join("; "),
   );
 }
-if (sink === Number.MIN_SAFE_INTEGER) console.log(sink);

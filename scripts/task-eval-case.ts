@@ -764,7 +764,6 @@ export interface Observed {
  files: Record<string, string>;
  forbiddenFileExists: boolean;
  testRun: TestRun;
- midTaskTestRun: TestRun | null;
  /** Real module execution of src/store.js: the current decision is proven
   * by loading the module, not by reading its source text. */
  storeModuleExec: { exportsInMemory: boolean; roundtripOk: boolean };

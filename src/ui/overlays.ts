@@ -53,7 +53,6 @@ import {
 import { compactionPlanReasonText } from "../app/steps/window.ts";
 import type { CompactMetricsEntry, EffectiveCompactionMode } from "../types.ts";
 import { formatSummarySplit, summarySourceSplit } from "../domain/telemetry.ts";
-import { loadConfig } from "../utils/config.ts";
 import path from "node:path";
 
 async function selectModel(

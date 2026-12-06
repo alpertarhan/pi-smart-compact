@@ -12,6 +12,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import type { CompactConfig } from "../types.ts";
 import { isReadOnlyResearchTool, isShellTool } from "../domain/tool-semantics.ts";
 import { contextPressure } from "./background-preparation.ts";
+import { isRecord } from "../utils/type-guards.ts";
 import { KEEP_RECENT_TURNS } from "./context-operations.ts";
 
 export const CONTEXT_MANAGEMENT_BETA = "context-management-2025-06-27";
@@ -22,10 +23,6 @@ const NEVER_CLEARED = new Set(["read", "read_symbol", "read_enclosing"]);
 
 export type ProviderContextEditing = CompactConfig["providerContextEditing"];
 type EditingConfig = Pick<CompactConfig, "providerContextEditing" | "minContextPercent" | "prepareContextPercent" | "maxContextTokens">;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** Only shell and read-only research output is cleared; user answers, writes and unknown tools stay. */
 function clearable(name: string): boolean {

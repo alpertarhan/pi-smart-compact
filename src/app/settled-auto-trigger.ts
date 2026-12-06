@@ -80,8 +80,7 @@ export function createSettledAutoTrigger(
         // still be busy) and the summary can still be applied late. Report
         // the pending state accurately; manual retry is suggested only when
         // the host is actually idle, never while it is still working.
-        const hostBusy =
-          typeof ctx.isIdle === "function" ? !ctx.isIdle() : false;
+        const hostBusy = !ctx.isIdle();
         reportIssue({
           key: "auto.settled-no-callback",
           message: hostBusy
@@ -107,26 +106,19 @@ export function createSettledAutoTrigger(
         }
         resolve();
       };
-      try {
-        const callbacks: CompactOptions = {
-          onComplete: finish,
-          onError: error => {
-            reportIssue({
-              key: "auto.settled-apply",
-              message: "Pi could not run the automatic compaction (" + errorDetail(error) + "). Conversation unchanged. Run /smart-compact manually if context is high.",
-              error,
-            }, ctx);
-            finish();
-          },
-        };
-        recoverDelivery = options.compact ? options.compact(ctx, callbacks) : ctx.compact(callbacks);
-      } catch (error) {
+      const fail = (error: unknown): void => {
         reportIssue({
           key: "auto.settled-apply",
           message: "Pi could not run the automatic compaction (" + errorDetail(error) + "). Conversation unchanged. Run /smart-compact manually if context is high.",
           error,
         }, ctx);
         finish();
+      };
+      try {
+        const callbacks: CompactOptions = { onComplete: finish, onError: fail };
+        recoverDelivery = options.compact ? options.compact(ctx, callbacks) : ctx.compact(callbacks);
+      } catch (error) {
+        fail(error);
       }
     });
   };

@@ -5,7 +5,6 @@ import { PROFILES } from "../constants.ts";
 import type {
   CompactConfig,
   EffectiveCompactionMode,
-  LlmMessage,
   ProfileConfig,
   ProviderCapabilities,
   SessionMessageEntry,

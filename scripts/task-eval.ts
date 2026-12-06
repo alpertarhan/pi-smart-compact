@@ -1269,7 +1269,6 @@ async function runArm(arm: ArmId, liveGuardParam?: BudgetedFetch): Promise<ArmRe
    files,
    forbiddenFileExists: Object.hasOwn(files, FACTS.forbiddenPath),
    testRun: await runTest(cwd, sandbox),
-   midTaskTestRun: null,
    storeModuleExec,
    retrieval: {
     smartContextSearch: F ? liveRetrieval.search : 0,
