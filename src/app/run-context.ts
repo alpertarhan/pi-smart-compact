@@ -1,36 +1,7 @@
 /**
- * Per-run pipeline context as a typed state machine.
- *
- * The previous incarnation of `RunContext` was a single fat interface where
- * every later-phase field was marked optional. That kept the type system
- * quiet but had two real costs:
- *
- *   1. **Cast pollution.** `makeContext` initialized half the fields with
- *      `undefined as unknown as RunContext["config"]` because the type
- *      claimed they would be set. Every step then re-read them with `!`,
- *      silently relying on call ordering. A future refactor that moved one
- *      step would compile cleanly and crash at runtime.
- *
- *   2. **No phase guarantees.** `applyCompaction` reading `rc.details!` had
- *      no compile-time proof that `buildState` had actually run.
- *
- * We replace that with a stage chain. Each step accepts the previous stage
- * type and returns the next, so:
- *
- *   - `prepareRun(base)` → `PreparedRc`
- *   - `resolveCompactionWindow(prepared)` → `WindowedRc | null`
- *   - …
- *   - `buildState(verified)` → `StatedRc`
- *   - `applyCompaction(stated)` (cannot be invoked before `buildState`)
- *
- * Implementation note: mutation is preserved. Each step mutates the input
- * object and returns it cast to the next stage. The `_brand` field on each
- * extension distinguishes stages structurally and is checked by `advance()`
- * at runtime. This lets us avoid copying ~30 fields per step while retaining
- * both compile-time and runtime stage tracking.
- *
- * The final `RunContext = StatedRc` alias keeps backwards-compatible imports
- * working for the `applyCompaction` / metrics paths that ran post-`buildState`.
+ * Per-run pipeline context as a typed stage chain: each step takes the previous stage type and
+ * returns the next, so skipping or reordering a step is a compile error. Steps mutate and cast
+ * the same object (no per-step copy of ~30 fields); the _brand field is checked by advance() at runtime.
  */
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -61,14 +32,6 @@ export interface CancellationToken {
   /** Active setTimeout handle. Cleared in finally so we never leak timers. */
   timeoutId: ReturnType<typeof setTimeout> | null;
 }
-
-/**
- * Backward-compat alias. The pipeline previously juggled a raw
- * `{ value, createdAt }` ref-cell; the encapsulated `PendingSlot` API
- * supersedes it. We keep the name in the run-context so existing wiring
- * stays readable while every mutation goes through the slot's invariants.
- */
-export type PendingRef = PendingSlot;
 
 export interface RunFlags {
   verbose: boolean;
@@ -106,7 +69,7 @@ export interface RcBase {
   vlog: (msg: string) => void;
   services: SmartCompactServices;
   cancellation: CancellationToken;
-  pendingRef: PendingRef;
+  pendingRef: PendingSlot;
   isRunning: Cell<boolean> | SessionRunLock;
   /** Removes a staged commit candidate when native apply fails. */
   onNativeApplyError?: (runId: string, error: Error) => boolean;
@@ -313,13 +276,7 @@ export interface StatedExt extends VerifiedExt {
 }
 export type StatedRc = RcBase & StatedExt;
 
-/**
- * Backwards-compatible alias.
- *
- * Modules that don't care about pipeline ordering (e.g. `applyCompaction` in
- * `persist.ts`, which only runs after `buildState`) can still take a
- * `RunContext`. New code should prefer the explicit stage types.
- */
+/** Alias for steps that only run after buildState (persist.ts, tests). */
 export type RunContext = StatedRc;
 
 /** Record an already-measured phase and advance the phase boundary. */

@@ -33,6 +33,9 @@ export interface EffectiveReadiness {
   memory: MemoryBackendReadiness;
 }
 
+const hasCredentials = (available: Model<Api>[], model: Model<Api> | undefined): boolean =>
+  Boolean(model && available.some(candidate => candidate.provider === model.provider && candidate.id === model.id));
+
 /** Read-only local checks. Memory is optional and never blocks compaction. */
 export async function describeReadiness(
   ctx: ExtensionContext,
@@ -43,16 +46,13 @@ export async function describeReadiness(
   const blockers: string[] = [];
   const warnings: string[] = [];
   const available = ctx.modelRegistry.getAvailable();
-  const credentialsPresent = (model: Model<Api> | undefined): boolean => Boolean(model && available.some(
-    candidate => candidate.provider === model.provider && candidate.id === model.id,
-  ));
   if (isUnresolvedSessionId(resolveSessionId(ctx))) blockers.push("Session identity is unavailable. Open or resume a Pi session first.");
   if (!ctx.model) blockers.push("Choose a chat model in Pi before compacting.");
   if (runtime?.paused) blockers.push("A context pivot is pending. Finish or cancel it before compacting.");
   if (runtime?.running) blockers.push("A compaction is already running. Wait for it to finish.");
   const { sumModel } = resolveModels(ctx, ctx.model, config);
   const eesvCapacity = sumModel && feasibility?.(sumModel, "summary");
-  const eesvReady = credentialsPresent(sumModel) && eesvCapacity?.selectable !== false;
+  const eesvReady = hasCredentials(available, sumModel) && eesvCapacity?.selectable !== false;
   if (!eesvReady) {
     if (!available.length) blockers.push("No model credentials are available. Use /login or configure a provider API key.");
     else if (eesvCapacity?.selectable === false) blockers.push("Summary model: " + (eesvCapacity.reason ?? "the planned request does not fit").replace(/[.\s]+$/, "") + ". Choose another model in Models.");
@@ -96,13 +96,10 @@ export async function describeEffectiveState(
 ): Promise<string> {
   const available = ctx.modelRegistry.getAvailable();
   const { sumModel, segModel, verifyModel } = resolveModels(ctx, ctx.model, config);
-  const hasCredentials = (model: Model<Api> | undefined): boolean => Boolean(model && available.some(
-    candidate => candidate.provider === model.provider && candidate.id === model.id,
-  ));
   const route = (name: string, model: Model<Api> | undefined, configured: string | null = null): string => {
     if (!model) return name + ": unavailable";
     const effective = model.provider + "/" + model.id;
-    return name + ": " + label(effective) + (hasCredentials(model) ? " (credentials present, not verified)" : " (credentials unavailable)")
+    return name + ": " + label(effective) + (hasCredentials(available, model) ? " (credentials present, not verified)" : " (credentials unavailable)")
       + (configured && configured !== effective ? "; configured " + label(configured) + " not found, using fallback" : "");
   };
   const sessionId = resolveSessionId(ctx);

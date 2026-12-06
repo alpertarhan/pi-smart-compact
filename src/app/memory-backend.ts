@@ -11,7 +11,6 @@ import { execFile } from "node:child_process";
 import { existsSync, accessSync, constants as fsConstants, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import type { CompactConfig, MemoryBackend } from "../types.ts";
 import type { MemoryRef } from "../infra/memory-ref.ts";
 import { componentInstalled, installCommand } from "../infra/optional-components.ts";

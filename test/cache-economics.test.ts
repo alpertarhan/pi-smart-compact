@@ -8,10 +8,9 @@ import {
   CONTEXT_CONTROL_TYPE,
   clearInspectContextMemo,
   inspectContext,
-  planContextTrim,
   _inspectContextMemoSizeForTests,
 } from "../src/app/context-operations.ts";
-import { cachedPrefix, formatDeferredTrim } from "../src/app/register-smart-context-tool.ts";
+import { cachedPrefix } from "../src/app/register-smart-context-tool.ts";
 
 const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
 

@@ -36,13 +36,10 @@ export const AUTO_TRIM_COOLDOWN_TURNS = 8;
  * `endExclusive` bounds the scan to a prefix without copying it (the deferred-trim
  * path compares full-branch and at-leaf boundaries on every request). */
 export function lastAnchorBoundary(branch: SessionEntry[], endExclusive = branch.length): string | undefined {
-  let boundary: string | undefined;
-  for (let index = 0; index < endExclusive && index < branch.length; index++) {
-    const entry = branch[index]!;
-    if (!anchorFromEntry(entry)) continue;
-    boundary = entry.id;
+  for (let index = Math.min(endExclusive, branch.length) - 1; index >= 0; index--) {
+    if (anchorFromEntry(branch[index]!)) return branch[index]!.id;
   }
-  return boundary;
+  return undefined;
 }
 
 export interface ContextCheckpoint {
@@ -544,8 +541,7 @@ export function planContextTrim(branch: SessionEntry[], afterId?: string, option
   });
   const turnsSinceChange = branch.slice(lastChange + 1).filter(entry => entry.type === "message" && entry.message.role === "assistant").length;
   const cooldownTurns = lastChange < 0 ? 0 : Math.max(0, AUTO_TRIM_COOLDOWN_TURNS - turnsSinceChange);
-  const minSavingChars = options.minSavingChars ?? MIN_AUTO_TRIM_SAVING_CHARS;
-  const automatic = savedChars < minSavingChars ? "insufficient-savings" : cooldownTurns > 0 ? "cooldown" : "ready";
+  const automatic = savedChars < floorChars ? "insufficient-savings" : cooldownTurns > 0 ? "cooldown" : "ready";
   return { entries, references, archives, savedChars, automatic, cooldownTurns, superseded: supersededCount, blockedReason };
 }
 

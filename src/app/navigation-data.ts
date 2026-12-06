@@ -22,6 +22,8 @@ export const NAVIGATION_TOOL_NAME = "smart_navigation";
 /** Tool name used by pi-toolkit; its recorded anchors stay readable as session data. */
 export const LEGACY_CONTEXT_TOOL_NAME = "context";
 export const ANCHOR_CUSTOM_TYPE = "smart-context-anchor";
+export const ANCHOR_NAME_LIMIT = 120;
+export const ANCHOR_SUMMARY_LIMIT = 12_000;
 
 const LIST_DEFAULT_LIMIT = 30;
 const RECALL_DEFAULT_LIMIT = 10;
@@ -62,14 +64,11 @@ function matchesKeyword(anchor: AnchorState, keyword: string | undefined): boole
  return `${anchor.name}\n${anchor.summary}`.toLowerCase().includes(keyword.toLowerCase());
 }
 
-function pageBounds(query: AnchorQuery, defaultLimit: number): { limit: number; offset: number } {
+function page<T>(items: T[], query: AnchorQuery, defaultLimit: number): { anchors: T[]; total: number; nextOffset: number | null } {
  const whole = (value: number | undefined, fallback: number) =>
   value !== undefined && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : fallback;
- return { limit: Math.min(MAX_PAGE_LIMIT, whole(query.limit, defaultLimit)), offset: whole(query.offset, 0) };
-}
-
-function page<T>(items: T[], query: AnchorQuery, defaultLimit: number): { anchors: T[]; total: number; nextOffset: number | null } {
- const { limit, offset } = pageBounds(query, defaultLimit);
+ const limit = Math.min(MAX_PAGE_LIMIT, whole(query.limit, defaultLimit));
+ const offset = whole(query.offset, 0);
  const anchors = items.slice(offset, offset + limit);
  const end = offset + anchors.length;
  return { anchors, total: items.length, nextOffset: anchors.length > 0 && end < items.length ? end : null };

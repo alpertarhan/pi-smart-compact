@@ -14,12 +14,10 @@ import { errorDetail, notifyUser } from "../utils/issues.ts";
 import { loadScopedCompactionState, renderContinuityCapsule, isCompactionStateRecord } from "../utils/state.ts";
 import { isRecord } from "../utils/type-guards.ts";
 import { lastAnchorBoundary } from "./context-operations.ts";
-import { ANCHOR_CUSTOM_TYPE, anchorFromEntry } from "./navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry } from "./navigation-data.ts";
 import { showHandoffPanel } from "../ui/handoff-overlay.ts";
 
 const QUERY_MAX_CHARS = 500;
-const ANCHOR_SUMMARY_MAX_CHARS = 12_000;
-const ANCHOR_NAME_MAX_CHARS = 120;
 const TRUNCATED = "[truncated]";
 const RECALL_UNAVAILABLE = "Memory recall unavailable: no recall provider is installed.";
 
@@ -151,12 +149,12 @@ export function buildHandoff(sources: HandoffSources, scrubber: SecretScrubber):
  // Only an oversized header or evidence pointer (e.g. a huge cwd) reaches this.
  if (content.length > HANDOFF_MAX_CHARS) content = `${content.slice(0, HANDOFF_MAX_CHARS - TRUNCATED.length - 1)}\n${TRUNCATED}`;
 
- const name = scrub(`handoff-${sessionId.slice(0, 8)}`).replace(/[\x00-\x1f\x7f]/g, "").slice(0, ANCHOR_NAME_MAX_CHARS);
+ const name = scrub(`handoff-${sessionId.slice(0, 8)}`).replace(/[\x00-\x1f\x7f]/g, "").slice(0, ANCHOR_NAME_LIMIT);
  const summary = sources.anchor?.summary.trim() || sources.ledger?.split("\n").slice(0, 12).join("\n") || content.split("\n").slice(0, 12).join("\n");
  return {
   name: name || "handoff",
   content,
-  summary: scrub(summary).slice(0, ANCHOR_SUMMARY_MAX_CHARS),
+  summary: scrub(summary).slice(0, ANCHOR_SUMMARY_LIMIT),
  };
 }
 
