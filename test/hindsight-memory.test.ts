@@ -485,6 +485,13 @@ describe("hindsight memory backend", () => {
     expect(fs.readFileSync(hindsightReceiptsFile(), "utf8")).toBe(corrupt);
   });
 
+  it("sends max_tokens 2048 in the recall request for a default config", async () => {
+    const harness = setup(hindsightSettings());
+    await harness.recall({ query: "strict project tags" });
+    const recall = fake.requests.find((request) => request.path.endsWith("/memories/recall"))!;
+    expect(recall.body.max_tokens).toBe(2048);
+  });
+
   it("keeps tools visible for hindsight and saves no local copy", async () => {
     const harness = setup(hindsightSettings());
     expect([...harness.active]).toContain("smart_save_memory");
