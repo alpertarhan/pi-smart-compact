@@ -41,6 +41,11 @@
   value no longer changes the request, and it is reported as a settings issue.
 - BREAKING CHANGE: the `SMART_COMPACT_LOG_CACHE_MAX` environment variable.
   It is ignored; the session-log caches keep 8 entries.
+- The provider-native compaction engine. Smart Compact's own engine is the
+  only one; Pi's built-in `/compact` lifecycle and the `native-hook` trigger
+  are unchanged.
+- The unreleased pilot scripts (context compatibility, native host, RTK and
+  session pilots); no release, CI or test step called them.
 - The provider-eval package script and the release channel in metrics and
   telemetry; old rows that carry a channel still load.
 - The package no longer ships `docs/`, `ARCHITECTURE.md` or
