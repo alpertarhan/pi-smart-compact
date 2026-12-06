@@ -5,18 +5,12 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { contextMessageEntries } from "../src/infra/ai-messages.ts";
 import { fingerprintContext } from "../src/app/pending-slot.ts";
 import {
-  AUTO_TRIM_BREAK_EVEN_REQUESTS,
-  DEFAULT_CONFIG,
-} from "../src/constants.ts";
-import { validateSmartCompactConfig } from "../src/utils/config.ts";
-import {
   CONTEXT_CONTROL_TYPE,
   clearInspectContextMemo,
   inspectContext,
-  planContextTrim,
   _inspectContextMemoSizeForTests,
 } from "../src/app/context-operations.ts";
-import { cachedPrefix, formatDeferredTrim } from "../src/app/register-smart-context-tool.ts";
+import { cachedPrefix } from "../src/app/register-smart-context-tool.ts";
 
 const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
 
