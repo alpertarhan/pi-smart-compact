@@ -32,7 +32,7 @@ export function mnemopiTarget(config: Pick<CompactConfig, "mnemopiDataDir">, pro
 // HOME/TMPDIR (and their Windows forms) locate home-relative and temp paths; PATH finds Bun.
 const WORKER_ENV_KEYS = ["PATH", "HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP", "SystemRoot"];
 
-export function mnemopiWorkerEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+function mnemopiWorkerEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return Object.fromEntries(WORKER_ENV_KEYS.filter((key) => env[key] !== undefined).map((key) => [key, env[key]]));
 }
 
