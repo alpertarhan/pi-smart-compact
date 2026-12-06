@@ -273,6 +273,17 @@ describe("Mnemopi confirmed project memory", () => {
     expect(text).toContain("Ref: mnemopi:cg-0123456789abcdef01234567@");
   });
 
+  it("refuses a Mnemopi ref while Hindsight is selected and leaves the store untouched", async () => {
+    const harness = setup();
+    const saved = await harness.save({ content: FACT });
+    writeSettings({ memoryBackend: "hindsight" });
+    const refused = await harness.save({ status: "resolved", ref: saved.details.ref });
+    expect(refused.content[0].text).toContain("the Mnemopi store was not contacted");
+    expect(refused.details.mnemopi).toBeUndefined();
+    writeSettings({ memoryBackend: "mnemopi" });
+    expect((await harness.recall({ query: "violet quartz" })).details.mnemopi.facts).toHaveLength(1);
+  }, 30_000);
+
   it("never claims an uncertain locked write changed nothing", () => {
     const text = formatMnemopiOutcome({ state: "unknown", reason: "database is locked", dbPath: "/tmp/fixture.sqlite" });
     expect(text).toContain("write outcome remains unknown");
