@@ -416,8 +416,9 @@ describe("home settings", () => {
   it("applies input settings edited through Settings live", async () => {
     await writeGlobalConfigValue("memoryBackend", "hindsight");
     const applied: string[] = [];
+    const coordinator = new GlobalSettingsCoordinator();
     const edit = async (path: string[], value: string) => {
-      const home = createHomeList(options({ onApplied: (id) => { applied.push(id); } }), () => { }, () => { });
+      const home = createHomeList(options({ coordinator, onApplied: (id) => { applied.push(id); } }), () => { }, () => { });
       home.selectItem("settings");
       home.handleInput(ENTER);
       for (const id of path) {
@@ -426,7 +427,8 @@ describe("home settings", () => {
       }
       home.handleInput(value);
       home.handleInput(ENTER);
-      await leaf(home).settled?.();
+      await leaf(home).settled?.(); // the edit's own save, queued asynchronously
+      await coordinator.settled(); // then any write still queued behind it
     };
     await edit(["advanced", "minContextPercent"], "75");
     await edit(["memory", "hindsight", "hindsightTimeoutMs"], "5000");
