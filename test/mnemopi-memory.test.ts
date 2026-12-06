@@ -230,6 +230,34 @@ describe("Mnemopi confirmed project memory", () => {
     }
   }, 30_000);
 
+  it.skipIf(process.platform === "win32")("starts the worker without inherited secrets or Mnemopi settings", async () => {
+    const probe: Record<string, string> = {
+      PSC_PROBE_SECRET: "psc-probe-marker", OPENAI_API_KEY: "psc-probe-marker",
+      OPENROUTER_API_KEY: "psc-probe-marker", MNEMOPI_SHARED_SURFACE_DB: "/psc-probe-marker.db",
+    };
+    const previous = Object.fromEntries(Object.keys(probe).map((key) => [key, process.env[key]]));
+    // Stands in for Bun: records the environment the worker would start with, then runs the real Bun.
+    const dump = path.join(home, "worker-env.txt");
+    const wrapper = path.join(home, "bun-wrapper.sh");
+    fs.writeFileSync(wrapper, "#!/bin/sh\n/usr/bin/env > '" + dump + "'\nexec '" + process.execPath + "' \"$@\"\n", { mode: 0o755 });
+    try {
+      Object.assign(process.env, probe);
+      const outcome = await runMnemopi({
+        dbPath: path.join(memoryDir(), "project-x", "memory.sqlite"), projectId: "project-x", operation: "save",
+        memoryId: "cg-" + "1".repeat(24), kind: "decision", title: "Env", content: FACT, relatedPaths: [],
+      }, undefined, { bunExecutable: { executable: wrapper, source: "path" } });
+      expect(outcome.state).toBe("saved");
+      const seen = fs.readFileSync(dump, "utf8");
+      // Boolean checks keep the real environment out of the failure message.
+      expect(seen.includes("psc-probe-marker")).toBe(false);
+      expect(seen.includes("\nPATH=") || seen.startsWith("PATH=")).toBe(true);
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key]; else process.env[key] = value;
+      }
+    }
+  }, 30_000);
+
   it("does not silently save anywhere when no Bun runtime can start", async () => {
     const originalPath = process.env.PATH;
     process.env.PATH = home;

@@ -28,6 +28,14 @@ export function mnemopiTarget(config: Pick<CompactConfig, "mnemopiDataDir">, pro
   return { projectId, dbPath: path.join(directory, projectId, "memory.sqlite") };
 }
 
+// The worker is local full-text only, so it gets no API keys or MNEMOPI_* settings from the Pi process.
+// HOME/TMPDIR (and their Windows forms) locate home-relative and temp paths; PATH finds Bun.
+const WORKER_ENV_KEYS = ["PATH", "HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP", "SystemRoot"];
+
+export function mnemopiWorkerEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return Object.fromEntries(WORKER_ENV_KEYS.filter((key) => env[key] !== undefined).map((key) => [key, env[key]]));
+}
+
 /** The Bun-only optional engine never loads into stock Pi's Node process. */
 export async function runMnemopi(
   request: MnemopiRequest,
@@ -48,7 +56,7 @@ export async function runMnemopi(
   let preamble = "";
   const bun = options && "bunExecutable" in options ? options.bunExecutable : resolveBunExecutable();
   const child = execFile(bun?.executable ?? "bun", ["--no-install", worker], {
-    signal, timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 128 * 1024, encoding: "utf8",
+    signal, env: mnemopiWorkerEnv(), timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 128 * 1024, encoding: "utf8",
   }, (error, stdout) => {
     if (!error) {
       try {
