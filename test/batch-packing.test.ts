@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 import { PROFILES } from "../src/constants.ts";
 import { createBatches } from "../src/utils/helpers.ts";
 
-// Characterization tests for the batch packer before the balanced ceiling
-// moves 24000 -> 40000 (perf/batch-ceiling, recommendation (1)).
+// Packing pinned to 24k (a 40k ceiling is not better: repack re-partitions; 
+// see spike PB-03 decision).
 
 const chunk = (topic: string, tokenEstimate: number) => ({ topic, tokenEstimate, startIndex: 0, endIndex: 1, priority: "normal" as const, messages: [] });
 
@@ -29,6 +29,13 @@ describe("createBatches packing", () => {
   });
 
   it("balanced ceiling is currently 24000 (the value under test)", () => {
-    expect(PROFILES.balanced.batchMaxTokens).toBe(40000);
+    expect(PROFILES.balanced.batchMaxTokens).toBe(24000);
   });
 });
+  it("24000 boundary is accepted, 24001 is torn by the packer", () => {
+    const chunks = [chunk("a", 24000), chunk("b", 1)];
+    const batches = createBatches(chunks, 24000);
+    expect(batches.length).toBe(2);
+    expect(batches[0].length).toBe(1);
+    expect(batches[1].length).toBe(1);
+  });

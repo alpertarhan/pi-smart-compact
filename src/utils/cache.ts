@@ -386,14 +386,9 @@ const EXTRACTION_CACHE_PRUNE_MAX_AGE_MS = SEVEN_DAYS_MS;
 
 /**
  * Stale extraction caches (sessions we'll never see again because the user
- * closed pi) accumulate in `~/.pi/agent/cache/` indefinitely. The TTL check
- * in `loadCachedExtraction` only filters at read time, never deletes; on a
- * heavy user's machine this can grow to thousands of files. We deferred-
- * prune on cache load, mirroring the backup-prune strategy in helpers.ts.
- *
- * - Schedule guard prevents repeated readdir during a single compaction.
- * - Files older than 7 days are unlinked (way beyond the 1-hour TTL, so
- *   we're only deleting caches that are definitely abandoned).
+ * closed pi) accumulate in `~/.pi/agent/cache/` indefinitely. They are
+ * pruned on cache loads; files older than the 7-day prune age are unlinked,
+ * so abandoned caches cannot grow the directory without bound.
  */
 let _extractionPruneInFlight = false;
 function scheduleExtractionCacheCleanup(): void {
