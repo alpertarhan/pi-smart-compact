@@ -481,6 +481,11 @@ export interface SynthesisRequest {
 }
 
 /** The same concrete request is inspected by model selection and sent at runtime. */
+// One pass, so a value that contains another placeholder is never substituted again.
+function fillTemplate(template: string, values: Record<string, string>): string {
+ return template.replace(/\{([A-Z_]+)\}/g, (match, key: string) => values[key] ?? match);
+}
+
 export function buildSinglePassRequest(
  convText: string,
  extraction: StructuredExtraction,
@@ -506,10 +511,12 @@ export function buildSinglePassRequest(
   (focus
    ? "## User Focus\nPreserve extra detail about: " + focus + "\n\n"
    : "") +
-  SINGLE_PASS_SUFFIX.replace("{PREV_CONTEXT}", () => prevContext)
-   .replace("{EXTRACTION_CONTEXT}", () => extractionCtx)
-   .replace("{EXPLORATION_CONTEXT}", () => explorationCtx)
-   .replace("{CONVERSATION}", () => convText);
+  fillTemplate(SINGLE_PASS_SUFFIX, {
+   PREV_CONTEXT: prevContext,
+   EXTRACTION_CONTEXT: extractionCtx,
+   EXPLORATION_CONTEXT: explorationCtx,
+   CONVERSATION: convText,
+  });
 
  return {
   context: {
@@ -607,10 +614,10 @@ export function buildBatchRequest(
   "\nTarget at most " + visibleTokens + " output tokens across all " + batch.length +
   " chunk sections. Keep prose concise; do not omit sections or required fields.\n";
 
- const dynamicSuffix = BATCH_PROMPT_SUFFIX.replace(
-  "{EXTRACTION_CONTEXT}",
-  () => extractionCtx + decisionCtx,
- ).replace("{TEXT}", () => text);
+ const dynamicSuffix = fillTemplate(BATCH_PROMPT_SUFFIX, {
+  EXTRACTION_CONTEXT: extractionCtx + decisionCtx,
+  TEXT: text,
+ });
  return {
   dynamicSuffix,
   context: {
@@ -823,16 +830,15 @@ export async function assembleLLM(
  const detRead = files.read;
  const detDeleted = files.deleted;
  const explorationCtx = report ? buildExplorationContext(report) : "";
- const dynamicSuffix = ASSEMBLY_PROMPT_SUFFIX.replace(
-  "{DECISIONS}",
-  () => pp.decisions.join("; ") || "None",
- )
-  .replace("{MODIFIED}", () => detModified.join(", ") || "None")
-  .replace("{READ}", () => detRead.join(", ") || "None")
-  .replace("{DELETED}", () => detDeleted.join(", ") || "None")
-  .replace("{EXPLORATION_CONTEXT}", () => explorationCtx)
-  .replace("{PREV_CONTEXT}", () => prevContext)
-  .replace("{SUMMARIES}", () => pp.text);
+ const dynamicSuffix = fillTemplate(ASSEMBLY_PROMPT_SUFFIX, {
+  DECISIONS: pp.decisions.join("; ") || "None",
+  MODIFIED: detModified.join(", ") || "None",
+  READ: detRead.join(", ") || "None",
+  DELETED: detDeleted.join(", ") || "None",
+  EXPLORATION_CONTEXT: explorationCtx,
+  PREV_CONTEXT: prevContext,
+  SUMMARIES: pp.text,
+ });
 
  const resp = await trackedComplete(
   "assemble",

@@ -22,6 +22,19 @@ export {
   validateSmartCompactConfig,
 } from "./config.ts";
 
+const CONTROL_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
+
+/** C0 and C1 controls except newline and tab; a lone CR is a control, CRLF counts as a newline. */
+export function hasControlChars(text: string): boolean {
+  CONTROL_CHARS.lastIndex = 0;
+  return CONTROL_CHARS.test(text.replace(/\r\n/g, "\n"));
+}
+
+/** Drop terminal control characters from text a dialog shows, so it cannot move the cursor or erase lines. */
+export function stripControlChars(text: string): string {
+  return text.replace(/\r\n/g, "\n").replace(CONTROL_CHARS, "");
+}
+
 /**
  * Bound agent-supplied prose (rewind reports, pivot carryovers, anchor
  * summaries) to an in-context budget without rejecting the call: keep the

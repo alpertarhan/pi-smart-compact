@@ -14,6 +14,7 @@ import { errorDetail } from "../utils/issues.ts";
 import { TextPanel } from "./home-overlay.ts";
 import { Framed, type Screen, ScreenStack, TextArea } from "./navigation-overlay.ts";
 import { SmartSettingsList } from "./settings-list.ts";
+import { sanitizeVisible } from "./tool-rows.ts";
 
 export interface HandoffPanelEnv {
   /** Receives the confirmed handoff; undefined when the user backed out. */
@@ -58,7 +59,7 @@ export function createHandoffPanel(source: HandoffPanelSource, env: HandoffPanel
     const list = new SmartSettingsList(items, 9, () => { }, () => stack.pop(screen), () => { }, new Set(), (id) => {
       if (id === "back") stack.pop(screen);
       else if (id === "full") {
-        const full: Screen = new TextPanel(() => prepared.handoff.content.split("\n"), () => stack.pop(full));
+        const full: Screen = new TextPanel(() => sanitizeVisible(prepared.handoff.content).split("\n"), () => stack.pop(full));
         stack.push(full);
       } else if (id === "open") {
         confirmed = prepared;
@@ -66,7 +67,7 @@ export function createHandoffPanel(source: HandoffPanelSource, env: HandoffPanel
       }
       return true;
     });
-    screen = new Framed(() => [handoffHeader(prepared)], list);
+    screen = new Framed(() => [sanitizeVisible(handoffHeader(prepared))], list);
     return screen;
   };
 

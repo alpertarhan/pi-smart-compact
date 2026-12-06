@@ -8,7 +8,7 @@ import { SecretScrubber } from "../domain/scrub.ts";
 import { resolveSessionId } from "../infra/session-identity.ts";
 import type { CompactConfig } from "../types.ts";
 import { loadConfig } from "../utils/config.ts";
-import { boundText } from "../utils/helpers.ts";
+import { boundText, stripControlChars } from "../utils/helpers.ts";
 import { notifyUser } from "../utils/issues.ts";
 import { readContextGuide } from "./context-guide.ts";
 import { contextPressure } from "./background-preparation.ts";
@@ -91,6 +91,7 @@ import { AGENT_TEXT_MAX_CHARS } from "../constants.ts";
 
 const STATUS = "smart-context-navigation";
 const APPLY_PREFIX = "context --apply=";
+const PIVOT_MESSAGE_TYPE = "smart-compact-pivot-message";
 interface Pivot {
  nonce: string;
  sessionId: string;
@@ -236,7 +237,11 @@ export function registerNavigation(pi: ExtensionAPI, options: {
    if (ctx.hasUI && expectedInjection && ctx.ui.getEditorText() === expectedInjection && expectedInjection !== previousEditor) ctx.ui.setEditorText(previousEditor ?? "");
    applying = undefined;
    footer(ctx);
-   if (operation.message) pi.sendUserMessage(operation.message, { deliverAs: "followUp" });
+   if (operation.message) {
+    // An agent-written message is labelled so it is not mistaken for the user's own words.
+    if (operation.callId) pi.sendMessage({ customType: PIVOT_MESSAGE_TYPE, content: "Next message written by the agent that requested this pivot (not typed by the user):\n\n" + operation.message, display: true }, { triggerTurn: true, deliverAs: "followUp" });
+    else pi.sendUserMessage(operation.message, { deliverAs: "followUp" });
+   }
    return { ok: true, message: "Pivot applied with carryover. Files and processes were not rolled back." };
   } finally { if (applying === operation) applying = undefined; }
  };
@@ -300,7 +305,7 @@ export function registerNavigation(pi: ExtensionAPI, options: {
       const approvalEpoch = epoch;
       const sessionId = resolveSessionId(ctx);
       const approved = await ctx.ui.confirm("Save anchor and request early cleanup?",
-       `Anchor: ${data.name}\n\n${data.summary}\n\nAllow this anchor and one safe cleanup without context pressure? Only eligible old tool outputs may be shortened; recent turns, protected prefixes and safety checks stay. No full compaction or file/process rollback. Cleanup can be blocked by prepared work or safety checks. This does not change your settings or authorize future calls.`,
+       `Anchor: ${stripControlChars(data.name)}\n\n${stripControlChars(data.summary)}\n\nAllow this anchor and one safe cleanup without context pressure? Only eligible old tool outputs may be shortened; recent turns, protected prefixes and safety checks stay. No full compaction or file/process rollback. Cleanup can be blocked by prepared work or safety checks. This does not change your settings or authorize future calls.`,
        { signal });
       if (approved !== true || signal?.aborted) throw new Error("Anchor not approved or cancelled; no anchor or cleanup requested. Do not retry without a new user request.");
       if (approvalEpoch !== epoch || sessionId !== resolveSessionId(ctx) || data.targetId !== ctx.sessionManager.getLeafId()

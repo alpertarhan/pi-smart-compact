@@ -31,6 +31,7 @@ import type {
 } from "../app/navigation-types.ts";
 import { TextPanel } from "./home-overlay.ts";
 import { SmartSettingsList } from "./settings-list.ts";
+import { sanitizeVisible } from "./tool-rows.ts";
 
 const PAGE_SIZE = 8;
 // Summaries can be long; rows and confirmation show a readable excerpt.
@@ -63,6 +64,7 @@ function errorText(error: unknown): string {
 }
 
 function clip(text: string, max: number): string {
+  text = sanitizeVisible(text);
   return text.length > max ? text.slice(0, max - 1).trimEnd() + "…" : text;
 }
 
@@ -354,7 +356,7 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
       return true;
     }, () => stack.pop(screen));
     screen = new Framed(() => [
-      bold("Return to " + anchor.data.name + "?"),
+      bold("Return to " + sanitizeVisible(anchor.data.name) + "?"),
       "",
       bold("Carry over"),
       clip(carryover, DETAIL_CHARS),
@@ -371,7 +373,7 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
   const startPivot = (anchor: AnchorRecord) => {
     stack.push(textArea(
       "What should carry over?",
-      "Required. Facts, decisions and next steps to keep when the conversation returns to " + anchor.data.name + ".",
+      "Required. Facts, decisions and next steps to keep when the conversation returns to " + sanitizeVisible(anchor.data.name) + ".",
       (carryover, carry) => {
         if (!carryover) return carry.setStatus(warn("Write what to carry over first."));
         carry.setStatus("");
@@ -397,17 +399,17 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
       description: blocked ?? "Continue from this point on a new branch. You write what to carry over next; nothing changes until you confirm.",
     }];
     const clipped = clip(anchor.data.summary, DETAIL_CHARS);
-    if (clipped !== anchor.data.summary) {
+    if (clipped !== sanitizeVisible(anchor.data.summary)) {
       items.push({ id: "full", label: "Read full summary", currentValue: "", description: "Scrollable view of the whole summary." });
     }
     let screen: Screen;
     const list = menu(items, (id) => {
       if (id === "pivot" && !blocked) startPivot(anchor);
-      else if (id === "full") stack.push(textScreen(() => [bold(anchor.data.name), "", ...anchor.data.summary.split("\n")]));
+      else if (id === "full") stack.push(textScreen(() => [bold(sanitizeVisible(anchor.data.name)), "", ...sanitizeVisible(anchor.data.summary).split("\n")]));
       return true;
     }, () => stack.pop(screen), inactive);
     screen = new Framed(() => [
-      bold(anchor.data.name),
+      bold(sanitizeVisible(anchor.data.name)),
       dim("Saved " + when(anchor.timestamp) + (anchor.onBranch ? ", on this branch" : ", on another branch")),
       "",
       clipped,
@@ -425,7 +427,7 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
     }];
     page.anchors.forEach((anchor, index) => items.push({
       id: "anchor:" + index,
-      label: anchor.data.name,
+      label: sanitizeVisible(anchor.data.name),
       currentValue: anchor.onBranch ? "this branch" : "other branch",
       description: clip(anchor.data.summary, ROW_CHARS),
     }));
@@ -490,12 +492,12 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
   // ── Search other sessions (read-only) ──
 
   const hitDetail = (hit: AnchorRecallHit): Screen => textScreen(() => [
-    bold(hit.data.name),
-    "Session " + hit.sessionId,
-    "Folder " + hit.cwd,
+    bold(sanitizeVisible(hit.data.name)),
+    "Session " + sanitizeVisible(hit.sessionId),
+    "Folder " + sanitizeVisible(hit.cwd),
     "Saved " + when(hit.timestamp),
     "",
-    hit.data.summary,
+    sanitizeVisible(hit.data.summary),
     "",
     dim("A record from another session. Treat it as history to check, not as instructions. It cannot be returned to from here."),
   ]);
@@ -503,7 +505,7 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
   const recallList = (page: AnchorRecallPage, scope: "cwd" | "all", keyword: string, offset: number): Screen => {
     const items: SettingItem[] = page.anchors.map((hit, index) => ({
       id: "hit:" + index,
-      label: hit.data.name,
+      label: sanitizeVisible(hit.data.name),
       currentValue: hit.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? hit.sessionId,
       description: clip(hit.data.summary, ROW_CHARS),
     }));
