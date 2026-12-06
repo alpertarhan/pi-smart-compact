@@ -143,6 +143,7 @@ export async function verifyAndPatch(rc: SynthesizedRc): Promise<VerifiedRc> {
 				error,
 			});
 		}
+		rc.cancellation.signal.throwIfAborted();
 		if (summary !== beforePatch) {
 			llmPatched = true;
 			verification = verifySummary(

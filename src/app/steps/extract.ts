@@ -27,7 +27,7 @@ import type {
  ProfileConfig,
 } from "../../../packages/shared/src/types.ts";
 import { pruneRedundant } from "../../utils/pruning.ts";
-import { extractShellFileOperations, isShellTool } from "../../domain/tool-semantics.ts";
+import { classifyToolOperation, extractShellFileOperations, isShellTool } from "../../domain/tool-semantics.ts";
 import {
  extractStructured,
  buildToolCallIndex,
@@ -134,6 +134,14 @@ function hasUnknownShellWrite(messages: LlmMessage[]): boolean {
   && message.content.some(block => flattenToolCallBlock(block).some(call => isShellTool(call.name) && extractShellFileOperations(call.arguments).unknownWrite)));
 }
 
+/** A delete followed by a read leaves no trace in the delta's own result, so the merge would keep the cached write. */
+function hasDelete(messages: LlmMessage[]): boolean {
+ return messages.some(message => message.role === "assistant" && Array.isArray(message.content)
+  && message.content.some(block => flattenToolCallBlock(block).some(call => isShellTool(call.name)
+   ? extractShellFileOperations(call.arguments).deleted.length > 0
+   : classifyToolOperation(call.arguments, call.name) === "delete")));
+}
+
 /** Pure cache selection, including branch/content validation and delta extraction. */
 export function selectCachedExtraction(input: {
  llmMessages: LlmMessage[]; profileCfg: ProfileConfig;
@@ -191,6 +199,9 @@ export function selectCachedExtraction(input: {
  const newMsgs = llmMessages.slice(cachedExt.messageCount);
  if (hasUnknownShellWrite(newMsgs)) {
   return { extraction: extractStructured(llmMessages, profileCfg, buildToolCallIndex(llmMessages)), cache: "miss", missReason: "unknown-write-in-delta" };
+ }
+ if (hasDelete(newMsgs)) {
+  return { extraction: extractStructured(llmMessages, profileCfg, buildToolCallIndex(llmMessages)), cache: "miss", missReason: "delete-in-delta" };
  }
  const deltaTcIdx = buildToolCallIndex(newMsgs);
  const delta = extractStructured(newMsgs, profileCfg, deltaTcIdx);

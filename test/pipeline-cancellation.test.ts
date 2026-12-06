@@ -10,6 +10,11 @@ import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
 import { readMetricsLog } from "../src/utils/cache.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
+import { verifyAndPatch } from "../src/app/steps/verify.ts";
+import { createServices } from "../src/infra/services.ts";
+import { writeVerificationGapHints } from "../src/utils/damage.ts";
+import { remediationHintsFile } from "../packages/shared/src/infra/paths.ts";
+import { previewMergedContinuity } from "../src/utils/state.ts";
 
 const originalHome = process.env.HOME;
 let home: string;
@@ -226,5 +231,72 @@ describe("cancelled pipeline outcomes", () => {
     expect(manager.getBranch()).toEqual(before);
     const metrics = readMetricsLog();
     expect(metrics.map(entry => ({ status: entry.status, failureKind: entry.failureKind }))).toEqual([{ status, failureKind: source === "host" ? "cancelled" : "timeout" }]);
+  });
+});
+
+describe("run setup failure", () => {
+  it("releases the run lock when building the run base throws", async () => {
+    const manager = SessionManager.inMemory(home);
+    manager.appendMessage({ role: "user", content: "hello", timestamp: 1 });
+    const ctx = {
+      cwd: home, hasUI: false, model, sessionManager: manager,
+      ui: { notify() { }, setWidget() { }, setStatus() { } },
+      modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "offline" }) },
+      getContextUsage: () => { throw new Error("stale ctx"); },
+      compact: () => { },
+    } as unknown as ExtensionContext;
+    const isRunning = { value: false };
+    const options = {
+      ctx, summaryModel: model, segModel: model, mode: "fast" as const, dryRun: true,
+      config: { ...DEFAULT_CONFIG, mode: "fast" as const, minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
+      pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning,
+    };
+    await expect(runSmartCompact(options)).rejects.toThrow("stale ctx");
+    expect(isRunning.value).toBe(false);
+    await expect(runSmartCompact(options)).rejects.toThrow("stale ctx");
+  });
+});
+
+describe("cancellation during semantic repair", () => {
+  for (const abortIn of ["llm call", "auth resolution"] as const) it("leaves the project verification hints untouched when the abort lands in the " + abortIn, async () => {
+    const projectId = "abort-hints";
+    writeVerificationGapHints(projectId, ["missing-decision"]);
+    const file = remediationHintsFile(projectId);
+    const seeded = fs.readFileSync(file);
+    const controller = new AbortController();
+    let patchCalls = 0;
+    const services = createServices({
+      llm: { complete: async () => { patchCalls++; controller.abort(); throw new DOMException("Compaction cancelled", "AbortError"); } },
+    });
+    const extraction = {
+      modifiedFiles: [], readFiles: [], deletedFiles: [], errors: [], decisions: [],
+      constraints: [{ index: 1, text: "Must publish stable now", category: "requirement", confidence: 1 }],
+      topics: [], timeline: [], mainGoal: null, lastUserMessages: [], lastErrors: [], messageCount: 0,
+    };
+    const previousState = {
+      goal: null, decisions: [],
+      constraints: [{ id: "c1", text: "Do not publish stable", category: "prohibition", confidence: 1 }],
+      modifiedFiles: [], readFiles: [], deletedFiles: [], unresolvedErrors: [], resolvedErrors: [], openLoops: [],
+      topics: [], nextActions: [], criticalContext: [], sessionType: "implementation", compactionVersion: "8.0.0-rc.3",
+    };
+    const rc: any = {
+      finalSummary: "## Goal\nRelease\n## Constraints & Preferences\n- undecided\n## Progress\n- working\n## Critical Context\n- none",
+      extraction, summaries: [], previousState, mode: "thorough", flags: { autoTriggered: true },
+      projectId, services, notify: () => { }, vlog: () => { },
+      cancellation: { controller, signal: controller.signal, timedOut: false, timeoutId: null },
+      summaryModel: model, segModel: model, verifyModel: model,
+      ...(abortIn === "llm call" ? { summaryAuth: { apiKey: "k" }, segAuth: { apiKey: "k" }, verifyAuth: { apiKey: "k" } } : {}),
+      ctx: {
+        cwd: home, hasUI: false, ui: { notify() { }, setWidget() { }, setStatus() { } },
+        modelRegistry: { getApiKeyAndHeaders: async () => { controller.abort(); throw new DOMException("Compaction cancelled", "AbortError"); } },
+      },
+      _prepared: true, _windowed: true, _recovered: true, _tiered: true, _extracted: true, _synthesized: true,
+    };
+    rc.verificationContinuity = previewMergedContinuity(extraction as any, previousState as any, []);
+    const error = await verifyAndPatch(rc).then(() => undefined, (e: unknown) => e);
+    expect(patchCalls).toBe(abortIn === "llm call" ? 1 : 0);
+    expect((error as Error | undefined)?.name).toBe("AbortError");
+    expect(controller.signal.aborted).toBe(true);
+    expect(fs.readFileSync(file).equals(seeded)).toBe(true);
   });
 });

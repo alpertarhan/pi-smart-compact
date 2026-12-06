@@ -274,7 +274,7 @@ export async function summarizeConversation(
  );
  const singleRequest = rc.convTokens < singlePassMaxTokens ? buildSinglePassRequest(
   convText, extraction, null, rc.prevContext + rc.projectCtx, rc.summaryModel,
-  pc.summaryBudgetTokens, rc.config.focusWeighting ? rc.focus : undefined,
+  pc.summaryBudgetTokens, rc.config.focusWeighting ? rc.focus : undefined, rc.userNote,
  ) : undefined;
  rc.vlog(
   "Tier=" +
@@ -754,6 +754,7 @@ export async function summarizeConversation(
     rc.services,
     rc.config.focusWeighting ? rc.focus : undefined,
     rc.verificationContinuity,
+    rc.userNote,
    );
    if (r?.startsWith("##")) finalSummary = r;
    else throw new Error("Invalid summary response");
