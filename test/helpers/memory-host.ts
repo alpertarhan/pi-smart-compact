@@ -1,3 +1,4 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import smartCompactExtension from "../../src/index.ts";
 
 /** In-process pi host double: records registered tools and handlers; implements only the APIs the memory tools use. */
@@ -19,7 +20,7 @@ export function registerHost(options: { active?: string[]; activateRegistered?: 
       active.clear();
       for (const name of names) active.add(name);
     },
-  } as any);
+  } as unknown as ExtensionAPI);
   return { tools, active, handlers };
 }
 
