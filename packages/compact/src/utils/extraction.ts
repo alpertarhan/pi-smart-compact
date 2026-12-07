@@ -95,10 +95,7 @@ export function flattenToolCallBlock(b: unknown): FlatToolCall[] {
  * Flatten an LLM message content payload into a plain string.
  *
  * Accepts `string`, `Array<string | TextBlock | ToolCallBlock | ...>`, or
- * any other shape (which collapses to `""`). Uses `isTextBlock` so the
- * narrowing logic stays in one place — the previous inline
- * `(b as Record<string, unknown>)?.type === "text"` cast trio had to be
- * kept in sync with the real text-block shape by hand.
+ * any other shape (which collapses to `""`).
  */
 export function extractText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -540,9 +537,7 @@ export function catalogErrors(
       const blocks: unknown[] = Array.isArray(msgs[j]?.content)
         ? (msgs[j].content as unknown[])
         : [];
-      // Every same-operation retry in this message counts; a later retry
-      // after a failed one must not be invisible to earlier errors (the
-      // search used to stop at the first retry attempt).
+      // Every same-operation retry in this message counts, not just the first.
       const retryTools = blocks
         .flatMap((block) => flattenToolCallBlock(block))
         .filter((candidate) => sameToolOperation(failedCall, candidate));
@@ -789,10 +784,8 @@ const CONSTRAINT_PATTERNS: Array<{
     cat: "preference",
     conf: TUNING.CONFIDENCE_LOW,
   },
-  // Turkish patterns — raw UTF-8 chars; lookarounds instead of `\b` because
-  // JS `\b` is ASCII-only (a leading ö/ş is not a word boundary, so the
-  // Turkish-leading forms never matched). (?<![A-Za-z0-9_])…(?![A-Za-z0-9_])
-  // treats any non-ASCII letter as a valid edge, so both spellings now work.
+  // Turkish patterns: lookarounds instead of `\b` because JS `\b` is ASCII-only,
+  // so a leading ö/ş is not a word boundary.
   {
     re: /(?<![A-Za-z0-9_])(?:yapma|kullanma|sakın|sakınha|asla(?:\s+(?:kullanma|yapma|getirme))?|bunu yapma)(?![A-Za-z0-9_])/iu,
     cat: "prohibition",
@@ -1263,77 +1256,45 @@ export function extractOpenLoops(
       textKey.includes(existingKey)
     );
   };
-  // Match English + Turkish follow-up cues; allow both ASCII-only and diacritic spellings
-  // because users mix the two and we never want to miss an open loop.
-  const FOLLOWUP_RE =
-    /(?:next\s+(?:step|thing)|todo|action item|follow\s*up|still (?:need|have) to|gotta|yapalim|yapalım|yapmamiz|yapmamız|gerekiyor|eklenecek|düzeltilecek|duzeltilecek|bitmedi|kaldi|kaldı)/iu;
-  for (let idx = 0; idx < msgs.length; idx++) {
-    const msg = msgs[idx];
-    if (msg.role !== "user") continue;
-    const txt = extractText(msg.content);
-    if (
-      txt.length < 10 ||
-      txt.startsWith("/") ||
-      isInjectedMessage(msg, txt) ||
-      // A prior summary's open work is carried by the continuity state.
-      HISTORY_SUMMARY_RE.test(txt)
-    )
-      continue;
-    if (FOLLOWUP_RE.test(txt)) {
-      // Avoid duplicates with errors
-      const isDup = loops.some((l) => isNearbyDuplicate(l, txt, idx));
-      if (!isDup) {
-        loops.push({
-          id: ID_PREFIX.OPEN_LOOP + ++loopId,
-          type: "follow-up",
-          priority: "normal",
-          status: "open",
-          summary: txt.slice(0, TRUNC.OPEN_LOOP_SUMMARY),
-          files: [],
-          sourceIndex: idx,
-        });
-      }
+  // Follow-ups first, then blocked items, so loop ids keep that order. The
+  // follow-up cues match English and Turkish, ASCII-only and diacritic
+  // spellings, because users mix them. "depends on" rather than bare "depend":
+  // "dependency" is routine package talk, not a blocker.
+  const scans = [
+    [
+      /(?:next\s+(?:step|thing)|todo|action item|follow\s*up|still (?:need|have) to|gotta|yapalim|yapalım|yapmamiz|yapmamız|gerekiyor|eklenecek|düzeltilecek|duzeltilecek|bitmedi|kaldi|kaldı)/iu,
+      "follow-up",
+      "normal",
+    ],
+    [/\bblocked\b|waiting for|\bdepends?\s+on\b|ba[ğg]l[iı]|bekliyor|engell/i, "blocked", "high"],
+  ] as const;
+  for (const [re, type, priority] of scans) {
+    for (let idx = 0; idx < msgs.length; idx++) {
+      const msg = msgs[idx];
+      if (msg.role !== "user") continue;
+      const txt = extractText(msg.content);
+      if (
+        txt.length < 10 ||
+        txt.startsWith("/") ||
+        isInjectedMessage(msg, txt) ||
+        // A prior summary's open work is carried by the continuity state.
+        HISTORY_SUMMARY_RE.test(txt)
+      )
+        continue;
+      if (!re.test(txt) || loops.some((l) => isNearbyDuplicate(l, txt, idx)))
+        continue;
+      loops.push({
+        id: ID_PREFIX.OPEN_LOOP + ++loopId,
+        type,
+        priority,
+        status: "open",
+        summary: txt.slice(0, TRUNC.OPEN_LOOP_SUMMARY),
+        files: [],
+        sourceIndex: idx,
+      });
     }
   }
 
-  // ── 3. Blocked items → blocked loops ──
-  // `\bdepends?\s+on\b` instead of bare `depend`: "dependency/dependencies"
-  // appears in routine package talk and was flagging ordinary messages as
-  // high-priority blocked loops. Same min-length/command guard as the
-  // follow-up scan above — slash commands and tiny fragments are never loops.
-  const BLOCKED_RE =
-    /\bblocked\b|waiting for|\bdepends?\s+on\b|ba[ğg]l[iı]|bekliyor|engell/i;
-  for (let idx = 0; idx < msgs.length; idx++) {
-    const msg = msgs[idx];
-    if (msg.role !== "user") continue;
-    const txt = extractText(msg.content);
-    if (
-      txt.length < 10 ||
-      txt.startsWith("/") ||
-      isInjectedMessage(msg, txt) ||
-      // A prior summary's open work is carried by the continuity state.
-      HISTORY_SUMMARY_RE.test(txt)
-    )
-      continue;
-    if (BLOCKED_RE.test(txt)) {
-      const isDup = loops.some((l) => isNearbyDuplicate(l, txt, idx));
-      if (!isDup) {
-        loops.push({
-          id: ID_PREFIX.OPEN_LOOP + ++loopId,
-          type: "blocked",
-          priority: "high",
-          status: "open",
-          summary: txt.slice(0, TRUNC.OPEN_LOOP_SUMMARY),
-          files: [],
-          sourceIndex: idx,
-        });
-      }
-    }
-  }
-
-  // (Errors that were retried and stayed unresolved are already emitted as
-  // bugfix loops by section 1 — the former "retry" branch here was unreachable
-  // dead code: its exists-check could never be false.)
   // A follow-up is closed only by later, task-specific completion evidence in
   // the same user turn. Generic "done" text cannot retire an unrelated loop.
   for (const loop of loops) {

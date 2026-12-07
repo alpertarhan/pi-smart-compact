@@ -1088,7 +1088,6 @@ stores by default.
 | `packages/compact/src/app/model-routing.ts` | stage model resolution and explicit-model precedence |
 | `packages/compact/src/app/stage-auth.ts` | per-stage credential availability preflight; the session runtime resolves auth per request |
 | `packages/compact/src/app/smart-compact-policy.ts` | branch-scoped agent visibility and auto-trigger policy; owns active-tool updates |
-| `packages/compact/src/app/global-settings-runtime.ts` | refresh each runtime owner once after an atomic global-settings patch |
 | `packages/compact/src/app/preflight.ts` | shared deterministic preparation for preview and real run |
 | `packages/compact/src/app/run-context.ts` | typed stage chain (`RcBase → … → StatedRc`) |
 | `packages/compact/src/app/mode-policy.ts` | Auto selector and finite Fast/Balanced/Thorough policies; legacy Aggressive maps to Fast |

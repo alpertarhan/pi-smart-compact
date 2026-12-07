@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import path from "node:path";
 import { StringEnum } from "../../../shared/src/infra/string-enum.ts";
-import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { sessionsDir } from "../../../shared/src/infra/paths.ts";
 import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
 import { resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
 import type { CompactConfig } from "../../../shared/src/types.ts";
@@ -250,18 +250,17 @@ export function registerNavigation(pi: ExtensionAPI, options: {
  const queryRecall = (ctx: ExtensionContext, query: Parameters<NavigationPanelActions["recall"]>[0] = {}) => {
   enabled();
   if (!config().contextRecallEnabled) throw new Error("Cross-session anchor recall is disabled in Smart Compact settings.");
-  return recallAnchors({ ...query, sessionsDir: path.join(getAgentDir(), "sessions"), cwd: ctx.cwd });
+  return recallAnchors({ ...query, sessionsDir: sessionsDir(), cwd: ctx.cwd });
  };
 
  pi.registerTool({
   name: NAVIGATION_TOOL_NAME,
   label: "Context Navigation",
-  description: "Session anchors. When you finish a unit of work, anchor it with a short handoff (done, in progress, next step) so it can be returned to. view lists this session's anchors, or opens one by name or entry ID (target). recall lists anchors from earlier sessions. pivot returns to an anchor (target) with a carryover and ends the turn; files and processes are never rolled back. A requested cleanup may need the user's confirmation: never claim approval and never retry a refusal.",
+  description: "Session anchors. When you finish a unit of work, anchor it with a short handoff (done, in progress, next step) so it can be returned to. view lists this session's anchors, or opens one by name or entry ID (target). recall lists this project's anchors from earlier sessions. pivot returns to an anchor (target) with a carryover and ends the turn; files and processes are never rolled back. A requested cleanup may need the user's confirmation: never claim approval and never retry a refusal.",
   parameters: Type.Object({
    action: StringEnum(["view", "recall", "anchor", "pivot"] as const),
    target: Type.Optional(Type.String({ minLength: 1, maxLength: 128, description: "Anchor name or entry ID (for view/pivot)." })),
    keyword: Type.Optional(Type.String({ maxLength: 200 })),
-   scope: Type.Optional(StringEnum(["cwd", "all"] as const)),
    offset: Type.Optional(Type.Integer({ minimum: 0 })),
    limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
    name: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
@@ -289,7 +288,7 @@ export function registerNavigation(pi: ExtensionAPI, options: {
     });
    }
    if (params.action === "recall") {
-    const found = await queryRecall(ctx, { ...params, signal });
+    const found = await queryRecall(ctx, { ...params, scope: "cwd", signal });
     return reply(pageText(found, params.offset ?? 0) + "\nUse Pi's /resume to open a different session.", {
      display: { kind: "anchor-recall", count: found.total },
     });

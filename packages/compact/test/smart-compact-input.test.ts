@@ -69,6 +69,21 @@ describe("smart compact input parsing", () => {
     expect(light.ok && light.value.mode).toBe("thorough");
   });
 
+  it("caps the tool focus at 500 characters", () => {
+    const result = parseSmartCompactTool({ focus: " " + "f".repeat(2_000) });
+    expect(result.ok && result.value.focus).toBe("f".repeat(500));
+    expect(result.ok && result.value.focusNote).toBe("Focus was cut to the first 500 characters.");
+  });
+
+  it("treats inherited object keys as ordinary words", () => {
+    const command = parseSmartCompactCommand("constructor toString", () => false);
+    expect(command.ok && command.value.action).toBeUndefined();
+    expect(command.ok && command.value.mode).toBeUndefined();
+    expect(command.ok && command.value.note).toBe("constructor toString");
+    expect(parseSmartCompactTool({ mode: "constructor" }).ok).toBe(false);
+    expect(parseSmartCompactTool({ mode: "__proto__" }).ok).toBe(false);
+  });
+
   it("rejects the legacy light mode from the tool", () => {
     expect(parseSmartCompactTool({ mode: "light" }).ok).toBe(false);
   });
