@@ -195,7 +195,7 @@ Nothing installs a memory server or downloads a model for you.
 | Mnemopi without Bun 1.3.14+ on `PATH` | `bun@1.4.5` |
 
 **Status & help → Readiness & details** gives the exact command for your Pi
-package directory. [Install commands](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#install-the-mnemopi-components)
+package directory. [Memory store setup](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#memory-store-memorybackend)
 
 ## Boundaries worth knowing
 
