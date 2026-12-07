@@ -12,9 +12,12 @@
 import { describe, it, expect } from "bun:test";
 import {
   isValidSemver,
+  invalidManifestVersions,
   rewriteVersionLiteral,
   SEMVER_RE,
 } from "../scripts/sync-version-lib.ts";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 describe("isValidSemver — accepts canonical shapes", () => {
   for (const v of [
@@ -133,5 +136,26 @@ describe("rewriteVersionLiteral", () => {
     const oldCount = (r.result.match(/1\.0\.0/g) ?? []).length;
     expect(newCount).toBe(1);
     expect(oldCount).toBe(1);
+  });
+});
+
+describe("invalidManifestVersions", () => {
+  it("names every manifest whose version is missing or not semver", () => {
+    expect(
+      invalidManifestVersions({
+        "package.json": { version: "10.10.0" },
+        "packages/session/package.json": { version: "v0.1.0" },
+        "packages/memory/package.json": {},
+        "packages/compact/package.json": null,
+      }),
+    ).toEqual(["packages/session/package.json", "packages/memory/package.json", "packages/compact/package.json"]);
+  });
+
+  it("accepts the repository manifests", () => {
+    const files = ["package.json", "packages/session/package.json", "packages/memory/package.json", "packages/compact/package.json"];
+    const manifests = Object.fromEntries(
+      files.map(f => [f, JSON.parse(readFileSync(resolve(import.meta.dir, "..", f), "utf8"))]),
+    );
+    expect(invalidManifestVersions(manifests)).toEqual([]);
   });
 });

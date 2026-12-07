@@ -20,7 +20,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isValidSemver, rewriteVersionLiteral } from "./sync-version-lib.ts";
+import { invalidManifestVersions, isValidSemver, rewriteVersionLiteral } from "./sync-version-lib.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
@@ -53,6 +53,23 @@ if (!isValidSemver(version)) {
   "sync-version: refusing to embed non-semver version literal: " +
    JSON.stringify(version),
  );
+ process.exit(1);
+}
+
+// Only the root version is embedded; the other manifests are checked, never rewritten.
+const manifestPaths = [
+ "package.json",
+ "packages/session/package.json",
+ "packages/memory/package.json",
+ "packages/compact/package.json",
+];
+const invalid = invalidManifestVersions(
+ Object.fromEntries(
+  manifestPaths.map((p) => [p, JSON.parse(readFileSync(resolve(root, p), "utf-8")) as unknown]),
+ ),
+);
+if (invalid.length) {
+ console.error("sync-version: missing or non-semver version in " + invalid.join(", "));
  process.exit(1);
 }
 
