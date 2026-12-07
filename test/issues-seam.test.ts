@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createEventBus } from "@earendil-works/pi-coding-agent";
 import smartCompactExtension from "../src/index.ts";
+import { registerMemory } from "../packages/memory/src/index.ts";
+import { registerSession } from "../packages/session/src/index.ts";
+import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import {
   bindIssueHost,
   formatRecentIssues,
@@ -83,5 +86,26 @@ describe("issue event seam", () => {
     expect(claimed).toEqual([true]);
     expect(ctx.notices).toEqual(["Smart Compact: Through the host."]);
     expect(recentIssues()).toHaveLength(1);
+  });
+});
+
+describe("package registration binds the issue host", () => {
+  function fakePi() {
+    const bus = createEventBus();
+    const api = new Proxy({ events: bus, getActiveTools: () => [], setActiveTools: () => {} },
+      { get: (target, key) => (key in target ? target[key as keyof typeof target] : () => {}) });
+    const emitted: unknown[] = [];
+    bus.on(ISSUE_EVENT, data => { emitted.push((data as { key?: string }).key); });
+    return { api, emitted };
+  }
+
+  it.each([
+    ["registerSession", (api: any) => registerSession(api, { config: () => ({ ...DEFAULT_CONFIG, toolLoading: "off" }), onContextEdit: () => {} })],
+    ["registerMemory", (api: any) => registerMemory(api)],
+  ] as const)("%s sends reported issues to the host", (_name, register) => {
+    const { api, emitted } = fakePi();
+    register(api);
+    reportIssue({ key: "bound", message: "Through the package host." }, sink());
+    expect(emitted).toEqual(["bound"]);
   });
 });
