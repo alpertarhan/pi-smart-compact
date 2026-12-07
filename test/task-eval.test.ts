@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
-import { parseMemoryRef } from "../src/infra/memory-ref.ts";
+import { parseMemoryRef } from "../packages/memory/src/infra/memory-ref.ts";
 import path from "node:path";
 import {
 	ARMS,

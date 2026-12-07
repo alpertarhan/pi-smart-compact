@@ -28,9 +28,9 @@ const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "psc-hindsight-canary-"))
 process.env.HOME = tempHome;
 
 const { resolveHindsightTarget, saveHindsightMemory, recallHindsightMemory, resolveHindsightMemory, hindsightDocumentId, projectTag } =
-  await import("../src/app/hindsight-memory.ts");
-const { getOperationStatus } = await import("../src/infra/hindsight-client.ts");
-const { updateReceiptState, listReceipts } = await import("../src/infra/hindsight-receipts.ts");
+  await import("../packages/memory/src/app/hindsight-memory.ts");
+const { getOperationStatus } = await import("../packages/memory/src/infra/hindsight-client.ts");
+const { updateReceiptState, listReceipts } = await import("../packages/memory/src/infra/hindsight-receipts.ts");
 
 const BUDGET = { retain: 1, status: 10, recall: 1, delete: 1 } as const;
 type Route = keyof typeof BUDGET;

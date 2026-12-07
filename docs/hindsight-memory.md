@@ -297,7 +297,7 @@ For maintainers. The test files live in the
 [source repository](https://github.com/alpertarhan/pi-smart-compact/tree/main/test),
 not in the npm package.
 
-- `test/hindsight-client.test.ts`: HTTP contract against a loopback fake —
+- `packages/memory/test/hindsight-client.test.ts`: HTTP contract against a loopback fake —
   payload shapes, auth, strict tags, path encoding, conflict, redirect refusal,
   response caps, timeout, network errors, and no secret leakage.
 - `test/hindsight-memory.test.ts`: end-to-end tool behaviour — confirmation
@@ -311,7 +311,7 @@ not in the npm package.
   and hot-apply.
 - `test/context-tools.test.ts`: tool-layer validation and the refusal of
   removed `local:` refs.
-- `test/memory-backend.test.ts`: Bun executable resolution (installed
+- `packages/memory/test/memory-backend.test.ts`: Bun executable resolution (installed
   component metadata/layout, placeholder rejection, platform fallback,
   traversal refusal), version gate, readiness evidence, and the
   exclusive-policy guard.

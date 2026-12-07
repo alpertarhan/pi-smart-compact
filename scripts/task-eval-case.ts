@@ -14,7 +14,7 @@ import type {
  ToolCall,
  TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { parseMemoryRef } from "../src/infra/memory-ref.ts";
+import { parseMemoryRef } from "../packages/memory/src/infra/memory-ref.ts";
 
 // ── Task facts (needles) ────────────────────────────────────────────────────
 

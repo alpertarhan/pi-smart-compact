@@ -9,7 +9,7 @@ import {
   describeMnemopiRuntime,
   resolveBunExecutable,
 } from "../src/app/memory-backend.ts";
-import { DEFAULT_CONFIG, OPTIONAL_COMPONENTS } from "../packages/shared/src/constants.ts";
+import { DEFAULT_CONFIG, OPTIONAL_COMPONENTS } from "../../shared/src/constants.ts";
 
 const PLATFORM_PACKAGE =
   process.platform === "win32"

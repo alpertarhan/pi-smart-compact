@@ -69,7 +69,7 @@ import { injectVisualArchive } from "./app/visual-archive.ts";
 import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
 import { compactionUsage } from "./domain/compaction-usage.ts";
 import { registerArtifactOffload } from "./app/tool-artifacts.ts";
-import { executeRecall, registerMemoryTools } from "./app/register-memory-tools.ts";
+import { executeRecall, registerMemoryTools } from "../packages/memory/src/app/register-memory-tools.ts";
 import { resolveModels } from "./app/model-routing.ts";
 import { registerSmartCompactTool } from "./app/register-smart-compact-tool.ts";
 import { registerSmartContextTool } from "./app/register-smart-context-tool.ts";

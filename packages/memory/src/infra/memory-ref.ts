@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { normalizeFactKey } from "../../packages/shared/src/utils/text.ts";
+import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 
 /**
  * Stable memory references shown by save/recall results and required by

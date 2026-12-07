@@ -8,11 +8,11 @@ import {
   hindsightReceiptsFile,
   MAX_HINDSIGHT_RECEIPTS,
   upsertReceipt,
-} from "../src/infra/hindsight-receipts.ts";
-import { resolveHindsightTarget } from "../src/app/hindsight-memory.ts";
+} from "../packages/memory/src/infra/hindsight-receipts.ts";
+import { resolveHindsightTarget } from "../packages/memory/src/app/hindsight-memory.ts";
 import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
-import { startHindsightFake, type HindsightFake } from "./hindsight-fake.ts";
+import { startHindsightFake, type HindsightFake } from "../packages/memory/test/hindsight-fake.ts";
 
 const originalHome = process.env.HOME;
 const ENV_NAME = "PSC_TEST_HINDSIGHT_TOKEN";

@@ -175,7 +175,7 @@ Keep nearby tests telling a coherent story:
 - pending slot / cross-session guard → `test/pending-slot.test.ts`
 - checkpoint, rewind, trimming → `test/context-control.test.ts`
 - tool-output artifacts and long-session storage → `test/tool-artifacts.test.ts`, `test/long-session-storage.test.ts`
-- memory backends → `test/memory-backend.test.ts` and the Hindsight/Mnemopi tests
+- memory backends → `packages/memory/test/memory-backend.test.ts` and the Hindsight/Mnemopi tests
 
 Change summary structure, verification rules or state persistence only with
 tests that would catch a consumer-visible regression. Evaluation and pilot
