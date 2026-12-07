@@ -349,7 +349,8 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   onGlobalSettingsApplied(paths, ctx) {
    invalidatePreparation(ctx, "config");
    try {
-    if (paths.some(path => (["agentToolAccess", "autoTrigger", "showStatus", "toolLoading"] as const satisfies readonly GlobalConfigPath[]).includes(path))) policy.restore(ctx);
+    const policyPaths: readonly GlobalConfigPath[] = ["agentToolAccess", "autoTrigger", "showStatus", "toolLoading"];
+    if (paths.some(path => policyPaths.includes(path))) policy.restore(ctx);
     else toolExposure.apply();
     navigation?.refresh(ctx);
    } catch (error) {
