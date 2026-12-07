@@ -20,13 +20,14 @@ import {
 import {
  expandHint,
  expandedRow,
- firstTextContent,
+ failedRow,
  metaLine,
  previewBlock,
  rawFallbackRow,
  safeArg,
  statusLabel,
  summarizeLine,
+ type ToolRowResult,
  tryRow,
 } from "../../../shared/src/ui/tool-rows.ts";
 import {
@@ -183,18 +184,6 @@ export function registerMemoryTools(pi: ExtensionAPI): void {
 type ToolText = { type: "text"; text: string };
 type ToolResult = { content: ToolText[]; details: unknown };
 
-/** A renderable tool result as the hooks receive it. */
-interface RenderableResult {
- content?: ReadonlyArray<{ type: string; text?: string }>;
- details?: unknown;
- isError?: boolean;
-}
-
-interface RenderContext<TArgs> {
- args: TArgs;
- isError: boolean;
-}
-
 /** Count receipt states into honest buckets for the recall row; derived
  * from the refresh that already ran — no new status calls. */
 function receiptCounts(receipts: ReadonlyArray<{ state?: string }>): string {
@@ -210,17 +199,12 @@ function receiptCounts(receipts: ReadonlyArray<{ state?: string }>): string {
 }
 
 function renderRecallRow(
- result: RenderableResult,
+ result: ToolRowResult,
  expanded: boolean,
  theme: Theme,
- context: RenderContext<RecallParams>,
+ context: { isError: boolean },
 ): Text {
- if (context.isError) {
-  const head = theme.fg("error", "recall failed:");
-  return expanded
-   ? expandedRow(theme, result, [head])
-   : new Text(head + " " + summarizeLine(firstTextContent(result.content), 140), 0, 0);
- }
+ if (context.isError) return failedRow(theme, result, expanded, "recall failed:");
  const details = result.details as Record<string, unknown> | undefined;
  if (!details) return rawFallbackRow(theme, result, expanded);
  const lines: string[] = [];
@@ -295,17 +279,12 @@ function renderRecallRow(
 }
 
 function renderSaveRow(
- result: RenderableResult,
+ result: ToolRowResult,
  expanded: boolean,
  theme: Theme,
- context: RenderContext<SaveParams>,
+ context: { isError: boolean },
 ): Text {
- if (context.isError) {
-  const head = theme.fg("error", "save failed:");
-  return expanded
-   ? expandedRow(theme, result, [head])
-   : new Text(head + " " + summarizeLine(firstTextContent(result.content), 140), 0, 0);
- }
+ if (context.isError) return failedRow(theme, result, expanded, "save failed:");
  const details = result.details as Record<string, unknown> | undefined;
  if (!details) return rawFallbackRow(theme, result, expanded);
  const lines: string[] = [];

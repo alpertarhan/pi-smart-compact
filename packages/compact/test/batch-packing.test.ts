@@ -53,329 +53,58 @@ function makeSessionEntry(
 	};
 }
 
+const user = (content: string) => makeSessionEntry({ role: "user", content });
+const res = (id: string) => makeSessionEntry({ role: "toolResult", toolCallId: id, content: id });
+const calls = (...ids: string[]) =>
+	makeSessionEntry({
+		role: "assistant",
+		content: ids.map((id) => ({ type: "toolCall" as const, id, name: "read", arguments: { path: `/${id}.ts` } })),
+	});
+const wrapper = (...ids: string[]) =>
+	makeSessionEntry({
+		role: "assistant",
+		content: [
+			{
+				type: "toolCall" as const,
+				id: "call_mtu",
+				name: "multi_tool_use.parallel",
+				arguments: {
+					tool_uses: ids.map((id) => ({ id, recipient_name: "functions.read", parameters: { path: `/${id}.ts` } })),
+				},
+			},
+		],
+	});
+
 describe("guardToolCallBoundary", () => {
-	it("pulls keepFrom back when a kept toolResult lacks its toolCall", () => {
-		const msgs: SessionMessageEntry[] = [
-			makeSessionEntry({ role: "user", content: "msg1" }),
-			makeSessionEntry({
-				role: "assistant",
-				content: [
-					{
-						type: "toolCall" as const,
-						id: "tc1",
-						name: "read",
-						arguments: { path: "/a.ts" },
-					},
-				],
-			}),
-			makeSessionEntry({
-				role: "toolResult",
-				toolCallId: "tc1",
-				content: "content",
-			}),
-			makeSessionEntry({ role: "user", content: "msg2" }),
-		];
-
-		// keepFrom=3 would keep only msg[3] (user), orphaning tc1 result at msg[2]
-		// Actually msg[2] is BEFORE keepFrom=3, so it would be compacted.
-		// msg[3] is a user msg, no problem. Wait, I need the toolResult AFTER keepFrom.
-		const result = guardToolCallBoundary(msgs, 3);
-		// tc1 is at index 1, result at index 2. keepFrom=3 means result is compacted, toolCall too.
-		// No orphan. So result should stay 3.
-		expect(result).toBe(3);
-	});
-
-	it("pulls keepFrom back when kept region starts inside a toolResult whose toolCall is before boundary", () => {
-		const msgs: SessionMessageEntry[] = [
-			makeSessionEntry({ role: "user", content: "msg1" }),
-			makeSessionEntry({
-				role: "assistant",
-				content: [
-					{
-						type: "toolCall" as const,
-						id: "tc1",
-						name: "read",
-						arguments: { path: "/a.ts" },
-					},
-				],
-			}),
-			makeSessionEntry({
-				role: "toolResult",
-				toolCallId: "tc1",
-				content: "content",
-			}),
-			makeSessionEntry({ role: "user", content: "msg2" }),
-		];
-
-		// keepFrom=2 would keep msg[2] (toolResult) + msg[3], but msg[1] (toolCall) is compacted
-		const result = guardToolCallBoundary(msgs, 2);
-		expect(result).toBe(1); // pulled back to include the assistant toolCall
-	});
-
-	it("pulls keepFrom back when an assistant with toolCall is compacted but result is kept", () => {
-		const msgs: SessionMessageEntry[] = [
-			makeSessionEntry({ role: "user", content: "msg1" }),
-			makeSessionEntry({
-				role: "assistant",
-				content: [
-					{
-						type: "toolCall" as const,
-						id: "tc1",
-						name: "read",
-						arguments: { path: "/a.ts" },
-					},
-				],
-			}),
-			makeSessionEntry({
-				role: "toolResult",
-				toolCallId: "tc1",
-				content: "content",
-			}),
-			makeSessionEntry({ role: "user", content: "msg2" }),
-		];
-
-		// keepFrom=2 keeps toolResult (msg[2]) but toolCall (msg[1]) is compacted
-		const result = guardToolCallBoundary(msgs, 2);
-		expect(result).toBe(1);
-	});
-
-	it("handles multiple toolCalls in one assistant message", () => {
-		const msgs: SessionMessageEntry[] = [
-			makeSessionEntry({ role: "user", content: "msg1" }),
-			makeSessionEntry({
-				role: "assistant",
-				content: [
-					{
-						type: "toolCall" as const,
-						id: "tc1",
-						name: "read",
-						arguments: { path: "/a.ts" },
-					},
-					{
-						type: "toolCall" as const,
-						id: "tc2",
-						name: "read",
-						arguments: { path: "/b.ts" },
-					},
-				],
-			}),
-			makeSessionEntry({ role: "toolResult", toolCallId: "tc1", content: "a" }),
-			makeSessionEntry({ role: "toolResult", toolCallId: "tc2", content: "b" }),
-			makeSessionEntry({ role: "user", content: "msg2" }),
-		];
-
-		// keepFrom=3 keeps tc2 result but assistant (msg[1]) is compacted
-		const result = guardToolCallBoundary(msgs, 3);
-		expect(result).toBe(1); // pulled back to include the assistant
-	});
-
-	it("pulls back across multiple messages when the nearest toolCall is far before the boundary", () => {
-		const msgs: SessionMessageEntry[] = [
-			makeSessionEntry({ role: "user", content: "msg0" }),
-			makeSessionEntry({
-				role: "assistant",
-				content: [
-					{
-						type: "toolCall" as const,
-						id: "tc0",
-						name: "read",
-						arguments: { path: "/x.ts" },
-					},
-				],
-			}),
-			makeSessionEntry({ role: "toolResult", toolCallId: "tc0", content: "x" }),
-			makeSessionEntry({
-				role: "assistant",
-				content: [
-					{
-						type: "toolCall" as const,
-						id: "tc1",
-						name: "read",
-						arguments: { path: "/y.ts" },
-					},
-				],
-			}),
-			makeSessionEntry({ role: "toolResult", toolCallId: "tc1", content: "y" }),
-			makeSessionEntry({ role: "user", content: "msg1" }),
-		];
-
-		// keepFrom=4 keeps tc1 result (msg[4]) but its assistant is at 3 (compacted) → pull to 3
-		// msg[2] (tc0 result) remains in the compacted region (index 2 < 3), paired with msg[1] → no further pull needed
-		const result = guardToolCallBoundary(msgs, 4);
-		expect(result).toBe(3);
-	});
-
-	it("iteratively pulls back when a second orphan is revealed after the first adjustment", () => {
-		const msgs: SessionMessageEntry[] = [
-			makeSessionEntry({ role: "user", content: "msg0" }),
-			makeSessionEntry({
-				role: "assistant",
-				content: [
-					{
-						type: "toolCall" as const,
-						id: "tc0",
-						name: "read",
-						arguments: { path: "/x.ts" },
-					},
-				],
-			}),
-			makeSessionEntry({ role: "toolResult", toolCallId: "tc0", content: "x" }),
-			makeSessionEntry({
-				role: "assistant",
-				content: [
-					{
-						type: "toolCall" as const,
-						id: "tc1",
-						name: "read",
-						arguments: { path: "/y.ts" },
-					},
-				],
-			}),
-			makeSessionEntry({ role: "toolResult", toolCallId: "tc1", content: "y" }),
-			makeSessionEntry({ role: "user", content: "msg1" }),
-		];
-
-		// keepFrom=2 keeps msg[2] (tc0 result) but its assistant is at 1 (compacted) → pull to 1
-		// After pull, msg[3] (tc1 assistant) and msg[4] (tc1 result) are also kept, which is fine
-		const result = guardToolCallBoundary(msgs, 2);
-		expect(result).toBe(1);
-	});
-
-	it("does not change keepFrom when pair is fully inside kept region", () => {
-		const msgs: SessionMessageEntry[] = [
-			makeSessionEntry({ role: "user", content: "msg1" }),
-			makeSessionEntry({
-				role: "assistant",
-				content: [
-					{
-						type: "toolCall" as const,
-						id: "tc1",
-						name: "read",
-						arguments: { path: "/a.ts" },
-					},
-				],
-			}),
-			makeSessionEntry({
-				role: "toolResult",
-				toolCallId: "tc1",
-				content: "content",
-			}),
-			makeSessionEntry({ role: "user", content: "msg2" }),
-		];
-
-		// keepFrom=1 keeps everything from assistant onward — pair is intact
-		const result = guardToolCallBoundary(msgs, 1);
-		expect(result).toBe(1);
-	});
-
-	it("does not change keepFrom when pair is fully inside compacted region", () => {
-		const msgs: SessionMessageEntry[] = [
-			makeSessionEntry({ role: "user", content: "msg1" }),
-			makeSessionEntry({
-				role: "assistant",
-				content: [
-					{
-						type: "toolCall" as const,
-						id: "tc1",
-						name: "read",
-						arguments: { path: "/a.ts" },
-					},
-				],
-			}),
-			makeSessionEntry({
-				role: "toolResult",
-				toolCallId: "tc1",
-				content: "content",
-			}),
-			makeSessionEntry({ role: "user", content: "msg2" }),
-		];
-
-		// keepFrom=3 keeps only msg[3]; msg[1] and msg[2] are both compacted
-		const result = guardToolCallBoundary(msgs, 3);
-		expect(result).toBe(3);
-	});
-
-	it("returns keepFrom unchanged when keepFrom is 0", () => {
-		const msgs: SessionMessageEntry[] = [
-			makeSessionEntry({ role: "user", content: "msg1" }),
-		];
-		expect(guardToolCallBoundary(msgs, 0)).toBe(0);
-	});
-
-	it("returns keepFrom unchanged when keepFrom >= msgs.length", () => {
-		const msgs: SessionMessageEntry[] = [
-			makeSessionEntry({ role: "user", content: "msg1" }),
-		];
-		expect(guardToolCallBoundary(msgs, 5)).toBe(5);
-	});
-
-	it("pulls back when multi_tool_use.parallel wrapper is compacted but nested result is kept", () => {
-		const msgs: SessionMessageEntry[] = [
-			makeSessionEntry({ role: "user", content: "msg1" }),
-			makeSessionEntry({
-				role: "assistant",
-				content: [
-					{
-						type: "toolCall" as const,
-						id: "call_mtu",
-						name: "multi_tool_use.parallel",
-						arguments: {
-							tool_uses: [
-								{
-									id: "tc1",
-									recipient_name: "functions.read",
-									parameters: { path: "/a.ts" },
-								},
-							],
-						},
-					},
-				],
-			}),
-			makeSessionEntry({
-				role: "toolResult",
-				toolCallId: "tc1",
-				content: "content",
-			}),
-			makeSessionEntry({ role: "user", content: "msg2" }),
-		];
-		// keepFrom=2 keeps toolResult (msg[2]) but assistant wrapper (msg[1]) is compacted
-		const result = guardToolCallBoundary(msgs, 2);
-		expect(result).toBe(1);
-	});
-
-	it("handles multiple nested tool_uses inside multi_tool_use.parallel", () => {
-		const msgs: SessionMessageEntry[] = [
-			makeSessionEntry({ role: "user", content: "msg1" }),
-			makeSessionEntry({
-				role: "assistant",
-				content: [
-					{
-						type: "toolCall" as const,
-						id: "call_mtu",
-						name: "multi_tool_use.parallel",
-						arguments: {
-							tool_uses: [
-								{
-									id: "tc1",
-									recipient_name: "functions.read",
-									parameters: { path: "/a.ts" },
-								},
-								{
-									id: "tc2",
-									recipient_name: "functions.read",
-									parameters: { path: "/b.ts" },
-								},
-							],
-						},
-					},
-				],
-			}),
-			makeSessionEntry({ role: "toolResult", toolCallId: "tc1", content: "a" }),
-			makeSessionEntry({ role: "toolResult", toolCallId: "tc2", content: "b" }),
-			makeSessionEntry({ role: "user", content: "msg2" }),
-		];
-		// keepFrom=3 keeps tc2 result but assistant wrapper (msg[1]) is compacted
-		const result = guardToolCallBoundary(msgs, 3);
-		expect(result).toBe(1);
+	const pair = [user("msg1"), calls("tc1"), res("tc1"), user("msg2")];
+	const twoPairs = [user("msg0"), calls("tc0"), res("tc0"), calls("tc1"), res("tc1"), user("msg1")];
+	it.each([
+		["pulls back to the toolCall when a kept toolResult's toolCall is compacted", pair, 2, 1],
+		["does not change keepFrom when the pair is fully inside the compacted region", pair, 3, 3],
+		["does not change keepFrom when the pair is fully inside the kept region", pair, 1, 1],
+		[
+			"handles multiple toolCalls in one assistant message",
+			[user("msg1"), calls("tc1", "tc2"), res("tc1"), res("tc2"), user("msg2")],
+			3,
+			1,
+		],
+		["pulls back only to the nearest toolCall before the boundary", twoPairs, 4, 3],
+		["pulls back to the assistant when an earlier pair stays compacted", twoPairs, 2, 1],
+		["returns keepFrom unchanged when keepFrom is 0", [user("msg1")], 0, 0],
+		["returns keepFrom unchanged when keepFrom >= msgs.length", [user("msg1")], 5, 5],
+		[
+			"pulls back when the multi_tool_use.parallel wrapper is compacted but the nested result is kept",
+			[user("msg1"), wrapper("tc1"), res("tc1"), user("msg2")],
+			2,
+			1,
+		],
+		[
+			"handles multiple nested tool_uses inside multi_tool_use.parallel",
+			[user("msg1"), wrapper("tc1", "tc2"), res("tc1"), res("tc2"), user("msg2")],
+			3,
+			1,
+		],
+	] as [string, SessionMessageEntry[], number, number][])("%s", (_name, msgs, keepFrom, expected) => {
+		expect(guardToolCallBoundary(msgs, keepFrom)).toBe(expected);
 	});
 });

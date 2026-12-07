@@ -1,50 +1,50 @@
 import { describe, it, expect } from "bun:test";
 import {
-  classifyTool, classifyToolOperation, extractShellFileOperations, extractToolPath, fileOperationPaths, isReadOnlyShellCommand, isRemovableResearchCall, isArchivableToolResult, isReadOnlyResearchTool, normalizeToolName,
+  classifyToolOperation, extractShellFileOperations, extractToolPath, fileOperationPaths, isReadOnlyShellCommand, isRemovableResearchCall, isArchivableToolResult, isReadOnlyResearchTool, normalizeToolName,
   toolCallSubject, exitOneIsExpectedNoMatch,
 } from "../src/domain/tool-semantics.ts";
 
-describe("classifyTool", () => {
+describe("classifyToolOperation by argument shape", () => {
   it("classifies path + content payload as mutates (name-agnostic)", () => {
     // Unknown names on purpose: classification is by argument shape, not name.
-    expect(classifyTool({ path: "a.ts", content: "x" })).toBe("mutates");
-    expect(classifyTool({ file_path: "a.ts", content: "x" })).toBe("mutates");
-    expect(classifyTool({ filePath: "a.ts", newText: "b", oldText: "a" })).toBe("mutates");
-    expect(classifyTool({ path: "a.ts", edits: [{ oldText: "a", newText: "b" }] })).toBe("mutates");
-    expect(classifyTool({ path: "a.ts", patch: "@@ diff @@" })).toBe("mutates");
-    expect(classifyTool({ path: "a.ts", replacement: "y" })).toBe("mutates");
-    expect(classifyTool({ target_file: "a.ts", old_str: "x", new_str: "y" })).toBe("mutates");
-    expect(classifyTool({ file_uri: "file:///a.ts", old_string: "x", new_string: "y" })).toBe("mutates");
-    expect(classifyTool({ path: "a.ts", content: "" })).toBe("mutates"); // empty-file write still mutates
+    expect(classifyToolOperation({ path: "a.ts", content: "x" })).toBe("mutate");
+    expect(classifyToolOperation({ file_path: "a.ts", content: "x" })).toBe("mutate");
+    expect(classifyToolOperation({ filePath: "a.ts", newText: "b", oldText: "a" })).toBe("mutate");
+    expect(classifyToolOperation({ path: "a.ts", edits: [{ oldText: "a", newText: "b" }] })).toBe("mutate");
+    expect(classifyToolOperation({ path: "a.ts", patch: "@@ diff @@" })).toBe("mutate");
+    expect(classifyToolOperation({ path: "a.ts", replacement: "y" })).toBe("mutate");
+    expect(classifyToolOperation({ target_file: "a.ts", old_str: "x", new_str: "y" })).toBe("mutate");
+    expect(classifyToolOperation({ file_uri: "file:///a.ts", old_string: "x", new_string: "y" })).toBe("mutate");
+    expect(classifyToolOperation({ path: "a.ts", content: "" })).toBe("mutate"); // empty-file write still mutates
   });
 
   it("classifies command args as executes (name-agnostic)", () => {
-    expect(classifyTool({ command: "npm test" })).toBe("executes");
-    expect(classifyTool({ cmd: "ls" })).toBe("executes");
-    expect(classifyTool({ script: "build.sh" })).toBe("executes");
+    expect(classifyToolOperation({ command: "npm test" })).toBe("execute");
+    expect(classifyToolOperation({ cmd: "ls" })).toBe("execute");
+    expect(classifyToolOperation({ script: "build.sh" })).toBe("execute");
   });
 
   it("classifies path-only as accesses (read/grep/find/ls)", () => {
-    expect(classifyTool({ path: "a.ts" })).toBe("accesses");
-    expect(classifyTool({ path: "a.ts", pattern: "foo" })).toBe("accesses"); // grep: pattern is NOT a payload
-    expect(classifyTool({ file_path: "a.ts", limit: 10 })).toBe("accesses");
+    expect(classifyToolOperation({ path: "a.ts" })).toBe("read");
+    expect(classifyToolOperation({ path: "a.ts", pattern: "foo" })).toBe("search"); // grep: pattern is NOT a payload
+    expect(classifyToolOperation({ file_path: "a.ts", limit: 10 })).toBe("read");
   });
 
   it("classifies non-file / non-command tools as other", () => {
-    expect(classifyTool({})).toBe("other");
-    expect(classifyTool({ questions: [] })).toBe("other"); // ask_user
-    expect(classifyTool({ name: "foo", id: 1 })).toBe("other"); // process-like
+    expect(classifyToolOperation({})).toBe("unknown");
+    expect(classifyToolOperation({ questions: [] })).toBe("unknown"); // ask_user
+    expect(classifyToolOperation({ name: "foo", id: 1 })).toBe("unknown"); // process-like
   });
 
   it("guards against non-object / nullish args", () => {
-    expect(classifyTool(undefined)).toBe("other");
-    expect(classifyTool(null)).toBe("other");
-    expect(classifyTool("string")).toBe("other");
+    expect(classifyToolOperation(undefined)).toBe("unknown");
+    expect(classifyToolOperation(null)).toBe("unknown");
+    expect(classifyToolOperation("string")).toBe("unknown");
   });
 
   it("treats path + payload as mutates even when a command key is also present", () => {
     // A write tool that happens to log a command is still a write.
-    expect(classifyTool({ path: "a.ts", content: "x", command: "echo done" })).toBe("mutates");
+    expect(classifyToolOperation({ path: "a.ts", content: "x", command: "echo done" })).toBe("mutate");
   });
 });
 
@@ -62,7 +62,7 @@ describe("classifyToolOperation", () => {
   it("uses a mutation tool name only as a safe path + text tie-breaker", () => {
     expect(classifyToolOperation({ path: "a.ts", text: "x" }, "read_text_file")).toBe("read");
     expect(classifyToolOperation({ target_file: "a.ts", text: "x" }, "mcp__write_file")).toBe("mutate");
-    expect(classifyTool({ path: "a.ts", text: "x" })).toBe("accesses");
+    expect(classifyToolOperation({ path: "a.ts", text: "x" })).toBe("read");
   });
 
   it("normalizes provider wrappers and separators", () => {
