@@ -98,6 +98,12 @@ describe("issue reporter", () => {
     expect(formatIssueMessage("x".repeat(2000)).length).toBeLessThanOrEqual(400);
   });
 
+  it("stays fast on long runs of blank lines", () => {
+    const started = performance.now();
+    formatIssueMessage(" \n".repeat(2_000));
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it("lists the last 20 issues, newest first, with age and count", () => {
     for (let index = 0; index < 25; index++) recordIssue({ key: "k" + index, message: "Issue " + index + "." });
     recordIssue({ key: "k24", message: "Issue 24." });
