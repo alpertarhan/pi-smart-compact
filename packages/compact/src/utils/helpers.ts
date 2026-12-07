@@ -85,7 +85,7 @@ function branchIndexToMsgIndex(
   return Math.max(0, msgs.findIndex(entry => entry.id === id));
 }
 
-export type SmartBoundaryKind = "anchor" | "topical";
+type SmartBoundaryKind = "anchor" | "topical";
 
 /** Return soft boundary candidates in application order. */
 export function smartKeepBoundaryCandidates(
@@ -169,7 +169,7 @@ function collectToolCallIds(
  * Also handles multi_tool_use.parallel wrappers where the actual tool call IDs are nested
  * inside arguments.tool_uses rather than on the wrapper block itself.
  */
-export type ToolCallBoundaryIndex = ReadonlyMap<string, number>;
+type ToolCallBoundaryIndex = ReadonlyMap<string, number>;
 
 export function buildToolCallBoundaryIndex(
   msgs: SessionMessageEntry[],

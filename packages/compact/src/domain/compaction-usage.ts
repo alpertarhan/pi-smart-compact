@@ -2,7 +2,7 @@ import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { calculateCost } from "@earendil-works/pi-ai";
 import type { MetricsSnapshot } from "../../../shared/src/types.ts";
 
-export type RouteModelResolver = (provider: string, model: string) => Model<Api> | undefined;
+type RouteModelResolver = (provider: string, model: string) => Model<Api> | undefined;
 
 const zeroCost = (): Usage["cost"] => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 });
 

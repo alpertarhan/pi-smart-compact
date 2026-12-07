@@ -135,7 +135,7 @@ export interface PendingSlot {
   size(): number;
 }
 
-export interface PendingSlotOptions {
+interface PendingSlotOptions {
   ttlMs: number | (() => number);
   /**
    * Optional ceiling (ms) past `ttlMs` for pendings the probe still certifies;

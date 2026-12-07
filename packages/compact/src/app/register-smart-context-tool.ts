@@ -140,7 +140,7 @@ export function unchangedSince(branch: SessionEntry[], leafId: string): boolean 
     entry.type === "context_edit" || entry.type === "compaction" || entry.type === "branch_summary");
 }
 
-export type SmartContextController = {
+type SmartContextController = {
   /** Queue a user-requested trim; it applies at the next natural turn boundary. */
   requestManualTrim(ctx: ExtensionContext): ManualTrimRequest;
   requestAnchorTrim(ctx: ExtensionContext, originId: string, callId?: string, signal?: AbortSignal, userConfirmed?: boolean): ManualTrimRequest;

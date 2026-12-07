@@ -35,9 +35,7 @@ import { isRecord } from "../../../../shared/src/utils/type-guards.ts";
 import { contextMessageEntries } from "../../infra/ai-messages.ts";
 import { isInjectedMessage } from "../../utils/extraction.ts";
 
-export type { CompactionWindowPlan } from "../run-context.ts";
-
-export interface CompactionWindowPlanInput {
+interface CompactionWindowPlanInput {
  msgs: SessionMessageEntry[];
  branch: unknown[];
  messageTokens: number[];

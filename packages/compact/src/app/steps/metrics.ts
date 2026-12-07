@@ -42,7 +42,7 @@ const KNOWN_VERIFICATION_GAP_KINDS = {
  "unsupported-claim": true,
 } as const satisfies Record<VerificationGap["kind"], true>;
 
-export function runType(rc: Pick<RcBase, "flags">): "manual" | "auto" | "tool" {
+function runType(rc: Pick<RcBase, "flags">): "manual" | "auto" | "tool" {
  return rc.flags.skipCompact
   ? "tool"
   : rc.flags.autoTriggered
@@ -202,7 +202,7 @@ export async function recordSuccessMetrics(
  * Partial summary that the orchestrator accumulates as steps complete. The
  * failure path uses whatever is present at the moment of the throw.
  */
-export interface FailureSummaryFields {
+interface FailureSummaryFields {
  sessionId?: string;
  tier?: string;
  contextPercent?: number;

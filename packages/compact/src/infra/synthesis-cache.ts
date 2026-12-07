@@ -3,7 +3,7 @@ import type { ChunkSummary, ExplorationReport } from "../../../shared/src/types.
 import { VERSION } from "../../../shared/src/constants.ts";
 import type { ExtractedRc } from "../app/run-context.ts";
 
-export interface CachedSynthesis {
+interface CachedSynthesis {
   finalSummary: string;
   method: "eesv" | "single-pass" | "heuristic";
   summaries: ChunkSummary[];

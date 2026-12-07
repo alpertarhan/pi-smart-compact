@@ -10,7 +10,7 @@ interface SummaryAnchorSession {
   getEntries(): unknown[];
 }
 
-export interface SummaryAnchorEntry {
+interface SummaryAnchorEntry {
   customType: typeof ANCHOR_CUSTOM_TYPE;
   content: string;
   display: boolean;

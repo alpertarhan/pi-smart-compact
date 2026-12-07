@@ -3,7 +3,7 @@ import type {
 } from "../../../shared/src/types.ts";
 import { AUTO_TRIGGER_MAX_LLM_CALLS, REASONING_OUTPUT_HEADROOM_TOKENS } from "../../../shared/src/constants.ts";
 
-export interface ModePolicy {
+interface ModePolicy {
   profile: CompressionProfile;
   maxLlmCalls: number;
   maxInputTokens: number;

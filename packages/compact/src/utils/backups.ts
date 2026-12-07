@@ -254,7 +254,7 @@ export function listBackups(limit = 20): BackupEntry[] {
   }
 }
 
-export interface ConversationBackup {
+interface ConversationBackup {
   content: string;
   branchLeafId?: string;
   contextTokens?: number;

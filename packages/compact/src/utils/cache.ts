@@ -148,7 +148,7 @@ export function effectivePromptInputTokens(
 }
 
 /** Share of the complete wire prompt served from the provider cache, capped at 1. */
-export function cacheHitRateOf(inputTokens: number, cacheHitTokens: number, cacheWriteTokens: number): number {
+function cacheHitRateOf(inputTokens: number, cacheHitTokens: number, cacheWriteTokens: number): number {
  const denominator = effectivePromptInputTokens(inputTokens, cacheHitTokens, cacheWriteTokens);
  return denominator > 0 ? Math.min(1, cacheHitTokens / denominator) : 0;
 }

@@ -21,7 +21,7 @@ interface Entry {
   createdAt: number;
 }
 
-export interface NativeContinuityBridge {
+interface NativeContinuityBridge {
   stage(scope: NativeContinuityScope, text: string): void;
   take(scope: NativeContinuityScope): string | null;
   clear(scope?: NativeContinuityScope): void;

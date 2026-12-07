@@ -100,7 +100,7 @@ export function buildUniquePathNeedles(
 // ponytail: bound eager suffix copies; oversized paths retain exact linear fallback.
 const MAX_INDEXED_SUFFIX_CHARS = 1_024;
 
-export interface PathNeedleOwnershipIndex {
+interface PathNeedleOwnershipIndex {
 	readonly counts: ReadonlyMap<string, number>;
 	readonly normalizedPaths: readonly string[];
 	readonly hasUnindexedSuffixes: boolean;
@@ -146,7 +146,7 @@ export function buildUniquePathNeedlesFromIndex(
 	});
 }
 
-export interface KnownPathReferenceIndex {
+interface KnownPathReferenceIndex {
 	/** Full paths and every slash-boundary suffix. */
 	readonly segmentSuffixes: ReadonlySet<string>;
 	/** Sorted view used for prefix lookups of complete parent paths. */

@@ -5,12 +5,12 @@ import { CACHE_INACTIVE_ROUTE_MIN_PROMPT_TOKENS, CACHE_INACTIVE_ROUTE_MIN_REQUES
 import { getProviderCacheCaps } from "../../../shared/src/utils/tokens.ts";
 import type { ContextEditKind } from "../../../shared/src/types.ts";
 
-export type RebuildCause = "continuity" | "idle-expiry" | "foreign";
+type RebuildCause = "continuity" | "idle-expiry" | "foreign";
 
 /** Foreign rebuilds needed before the ledger asks the integrator to warn once. */
 export const FOREIGN_REBUILD_WARN_COUNT = 3;
 
-export interface LedgerEntry {
+interface LedgerEntry {
   at: number;
   provider?: string;
   model?: string;
@@ -31,9 +31,9 @@ export interface LedgerEntry {
   inactive?: true;
 }
 
-export interface TokenTally { count: number; uncached: number }
+interface TokenTally { count: number; uncached: number }
 
-export interface LedgerSummary {
+interface LedgerSummary {
   sessionId: string | null;
   requests: number;
   input: number;
@@ -47,14 +47,14 @@ export interface LedgerSummary {
   cost: { requests: number; total: number; rebuildUncached: number };
 }
 
-export interface ObservedMessage {
+interface ObservedMessage {
   usage?: Partial<Usage>;
   provider?: string;
   model?: string;
   timestamp?: number;
 }
 
-export interface HostCacheLedger {
+interface HostCacheLedger {
   /** New or switched session: forget all state. */
   reset(sessionId: string): void;
   /** Session the ledger currently tracks; null before the first reset. */
