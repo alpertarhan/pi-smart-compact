@@ -25,8 +25,7 @@ interface SmartCompactInput {
 }
 
 type SmartCompactInputResult =
-  | { ok: true; value: SmartCompactInput }
-  | { ok: false; error: string };
+  { ok: true; value: SmartCompactInput } | { ok: false; error: string };
 
 interface Token {
   value: string;
@@ -69,62 +68,45 @@ function validateBudgets(
 ):
   | SmartCompactInputResult
   | Pick<SmartCompactInput, "maxLlmCalls" | "maxLlmInputTokens" | "timeoutMs"> {
-  const maxLlmCalls =
-    maxCalls == null || maxCalls === "" ? undefined : Number(maxCalls);
-  if (
-    maxLlmCalls !== undefined &&
-    (!Number.isInteger(maxLlmCalls) ||
-      maxLlmCalls < BUDGET_LIMITS.CALLS.min ||
-      maxLlmCalls > BUDGET_LIMITS.CALLS.max)
-  ) {
-    return {
-      ok: false,
-      error:
-        "--max-calls must be an integer from " +
-        BUDGET_LIMITS.CALLS.min +
-        " to " +
-        BUDGET_LIMITS.CALLS.max,
-    };
+  const rows = [
+    [
+      maxCalls,
+      BUDGET_LIMITS.CALLS,
+      true,
+      "--max-calls must be an integer from ",
+    ],
+    [
+      maxInputTokens,
+      BUDGET_LIMITS.INPUT_TOKENS,
+      true,
+      "--max-input-tokens must be an integer from ",
+    ],
+    [maxLatencyMs, BUDGET_LIMITS.LATENCY_MS, false, "--max-latency must be "],
+  ] as const;
+  const values: (number | undefined)[] = [];
+  for (const [raw, { min, max }, integer, message] of rows) {
+    const value = raw == null || raw === "" ? undefined : Number(raw);
+    if (
+      value !== undefined &&
+      !(
+        (integer ? Number.isInteger(value) : Number.isFinite(value)) &&
+        value >= min &&
+        value <= max
+      )
+    ) {
+      return {
+        ok: false,
+        error:
+          message +
+          min +
+          (integer ? " to " : "–") +
+          max +
+          (integer ? "" : " ms"),
+      };
+    }
+    values.push(value);
   }
-  const maxLlmInputTokens =
-    maxInputTokens == null || maxInputTokens === ""
-      ? undefined
-      : Number(maxInputTokens);
-  if (
-    maxLlmInputTokens !== undefined &&
-    (!Number.isInteger(maxLlmInputTokens) ||
-      maxLlmInputTokens < BUDGET_LIMITS.INPUT_TOKENS.min ||
-      maxLlmInputTokens > BUDGET_LIMITS.INPUT_TOKENS.max)
-  ) {
-    return {
-      ok: false,
-      error:
-        "--max-input-tokens must be an integer from " +
-        BUDGET_LIMITS.INPUT_TOKENS.min +
-        " to " +
-        BUDGET_LIMITS.INPUT_TOKENS.max,
-    };
-  }
-  const timeoutMs =
-    maxLatencyMs == null || maxLatencyMs === ""
-      ? undefined
-      : Number(maxLatencyMs);
-  if (
-    timeoutMs !== undefined &&
-    (!Number.isFinite(timeoutMs) ||
-      timeoutMs < BUDGET_LIMITS.LATENCY_MS.min ||
-      timeoutMs > BUDGET_LIMITS.LATENCY_MS.max)
-  ) {
-    return {
-      ok: false,
-      error:
-        "--max-latency must be " +
-        BUDGET_LIMITS.LATENCY_MS.min +
-        "–" +
-        BUDGET_LIMITS.LATENCY_MS.max +
-        " ms",
-    };
-  }
+  const [maxLlmCalls, maxLlmInputTokens, timeoutMs] = values;
   return { maxLlmCalls, maxLlmInputTokens, timeoutMs };
 }
 
@@ -247,13 +229,17 @@ export function parseSmartCompactTool(
       verbose: params.verbose === true,
       dryRun: params.dry_run === true,
       // shortcut: stale callers of the dropped dashboard flag get the read-only report, not a compaction; drop in 12.0.
-      action: params.report === true || params.dashboard === true ? "metrics" : undefined,
+      action:
+        params.report === true || params.dashboard === true
+          ? "metrics"
+          : undefined,
       focus:
         typeof params.focus === "string"
           ? params.focus.trim().slice(0, MAX_TOOL_FOCUS_CHARS) || undefined
           : undefined,
       focusNote:
-        typeof params.focus === "string" && params.focus.trim().length > MAX_TOOL_FOCUS_CHARS
+        typeof params.focus === "string" &&
+        params.focus.trim().length > MAX_TOOL_FOCUS_CHARS
           ? TOOL_FOCUS_CUT_NOTE
           : undefined,
     },
