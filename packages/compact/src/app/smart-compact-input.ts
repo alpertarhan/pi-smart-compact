@@ -25,7 +25,8 @@ interface SmartCompactInput {
 }
 
 type SmartCompactInputResult =
-  { ok: true; value: SmartCompactInput } | { ok: false; error: string };
+  | { ok: true; value: SmartCompactInput }
+  | { ok: false; error: string };
 
 interface Token {
   value: string;
@@ -229,17 +230,13 @@ export function parseSmartCompactTool(
       verbose: params.verbose === true,
       dryRun: params.dry_run === true,
       // shortcut: stale callers of the dropped dashboard flag get the read-only report, not a compaction; drop in 12.0.
-      action:
-        params.report === true || params.dashboard === true
-          ? "metrics"
-          : undefined,
+      action: params.report === true || params.dashboard === true ? "metrics" : undefined,
       focus:
         typeof params.focus === "string"
           ? params.focus.trim().slice(0, MAX_TOOL_FOCUS_CHARS) || undefined
           : undefined,
       focusNote:
-        typeof params.focus === "string" &&
-        params.focus.trim().length > MAX_TOOL_FOCUS_CHARS
+        typeof params.focus === "string" && params.focus.trim().length > MAX_TOOL_FOCUS_CHARS
           ? TOOL_FOCUS_CUT_NOTE
           : undefined,
     },
