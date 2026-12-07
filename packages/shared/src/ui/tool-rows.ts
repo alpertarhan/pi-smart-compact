@@ -34,16 +34,6 @@ const STATUS_COLOR: Record<RowStatus, "success" | "warning" | "error" | "dim" | 
 	info: "muted",
 };
 
-const STATUS_WORD: Record<RowStatus, string> = {
-	done: "done",
-	queued: "queued",
-	pending: "pending",
-	failed: "failed",
-	cancelled: "cancelled",
-	skipped: "skipped",
-	info: "",
-};
-
 /** Terminal-safe text: strip ANSI/VT sequences with the platform utility
 	* first, then remove remaining C0/C1 control characters. Only ever applied
 	* to RAW text — never to strings already carrying theme markup. */
@@ -71,7 +61,7 @@ export function summarizeLine(text: string, maxLength = 120): string {
 }
 
 export function statusLabel(theme: Theme, status: RowStatus): string {
-	const word = STATUS_WORD[status];
+	const word = status === "info" ? "" : status;
 	return word ? theme.fg(STATUS_COLOR[status], word) : "";
 }
 

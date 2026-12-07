@@ -168,6 +168,8 @@ interface ArmReport {
  memory: string;
  context: Record<string, unknown>;
  latencyMs: number;
+ /** Wall time spent inside each Smart Compact event handler (async handlers include their awaits). */
+ handlerMs: Record<string, { calls: number; ms: number }>;
  policy: Observed["policy"];
  damageReports: number;
  labels: string[];
@@ -402,6 +404,24 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
  const events: string[] = [];
  const toolRuns: Record<string, number> = {};
  const extensionErrors: unknown[] = [];
+ const handlerMs: ArmReport["handlerMs"] = {};
+ const timedSmartCompact = (pi: ExtensionAPI) => smartCompact(new Proxy(pi, {
+  get: (target, key) => {
+   if (key !== "on") return Reflect.get(target, key);
+   return (event: string, handler: (...args: unknown[]) => unknown) => (target.on as (e: string, h: unknown) => void)(event, (...args: unknown[]) => {
+    const start = performance.now();
+    const done = () => {
+     const entry = (handlerMs[event] ??= { calls: 0, ms: 0 });
+     entry.calls++;
+     entry.ms += performance.now() - start;
+    };
+    const result = handler(...args);
+    if (result instanceof Promise) return result.finally(done);
+    done();
+    return result;
+   });
+  },
+ }));
  const usageAtCompactions: Array<{ round: number; tokensBefore: number | null }> = [];
 
  try {
@@ -450,7 +470,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
     noContextFiles: true,
     systemPrompt:
      "Task evaluation session over synthetic files. Use the selected tools. Follow the file contract exactly.",
-    extensionFactories: [smartCompact],
+    extensionFactories: [timedSmartCompact],
    });
    await loader.reload();
    assert.deepEqual(
@@ -776,6 +796,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
     artifactRef: capture.artifactRef,
    },
    latencyMs: Date.now() - startedAt,
+   handlerMs,
    policy: observed.policy,
    damageReports: damage.length,
    labels: [
@@ -803,6 +824,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
    memory: `arm failed; saved ref ${capture.memorySavedRef ?? "none"}`,
    context: { phase: state.currentPhase, probes: capture.probes, usageAtCompactions },
    latencyMs: Date.now() - startedAt,
+   handlerMs,
    policy: {
     minAutoTrimSavingChars: MIN_AUTO_TRIM_SAVING_CHARS,
     autoTrimCooldownTurns: AUTO_TRIM_COOLDOWN_TURNS,
@@ -873,6 +895,9 @@ if (!args.json) {
  }
  for (const report of reports) {
   console.log(`\n## ${report.arm}${report.error ? " — ERROR: " + report.error : ""}`);
+  const handlers = Object.entries(report.handlerMs).sort((x, y) => y[1].ms - x[1].ms);
+  console.log(`Handler time: ${handlers.reduce((sum, [, h]) => sum + h.ms, 0).toFixed(1)}ms; ` +
+   handlers.slice(0, 5).map(([event, h]) => `${event} ${h.ms.toFixed(1)}ms/${h.calls}`).join(", "));
   for (const oracle of report.oracles.filter((o) => !o.pass))
    console.log(`- FAIL ${oracle.id} (${oracle.checkClass}): ${oracle.detail}`);
  }

@@ -36,7 +36,7 @@ describe("compaction mode policy", () => {
     }))).toBe("thorough");
   });
 
-  it("escalates auto mode when prior damage or continuity adds risk", () => {
+  it("escalates auto mode when continuity adds risk", () => {
     expect(resolveMode("auto", 65, extraction(), 12)).toBe("thorough");
   });
 

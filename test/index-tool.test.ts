@@ -87,6 +87,49 @@ describe("smart_compact tool cancellation", () => {
       fs.rmSync(home, { recursive: true, force: true });
     }
   });
+  it("checks the staged slot and rate-limits dry runs", async () => {
+    let tool: any;
+    let staged: unknown;
+    registerSmartCompactTool({ registerTool: (definition: any) => { tool = definition; } } as any, {
+      pendingRef: { peek: () => staged } as any,
+      runLock: { acquire: () => { throw new Error("synthetic pipeline failure"); } } as any,
+      onNativeApplyError: () => false, policy: { isAgentToolEnabled: () => true } as any,
+    });
+    const model = { provider: "openai", id: "test", contextWindow: 100_000 };
+    const ctx = {
+      model, modelRegistry: { getAvailable: () => [model], find: () => model },
+      sessionManager: { getSessionId: () => "dry-run-limit" }, getContextUsage: () => ({ tokens: 90_000 }),
+    };
+    const call = () => tool.execute("dry", { dry_run: true }, new AbortController().signal, () => {}, ctx);
+    staged = {};
+    expect((await call()).content[0].text).toContain("already staged");
+    staged = undefined;
+    await expect(call()).rejects.toThrow();
+    expect((await call()).content[0].text).toContain("dry run");
+  });
+
+  it("refuses a stale call when tool loading is off", async () => {
+    const originalHome = process.env.HOME;
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "smart-compact-tool-off-"));
+    fs.mkdirSync(path.join(home, ".pi", "agent"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".pi", "agent", "settings.json"), JSON.stringify({ smartCompact: { toolLoading: "off" } }));
+    process.env.HOME = home;
+    resetConfigCache();
+    try {
+      let tool: any;
+      registerSmartCompactTool({ registerTool: (definition: any) => { tool = definition; } } as any, {
+        pendingRef: { peek: () => undefined } as any, runLock: {} as any,
+        onNativeApplyError: () => false, policy: { isAgentToolEnabled: () => true } as any,
+      });
+      await expect(tool.execute("off", {}, undefined, () => {}, {})).rejects.toThrow("disabled in Pi settings");
+    } finally {
+      if (originalHome === undefined) delete process.env.HOME;
+      else process.env.HOME = originalHome;
+      resetConfigCache();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it("keeps manual settings explicit when TUI is unavailable", async () => {
     let command: any;
     const notifications: Array<{ message: string; level: string }> = [];

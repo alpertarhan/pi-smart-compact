@@ -41,22 +41,8 @@ export class HindsightError extends Error {
   }
 }
 
-export type HindsightOperationStatus =
-  | "pending"
-  | "processing"
-  | "completed"
-  | "failed"
-  | "cancelled"
-  | "not_found";
-
-const OPERATION_STATUSES: readonly HindsightOperationStatus[] = [
-  "pending",
-  "processing",
-  "completed",
-  "failed",
-  "cancelled",
-  "not_found",
-];
+const OPERATION_STATUSES = ["pending", "processing", "completed", "failed", "cancelled", "not_found"] as const;
+export type HindsightOperationStatus = (typeof OPERATION_STATUSES)[number];
 
 export interface HindsightRetainItem {
   content: string;

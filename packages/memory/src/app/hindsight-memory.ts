@@ -56,20 +56,17 @@ export type HindsightConfigResolution =
  | { enabled: false }
  | ConfiguredHindsightTargetResolution;
 
+type HindsightSettings = Pick<
+ CompactConfig,
+ "hindsightBaseUrl" | "hindsightBankId" | "hindsightApiKeyEnv" | "hindsightTimeoutMs"
+>;
+
 /** Resolve the configured target. The API key is read from the named env var only. */
 export function resolveHindsightTarget(
- config: Pick<
-  CompactConfig,
-  | "memoryBackend"
-  | "hindsightBaseUrl"
-  | "hindsightBankId"
-  | "hindsightApiKeyEnv"
-  | "hindsightTimeoutMs"
- >,
+ config: HindsightSettings & Pick<CompactConfig, "memoryBackend">,
  env: Record<string, string | undefined> = process.env,
 ): HindsightConfigResolution {
- if (config.memoryBackend !== "hindsight") return { enabled: false };
- return resolveConfiguredHindsightTarget(config, env);
+ return config.memoryBackend === "hindsight" ? resolveHindsightRefTarget(config, env) : { enabled: false };
 }
 
 /**
@@ -79,28 +76,8 @@ export function resolveHindsightTarget(
  * current configuration — never from the ref itself.
  */
 export function resolveHindsightRefTarget(
- config: Pick<
-  CompactConfig,
-  | "memoryBackend"
-  | "hindsightBaseUrl"
-  | "hindsightBankId"
-  | "hindsightApiKeyEnv"
-  | "hindsightTimeoutMs"
- >,
+ config: HindsightSettings,
  env: Record<string, string | undefined> = process.env,
-): ConfiguredHindsightTargetResolution {
- return resolveConfiguredHindsightTarget(config, env);
-}
-
-function resolveConfiguredHindsightTarget(
- config: Pick<
-  CompactConfig,
-  | "hindsightBaseUrl"
-  | "hindsightBankId"
-  | "hindsightApiKeyEnv"
-  | "hindsightTimeoutMs"
- >,
- env: Record<string, string | undefined>,
 ): ConfiguredHindsightTargetResolution {
  let baseUrl: string;
  try {
@@ -237,7 +214,9 @@ export async function refreshReceipt(
   if (next === receipt.state && receipt.detail === detail) return receipt;
  }
  // A resolve or another completed refresh can win while the status request is in flight.
- return updateReceiptState(receipt.key, next, detail, { onlyIfOpen: true }) ?? { ...receipt, state: next, detail };
+ const stamped = tryUpdateReceipt(receipt.key, next, detail, { onlyIfOpen: true });
+ // A ledger failure must not discard the state the server just reported.
+ return ("receipt" in stamped ? stamped.receipt : null) ?? { ...receipt, state: next, detail };
 }
 
 /** Submit one confirmed memory. Never retried automatically beyond one request. */
@@ -589,52 +568,26 @@ export function formatHindsightFacts(
 export function describeRemoteSave(outcome: RemoteSaveOutcome): string {
  switch (outcome.state) {
   case "completed":
-   return "Hindsight: completed — document " + outcome.receipt.documentId + " is indexed and searchable.";
+   return `Hindsight: completed — document ${outcome.receipt.documentId} is indexed and searchable.`;
   case "accepted":
-   return (
-    "Hindsight: accepted, NOT yet searchable (operation " +
-    outcome.receipt.operationId +
-    ", status " +
-    outcome.operationStatus +
-    "). smart_recall refreshes the status later."
-   );
+   return `Hindsight: accepted, NOT yet searchable (operation ${outcome.receipt.operationId}, status ${outcome.operationStatus}). smart_recall refreshes the status later.`;
   case "unknown":
-   return (
-    "Hindsight: outcome unknown — " +
-    outcome.reason +
-    ". Operation " +
-    outcome.receipt.operationId +
-    ", document " +
-    outcome.receipt.documentId +
-    "."
-   );
+   return `Hindsight: outcome unknown — ${outcome.reason}. Operation ${outcome.receipt.operationId}, document ${outcome.receipt.documentId}.`;
   case "failed":
-   return "Hindsight: FAILED — " + outcome.reason + ". Nothing is searchable remotely.";
+   return `Hindsight: FAILED — ${outcome.reason}. Nothing is searchable remotely.`;
  }
 }
 
 export function describeRemoteResolve(outcome: RemoteResolveOutcome): string {
+ const warning = "ledgerWarning" in outcome && outcome.ledgerWarning ? ` Warning: ${outcome.ledgerWarning}.` : "";
  switch (outcome.state) {
   case "deleted":
-   return (
-    "Hindsight: deleted document " +
-    outcome.documentId +
-    " (" +
-    outcome.memoryUnitsDeleted +
-    " memory unit(s)). Server backups are outside this guarantee." +
-    (outcome.ledgerWarning ? " Warning: " + outcome.ledgerWarning + "." : "")
-   );
+   return `Hindsight: deleted document ${outcome.documentId} (${outcome.memoryUnitsDeleted} memory unit(s)). Server backups are outside this guarantee.${warning}`;
   case "not-found":
-   return "Hindsight: document " + outcome.documentId + " was not found; nothing deleted remotely." +
-    (outcome.ledgerWarning ? " Warning: " + outcome.ledgerWarning + "." : "");
+   return `Hindsight: document ${outcome.documentId} was not found; nothing deleted remotely.${warning}`;
   case "pending":
-   return (
-    "Hindsight: NOT deleted — retain operation(s) " +
-    outcome.operationIds.join(", ") +
-    " are pending or unknown; delayed extraction could recreate the fact. Retry after a definitive terminal status. " +
-    "If the server has lost the operation record, smart_recall marks the receipt failed after " + NOT_FOUND_DRAIN_HOURS + "h missing; verify its state with the server operator first."
-   );
+   return `Hindsight: NOT deleted — retain operation(s) ${outcome.operationIds.join(", ")} are pending or unknown; delayed extraction could recreate the fact. Retry after a definitive terminal status. If the server has lost the operation record, smart_recall marks the receipt failed after ${NOT_FOUND_DRAIN_HOURS}h missing; verify its state with the server operator first.`;
   case "failed":
-   return "Hindsight: delete FAILED for document " + outcome.documentId + " — " + outcome.reason + ".";
+   return `Hindsight: delete FAILED for document ${outcome.documentId} — ${outcome.reason}.`;
  }
 }
