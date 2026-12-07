@@ -16,9 +16,10 @@ import { formatVerificationGap } from "../src/domain/error-classes.ts";
 import { normalizeFactKey } from "../../shared/src/utils/text.ts";
 import { previewMergedContinuity, renderContinuityCapsule, retireSupersededConstraints } from "../src/utils/state.ts";
 import { verifyAndPatch as runVerificationStep } from "../src/app/steps/verify.ts";
-import type { CompactionState, StructuredExtraction } from "../../shared/src/types.ts";
+import type { CompactionState, LlmMessage, ProfileConfig, StructuredExtraction } from "../../shared/src/types.ts";
 import { createServices } from "../src/infra/services.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
+import { extractStructured } from "../src/utils/extraction.ts";
 import { REASONING_OUTPUT_HEADROOM_TOKENS } from "../../shared/src/constants.ts";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 
@@ -2403,5 +2404,80 @@ describe("supersedesConstraint", () => {
 				"alpha is only used in mode A; beta is fine for other modes.",
 			),
 		).toBe(false);
+	});
+});
+
+const PC: ProfileConfig = {
+	summaryBudgetTokens: 6000,
+	keepRecentTokens: 20000,
+	minChunkTokens: 500,
+	maxChunkTokens: 8000,
+	singlePassMaxTokens: 30000,
+	batchMaxTokens: 24000,
+};
+
+function makeToolCall(
+	id: string,
+	name: string,
+	args: Record<string, unknown>,
+): LlmMessage {
+	return {
+		role: "assistant",
+		content: [{ type: "toolCall" as const, id, name, arguments: args }],
+	};
+}
+
+function makeToolResult(
+	id: string,
+	content: string,
+	isError = false,
+): LlmMessage {
+	return {
+		role: "toolResult",
+		toolCallId: id,
+		content: [{ type: "text" as const, text: content }],
+		isError,
+	};
+}
+
+describe("verifySummary across an anchor", () => {
+	it("keeps dotted infrastructure paths verifiable across an anchor", () => {
+		const readPath = "/repo/src/Foo.Application/Implementations";
+		const modifiedPath = "/repo/src/Foo.Infrastructure/Dockerfile";
+		const error = "Unknown research subagent. Available: none";
+		const msgs: LlmMessage[] = [
+			{ role: "user", content: "Investigate the PostgreSQL infrastructure" },
+			makeToolCall("read-1", "read", { path: readPath }),
+			makeToolResult("read-1", "namespace Foo.Application\n".repeat(20)),
+			makeToolCall("write-1", "write", {
+				path: modifiedPath,
+				content: "FROM postgres:16",
+			}),
+			makeToolResult("write-1", "File written successfully\n".repeat(20)),
+			{
+				role: "toolResult",
+				toolCallId: "anchor-1",
+				toolName: "context",
+				content: [
+					{
+						type: "text",
+						text: "[Anchor: infrastructure-research]\nContinue after the anchor",
+					},
+				],
+				isError: false,
+			},
+			makeToolCall("research-1", "research", {
+				task: "Inspect migration failures",
+			}),
+			makeToolResult("research-1", error, true),
+		];
+		const extraction = extractStructured(msgs, PC);
+		const summary = assembleFallback([], extraction);
+
+		expect(extraction.readFiles).toContain(readPath);
+		expect(extraction.modifiedFiles.map((file) => file.path)).toContain(
+			modifiedPath,
+		);
+		expect(verifySummary(summary, extraction).gaps).toEqual([]);
 	});
 });
