@@ -33,6 +33,7 @@ import type {
 import { TextPanel } from "../../../shared/src/ui/text-panel.ts";
 import { SmartSettingsList } from "../../../shared/src/ui/settings-list.ts";
 import { sanitizeVisible } from "../../../shared/src/ui/tool-rows.ts";
+import { errorDetail } from "../../../shared/src/utils/issues.ts";
 
 const PAGE_SIZE = 8;
 // Summaries can be long; rows and confirmation show a readable excerpt.
@@ -59,10 +60,6 @@ export type Screen = Component & {
   /** Called when the screen is on top again after the one above it closed. */
   reveal?: () => void;
 };
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export function clip(text: string, max: number): string {
   return truncateToWidth(sanitizeVisible(text), max, "…");
@@ -358,7 +355,7 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
           const result = await actions.pivot(anchor.id, carryover, message);
           env.notify(result.message, result.ok ? "info" : "error");
         } catch (error) {
-          env.notify("Return to anchor failed: " + errorText(error), "error");
+          env.notify("Return to anchor failed: " + errorDetail(error), "error");
         }
       };
       stack.closeAll();
@@ -489,7 +486,7 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
             summaryField.setStatus(fail(result.message));
             env.requestRender();
           }, (error: unknown) => {
-            summaryField.setStatus(fail(errorText(error)));
+            summaryField.setStatus(fail(errorDetail(error)));
             env.requestRender();
           });
         },
@@ -551,7 +548,7 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
       if (stack.has(loading)) stack.replace(loading, recallList(page, scope, keyword, offset));
     }, (error: unknown) => {
       if (controller.signal.aborted) return;
-      lines = [fail("Search failed: " + errorText(error))];
+      lines = [fail("Search failed: " + errorDetail(error))];
       env.requestRender();
     });
     return loading;
@@ -605,7 +602,7 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
       lines = text.split("\n");
       env.requestRender();
     }, (error: unknown) => {
-      lines = [fail("The guide could not be read: " + errorText(error))];
+      lines = [fail("The guide could not be read: " + errorDetail(error))];
       env.requestRender();
     });
     return screen;

@@ -239,7 +239,7 @@ describe("global boolean and enum settings", () => {
     const notifications: string[] = [];
     let renders = 0;
     const coordinator = new GlobalSettingsCoordinator(async () => {
-      throw new Error("settings are read-only");
+      throw new Error("settings are read-only\n    at write (settings.ts:1)");
     });
     const failingCtx = {
       ui: { notify: (message: string) => notifications.push(message) },
@@ -282,7 +282,6 @@ describe("experimental setting marks", () => {
     ))!.label;
 
   it("marks experimental rows and leaves core rows unmarked", () => {
-    expect(labelOf("hygiene", "visualArchiveEnabled")).toStartWith("Exp · ");
     expect(labelOf("hygiene", "artifactOffloadEnabled")).toStartWith("Exp · ");
     expect(labelOf("advanced", "adaptiveDamageFeedback")).toStartWith("Exp · ");
     expect(labelOf("advanced", "onlineDamageMonitor")).toStartWith("Exp · ");

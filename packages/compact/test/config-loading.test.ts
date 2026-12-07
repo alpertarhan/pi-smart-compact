@@ -54,6 +54,7 @@ describe("loadConfig", () => {
     ["codexMaxCallMs", 25_000, 0],
     ["focusWeighting", false, true],
     ["contextPressureOnly", false, true],
+    ["visualArchiveEnabled", true, false],
     ["providerContextEditing", "tool-results", "off"],
     ["promptCacheRoutingEnabled", true, false],
   ];

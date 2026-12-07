@@ -40,7 +40,6 @@ const BOOLEAN_KEYS = [
  "scrubSecrets",
  "scrubPii",
  "zeroCallEnabled",
- "visualArchiveEnabled",
  "artifactOffloadEnabled",
  "contextHygieneEnabled",
  "contextNavigationEnabled",
@@ -714,6 +713,7 @@ const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, h
  ["codexMaxCallMs", 0],
  ["focusWeighting", true],
  ["contextPressureOnly", true],
+ ["visualArchiveEnabled", false],
  ["providerContextEditing", "off"],
  ["promptCacheRoutingEnabled", false],
 ];

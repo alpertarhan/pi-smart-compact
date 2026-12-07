@@ -156,8 +156,7 @@ settings.
 `packages/compact/src/ui/profiles.ts` derives presets from exact persisted flags. Behavior presets
 are **Manual only**, **Manual + agent**, **Cleanup only** and **Fully
 automatic**; the built-in defaults, which match none of them, are labeled
-**Pressure-first (default)**. Summary formats are **Verified text** and **Text +
-images**; capacity-ineligible models cannot be selected. Fully
+**Pressure-first (default)**. Fully
 automatic selects the `settled` strategy. Presets atomically patch existing
 keys; existing settings are never migrated, and branch overrides stay separate.
 
@@ -349,7 +348,7 @@ page is sliced, avoiding cross-page credential reconstruction.
 
 ### Evidence search
 
-`packages/compact/src/app/context-evidence.ts` unifies native-history refs, bounded visual excerpts
+`packages/compact/src/app/context-evidence.ts` unifies native-history refs
 and artifact files behind `smart_context`. Source descriptions and bounded
 literal search make old evidence discoverable without knowing its ID.
 Native-history labels use the shared `extractToolPath` alias rules. Search
@@ -530,9 +529,6 @@ threads a typed context through ten stages:
 | 8 | state | `packages/compact/src/app/steps/state.ts` + `packages/compact/src/domain/yield-gate.ts` | state/open loops/resolved history/delta + final yield proof |
 | 9 | persist | `packages/compact/src/app/steps/persist.ts` | stage pending, apply compaction |
 | 10 | metrics | `packages/compact/src/app/steps/metrics.ts` | success / failure record |
-
-`packages/compact/src/app/steps/visual.ts` may run after verification when the experimental
-[visual evidence](#experimental-visual-evidence) path is enabled.
 
 ### The typed stage machine
 
@@ -832,42 +828,6 @@ verification and damage detection.
   Caller `apiKey`/`headers` are stripped so an explicit key never bypasses
   stored OAuth; `packages/compact/src/app/stage-auth.ts` is an availability preflight only.
 
-### Experimental visual evidence
-
-`visualArchiveEnabled` defaults to false. After `buildState` has verified text
-and post-compaction yield, `steps/visual.ts` may add a bounded supplementary
-archive. It reuses the conservative read-only tool-batch selector, skips
-intentional context edits, and scrubs text before clipping and rendering. A
-Latin/Turkish glyph scope, at most eight 3k-character excerpts, two 1280-wide
-pages (74 rows each) and 1 MB total PNG bytes bound local work. Oldest whole
-excerpts are dropped until the image allowance plus reading guide fits both the
-original target and response reserve. Representation comparisons use a
-reader-bound estimator from the shared calibration store; summarizer
-accounting stays separate. The yield gate runs again, and any failure keeps the
-unchanged text. This does not avoid the EESV call or promise cheaper
-compaction.
-
-The optional resvg renderer is imported only on demand, uses one shipped
-licensed font with system-font discovery disabled, and receives only
-XML-escaped text in a fixed generated SVG, with no user-controlled SVG,
-resource paths or URLs. It is external to both bundles; Node loads the default
-extension without it. Rendering uses the run's abort signal plus a five-second
-cancellation limit, with a fresh composed signal per page because resvg's
-native abort binding cannot be reused.
-
-`SmartCompactDetails.visualArchive` stores versioned bounded source excerpts
-and PNGs in the native compaction entry; no file cache or second transcript
-store is created. Later hybrid compaction re-renders source text, never OCR.
-`context` validates frame bounds/signatures, source ancestry and revocation,
-reader route, privacy, summary identity and request headroom, then inserts a
-request-local custom image message; it never replaces the verified text
-summary. Changing model/provider/API or using a text-only model withholds
-images; stricter scrubbing also withholds old pixels that cannot be
-retroactively redacted. Only the latest compaction's archive is eligible, and
-native fallback can discard it. Metrics record only visual token estimates and
-frame counts. Historical visual-pilot results are dated single-model synthetic
-samples, not production or cross-model accuracy evidence.
-
 ## 4. Optional cross-session memory
 
 Memory is exactly one selected backend at a time (`packages/memory/src/app/memory-backend.ts`):
@@ -1111,11 +1071,10 @@ stores by default.
 | `packages/compact/src/app/register-smart-context-tool.ts` | session-control tool and native turn-boundary lifecycle |
 | `packages/compact/src/app/context-operations.ts` | pure checkpoint validation, pair-safe edit planning, branch-scoped archived-output access |
 | `packages/compact/src/app/tool-artifacts.ts` | safe early tool-output spill, private storage quotas/integrity, branch-owned references |
-| `packages/compact/src/app/context-evidence.ts` | common bounded listing/search/read for session output, visual excerpts and artifacts, active branch first then loaded lineage |
+| `packages/compact/src/app/context-evidence.ts` | common bounded listing/search/read for session output and artifacts, active branch first then loaded lineage |
 | `packages/session/src/app/session-handoff.ts` | handoff seed from recorded state only; preview and `ctx.newSession` seeding |
 | `packages/compact/src/app/host-cache-ledger.ts` | session-local ledger of Pi's own requests: rebuild detection, cause attribution, cache lifetime |
 | `packages/compact/src/app/artifact-storage.ts` | read-only storage inventory and lineage classification |
-| `packages/compact/src/app/visual-archive.ts` | bounded evidence selection, persisted archive validation, request-local image rehydration |
 | `packages/compact/src/app/native-continuity-bridge.ts` | one-shot continuity handoff keyed by project, session and branch head |
 | `packages/memory/src/app/memory-backend.ts` | exclusive memory-backend policy, read-only readiness, Mnemopi runtime evidence and Bun resolution |
 | `packages/memory/src/app/hindsight-memory.ts` | confirmed Hindsight save/resolve/recall flow and honest outcome reporting |
@@ -1145,7 +1104,6 @@ stores by default.
 | `packages/compact/src/app/steps/synthesize.ts` | single-pass / EESV synthesis |
 | `packages/compact/src/app/steps/verify.ts` | structural verification + repair with tool-result trust boundaries |
 | `packages/compact/src/app/steps/state.ts` | enrich summary with state, open loops and resolved-error history |
-| `packages/compact/src/app/steps/visual.ts` | optional post-verification bitmap evidence inside the same yield target |
 | `packages/compact/src/app/steps/persist.ts` | apply compaction, save fingerprint, persist state |
 | `packages/compact/src/app/steps/metrics.ts` | record success / failure metrics |
 
@@ -1186,9 +1144,8 @@ All external-world interaction.
 | `packages/compact/src/infra/synthesis-cache.ts` | behavior-keyed synthesis cache |
 | `packages/memory/src/infra/hindsight-client.ts` | four fixed Hindsight routes; no generic request |
 | `packages/memory/src/infra/hindsight-receipts.ts` | origin/bank/project-scoped submission receipts; never evicts unconfirmed ones |
-| `packages/shared/src/infra/optional-components.ts` | read-only presence checks and exact install commands for optional peers (Mnemopi, Bun, resvg); no shell or network |
+| `packages/shared/src/infra/optional-components.ts` | read-only presence checks and exact install commands for optional peers (Mnemopi, Bun); no shell or network |
 | `packages/memory/src/infra/memory-ref.ts` | opaque backend/id refs and target-binding checks |
-| `packages/compact/src/infra/visual-renderer.ts` | lazy optional resvg renderer using `assets/DejaVuSansMono.ttf` |
 
 ### Utility layer (`src/utils/`)
 
@@ -1261,7 +1218,7 @@ only each other and external packages.
 Pi core modules are host-supplied peers requiring 0.87.1+; `typebox` is a
 wildcard peer. Neither is bundled. Development dependencies pin Pi 1.6.1;
 `bun run compat:pi latest` and `bun run compat:pi 0.87.1` check the current
-release and the minimum supported API in isolated workspaces. The optional resvg renderer and the Mnemopi engine stay external to
+release and the minimum supported API in isolated workspaces. The optional Mnemopi engine stays external to
 the bundles.
 
 ## Design principles

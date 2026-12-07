@@ -22,7 +22,6 @@ export const MEMORY_STATUS_TYPE = "smart-compact-memory-status";
 export const OPTIONAL_COMPONENTS = {
  mnemopi: { name: "@oh-my-pi/pi-mnemopi", version: "19.2.0", enables: "Mnemopi memory store" },
  bun: { name: "bun", version: "1.4.5", enables: "Mnemopi worker runtime when no Bun 1.3.14+ is on PATH" },
- resvg: { name: "@resvg/resvg-js", version: "2.6.2", enables: "image snapshots" },
 } as const;
 export const CHARS_PER_TOKEN = 3.8;
 export const MIN_COMPACTION_SAVING_RATIO = 0.1;
@@ -173,7 +172,6 @@ export const DEFAULT_CONFIG = {
  hindsightApiKeyEnv: null as string | null,
  hindsightTimeoutMs: 12000,
  mnemopiDataDir: null as string | null,
- visualArchiveEnabled: false,
  artifactOffloadEnabled: false,
  contextHygieneEnabled: true,
  contextNavigationEnabled: true,

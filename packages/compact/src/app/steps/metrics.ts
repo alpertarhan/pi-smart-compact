@@ -102,8 +102,6 @@ export function buildSuccessMetrics(
   estimatedYield: details.estimatedYield,
   retainedTailTokens: details.retainedTailTokens,
   summaryTokens: details.summaryTokens,
-  visualTokens: details.visualTokens,
-  visualFrames: details.visualArchive?.frames.length,
   summaryBudgetTokens: details.summaryBudgetTokens,
   targetAfterTokens: details.targetAfterTokens,
   relaxedSoftBoundaries: details.relaxedSoftBoundaries,
