@@ -1,0 +1,72 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { createEventBus } from "@earendil-works/pi-coding-agent";
+import {
+  bindIssueHost,
+  formatRecentIssues,
+  ISSUE_EVENT,
+  ownIssues,
+  recentIssues,
+  reportIssue,
+  resetIssuesForTests,
+} from "../packages/shared/src/utils/issues.ts";
+
+function sink(sessionId = "s1") {
+  const notices: string[] = [];
+  return {
+    notices,
+    hasUI: true,
+    ui: { notify: (message: string) => notices.push(message) },
+    sessionManager: { getSessionId: () => sessionId },
+  };
+}
+
+beforeEach(resetIssuesForTests);
+afterEach(resetIssuesForTests);
+
+describe("issue event seam", () => {
+  it("emits issues in order and the owner dedupes and lists them newest first", () => {
+    const bus = createEventBus();
+    const seen: Array<Record<string, unknown>> = [];
+    bus.on(ISSUE_EVENT, data => { seen.push(data as Record<string, unknown>); });
+    ownIssues(bus);
+    bindIssueHost(bus);
+    const ctx = sink();
+    const error = new Error("boom");
+    for (const key of ["A", "B", "C", "A"]) reportIssue({ key, message: "Issue " + key + ".", error }, ctx);
+
+    expect(seen.map(item => item.key)).toEqual(["A", "B", "C", "A"]);
+    expect(seen[0]).toMatchObject({ key: "A", message: "Issue A.", error, session: "s1" });
+    expect(ctx.notices).toEqual(["Smart Compact: Issue A.", "Smart Compact: Issue B.", "Smart Compact: Issue C."]);
+    expect(recentIssues().map(item => item.key)).toEqual(["A", "C", "B"]);
+    expect(recentIssues()[0]).toMatchObject({ key: "A", count: 2 });
+    expect(formatRecentIssues().split("\n").slice(1).map(line => line.replace(/^.*— /, ""))).toEqual(["Issue A.", "Issue C.", "Issue B."]);
+  });
+
+  it("handles the issue in a local owner when nothing listens", () => {
+    const bus = createEventBus();
+    const claimed: unknown[] = [];
+    bus.on(ISSUE_EVENT, data => { claimed.push((data as { handled?: boolean }).handled); });
+    bindIssueHost(bus);
+    const ctx = sink();
+    reportIssue({ key: "lonely", message: "Nobody listens." }, ctx);
+    reportIssue({ key: "lonely", message: "Nobody listens." }, ctx);
+    expect(claimed).toEqual([false, false]);
+    expect(ctx.notices).toEqual(["Smart Compact: Nobody listens."]);
+    expect(recentIssues()[0]).toMatchObject({ key: "lonely", count: 2 });
+  });
+
+  it("lets only the first of several owners handle each issue", () => {
+    const bus = createEventBus();
+    ownIssues(bus);
+    ownIssues(bus);
+    const claimed: unknown[] = [];
+    bus.on(ISSUE_EVENT, data => { claimed.push((data as { handled?: boolean }).handled); });
+    bindIssueHost(bus);
+    const ctx = sink();
+    reportIssue({ key: "once", message: "Only once." }, ctx);
+    expect(claimed).toEqual([true]);
+    expect(ctx.notices).toEqual(["Smart Compact: Only once."]);
+    expect(recentIssues()).toHaveLength(1);
+    expect(recentIssues()[0]).toMatchObject({ key: "once", count: 1 });
+  });
+});
