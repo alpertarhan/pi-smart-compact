@@ -58,7 +58,6 @@ import { createNativeContinuityBridge } from "./app/native-continuity-bridge.ts"
 import { createSettledAutoTrigger } from "./app/settled-auto-trigger.ts";
 import { contextPressure, createBackgroundPreparation } from "./app/background-preparation.ts";
 import { createHostCacheLedger, formatCacheLedgerSummary } from "./app/host-cache-ledger.ts";
-import { injectVisualArchive } from "./app/visual-archive.ts";
 import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
 import { compactionUsage } from "./domain/compaction-usage.ts";
 import { registerArtifactOffload } from "./app/tool-artifacts.ts";
@@ -70,8 +69,6 @@ import { registerSmartCompactCommand } from "./app/register-smart-compact-comman
 import { createSmartCompactPolicy } from "./app/smart-compact-policy.ts";
 import { createContextToolExposure, registerContextToolLoader } from "./app/lazy-tools.ts";
 import type { NavigationController, registerAnchorCache, registerSession } from "../../session/src/index.ts";
-import { registerProviderContextEditing } from "./app/provider-context-editing.ts";
-import { applyCacheRoutingKey } from "./app/cache-routing.ts";
 import { buildSummaryAnchor } from "./app/summary-anchor.ts";
 export { findModelById, resolveModels } from "./app/model-routing.ts";
 
@@ -203,13 +200,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  // restarts while project/session/branch scope prevents sibling leakage.
  const nativeContinuity = createNativeContinuityBridge();
  deps.registerAnchorCache(pi, { config: loadConfig });
- registerProviderContextEditing(pi, { config: loadConfig });
- // Cache routing stickiness (opt-in): stamp prompt_cache_key on OpenAI-shaped
- // session payloads. In-place and undefined-returning so it cannot fight the
- // replay and anchor hooks over the returned payload.
- pi.on("before_provider_request", (event, ctx) => {
-  applyCacheRoutingKey(event.payload, ctx, () => loadConfig().promptCacheRoutingEnabled);
- });
  const applyFailureWrites = new Map<string, Promise<boolean>>();
  const recordApplyFailure = (
   pending: PendingCompaction,
@@ -308,21 +298,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   }
  };
 
- pi.on("context", (event, ctx) => {
-  const config = loadConfig();
-  if (!config.visualArchiveEnabled) return;
-  try {
-   const messages = injectVisualArchive(event.messages, ctx.sessionManager.getBranch(), ctx, true,
-    new SecretScrubber(config.scrubSecrets, config.scrubPii));
-   return messages === event.messages ? undefined : { messages };
-  } catch (error) {
-   reportIssue({
-    key: "visual.context",
-    message: "Visual archive could not be attached (" + errorDetail(error) + "). The text context is used unchanged. Disable visualArchiveEnabled if this repeats.",
-    error,
-   }, ctx);
-  }
- });
  deps.registerMemory(pi);
  registerContextToolLoader(pi, toolExposure);
  navigation = deps.registerSession(pi, {
@@ -581,11 +556,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
    try {
     const persistenceFailures = await commitAppliedCompaction(candidate);
     clearCompactProgress(ctx);
-    notifyAppliedCompaction(
-     ctx,
-     candidate.details,
-     candidate.metricsSnapshot?.runType !== "manual",
-    );
+    notifyAppliedCompaction(ctx, candidate.details);
     // Every committed summary reports its source: an LLM summary ends the fallback streak.
     notifySummaryFallback(ctx, sessionId, candidate.details, candidate.details.summarySource === "fallback"
      ? readMetricsLog(200).filter(entry => entry.sessionId === sessionId && entry.runId !== candidate.runId)

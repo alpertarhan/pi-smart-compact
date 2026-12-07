@@ -10,7 +10,6 @@ describe("getProviderCacheCaps documented providers", () => {
     // Worst selectable tier premium: 1h writes cost 2x base input.
     expect(caps.writeMultiplier).toBe(2);
     expect(caps.readMultiplier).toBe(0.1);
-    expect(caps.routingKey).toBeNull();
   });
 
   it("kimi-coding: only top-level cache_control is honored; message markers are ignored", () => {
@@ -27,18 +26,16 @@ describe("getProviderCacheCaps documented providers", () => {
     expect(getProviderCacheCaps("kimi-for-coding").level).toBe("explicit-toplevel");
   });
 
-  it("openai: implicit by default, routing stickiness via prompt_cache_key", () => {
+  it("openai: implicit by default, no TTL control", () => {
     const caps = getProviderCacheCaps("openai");
     expect(caps.level).toBe("implicit");
     expect(caps.ttlOptionsMs).toEqual([]);
-    expect(caps.routingKey).toEqual({ location: "body", name: "prompt_cache_key" });
     expect(caps.writeMultiplier).toBe(1);
   });
 
-  it("xai: implicit caching with an x-grok-conv-id routing header", () => {
+  it("xai: implicit caching at a 0.25 read multiplier", () => {
     const caps = getProviderCacheCaps("xai");
     expect(caps.level).toBe("implicit");
-    expect(caps.routingKey).toEqual({ location: "header", name: "x-grok-conv-id" });
     expect(caps.readMultiplier).toBe(0.25);
   });
 
@@ -46,7 +43,6 @@ describe("getProviderCacheCaps documented providers", () => {
     const caps = getProviderCacheCaps("deepseek");
     expect(caps.level).toBe("implicit");
     expect(caps.ttlOptionsMs).toEqual([]);
-    expect(caps.routingKey).toBeNull();
   });
 
   it("zai-anthropic: no documented marker contract, treated as implicit", () => {
@@ -70,7 +66,6 @@ describe("getProviderCacheCaps documented providers", () => {
     expect(caps.ttlOptionsMs).toEqual([]);
     expect(caps.writeMultiplier).toBe(1);
     expect(caps.readMultiplier).toBe(1);
-    expect(caps.routingKey).toBeNull();
   });
 
   it("every known provider entry carries a complete cacheControl object", () => {

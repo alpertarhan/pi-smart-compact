@@ -186,8 +186,7 @@ async function selectModel(
    render: (w: number) => c.render(w),
    invalidate: () => c.invalidate(),
    handleInput: (d: string) => {
-    // List keys follow the keybindings SelectList itself reads (remapped up/down/confirm/cancel); anything else types.
-    if ((["tui.select.up", "tui.select.down", "tui.select.confirm", "tui.select.cancel"] as const).some(id => getKeybindings().matches(d, id))) {
+    if (isSelectKey(d)) {
      sel.handleInput(d);
     } else {
      search.handleInput(d);
@@ -409,10 +408,14 @@ export function clearCompactProgress(ctx: ExtensionContext): void {
  }
 }
 
+/** List keys follow the keybindings SelectList itself reads (remapped up/down/confirm/cancel); anything else types. */
+export function isSelectKey(data: string): boolean {
+ return (["tui.select.up", "tui.select.down", "tui.select.confirm", "tui.select.cancel"] as const).some(id => getKeybindings().matches(data, id));
+}
+
 export function notifyAppliedCompaction(
  ctx: ExtensionContext,
  details: SmartCompactDetails,
- concise: boolean,
 ): void {
  const before = details.tokensBefore ?? 0;
  const after =
@@ -446,19 +449,7 @@ export function notifyAppliedCompaction(
  const fallback = generationNote(details);
  const planned = details.plannedAfterTokens ?? after;
  notifyUser(ctx,
-  concise
-   ? "Smart compact applied · " +
-   before.toLocaleString() +
-   "t → ~" +
-   after.toLocaleString() +
-   "t estimate (plan ~" +
-   planned.toLocaleString() +
-   "t) · " +
-   saving +
-   "% saved · " +
-   verification +
-   fallback
-   : "Smart compact applied — " +
+  "Smart compact applied — " +
    before.toLocaleString() +
    "t → planned ~" +
    planned.toLocaleString() +
