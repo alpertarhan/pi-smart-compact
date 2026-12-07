@@ -106,12 +106,12 @@ describe("smart compact runtime policy", () => {
       {
         type: "custom",
         customType: "smart-compact-policy",
-        data: { version: 1, agentToolEnabled: false, autoTrigger: false },
+        data: { version: 3, overrides: { agentToolAccess: "disabled", autoTrigger: false } },
       },
       {
         type: "custom",
         customType: "smart-compact-policy",
-        data: { version: 2, agentToolAccess: "enabled", autoTrigger: false },
+        data: { version: 3, overrides: { agentToolAccess: "enabled", autoTrigger: false } },
       },
     ];
     const test = harness(branch);
@@ -193,7 +193,7 @@ describe("smart compact runtime policy", () => {
       {
         type: "custom",
         customType: "smart-compact-policy",
-        data: { version: 1, agentToolEnabled: false, autoTrigger: false },
+        data: { version: 3, overrides: { agentToolAccess: "disabled", autoTrigger: false } },
       },
     ];
     smartCompactExtension({
@@ -261,12 +261,7 @@ describe("smart compact runtime policy", () => {
       {
         type: "custom",
         customType: "smart-compact-policy",
-        data: {
-          version: 2,
-          agentToolAccess: "disabled",
-          autoTrigger: false,
-          showStatus: false,
-        },
+        data: { version: 3, overrides: { agentToolAccess: "disabled", autoTrigger: false, showStatus: false } },
       },
     ]);
     test.policy.restore(test.ctx);

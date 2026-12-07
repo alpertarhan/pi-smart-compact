@@ -48,7 +48,7 @@ import {
  buildProjectContext,
 } from "../../../../shared/src/utils/fingerprint.ts";
 import { getPreviousCompactionContext } from "../../utils/helpers.ts";
-import { hashMessages, isPrefixOf, legacyPrefixMatch } from "../../utils/id-fingerprint.ts";
+import { hashMessages, isPrefixOf } from "../../utils/id-fingerprint.ts";
 import {
  serializeConversationText,
  scrubLlmMessages,
@@ -159,36 +159,30 @@ export function selectCachedExtraction(input: {
    // missing, old and malformed stamps; re-extract from current messages.
    missReason = "stale-extractor-generation";
   } else {
-   const hasNewFp = !!(cachedExt.keptEntryIdsFp && cachedExt.entryIdsFp);
-   const hasLegacy = !!(cachedExt.keptEntryIds && cachedExt.keptEntryIds.length > 0);
-   const branchPrefixMatch = hasNewFp ? isPrefixOf(cachedExt.entryIdsFp, currentEntryIds) : legacyPrefixMatch(cachedExt.entryIds, currentEntryIds);
-   const prunedPrefixMatch = hasNewFp ? isPrefixOf(cachedExt.keptEntryIdsFp, currentKeptEntryIds) : legacyPrefixMatch(cachedExt.keptEntryIds, currentKeptEntryIds);
-   const keptCount = hasNewFp ? (cachedExt.keptEntryIdsFp?.count ?? 0) : (cachedExt.keptEntryIds?.length ?? 0);
-   if (hasNewFp || hasLegacy) {
-    const boundedCacheShape =
-     cachedExt.extraction.modifiedFiles.length <= EXTRACTION_LIMITS.MODIFIED_FILES &&
-     (cachedExt.extraction.referencedFiles?.length ?? 0) <= EXTRACTION_LIMITS.REFERENCED_FILES &&
-     cachedExt.extraction.readFiles.length <= EXTRACTION_LIMITS.READ_FILES &&
-     cachedExt.extraction.deletedFiles.length <= EXTRACTION_LIMITS.DELETED_FILES &&
-     cachedExt.extraction.errors.length <= EXTRACTION_LIMITS.ERRORS &&
-     cachedExt.extraction.decisions.length <= EXTRACTION_LIMITS.DECISIONS &&
-     cachedExt.extraction.constraints.length <= EXTRACTION_LIMITS.CONSTRAINTS &&
-     cachedExt.extraction.topics.length <= EXTRACTION_LIMITS.TOPICS &&
-     cachedExt.extraction.timeline.length <= EXTRACTION_LIMITS.TIMELINE &&
-     (cachedExt.extraction.mediaAttachments?.length ?? 0) <= EXTRACTION_LIMITS.MEDIA_ATTACHMENTS;
-    cacheUsable = branchPrefixMatch && prunedPrefixMatch && boundedCacheShape &&
-     cachedExt.messageCount === keptCount && cachedExt.messageCount <= llmMessages.length;
-    cacheExact = cacheUsable && cachedExt.messageCount === llmMessages.length;
-    if (!cacheUsable) {
-     missReason = branchPrefixMatch ? prunedPrefixMatch ? boundedCacheShape
-      ? cachedExt.messageCount === keptCount ? "cache-domain-ahead" : "cache-shape-mismatch"
-      : "cache-evidence-unbounded" : "pruned-prefix-changed" : "entry-prefix-mismatch";
-    }
-    if (cacheUsable && (!cachedExt.messagePrefixHash || cachedExt.messagePrefixHash !== hashMessages(llmMessages, cachedExt.messageCount))) {
-     cacheUsable = false; cacheExact = false; missReason = "content-prefix-changed";
-    }
-   } else {
-    missReason = "legacy-no-kept-entryids";
+   const branchPrefixMatch = isPrefixOf(cachedExt.entryIdsFp, currentEntryIds);
+   const prunedPrefixMatch = isPrefixOf(cachedExt.keptEntryIdsFp, currentKeptEntryIds);
+   const keptCount = cachedExt.keptEntryIdsFp?.count ?? 0;
+   const boundedCacheShape =
+    cachedExt.extraction.modifiedFiles.length <= EXTRACTION_LIMITS.MODIFIED_FILES &&
+    (cachedExt.extraction.referencedFiles?.length ?? 0) <= EXTRACTION_LIMITS.REFERENCED_FILES &&
+    cachedExt.extraction.readFiles.length <= EXTRACTION_LIMITS.READ_FILES &&
+    cachedExt.extraction.deletedFiles.length <= EXTRACTION_LIMITS.DELETED_FILES &&
+    cachedExt.extraction.errors.length <= EXTRACTION_LIMITS.ERRORS &&
+    cachedExt.extraction.decisions.length <= EXTRACTION_LIMITS.DECISIONS &&
+    cachedExt.extraction.constraints.length <= EXTRACTION_LIMITS.CONSTRAINTS &&
+    cachedExt.extraction.topics.length <= EXTRACTION_LIMITS.TOPICS &&
+    cachedExt.extraction.timeline.length <= EXTRACTION_LIMITS.TIMELINE &&
+    (cachedExt.extraction.mediaAttachments?.length ?? 0) <= EXTRACTION_LIMITS.MEDIA_ATTACHMENTS;
+   cacheUsable = branchPrefixMatch && prunedPrefixMatch && boundedCacheShape &&
+    cachedExt.messageCount === keptCount && cachedExt.messageCount <= llmMessages.length;
+   cacheExact = cacheUsable && cachedExt.messageCount === llmMessages.length;
+   if (!cacheUsable) {
+    missReason = branchPrefixMatch ? prunedPrefixMatch ? boundedCacheShape
+     ? cachedExt.messageCount === keptCount ? "cache-domain-ahead" : "cache-shape-mismatch"
+     : "cache-evidence-unbounded" : "pruned-prefix-changed" : "entry-prefix-mismatch";
+   }
+   if (cacheUsable && (!cachedExt.messagePrefixHash || cachedExt.messagePrefixHash !== hashMessages(llmMessages, cachedExt.messageCount))) {
+    cacheUsable = false; cacheExact = false; missReason = "content-prefix-changed";
    }
   }
  }
