@@ -17,8 +17,6 @@ import { isRecord } from "../../packages/shared/src/utils/type-guards.ts";
 import { reportIssue } from "../../packages/shared/src/utils/issues.ts";
 import { normalizeFactKey } from "../../packages/shared/src/utils/text.ts";
 
-export { normalizeFactKey };
-
 export function getPreviousCompactionContext(branch: unknown[]): string {
   interface BranchEntry {
     type: string;

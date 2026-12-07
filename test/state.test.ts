@@ -29,7 +29,7 @@ import type {
   CompactionState,
 } from "../packages/shared/src/types.ts";
 import { STATE_SNAPSHOT_MAX_FILES } from "../packages/shared/src/constants.ts";
-import { normalizeFactKey } from "../src/utils/helpers.ts";
+import { normalizeFactKey } from "../packages/shared/src/utils/text.ts";
 
 function makeExtraction(
   partial: Partial<StructuredExtraction> = {},

@@ -14,7 +14,7 @@ import { assembleFallback } from "../src/phases/synthesize.ts";
 import { buildState } from "../src/app/steps/state.ts";
 import { createServices } from "../src/infra/services.ts";
 import { makeReaderTokenEstimator, makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
-import { normalizeFactKey } from "../src/utils/helpers.ts";
+import { normalizeFactKey } from "../packages/shared/src/utils/text.ts";
 import type {
 	CompactionState,
 	ContinuityOverride,

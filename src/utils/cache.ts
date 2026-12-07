@@ -59,7 +59,7 @@ import {
  type SmartCompactServices,
 } from "../infra/services.ts";
 import { toolOperationSignature } from "../domain/tool-semantics.ts";
-import { normalizeFactKey } from "./helpers.ts";
+import { normalizeFactKey } from "../../packages/shared/src/utils/text.ts";
 import { classifyTelemetryFailure } from "../domain/telemetry.ts";
 import { clampCompletionMaxTokens, modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { ModelCapacityError } from "../domain/error-classes.ts";

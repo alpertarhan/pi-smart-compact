@@ -32,7 +32,7 @@ import {
  isNonLiveConstraintText,
  collapseDecisionsByQuestion,
 } from "../utils/extraction.ts";
-import { normalizeFactKey } from "../utils/helpers.ts";
+import { normalizeFactKey } from "../../packages/shared/src/utils/text.ts";
 import {
  buildKnownPathReferenceIndex,
  buildPathNeedleOwnershipIndex,

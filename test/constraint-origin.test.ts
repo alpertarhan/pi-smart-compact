@@ -26,7 +26,7 @@ import { buildEntryIdFingerprint, hashMessages } from "../src/utils/id-fingerpri
 import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
 import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
 import { EXTRACTION_LIMITS, PROFILES, VERSION } from "../packages/shared/src/constants.ts";
-import { normalizeFactKey } from "../src/utils/helpers.ts";
+import { normalizeFactKey } from "../packages/shared/src/utils/text.ts";
 import type { CompactionState, ContinuityOverride, LlmMessage, OpenLoop, StructuredExtraction } from "../packages/shared/src/types.ts";
 
 const RULE = "Never force-push the shared release branch.";

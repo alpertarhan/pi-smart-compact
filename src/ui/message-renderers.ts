@@ -16,8 +16,6 @@ import { MEMORY_STATUS_TYPE } from "../../packages/shared/src/constants.ts";
 import { ANCHOR_CUSTOM_TYPE, anchorFromMessage } from "../../packages/shared/src/app/navigation-data.ts";
 import { expandHint, metaLine, sanitizeVisible, statusLabel, summarizeLine } from "../../packages/shared/src/ui/tool-rows.ts";
 
-export { MEMORY_STATUS_TYPE };
-
 interface MemoryStatusDetails {
  state?: string;
  ref?: string;
