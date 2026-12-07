@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   buildPreparationStats, buildPrivacySafeTelemetry, buildQualityProvenanceStats,
-  classifyTelemetryFailure, formatPrivacySafeTelemetry,
+  classifyTelemetryFailure,
 } from "../src/domain/telemetry.ts";
 import type { CompactMetricsEntry } from "../../shared/src/types.ts";
 import { ModelCapacityError } from "../src/domain/error-classes.ts";
@@ -100,7 +100,6 @@ describe("privacy-safe telemetry", () => {
     const report = buildPrivacySafeTelemetry([oldCanary, oldStable, metric()]);
     expect(report.aggregates).toHaveLength(1);
     expect(report.aggregates[0].runs).toBe(3);
-    expect(formatPrivacySafeTelemetry(report)).not.toContain("Channel");
   });
 
   it("exports aggregates without session, project, prompt, path, or error text", () => {
@@ -117,6 +116,5 @@ describe("privacy-safe telemetry", () => {
     expect(report.aggregates[0].model).toBe("m");
     expect(report.failures.authentication).toBe(1);
     expect(report.privacy).toContain("aggregate-only");
-    expect(formatPrivacySafeTelemetry(report)).toContain("# Smart Compact Telemetry");
   });
 });

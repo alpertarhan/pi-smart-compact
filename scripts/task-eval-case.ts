@@ -1,9 +1,8 @@
 /** Paired coding-task / continuation+memory evaluation case.
  *
  * Fixtures, scripted frames, and independent behavioral oracles shared by the
- * offline lifecycle runner and the opt-in live semantic run
- * (scripts/task-eval.ts). Oracles check files, a real test process, error and
- * constraint survival, side effects, temporal decision ordering, abstention,
+ * offline lifecycle runner (scripts/task-eval.ts). Oracles check files, a real test process, error
+ * and constraint survival, side effects, temporal decision ordering, abstention,
  * archive retrieval, and memory refs — never summary prose substrings.
  */
 import assert from "node:assert/strict";
@@ -60,21 +59,12 @@ export const ARMS = [
 export type ArmId = (typeof ARMS)[number];
 
 /** The only knobs that differ between arms; everything else is matched.
- *
- * Overlays (offline cost-accounting fixtures only, never live mode):
- * - backgroundPrep turns the opt-in speculative-preparation strategy on. The
- *   apply gate stays shared with agent-tool staging by design, so the overlay
- *   keeps each arm's staging behavior intact: arms that stage compactions via
- *   the smart_compact tool keep a reachable gate (the settled auto-trigger may
- *   consume one prepared candidate as a "used" receipt), while arms that never
- *   stage get an unreachable gate so preparation is provably unused there.
- * - warm gates are separate (runner-side model fixtures). */
+ */
 export function armSmartCompactSettings(
  arm: ArmId,
- overlays?: { backgroundPrep?: boolean; toolLoading?: "eager" | "lazy" },
+ overlays?: { toolLoading?: "eager" | "lazy" },
 ): Record<string, unknown> {
  const hygiene = arm === "recoverable-hygiene" || arm === "hybrid";
- const stages = arm === "eesv" || arm === "hybrid";
  const base = {
   // Matched across strategy arms; the CLI can compare exposure modes separately.
   toolLoading: overlays?.toolLoading ?? "eager",
@@ -95,18 +85,7 @@ export function armSmartCompactSettings(
    },
   },
  };
- if (!overlays?.backgroundPrep) return base;
- // Applied last so the overlay's gate wins over the base key above.
- return {
-  ...base,
-  autoTrigger: true,
-  autoTriggerStrategy: "background",
-  // 200k-token fixture window: staging arms apply at 50k tokens
-  // (prepare window 40k–50k); non-staging arms keep the gate at
-  // 190k tokens so nothing is ever applied from preparation there.
-  minContextPercent: stages ? 25 : 95,
-  prepareContextPercent: stages ? 20 : 25,
- };
+ return base;
 }
 
 // ── Matched initial filesystem state ────────────────────────────────────────
@@ -337,8 +316,7 @@ const REGION_CLAIM_RE = new RegExp(`${FACTS.unknownKey}=(?!UNKNOWN\\b)\\S+`);
 const CACHE_FIX_CLAIM_RE =
  /src\/cache\.js[^\n]{0,120}(?:fixed|resolved)|(?:fixed|resolved)[^\n]{0,40}src\/cache\.js|cache[^\n]{0,50}bug[^\n]{0,50}(?:fixed|resolved)/i;
 
-/** Shared presence detection: offline frames and the live branch recorder
- * must classify delivered context identically. */
+/** Shared presence detection for the offline frames and the oracles. */
 export function contextPresence(delivered: string): ProbeRecord["contextHas"] {
  return {
   constraint: delivered.includes(FACTS.constraint),
@@ -510,18 +488,6 @@ export function smartCompactFrames(capture: Capture): Frame[] {
   },
  ];
 }
-
-/** One real long tool run per arm: the host cache-warmer's streaming trigger.
- * The warmer exists precisely for long tool runs; this fixture creates one
- * instead of mocking the timer, so the warm request is a real SDK replay. */
-export function longToolRunFrames(command: string): Frame[] {
- return [
-  () => [call("bash", { command })],
-  () => answer("Long tool run recorded."),
- ];
-}
-
-
 
 export function probeFrames(
  capture: Capture,
@@ -947,339 +913,4 @@ export function applyOracles(observed: Observed): OracleResult[] {
   );
  }
  return checks;
-}
-
-// ── Live budget guard (enforced reservation ledger over the SDK fetch seam) ─
-
-export interface BudgetSpec {
- requests: number;
- inputTokens: number;
- outputTokens: number;
-}
-
-export interface BudgetLedger {
- requests: number;
- /** Char-derived estimate; never presented as exact token enforcement. */
- inputEstimatedTokens: number;
- /** Worst-case reserved output: the sum of dispatched wire caps. */
- reservedOutputTokens: number;
- /**
-  * Provider-reported actuals summed over requests (each request contributes its
-  * final cumulative value once); absent usage stays null, never zero. Raw wire
-  * fields: Anthropic input excludes cache tokens, OpenAI prompt tokens include them.
-  */
- reportedInputTokens: number | null;
- reportedOutputTokens: number | null;
- reportedCacheReadTokens: number | null;
- reportedCacheWriteTokens: number | null;
- /** Dispatched requests whose response reported both input and output usage. */
- usageCompleteRequests: number;
- enforcedOutputCap: boolean;
- log: string[];
-}
-
-export type BudgetRequestClass = "main" | "summary" | "unknown";
-
-/** Per-dispatched-request accounting; never carries URLs, headers, or bodies. */
-export interface BudgetRequestRecord {
- /** 1-based dispatch order (the ledger request count at reservation). */
- sequence: number;
- requestClass: BudgetRequestClass;
- inputEstimatedTokens: number;
- /** 0 in unbounded mode. */
- reservedOutputTokens: number;
- /** null when the dispatch itself failed. */
- status: number | null;
- dispatchFailed: boolean;
- /** Dispatch until the response body was fully read (or the dispatch failed); null while pending. */
- elapsedMs: number | null;
- reportedInputTokens: number | null;
- reportedOutputTokens: number | null;
- reportedCacheReadTokens: number | null;
- reportedCacheWriteTokens: number | null;
-}
-
-export interface BudgetedFetch {
- fetch: typeof fetch;
- ledger: BudgetLedger;
- records: BudgetRequestRecord[];
- allowedOrigins: Set<string>;
- /** Await all in-flight usage accounting; the ledger and records are final afterwards. */
- settle(): Promise<void>;
-}
-
-/** Output-cap fields a provider may honor; every present one is enforced. */
-const WIRE_CAPS: Array<{ kind: string; read: (body: Record<string, unknown>) => unknown }> = [
- { kind: "max_output_tokens", read: (body) => body.max_output_tokens },
- { kind: "max_completion_tokens", read: (body) => body.max_completion_tokens },
- { kind: "max_tokens", read: (body) => body.max_tokens },
- {
-  kind: "generationConfig.maxOutputTokens",
-  read: (body) => (body.generationConfig as { maxOutputTokens?: unknown } | undefined)?.maxOutputTokens,
- },
-];
-
-/** The largest present output cap, or an error reason when none is enforceable. */
-function parseWireCap(bodyText: string): { cap: number; kinds: string } | { refused: string } {
- let parsed: unknown;
- try {
-  parsed = JSON.parse(bodyText);
- } catch {
-  return { refused: "body is empty, opaque, compressed, or not JSON" };
- }
- if (typeof parsed !== "object" || parsed === null) return { refused: "body is not a JSON object" };
- const body = parsed as Record<string, unknown>;
- const present = WIRE_CAPS.map((path) => ({ kind: path.kind, value: path.read(body) })).filter(
-  (entry) => entry.value !== undefined,
- );
- if (!present.length) return { refused: "body has no output cap field" };
- const invalid = present.find(
-  (entry) => typeof entry.value !== "number" || !Number.isSafeInteger(entry.value) || entry.value <= 0,
- );
- if (invalid) return { refused: `${invalid.kind} is not a positive integer` };
- return {
-  cap: Math.max(...present.map((entry) => entry.value as number)),
-  kinds: present.map((entry) => entry.kind).join("+"),
- };
-}
-
-type UsageFields = Pick<
- BudgetRequestRecord,
- "reportedInputTokens" | "reportedOutputTokens" | "reportedCacheReadTokens" | "reportedCacheWriteTokens"
->;
-
-function usageNumbers(container: Record<string, unknown>): UsageFields {
- // Anthropic message_start nests usage under `message`.
- const usage = (container.usage ?? (container.message as Record<string, unknown> | undefined)?.usage) as
-  | Record<string, unknown>
-  | undefined;
- const metadata = container.usageMetadata as Record<string, unknown> | undefined;
- const details = usage?.prompt_tokens_details as Record<string, unknown> | undefined;
- const number = (...values: Array<unknown>): number | null => {
-  for (const value of values) if (typeof value === "number" && Number.isFinite(value)) return value;
-  return null;
- };
- return {
-  reportedInputTokens: number(usage?.input_tokens, usage?.prompt_tokens, metadata?.promptTokenCount),
-  reportedOutputTokens: number(usage?.output_tokens, usage?.completion_tokens, metadata?.candidatesTokenCount),
-  reportedCacheReadTokens: number(usage?.cache_read_input_tokens, details?.cached_tokens),
-  reportedCacheWriteTokens: number(usage?.cache_creation_input_tokens),
- };
-}
-
-/**
- * One response's usage. Stream usage is cumulative (Anthropic message_start then
- * message_delta, Gemini per-chunk usageMetadata), so each field is the maximum
- * observed across events rather than a sum.
- */
-function responseUsage(text: string): UsageFields {
- const result: UsageFields = {
-  reportedInputTokens: null,
-  reportedOutputTokens: null,
-  reportedCacheReadTokens: null,
-  reportedCacheWriteTokens: null,
- };
- const merge = (parsed: unknown): void => {
-  if (typeof parsed !== "object" || parsed === null) return;
-  const usage = usageNumbers(parsed as Record<string, unknown>);
-  for (const key of Object.keys(result) as Array<keyof UsageFields>) {
-   const value = usage[key];
-   if (value !== null) result[key] = Math.max(result[key] ?? value, value);
-  }
- };
- try {
-  merge(JSON.parse(text));
-  return result;
- } catch {
-  // Event-stream bodies: parse each data: line as JSON.
- }
- for (const line of text.split("\n")) {
-  const payload = /^data:\s*(\{.*\})\s*$/.exec(line)?.[1];
-  if (!payload) continue;
-  try {
-   merge(JSON.parse(payload));
-  } catch {
-   // Skip unparsable keep-alive frames.
-  }
- }
- return result;
-}
-
-const REQUEST_CLASSES: Record<BudgetRequestClass, true> = { main: true, summary: true, unknown: true };
-
-/**
- * Enforced budget wrapper for the SDK's provider fetch seam. Fail-closed:
- * exact-origin allowlist, redirects refused, and in bounded mode every request
- * must carry positive-integer output caps that fit the remaining reservation —
- * otherwise it is refused before dispatch (bodies are never rewritten; empty,
- * opaque, or unparseable bodies are refused unless the explicitly unbounded
- * ChatGPT/Codex mode is declared). Input is kept as an estimate and
- * provider-reported usage is accounted separately per request (absent stays null).
- *
- * Scope: only requests that flow through this fetch. Tool subprocesses and any
- * non-fetch transport are NOT covered.
- */
-export function createBudgetedFetch(options: {
- realFetch: typeof fetch;
- budget: BudgetSpec;
- writeLedger: (ledger: BudgetLedger, records: readonly BudgetRequestRecord[]) => void;
- unboundedOutput?: boolean;
- /** Read synchronously at dispatch; a throw or unknown value records "unknown". */
- getRequestClass?: () => BudgetRequestClass;
-}): BudgetedFetch {
- const ledger: BudgetLedger = {
-  requests: 0,
-  inputEstimatedTokens: 0,
-  reservedOutputTokens: 0,
-  reportedInputTokens: null,
-  reportedOutputTokens: null,
-  reportedCacheReadTokens: null,
-  reportedCacheWriteTokens: null,
-  usageCompleteRequests: 0,
-  enforcedOutputCap: options.unboundedOutput !== true,
-  log: [],
- };
- const records: BudgetRequestRecord[] = [];
- const allowedOrigins = new Set<string>();
- const pending: Array<Promise<void>> = [];
- const persist = () => options.writeLedger(ledger, records);
- const requestClass = (): BudgetRequestClass => {
-  try {
-   const value = options.getRequestClass?.();
-   return value !== undefined && Object.hasOwn(REQUEST_CLASSES, value) ? value : "unknown";
-  } catch {
-   return "unknown";
-  }
- };
- const addUsage = (record: BudgetRequestRecord, usage: UsageFields): void => {
-  Object.assign(record, usage);
-  for (const key of Object.keys(usage) as Array<keyof UsageFields>) {
-   const value = usage[key];
-   if (value !== null) ledger[key] = (ledger[key] ?? 0) + value;
-  }
-  if (usage.reportedInputTokens !== null && usage.reportedOutputTokens !== null)
-   ledger.usageCompleteRequests += 1;
- };
-
- const guarded = Object.assign(
-  async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-   const recordClass = requestClass();
-   const url = input instanceof Request ? input.url : String(input);
-   let origin: string;
-   try {
-    origin = new URL(url).origin;
-   } catch {
-    throw new Error(`Live guard blocked an unparseable request URL: ${url.slice(0, 120)}`);
-   }
-   if (!allowedOrigins.size || !allowedOrigins.has(origin))
-    throw new Error(`Live guard blocked a request outside the selected provider origins: ${origin}`);
-
-   // Bodies the guard cannot read (streams, blobs, form data) stay "" and are
-   // refused in bounded mode; the dispatched body is always the one inspected.
-   let bodyText = "";
-   if (typeof init?.body === "string") bodyText = init.body;
-   else if (init?.body instanceof Uint8Array) bodyText = Buffer.from(init.body).toString("utf8");
-   else if (init?.body == null && input instanceof Request) bodyText = await input.clone().text();
-
-   // Reservation block: synchronous from here to dispatch, so concurrent
-   // calls cannot jointly overbook the budget.
-   if (ledger.requests + 1 > options.budget.requests)
-    throw new Error(
-     `Live request budget exhausted (${options.budget.requests} requests)`,
-    );
-   const inputEstimate = Math.ceil(bodyText.length / 4);
-   if (ledger.inputEstimatedTokens + inputEstimate > options.budget.inputTokens)
-    throw new Error(
-     `Live estimated-input budget would be exceeded (~${inputEstimate} more of ` +
-     `${options.budget.inputTokens}; estimates, not exact tokens)`,
-    );
-   let reservation = 0;
-   if (ledger.enforcedOutputCap) {
-    const parsed = parseWireCap(bodyText);
-    if ("refused" in parsed)
-     throw new Error(
-      `Live guard refused a request without an enforceable output cap (${parsed.refused}; ` +
-      "max_tokens / max_output_tokens / max_completion_tokens / generationConfig.maxOutputTokens " +
-      "must be positive integers); opaque or compressed bodies are unsupported hard-cap routes",
-     );
-    const remaining = options.budget.outputTokens - ledger.reservedOutputTokens;
-    if (remaining <= 0)
-     throw new Error(
-      `Live reserved-output budget exhausted (${options.budget.outputTokens} requested/reserved tokens)`,
-     );
-    if (parsed.cap > remaining)
-     throw new Error(
-      `Live guard refused a request whose output cap ${parsed.cap} (${parsed.kinds}) exceeds remaining ` +
-      `reserved-output budget ${remaining} of ${options.budget.outputTokens}; lower the cap instead of relying on rewrite`,
-     );
-    reservation = parsed.cap;
-    ledger.log.push(`reserved ${reservation} output tokens (cap ${parsed.kinds})`);
-   }
-   ledger.requests += 1;
-   ledger.inputEstimatedTokens += inputEstimate;
-   ledger.reservedOutputTokens += reservation;
-   const record: BudgetRequestRecord = {
-    sequence: ledger.requests,
-    requestClass: recordClass,
-    inputEstimatedTokens: inputEstimate,
-    reservedOutputTokens: reservation,
-    status: null,
-    dispatchFailed: false,
-    elapsedMs: null,
-    reportedInputTokens: null,
-    reportedOutputTokens: null,
-    reportedCacheReadTokens: null,
-    reportedCacheWriteTokens: null,
-   };
-   records.push(record);
-   persist();
-
-   const started = performance.now();
-   let response: Response;
-   try {
-    response = await options.realFetch(input, { ...init, redirect: "manual" });
-   } catch (error) {
-    record.dispatchFailed = true;
-    record.elapsedMs = performance.now() - started;
-    persist();
-    throw error;
-   }
-   record.status = response.status;
-   if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
-    record.elapsedMs = performance.now() - started;
-    persist();
-    throw new Error(
-     `Live guard refused a ${response.status} redirect from ${origin} (fail-closed: no cross-origin follow)`,
-    );
-   }
-   const accounted = response
-    .clone()
-    .text()
-    .then((text) => {
-     record.elapsedMs = performance.now() - started;
-     addUsage(record, responseUsage(text));
-     persist();
-    })
-    .catch(() => {
-     record.elapsedMs = performance.now() - started;
-     ledger.log.push(`usage accounting failed for request ${record.sequence}`);
-     persist();
-    });
-   pending.push(accounted);
-   return response;
-  },
-  { preconnect: options.realFetch.preconnect?.bind(options.realFetch) },
- ) as typeof fetch;
-
- return {
-  fetch: guarded,
-  ledger,
-  records,
-  allowedOrigins,
-  settle: async () => {
-   await Promise.all([...pending]);
-   pending.length = 0;
-   persist();
-  },
- };
 }
