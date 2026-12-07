@@ -195,7 +195,7 @@ describe("model settings", () => {
   });
 
   it("cancels the model picker with the default cancel keys, Esc and Ctrl+C", () => {
-    for (const key of ["", ""]) {
+    for (const key of ["\x1b", "\x03"]) {
       let closed = false;
       const selector = modelSettingsItems(context(), () => {})[0].submenu?.("", () => { closed = true; });
       selector?.handleInput?.(key);

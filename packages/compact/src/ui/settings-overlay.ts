@@ -666,7 +666,7 @@ async function resetInput(env: CategoryEnv, setting: InputSetting, item: Setting
     env.requestRender();
     return config;
   } catch (error) {
-    notifyUser(env.ctx, "Setting not reset: " + (errorDetail(error)), "error");
+    notifyUser(env.ctx, "Setting not reset: " + errorDetail(error), "error");
     return undefined;
   }
 }
@@ -809,7 +809,7 @@ function buildCategoryList(
             item.currentValue = "default";
             env.requestRender();
           },
-          (error) => notifyUser(env.ctx, "Setting not reset: " + (errorDetail(error)), "error"),
+          (error) => notifyUser(env.ctx, "Setting not reset: " + errorDetail(error), "error"),
         );
       }
     },
@@ -943,7 +943,7 @@ function sessionSettingsList(
       }
     } catch (error) {
       notifyUser(ctx,
-        "Setting not applied: " + (errorDetail(error)),
+        "Setting not applied: " + errorDetail(error),
         "error",
       );
       list.updateValue(id, displayValue(policyField(id), policy));

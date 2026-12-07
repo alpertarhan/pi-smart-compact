@@ -267,7 +267,7 @@ describe("session navigation panel", () => {
     expect(h.calls.guide).toBe(1);
   });
 
-  it("shows a failed guide as one scrubbed line", async () => {
+  it("shows a failed guide as one line without the stack", async () => {
     const h = harness({}, 3, 0, new Error("guide missing\n    at read (file.ts:1)"));
     for (let row = 0; row < 3; row++) h.panel.handleInput(DOWN);
     h.panel.handleInput(ENTER);

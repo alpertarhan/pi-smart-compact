@@ -281,7 +281,7 @@ export function createHomeList(
       lines = [...readinessLines(readiness), "", "Effective state", ...state.split("\n")];
       requestRender();
     }, (error: unknown) => {
-      lines = ["Readiness could not be read: " + (errorDetail(error))];
+      lines = ["Readiness could not be read: " + errorDetail(error)];
       requestRender();
     });
     return new TextPanel(() => ["Readiness & details", "", ...lines], () => done());
