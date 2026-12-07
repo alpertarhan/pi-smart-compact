@@ -231,8 +231,8 @@ describe("pipeline integration: extract -> synthesize (single-pass)", () => {
     expect(synthesized.llmCalls).toBe(calls);
     expect(synthesized.finalSummary).toContain("LLM_ASSEMBLY_SENTINEL");
     expect(synthesized.generationFallbacks).toEqual(limit === 1
-      ? ["call budget reserved for final assembly"]
-      : route === "truncated-batch" ? ["1 synthesis batch fallback"] : []);
+      ? ["1 synthesis batch budget fallback(s)"]
+      : route === "truncated-batch" ? ["1 synthesis batch fallback(s)"] : []);
     if (route === "tool-loop" && limit > 2) expect(tiered.services.toolSupport.get(toolKey, Date.now())).toBe(true);
     if (route === "direct" || limit <= 2) expect(tiered.services.toolSupport.get(toolKey, Date.now())).toBeUndefined();
   });
@@ -646,10 +646,10 @@ describe("pipeline integration: extract -> synthesize (single-pass)", () => {
     };
 
     const first = await summarizeConversation(makeExtracted());
-    expect(first.generationFallbacks).toContain("1 synthesis batch fallback");
+    expect(first.generationFallbacks).toContain("1 synthesis batch fallback(s)");
     // Visible without verbose mode: the literal cause reaches the TUI and Recent issues.
     expect(toasts.join("\n")).toContain("Synthesis batch used deterministic fallback");
-    expect(notices.join("\n")).toContain("Synthesis batch stopped · deterministic evidence fallback preserved coverage");
+    expect(notices.join("\n")).toContain("1 synthesis batch(es) stopped · deterministic evidence fallback preserved coverage");
     expect(warnings).toEqual([]);
     expect(calls).toBe(2);
 
