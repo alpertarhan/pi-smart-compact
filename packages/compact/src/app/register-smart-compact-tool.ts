@@ -101,6 +101,7 @@ export function registerSmartCompactTool(
         dryRun,
         action,
         focus,
+        focusNote,
       } = parsedInput.value;
       if (action === "metrics") {
         // A failed run tells the agent to review metrics; the findings live in recent issues.
@@ -156,6 +157,7 @@ export function registerSmartCompactTool(
           return textResult("A dry run was done recently in this session. Nothing to do now.");
         }
         lastDryRunAt.set(sessionId, startedAt);
+        for (const [id, at] of lastDryRunAt) if (startedAt - at >= DRY_RUN_COOLDOWN_MS) lastDryRunAt.delete(id);
       }
 
       try {
@@ -190,7 +192,8 @@ export function registerSmartCompactTool(
                   (staged.tokensBefore ?? 0).toLocaleString() +
                   " — staged, not applied, for " +
                   config.pendingTtlMs / 60_000 +
-                  " min. Context is unchanged. Run /compact within that time to apply it; expiry discards the candidate.",
+                  " min. Context is unchanged. Run /compact within that time to apply it; expiry discards the candidate." +
+                  (focusNote ? " " + focusNote : ""),
               },
             ],
             // Explicit display discriminant: staged is NEVER applied — the
@@ -218,7 +221,8 @@ export function registerSmartCompactTool(
                   resolvedMode +
                   ", " +
                   seconds +
-                  "s). Pipeline ran successfully; no summary was staged.",
+                  "s). Pipeline ran successfully; no summary was staged." +
+                  (focusNote ? " " + focusNote : ""),
               },
             ],
             details: {
