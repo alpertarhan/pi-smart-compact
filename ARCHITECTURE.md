@@ -119,7 +119,7 @@ session switch/fork/tree and `model_select` cancel speculative
 preparation and queued edits; `session_start` initializes replay, cache,
 tool exposure, policy and navigation state;
 `before_agent_start` injects the one-shot native continuity bridge;
-`message_end` feeds damage monitoring and the host prompt-cache ledger;
+`message_end` feeds the host prompt-cache ledger;
 `cache_warming_decision` records Pi's cache-warming refreshes for the cold-cache check
 (see [recoverable trimming](#recoverable-trimming)); the RTK companion uses
 `tool_call`.
@@ -172,7 +172,7 @@ informational: an unready optional backend warns but never blocks compaction.
 planned stage requests; it never refreshes credentials.
 
 Preflight and result overlays size their own viewports from terminal rows,
-because Pi 0.87.1 renders overlays with `render(width)` and no height. Actions
+because Pi renders overlays with `render(width)` and no height. Actions
 stay outside scrolling content. Result approval is explicit (`A` only);
 technical details are opt-in, while verification and fallback warnings stay
 visible.
@@ -803,7 +803,7 @@ verification and damage detection.
   scrub plus hard-cap exploration tool feedback. PII scrubbing is opt-in.
   Backups stay unmaterialized until confirmed apply.
 - **Policy controls** include focus weighting, exact call/latency budgets,
-  default fail-closed manual approval, online damage monitoring and persisted
+  default fail-closed manual approval and persisted
   open-loop overrides. Interactive review time is outside the pipeline
   deadline.
 - **Release gates** (`bun run gate`, `bun run bench`) cover adversarial parser,
@@ -1215,9 +1215,9 @@ only each other and external packages.
 
 ## Host dependency boundary
 
-Pi core modules are host-supplied peers requiring 0.87.1+; `typebox` is a
+Pi core modules are host-supplied peers requiring 1.6.1+; `typebox` is a
 wildcard peer. Neither is bundled. Development dependencies pin Pi 1.6.1;
-`bun run compat:pi latest` and `bun run compat:pi 0.87.1` check the current
+`bun run compat:pi latest` and `bun run compat:pi 1.6.1` check the current
 release and the minimum supported API in isolated workspaces. The optional Mnemopi engine stays external to
 the bundles.
 
