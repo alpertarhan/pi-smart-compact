@@ -6,7 +6,7 @@ import { loadConfig } from "../utils/config.ts";
 export async function readContextGuide(): Promise<string> {
  const config = loadConfig();
  if (!config.contextNavigationEnabled) throw new Error("Context guidance is disabled in Smart Compact settings.");
- // Same source-versus-packed asset lookup used by the visual renderer.
+ // Source tree and packed dist keep the asset at different relative depths.
  for (const relative of ["../assets/skills/context-management/SKILL.md", "../../../../assets/skills/context-management/SKILL.md"]) {
   const file = new URL(relative, import.meta.url);
   if (!existsSync(file)) continue;
