@@ -72,7 +72,7 @@
 		"compat:pi": "bun run scripts/check-pi-compat.ts",
 		"release:audit": "bun run scripts/release-audit.ts",
 		"release:check": "bun run typecheck && bun test && bun run gate && bun run bench && bun run build && bun run release:audit && bun run compat:pi latest",
-		"typecheck": "bun x tsc --noEmit && bun x tsc -p packages/session/tsconfig.json && bun x tsc -p tsconfig.scripts.json && bun x tsc -p tsconfig.test.json && bun x tsc -p bench/tsconfig.json",
+		"typecheck": "bun x tsc --noEmit && bun x tsc -p packages/session/tsconfig.json && bun x tsc -p packages/memory/tsconfig.json && bun x tsc -p tsconfig.scripts.json && bun x tsc -p tsconfig.test.json && bun x tsc -p bench/tsconfig.json",
 		"prepublishOnly": "bun run release:check"
 	},
 	"pi": {
