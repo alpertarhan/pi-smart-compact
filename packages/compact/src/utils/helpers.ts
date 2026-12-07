@@ -52,61 +52,14 @@ export function getPreviousCompactionContext(branch: unknown[]): string {
 
 // SessionMessageEntry is now imported from types.ts
 
-/**
- * Detect pi-toolkit anchor entries in the branch.
- * Anchors are toolResult entries with toolName=="context" and details.anchor.
- */
-function findLastAnchorIndex(branchEntries: unknown[]): number {
-  for (let i = branchEntries.length - 1; i >= 0; i--) {
-    const e = branchEntries[i] as Record<string, unknown> | undefined;
-    if (e?.type !== "message") continue;
-    const msg = e.message as Record<string, unknown> | undefined;
-    if (msg?.role !== "toolResult") continue;
-    if (
-      msg?.toolName === "context" &&
-      (msg?.details as Record<string, unknown>)?.anchor
-    ) {
-      return i;
-    }
-  }
-  return -1;
-}
-
-/**
- * Map a branch entry index to its corresponding position in the filtered msgs array.
- * Branch may contain non-message entries (compaction, etc.), so indices don't align 1:1.
- */
-function branchIndexToMsgIndex(
-  branchEntries: unknown[],
-  branchIdx: number,
-  msgs: SessionMessageEntry[],
-): number {
-  const id = (branchEntries[branchIdx] as { id?: string } | undefined)?.id;
-  return Math.max(0, msgs.findIndex(entry => entry.id === id));
-}
-
-type SmartBoundaryKind = "anchor" | "topical";
+type SmartBoundaryKind = "topical";
 
 /** Return soft boundary candidates in application order. */
 export function smartKeepBoundaryCandidates(
   msgs: SessionMessageEntry[],
   keepFromIndex: number,
-  branchEntries?: unknown[],
 ): Array<{ kind: SmartBoundaryKind; keepFrom: number }> {
   const candidates: Array<{ kind: SmartBoundaryKind; keepFrom: number }> = [];
-
-  if (branchEntries?.length) {
-    const lastAnchorBranchIdx = findLastAnchorIndex(branchEntries);
-    if (lastAnchorBranchIdx >= 0) {
-      const anchor = branchIndexToMsgIndex(
-        branchEntries,
-        lastAnchorBranchIdx,
-        msgs,
-      );
-      if (keepFromIndex > anchor && anchor >= 0)
-        candidates.push({ kind: "anchor", keepFrom: anchor });
-    }
-  }
 
   if (keepFromIndex <= 0 || keepFromIndex >= msgs.length) return candidates;
 

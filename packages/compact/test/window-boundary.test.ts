@@ -576,29 +576,6 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     expect(result.compactTokens + result.accTokens).toBeLessThanOrEqual(result.totalTokens + 1);
   });
 
-  it("recounts the retained tail after anchor protection expands it", () => {
-    const toolCallId = "anchor-call";
-    const branch = [
-      messageEntry("old", null, { role: "user", content: [{ type: "text", text: "old " + "x".repeat(200_000) }] }),
-      messageEntry("anchor-request", "old", { role: "assistant", content: [{ type: "toolCall", id: toolCallId, name: "context", arguments: { action: "anchor" } }] }),
-      messageEntry("anchor", "anchor-request", { role: "toolResult", toolCallId, toolName: "context", details: { anchor: true }, content: [{ type: "text", text: "checkpoint" }] }),
-      messageEntry("kept-1", "anchor", { role: "assistant", content: [{ type: "text", text: "kept " + "y".repeat(500) }] }),
-      messageEntry("u2", "kept-1", { role: "user", content: [{ type: "text", text: "second turn" }] }),
-      messageEntry("a2", "u2", { role: "assistant", content: [{ type: "text", text: "second answer" }] }),
-      messageEntry("u3", "a2", { role: "user", content: [{ type: "text", text: "tail" }] }),
-    ];
-    const rc = makePreparedRc(branch, 130);
-    const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message as any), 0);
-    rc.profileCfg.summaryBudgetTokens = 10;
-    rc.ctx.model = { id: "anchor", provider: "test", contextWindow: estimated * 4 } as any;
-    rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: estimated * 4, percent: 25 } as any);
-
-    const result = resolveCompactionWindow(rc);
-
-    expect(result?.firstKeptId).toBe("anchor-request");
-    expect(result?.accTokens).toBe(branch.slice(1).reduce((sum, item) => sum + rc.estimator.message(item.message as any), 0));
-  });
-
   it("prioritizes the 30K tail over two old user turns in a production-shaped session", () => {
     const branch: SessionMessageEntry[] = [
       messageEntry("old-user", null, { role: "user", content: [{ type: "text", text: "old constraint" }] }),
@@ -705,14 +682,11 @@ describe("resolveCompactionWindow tool-result boundary", () => {
   });
 
   it("rejects a plan whose protected tail cannot drop below the target", () => {
-    const toolCallId = "anchor-call";
     const branch = [
       messageEntry("very-old", null, { role: "user", content: [{ type: "text", text: "very old" }] }),
       messageEntry("very-old-answer", "very-old", { role: "assistant", content: [{ type: "text", text: "old answer" }] }),
       messageEntry("old", "very-old-answer", { role: "user", content: [{ type: "text", text: "old context" }] }),
-      messageEntry("anchor-request", "old", { role: "assistant", content: [{ type: "toolCall", id: toolCallId, name: "context", arguments: { action: "anchor" } }] }),
-      messageEntry("anchor", "anchor-request", { role: "toolResult", toolCallId, toolName: "context", details: { anchor: true }, content: [{ type: "text", text: "checkpoint" }] }),
-      messageEntry("kept", "anchor", { role: "assistant", content: [{ type: "text", text: "protected " + "y".repeat(2_000) }] }),
+      messageEntry("kept", "old", { role: "assistant", content: [{ type: "text", text: "protected " + "y".repeat(2_000) }] }),
       messageEntry("latest", "kept", { role: "user", content: [{ type: "text", text: "latest request" }] }),
     ];
     const rc = makePreparedRc(branch, 1);
