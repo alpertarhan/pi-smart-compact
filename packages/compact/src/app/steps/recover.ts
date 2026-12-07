@@ -17,7 +17,7 @@ import { ATTENTION_CUSTOM_TYPE } from "../context-operations.ts";
 /** Read-only source recovery shared by preflight and execution. */
 export function recoverSourceMessages(
  entries: WindowedRc["toCompact"],
-): { messages: Array<{ entryId: string; message: LlmMessage }> } {
+): Array<{ entryId: string; message: LlmMessage }> {
  // Our own context-pressure hints describe a past moment of this session, never work to carry.
  const hints = new Set(entries.flatMap(entry => entry.id && entry.customType === ATTENTION_CUSTOM_TYPE ? [entry.id] : []));
  // Provenance rides on the message so extraction never mines a custom message as user intent.
@@ -26,17 +26,15 @@ export function recoverSourceMessages(
   const customType = customTypes.get(entryId);
   return customType ? { ...message, customType } : message;
  };
- const resolved = entries.flatMap(entry => {
+ return entries.flatMap(entry => {
   if (!entry.id || hints.has(entry.id)) return [];
   return (convertToLlm([asBranchMessage(entry.message)]) as LlmMessage[])
    .map(message => ({ entryId: entry.id, message: withProvenance(entry.id, message) }));
  });
-
- return { messages: resolved };
 }
 
 export async function recoverSessionLog(rc: WindowedRc): Promise<RecoveredRc> {
- const { messages: resolved } = recoverSourceMessages(rc.toCompact);
+ const resolved = recoverSourceMessages(rc.toCompact);
 
  Object.assign(rc, {
   llmMessages: resolved.map(item => item.message),

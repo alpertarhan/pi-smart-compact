@@ -266,7 +266,7 @@ describe("automatic tool artifacts", () => {
     });
     const captured = await h.capture();
     const id = artifactId(captured.artifact);
-    const recover = recoverSourceMessages(contextMessageEntries(h.session.getBranch())).messages;
+    const recover = recoverSourceMessages(contextMessageEntries(h.session.getBranch()));
     expect(recover.some(item => item.entryId === captured.entryId)).toBe(true);
     expect(JSON.stringify(recover)).not.toContain("RARE_MIDDLE_MARKER");
     apply(h.session, planContextRewind(h.session.getBranch(), h.session.getSessionId(), "cp", "Use the archived auth evidence.").entries);

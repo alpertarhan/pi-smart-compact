@@ -79,7 +79,7 @@ export async function createModelFeasibilityResolver(
   if (existing) return existing;
   const currentEntryIds = shared.msgs.slice(0, keepFrom).map(entry => entry.id);
   const ids = new Set(currentEntryIds);
-  const source = recovered.messages.filter(item => ids.has(item.entryId));
+  const source = recovered.filter(item => ids.has(item.entryId));
   const pruning = pruneRedundant(source.map(item => item.message));
   const currentKeptEntryIds = pruning.keptIndices.map(index => source[index].entryId);
   const messages = scrubLlmMessages(pruning.messages, services.scrubber);
