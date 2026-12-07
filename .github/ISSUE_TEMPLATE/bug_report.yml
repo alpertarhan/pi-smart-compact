@@ -42,7 +42,6 @@ body:
         - smart_tools loader
         - memory (smart_recall, smart_save_memory, backend)
         - provider-native compaction engine
-        - visual evidence
         - RTK companion
         - metrics/dashboard/storage report
         - install/build/optional components
