@@ -302,6 +302,41 @@ describe("cancellation during semantic repair", () => {
   });
 });
 
+describe("synchronous apply failure", () => {
+  it("clears this run's staged summary when ctx.compact throws", async () => {
+    const manager = SessionManager.inMemory(home);
+    for (let i = 0; i < 12; i++) {
+      manager.appendMessage({ role: "user", content: "Preserve apply evidence. " + "Detail about this task. ".repeat(600), timestamp: i * 2 });
+      manager.appendMessage({
+        role: "assistant", content: [{ type: "text", text: "Recorded evidence. ".repeat(600) }], api: model.api, provider: model.provider, model: model.id, stopReason: "stop", timestamp: i * 2 + 1,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
+      });
+    }
+    setLlmClient({
+      complete: async () => ({
+        role: "assistant",
+        content: [{ type: "text", text: "## Goal\nPreserve apply evidence\n\n## Progress\n### Done\n- None\n### In Progress\n- Preserve apply evidence\n### Blocked\n- None\n\n## Key Decisions\n- Keep the evidence\n\n## Critical Context\n- Apply evidence remains active" }],
+        usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 20, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        stopReason: "stop",
+      }) as never,
+    });
+    const ctx = {
+      cwd: home, hasUI: false, model, sessionManager: manager,
+      ui: { notify() { }, setWidget() { }, setStatus() { } },
+      modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "offline" }) },
+      getContextUsage: () => ({ tokens: 75_000, contextWindow: 100_000, percent: 75 }),
+      compact: () => { throw new Error("host refused compact"); },
+    } as unknown as ExtensionContext;
+    const pendingRef = createPendingSlot({ ttlMs: 60_000 });
+    await expect(runSmartCompact({
+      ctx, summaryModel: model, segModel: model, mode: "fast",
+      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
+      pendingRef, isRunning: { value: false },
+    })).rejects.toThrow("host refused compact");
+    expect(pendingRef.isPresent()).toBe(false);
+  });
+});
+
 describe("run slot contention", () => {
   const start = (lock: ReturnType<typeof createSessionRunLock>, notices: string[], background = false) => {
     const manager = SessionManager.inMemory(home);
