@@ -49,6 +49,7 @@ describe("loadConfig", () => {
     ["contextAnchorCacheEnabled", false, true],
     ["contextAnchorStatusEnabled", false, true],
     ["contextGuidanceEnabled", false, true],
+    ["hindsightLocalFallback", "on-failure", undefined],
   ];
 
   for (const [key, changed, original] of REMOVED_KEYS) {

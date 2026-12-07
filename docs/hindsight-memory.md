@@ -91,8 +91,8 @@ values are never echoed, because they may be pasted secrets.
 
 The historical `hindsightLocalFallback` setting (`always` / `on-failure` /
 `never`) is removed: the selected backend is now exclusive, so no local copy
-policy exists. A stale key still present in `settings.json` is ignored with a
-one-time notice and otherwise left alone.
+policy exists. A stale key still present in `settings.json` is ignored and
+reported once as a settings issue; the file is left alone.
 
 With `memoryBackend: "hindsight"`, saves and recalls contact only the server.
 
