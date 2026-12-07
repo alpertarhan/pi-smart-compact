@@ -28,11 +28,8 @@ type DashboardView =
   | "latest"
   | "session"
   | "recent";
-type DashboardAction = "html" | null;
-
 interface DashboardMenuItem {
   view?: DashboardView;
-  action?: DashboardAction;
   label: string;
   desc: string;
 }
@@ -45,7 +42,7 @@ export async function showMetricsDashboardUI(
     report: string;
     insights?: DashboardInsights;
   },
-): Promise<DashboardAction> {
+): Promise<void> {
   const entries = opts.entries;
   const latest = entries.at(-1);
   const insights = opts.insights ?? buildDashboardInsights(entries);
@@ -117,14 +114,9 @@ export async function showMetricsDashboardUI(
       label: "Recent runs",
       desc: "Last " + Math.min(entries.length, 30) + " run(s)",
     },
-    {
-      action: "html",
-      label: "Write HTML dashboard",
-      desc: "Generate ~/.pi/agent/.cache/smart-compact-report.html",
-    },
   ];
 
-  return ctx.ui.custom<DashboardAction>(
+  return ctx.ui.custom<void>(
     (tui, theme, keybindings, done) => {
       let view: DashboardView = "menu";
       let selected = 0;
@@ -261,7 +253,7 @@ export async function showMetricsDashboardUI(
         invalidate() {},
         handleInput(data: string) {
           if (keybindings.matches(data, "tui.select.cancel") || data === "q") {
-            done(null);
+            done();
             return;
           }
           if (view === "menu") {
@@ -271,10 +263,6 @@ export async function showMetricsDashboardUI(
               selected = Math.min(menuItems.length - 1, selected + 1);
             else if (keybindings.matches(data, "tui.select.confirm")) {
               const item = menuItems[selected];
-              if (item.action) {
-                done(item.action);
-                return;
-              }
               if (item.view) resetPage(item.view);
             }
           } else {

@@ -92,7 +92,7 @@ describe("scroll viewers keep their keys and footer text", () => {
     view.handleInput("b");
     expect(view.render(100).join("\n")).toContain("Choose what to inspect");
     view.handleInput(keys.esc);
-    expect(await done).toBeNull();
+    expect(await done).toBeUndefined();
   });
 
   it("text panel: the hint names the Esc action it was given", () => {
