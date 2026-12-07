@@ -69,6 +69,11 @@ describe("smart compact input parsing", () => {
     expect(light.ok && light.value.mode).toBe("thorough");
   });
 
+  it("caps the tool focus at 500 characters", () => {
+    const result = parseSmartCompactTool({ focus: " " + "f".repeat(2_000) });
+    expect(result.ok && result.value.focus).toBe("f".repeat(500));
+  });
+
   it("rejects the legacy light mode from the tool", () => {
     expect(parseSmartCompactTool({ mode: "light" }).ok).toBe(false);
   });
