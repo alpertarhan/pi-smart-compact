@@ -1312,15 +1312,14 @@ export function formatDeltaSection(delta: CompactionDelta): string {
   );
  }
 
- const D = TRUNC.DECISION_DETAIL;
  const rows: [string, string[], number, string, boolean?][] = [
-  ["Resolved loops", delta.resolvedLoops, D, ", ", true],
-  ["Still open", delta.persistentLoops, D, "; "],
-  ["New loops", delta.newLoops, D, "; "],
+  ["Resolved loops", delta.resolvedLoops, TRUNC.DECISION_DETAIL, ", ", true],
+  ["Still open", delta.persistentLoops, TRUNC.DECISION_DETAIL, "; "],
+  ["New loops", delta.newLoops, TRUNC.DECISION_DETAIL, "; "],
   ["New decisions", delta.newDecisions, TRUNC.SNIPPET, "; "],
   ["Removed decisions", delta.removedDecisions, TRUNC.SNIPPET, "; ", true],
-  ["Resolved errors", delta.resolvedErrors, D, "; "],
-  ["New errors", delta.newErrors, D, "; "],
+  ["Resolved errors", delta.resolvedErrors, TRUNC.DECISION_DETAIL, "; "],
+  ["New errors", delta.newErrors, TRUNC.DECISION_DETAIL, "; "],
   ["New files touched", delta.newModifiedFiles, TRUNC.MESSAGE, ", "],
  ];
  for (const [label, items, max, sep, strike] of rows) {
