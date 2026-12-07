@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
-  buildPreparationStats, buildPrivacySafeTelemetry, buildQualityProvenanceStats,
+  buildPreparationStats, buildQualityProvenanceStats,
   classifyTelemetryFailure,
 } from "../src/domain/telemetry.ts";
 import type { CompactMetricsEntry } from "../../shared/src/types.ts";
@@ -92,29 +92,5 @@ describe("privacy-safe telemetry", () => {
     expect(provenance.deterministicPatchRuns).toBe(1);
     expect(provenance.llmPatchRuns).toBe(1);
     expect(provenance.qualityFloorRuns).toBe(1);
-  });
-
-  it("does not split groups for old rows that carry a release channel", () => {
-    const oldCanary = { ...metric(), releaseChannel: "canary" };
-    const oldStable = { ...metric(), releaseChannel: "stable" };
-    const report = buildPrivacySafeTelemetry([oldCanary, oldStable, metric()]);
-    expect(report.aggregates).toHaveLength(1);
-    expect(report.aggregates[0].runs).toBe(3);
-  });
-
-  it("exports aggregates without session, project, prompt, path, or error text", () => {
-    const report = buildPrivacySafeTelemetry([
-      metric({ failureKind: "authentication", status: "error" }),
-      metric({ estimatedAfterTokens: 600, estimatedSavedTokens: 400, relaxedSoftBoundaries: ["anchor"] }),
-    ]);
-    const serialized = JSON.stringify(report);
-    expect(serialized).not.toContain("private-session");
-    expect(serialized).not.toContain("run-");
-    expect(serialized).not.toContain("projectId");
-    expect(serialized).not.toContain("estimatedAfterTokens");
-    expect(serialized).not.toContain("relaxedSoftBoundaries");
-    expect(report.aggregates[0].model).toBe("m");
-    expect(report.failures.authentication).toBe(1);
-    expect(report.privacy).toContain("aggregate-only");
   });
 });

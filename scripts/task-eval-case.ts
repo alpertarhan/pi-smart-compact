@@ -720,8 +720,6 @@ export interface TestRun {
 export interface ReceiptSummary {
  runId: string;
  status?: string;
- preparation?: string;
- preparationDiscardReason?: string;
 }
 
 export interface Observed {

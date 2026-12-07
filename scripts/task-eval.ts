@@ -730,9 +730,6 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
      .map((entry) => ({
       runId: entry.runId ?? "",
       status: entry.status,
-      preparation: (entry as { preparation?: string }).preparation,
-      preparationDiscardReason: (entry as { preparationDiscardReason?: string })
-       .preparationDiscardReason,
      })),
    },
    memoryToolAvailable: memoryAvailable,
