@@ -235,26 +235,19 @@ export async function describeMnemopiRuntime(
  if (!existsSync(worker)) return unavailable("Mnemopi worker is missing; rebuild or reinstall the package");
 
  const owned = resolveBunExecutable(parentUrl);
- if (owned) {
-  const probed = await runBunVersion(owned.executable, undefined);
-  if (!probed.ok) {
-   return unavailable("the installed bun component did not run (" + probed.error + ")");
-  }
-  return bunVersionSupported(probed.version)
-   ? {
-    ready: true,
-    reason: "Bun " + probed.version + " (" +
-     (owned.source === "package" ? "installed bun component" : "platform package") +
-     ") and Mnemopi package found; worker/database operation not verified",
-   }
-   : unavailable("Bun >=1.3.14 is required (found " + probed.version + ")");
- }
- const probed = await runBunVersion("bun", { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot });
+ const probed = await runBunVersion(
+  owned?.executable ?? "bun",
+  owned ? undefined : { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
+ );
  if (!probed.ok) {
-  return unavailable("no bun component is installed beside the extension and none was found on PATH (" +
-   probed.error + "). Install it with: " + installCommand(["bun"], parentUrl));
+  return unavailable(owned
+   ? "the installed bun component did not run (" + probed.error + ")"
+   : "no bun component is installed beside the extension and none was found on PATH (" +
+    probed.error + "). Install it with: " + installCommand(["bun"], parentUrl));
  }
- return bunVersionSupported(probed.version)
-  ? { ready: true, reason: "Bun " + probed.version + " from PATH and Mnemopi package found; worker/database operation not verified" }
-  : unavailable("Bun >=1.3.14 is required (found " + probed.version + " on PATH)");
+ if (!bunVersionSupported(probed.version)) {
+  return unavailable("Bun >=1.3.14 is required (found " + probed.version + (owned ? "" : " on PATH") + ")");
+ }
+ const from = owned ? "(" + (owned.source === "package" ? "installed bun component" : "platform package") + ")" : "from PATH";
+ return { ready: true, reason: "Bun " + probed.version + " " + from + " and Mnemopi package found; worker/database operation not verified" };
 }
