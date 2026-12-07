@@ -27,7 +27,7 @@ import {
  TRUNC,
 } from "../../../shared/src/constants.ts";
 import { extractText, extractMainGoal, isInjectedMessage, textBlocks } from "../utils/extraction.ts";
-import { classifyTool, type JsonCompatibleValue } from "../domain/tool-semantics.ts";
+import { boundedJsonPreview, classifyToolOperation } from "../domain/tool-semantics.ts";
 import { trackedComplete } from "../utils/cache.ts";
 import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { errorDetail, recordIssue } from "../../../shared/src/utils/issues.ts";
@@ -134,39 +134,13 @@ const EXPLORATION_TOOLS: Tool[] = [
  },
 ];
 
-function boundedExplorationValue(
- value: unknown,
- depth = 0,
-): JsonCompatibleValue {
- if (typeof value === "string") {
-  return value.length > TRUNC.PREVIEW_XL
-   ? value.slice(0, TRUNC.PREVIEW_XL) + "…"
-   : value;
- }
- if (
-  value == null ||
-  typeof value === "number" ||
-  typeof value === "boolean"
- ) return value;
- if (typeof value === "bigint") return value.toString();
- if (typeof value !== "object") return undefined;
- if (depth >= 3) return "[bounded]";
- if (Array.isArray(value))
-  return value
-   .slice(0, 50)
-   .map((item) => boundedExplorationValue(item, depth + 1));
- return Object.fromEntries(
-  Object.entries(value as Record<string, unknown>)
-   .slice(0, 16)
-   .map(([key, item]) => [key, boundedExplorationValue(item, depth + 1)]),
- );
-}
+const EXPLORATION_LIMITS = { string: TRUNC.PREVIEW_XL, array: 50, keys: 16, depth: 3 };
 
 function serializeExplorationResult(
  value: unknown,
  scrubber: SecretScrubber,
 ): string {
- const safe = boundedExplorationValue(scrubber.scrubValue(value).value);
+ const safe = boundedJsonPreview(scrubber.scrubValue(value).value, EXPLORATION_LIMITS);
  const serialized = JSON.stringify(safe) ?? "null";
  if (serialized.length <= MAX_EXPLORER_OUTPUT_CHARS) return serialized;
 
@@ -329,7 +303,7 @@ export function executeExplorationTool(
       .filter((value): value is string => typeof value === "string")
       .map((value) => value.toLowerCase());
      if (
-      classifyTool(block.arguments) !== "mutates" ||
+      classifyToolOperation(block.arguments) !== "mutate" ||
       !fileFields.some((file) => file.includes(target))
      )
       continue;
