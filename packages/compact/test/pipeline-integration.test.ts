@@ -45,86 +45,14 @@ import { explorationToolSupportKey } from "../src/phases/explore.ts";
 import { setLlmClient, resetLlmClient } from "../src/infra/llm-client.ts";
 import type { LlmClient } from "../src/infra/llm-client.ts";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import type { TieredRc } from "../src/app/run-context.ts";
 import type { LlmMessage } from "../../shared/src/types.ts";
-import { BudgetGuard, createServices } from "../src/infra/services.ts";
-import { makeReaderTokenEstimator, makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
+import { BudgetGuard } from "../src/infra/services.ts";
+import { makeTieredRc } from "./fixtures.ts";
 import { resetConfigCache } from "../../shared/src/utils/config.ts";
 import { MAX_TOOL_OUTPUT_CHARS } from "../../shared/src/constants.ts";
 import { commitPreparedConversationBackup } from "../src/utils/backups.ts";
 import { saveCachedExtraction } from "../src/utils/cache.ts";
 import { extractionCacheFile } from "../../shared/src/infra/paths.ts";
-
-/**
- * Build a TieredRc with the minimum fields synthesizeConversation +
- * extractWithCache rely on. We bypass the earlier stages because they
- * need a full Pi context (model registry, branch, etc.) which is not
- * worth stubbing — those stages have their own targeted tests.
- */
-function makeTieredRc(messages: LlmMessage[]): TieredRc {
-  const notify = (..._args: unknown[]) => { /* no-op */ };
-  const services = createServices();
-  // Cast through unknown: we're shaping a subset of TieredRc that's
-  // sufficient for extract -> synthesize without dragging in the full
-  // ExtensionCommandContext surface. The narrow set of fields we touch
-  // is checked at use site, so a real shape drift would surface as a
-  // test failure rather than a silent skip.
-  const rc = {
-    ctx: { cwd: "/tmp", getContextUsage: () => ({ tokens: 0 }), ui: { notify: () => {/*noop*/}, custom: async () => null } },
-    services,
-    notify,
-    vlog: notify,
-    flags: { autoTriggered: false, skipCompact: false, verbose: false, dryRun: false, force: false },
-    cancellation: { controller: new AbortController(), signal: new AbortController().signal, timedOut: false, timeoutId: null },
-    pendingRef: { value: null, createdAt: 0 },
-    isRunning: { value: false },
-    userNote: undefined,
-    timeoutMs: 0,
-    phaseTimings: [],
-    pipelineStart: Date.now(),
-    phaseStart: Date.now(),
-    sessionId: "test-session-" + Math.random().toString(36).slice(2),
-    branch: messages,
-    msgs: messages.map((message, index) => ({ id: "m-" + index, type: "message", message })),
-    totalTokens: 1000,
-    contextPercent: 30,
-    toolPercent: 20,
-    keepFrom: 0,
-    toCompact: messages.map((m, i) => ({ id: "m-" + i, type: "message", message: m })),
-    firstKeptId: "m-0",
-    compactTokens: 500,
-    accTokens: 500,
-    llmMessages: messages,
-    llmEntryIds: messages.map((_, index) => "m-" + index),
-    tier: "balanced",
-    summaryModel: { provider: "openai", id: "gpt-5", contextWindow: 200000 },
-    segModel: { provider: "openai", id: "gpt-5", contextWindow: 200000 },
-    modelLabel: "openai/gpt-5",
-    profile: "balanced",
-    summaryAuth: { apiKey: "test-key" },
-    segAuth: { apiKey: "test-key" },
-    config: {
-      profile: "balanced", autoTrigger: { enabled: false, threshold: 0.8 },
-      backupEnabled: false, backupDir: "/tmp/test-backups",
-      models: { summary: undefined, segment: undefined },
-    },
-    profileCfg: {
-      singlePassMaxTokens: 50000, batchMaxTokens: 8000,
-      summaryBudgetTokens: 2000, keepRecentTokens: 10000,
-      minChunkTokens: 500, maxChunkTokens: 4000,
-    },
-    estimator: makeTokenEstimator("openai", "gpt-5", services.tokenCalibration),
-    readerEstimator: makeReaderTokenEstimator({ provider: "openai", id: "gpt-5", api: "openai-responses" }, services.tokenCalibration),
-    providerCaps: {
-      maxOutputTokens: 8192, supportsTools: true as boolean | "probe",
-      tokenRatioEstimate: 4.0, concurrencyLimit: 5,
-      cacheStrategy: "none", timeoutMultiplier: 1.0,
-      singlePassTokenMultiplier: 1.0,
-    },
-    _prepared: true, _windowed: true, _recovered: true, _tiered: true,
-  } as unknown as TieredRc;
-  return rc;
-}
 
 function userMsg(text: string): LlmMessage {
   return { role: "user", content: [{ type: "text", text }], timestamp: Date.now() };

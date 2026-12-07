@@ -1,6 +1,8 @@
 import { createServices } from "../src/infra/services.ts";
 import { makeReaderTokenEstimator, makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
-import type { CompactionState, StructuredExtraction } from "../../shared/src/types.ts";
+import type { Api, Model } from "@earendil-works/pi-ai";
+import type { TieredRc } from "../src/app/run-context.ts";
+import type { CompactionState, LlmMessage, StructuredExtraction } from "../../shared/src/types.ts";
 
 export function makeExtraction(partial: Partial<StructuredExtraction> = {}): StructuredExtraction {
 	return {
@@ -105,4 +107,79 @@ export function makeBuildStateRc(overrides: Record<string, any> = {}, staged = t
 			...overrides.compactionPlan,
 		},
 	};
+}
+
+// Run context for the extract -> synthesize stages, with the fields they read and the earlier stages' flags set.
+// The defaults match the pipeline-integration fixture; the synthesis-call-coverage fixture passes its own model,
+// session prefix and no reader estimator.
+export function makeTieredRc(
+	messages: LlmMessage[],
+	{
+		summaryModel,
+		sessionPrefix = "test-session-",
+		readerEstimator = true,
+	}: { summaryModel?: Model<Api>; sessionPrefix?: string; readerEstimator?: boolean } = {},
+): TieredRc {
+	const notify = (..._args: unknown[]) => {};
+	const services = createServices();
+	// Without an explicit model, summary and segment models are separate objects, as in the pipeline-integration fixture.
+	const defaultModel = () => ({ provider: "openai", id: "gpt-5", contextWindow: 200000 }) as Model<Api>;
+	const summary = summaryModel ?? defaultModel();
+	const segment = summaryModel ?? defaultModel();
+	return {
+		ctx: { cwd: "/tmp", getContextUsage: () => ({ tokens: 0 }), ui: { notify: () => {}, custom: async () => null } },
+		services,
+		notify,
+		vlog: notify,
+		flags: { autoTriggered: false, skipCompact: false, verbose: false, dryRun: false, force: false },
+		cancellation: { controller: new AbortController(), signal: new AbortController().signal, timedOut: false, timeoutId: null },
+		pendingRef: { value: null, createdAt: 0 },
+		isRunning: { value: false },
+		userNote: undefined,
+		timeoutMs: 0,
+		phaseTimings: [],
+		pipelineStart: Date.now(),
+		phaseStart: Date.now(),
+		sessionId: sessionPrefix + Math.random().toString(36).slice(2),
+		branch: messages,
+		msgs: messages.map((message, index) => ({ id: "m-" + index, type: "message", message })),
+		totalTokens: 1000,
+		contextPercent: 30,
+		toolPercent: 20,
+		keepFrom: 0,
+		toCompact: messages.map((m, i) => ({ id: "m-" + i, type: "message", message: m })),
+		firstKeptId: "m-0",
+		compactTokens: 500,
+		accTokens: 500,
+		llmMessages: messages,
+		llmEntryIds: messages.map((_, index) => "m-" + index),
+		tier: "balanced",
+		summaryModel: summary,
+		segModel: segment,
+		modelLabel: summary.provider + "/" + summary.id,
+		profile: "balanced",
+		summaryAuth: { apiKey: "test-key" },
+		segAuth: { apiKey: "test-key" },
+		config: {
+			profile: "balanced", autoTrigger: { enabled: false, threshold: 0.8 },
+			backupEnabled: false, backupDir: "/tmp/test-backups",
+			models: { summary: undefined, segment: undefined },
+		},
+		profileCfg: {
+			singlePassMaxTokens: 50000, batchMaxTokens: 8000,
+			summaryBudgetTokens: 2000, keepRecentTokens: 10000,
+			minChunkTokens: 500, maxChunkTokens: 4000,
+		},
+		estimator: makeTokenEstimator(summary.provider, summary.id, services.tokenCalibration),
+		...(readerEstimator
+			? { readerEstimator: makeReaderTokenEstimator({ provider: summary.provider, id: summary.id, api: "openai-responses" }, services.tokenCalibration) }
+			: {}),
+		providerCaps: {
+			maxOutputTokens: 8192, supportsTools: true as boolean | "probe",
+			tokenRatioEstimate: 4.0, concurrencyLimit: 5,
+			cacheStrategy: "none", timeoutMultiplier: 1.0,
+			singlePassTokenMultiplier: 1.0,
+		},
+		_prepared: true, _windowed: true, _recovered: true, _tiered: true,
+	} as unknown as TieredRc;
 }

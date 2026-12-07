@@ -28,11 +28,11 @@ import { exploreConversation, SYNTHESIS_CALL_RESERVE } from "../src/phases/explo
 import { BudgetGuard, createServices } from "../src/infra/services.ts";
 import { clearSynthesisCache } from "../src/infra/synthesis-cache.ts";
 import { setLlmClient, resetLlmClient } from "../src/infra/llm-client.ts";
-import { makeTokenEstimator, estimateTokens } from "../../shared/src/utils/tokens.ts";
+import { estimateTokens } from "../../shared/src/utils/tokens.ts";
 import { buildBatchRequest } from "../src/phases/synthesize.ts";
 import { clampCompletionMaxTokens } from "../src/domain/model-capacity.ts";
 import type { LlmChunk, LlmMessage, StructuredExtraction } from "../../shared/src/types.ts";
-import type { TieredRc } from "../src/app/run-context.ts";
+import { makeTieredRc as makeSharedTieredRc } from "./fixtures.ts";
 
 const LLM_SUMMARY_MARKER = "LLM_SUMMARY_SENTINEL_";
 
@@ -45,65 +45,8 @@ function sizedMsg(index: number): LlmMessage {
   } as LlmMessage;
 }
 
-/** Minimal TieredRc shaped like the pipeline-integration fixture. */
-function makeTieredRc(messages: LlmMessage[], summaryModel: Model<Api>): TieredRc {
-  const notify = (..._args: unknown[]) => { /* no-op */ };
-  const services = createServices();
-  const rc = {
-    ctx: { cwd: "/tmp", getContextUsage: () => ({ tokens: 0 }), ui: { notify: () => {/*noop*/}, custom: async () => null } },
-    services,
-    notify,
-    vlog: notify,
-    flags: { autoTriggered: false, skipCompact: false, verbose: false, dryRun: false, force: false },
-    cancellation: { controller: new AbortController(), signal: new AbortController().signal, timedOut: false, timeoutId: null },
-    pendingRef: { value: null, createdAt: 0 },
-    isRunning: { value: false },
-    userNote: undefined,
-    timeoutMs: 0,
-    phaseTimings: [],
-    pipelineStart: Date.now(),
-    phaseStart: Date.now(),
-    sessionId: "task-l-" + Math.random().toString(36).slice(2),
-    branch: messages,
-    msgs: messages.map((message, index) => ({ id: "m-" + index, type: "message", message })),
-    totalTokens: 1000,
-    contextPercent: 30,
-    toolPercent: 20,
-    keepFrom: 0,
-    toCompact: messages.map((m, i) => ({ id: "m-" + i, type: "message", message: m })),
-    firstKeptId: "m-0",
-    compactTokens: 500,
-    accTokens: 500,
-    llmMessages: messages,
-    llmEntryIds: messages.map((_, index) => "m-" + index),
-    tier: "balanced",
-    summaryModel,
-    segModel: summaryModel,
-    modelLabel: summaryModel.provider + "/" + summaryModel.id,
-    profile: "balanced",
-    summaryAuth: { apiKey: "test-key" },
-    segAuth: { apiKey: "test-key" },
-    config: {
-      profile: "balanced", autoTrigger: { enabled: false, threshold: 0.8 },
-      backupEnabled: false, backupDir: "/tmp/test-backups",
-      models: { summary: undefined, segment: undefined },
-    },
-    profileCfg: {
-      singlePassMaxTokens: 50_000, batchMaxTokens: 8_000,
-      summaryBudgetTokens: 2_000, keepRecentTokens: 10_000,
-      minChunkTokens: 500, maxChunkTokens: 4_000,
-    },
-    estimator: makeTokenEstimator(summaryModel.provider, summaryModel.id, services.tokenCalibration),
-    providerCaps: {
-      maxOutputTokens: 8_192, supportsTools: true as boolean | "probe",
-      tokenRatioEstimate: 4.0, concurrencyLimit: 5,
-      cacheStrategy: "none", timeoutMultiplier: 1.0,
-      singlePassTokenMultiplier: 1.0,
-    },
-    _prepared: true, _windowed: true, _recovered: true, _tiered: true,
-  } as unknown as TieredRc;
-  return rc;
-}
+const makeTieredRc = (messages: LlmMessage[], summaryModel: Model<Api>) =>
+  makeSharedTieredRc(messages, { summaryModel, sessionPrefix: "task-l-", readerEstimator: false });
 
 /** Deterministic topic boundaries: one topic per [start..end] message range. */
 function topicsFor(ranges: Array<[number, number]>): StructuredExtraction["topics"] {
