@@ -40,6 +40,15 @@ describe("damage log at a directory with no project id", () => {
   });
 });
 
+describe("damage log with a project id", () => {
+  it("appends one report row to damage-reports.jsonl", async () => {
+    logDamageReport("s", { damageScore: 5, signals: [], summary: "x", reReadFiles: [] } as never, { runId: "r" } as never, PID);
+    for (let i = 0; i < 50 && !fs.existsSync(damageReportsFile()); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    const row = JSON.parse(fs.readFileSync(damageReportsFile(), "utf8").trim());
+    expect(row).toMatchObject({ runId: "r", sessionId: "s", projectId: PID, damageScore: 5, summary: "x" });
+  });
+});
+
 describe("remediation hints", () => {
   it("returns [] when no hints have been written", () => {
     expect(readRemediationHints(PID)).toEqual([]);
