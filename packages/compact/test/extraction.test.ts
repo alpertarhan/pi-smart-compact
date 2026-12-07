@@ -450,14 +450,6 @@ describe("catalogErrors", () => {
     expect(errors.every((error) => !error.resolved)).toBe(true);
   });
 
-  it("still catalogs a benign-terminal exit 1 with truncated output", () => {
-    // A missing error line could simply have been cut off.
-    const truncated = "head of output…✂12345\nCommand exited with code 1";
-    for (const isError of [false, true]) {
-      expect(catalogErrors(run("c1", "git diff --exit-code main -- src/", truncated, isError))).toHaveLength(1);
-    }
-  });
-
   it("never resolves an error through a quiet ;-compound retry", () => {
     const command = "./deploy --quiet; grep -q missing file";
     const errors = catalogErrors([

@@ -67,7 +67,7 @@ export async function createModelFeasibilityResolver(
  }
  const services = createProductionServices({ scrubber: new SecretScrubber(config.scrubSecrets, config.scrubPii) });
  const shared = prepareManualPreflightContext(ctx, selectedSummary, services.tokenCalibration);
- const recovered = await recoverSourceMessages(sessionId, shared.msgs, ctx.cwd, ctx.sessionManager.getSessionFile?.());
+ const recovered = recoverSourceMessages(shared.msgs);
  const cachedExt = loadCachedExtraction(sessionId, { readOnly: true });
  const damageMedian = preflightDamageMedian(ctx.cwd, config);
  const previousCompaction = getPreviousCompactionContext(shared.branch);
@@ -79,7 +79,7 @@ export async function createModelFeasibilityResolver(
   if (existing) return existing;
   const currentEntryIds = shared.msgs.slice(0, keepFrom).map(entry => entry.id);
   const ids = new Set(currentEntryIds);
-  const source = recovered.messages.filter(item => ids.has(item.entryId));
+  const source = recovered.filter(item => ids.has(item.entryId));
   const pruning = pruneRedundant(source.map(item => item.message));
   const currentKeptEntryIds = pruning.keptIndices.map(index => source[index].entryId);
   const messages = scrubLlmMessages(pruning.messages, services.scrubber);

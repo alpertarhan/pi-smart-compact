@@ -522,7 +522,7 @@ threads a typed context through ten stages:
 | ---: | --- | --- | --- |
 | 1 | prepare | `packages/compact/src/app/steps/prepare.ts` | config + provider caps + budgets; auth remains lazy |
 | 2 | window | `packages/compact/src/app/steps/window.ts` | pick the prefix using a calibrated final-summary allowance |
-| 3 | recover | `packages/compact/src/app/steps/recover.ts` | restore log-truncated messages |
+| 3 | recover | `packages/compact/src/app/steps/recover.ts` | drop context-pressure hints and tag custom-message provenance |
 | 4 | tier | `packages/compact/src/app/steps/tier.ts` | admission gate + none / light / full pressure label; mode owns strategy |
 | 5 | extract | `packages/compact/src/app/steps/extract.ts` | prune + deterministic extraction + cache |
 | 6 | synthesize | `packages/compact/src/app/steps/synthesize.ts` | single-pass or EESV |
@@ -958,7 +958,6 @@ that runs without an owner on the bus handles its issues through the same module
 | Native continuity handoff | `packages/compact/src/app/native-continuity-bridge.ts` | one-shot, bounded, keyed by project + session + branch head |
 | Incremental extraction cache | `packages/compact/src/utils/cache.ts` + `packages/compact/src/utils/id-fingerprint.ts` | bounded entry-ID fingerprint plus projected/recovered content hash and the writing build's package version; reuse requires both prefix proofs and a matching extractor generation |
 | Synthesis cache | `packages/compact/src/infra/synthesis-cache.ts` | key includes normalized focus, route, mode, profile limits, run-level call/input/latency limits and reasoning |
-| Session-log recovery | `packages/compact/src/utils/session-log.ts` | async bounded-memory JSONL scan; recovers only truncated, unedited messages by entry ID without resurrecting intentional replacements or omissions |
 | Project fingerprint | `packages/shared/src/utils/fingerprint.ts` | locked read/merge/write; bounded language/framework/key dirs; `sessionCount` tracks distinct hashed sessions |
 | Damage detection | `packages/compact/src/utils/damage.ts` | best-effort post-compaction regression signals |
 
@@ -1140,7 +1139,7 @@ stores by default.
 | `packages/compact/src/app/background-preparation.ts` | early snapshots, invalidation, validated handoff, discard accounting and shutdown drain |
 | `packages/compact/src/app/steps/prepare.ts` | resolve config, provider caps, budgets and cancellation |
 | `packages/compact/src/app/steps/window.ts` | pick the prefix using calibrated synthesis and post-processing bounds |
-| `packages/compact/src/app/steps/recover.ts` | recover full content for log-truncated messages |
+| `packages/compact/src/app/steps/recover.ts` | drop context-pressure hints and tag custom-message provenance |
 | `packages/compact/src/app/steps/tier.ts` | admission gate + context-pressure label; modes own execution depth |
 | `packages/compact/src/app/steps/extract.ts` | pruning + deterministic extraction with incremental cache |
 | `packages/compact/src/app/steps/synthesize.ts` | single-pass / EESV synthesis |
@@ -1205,7 +1204,6 @@ All external-world interaction.
 | `packages/compact/src/utils/id-fingerprint.ts` | compact SHA-256 fingerprint of entry-ID arrays |
 | `packages/compact/src/utils/file-needles.ts` | path-suffix needles for error→file attribution |
 | `packages/compact/src/utils/file-ref-detect.ts` | fabricated file-reference detection (SemVer-rejecting) |
-| `packages/compact/src/utils/session-log.ts` | streaming JSONL parser for the Pi session log |
 
 ### UI layer (`src/ui/`)
 

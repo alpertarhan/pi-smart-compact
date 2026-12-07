@@ -35,8 +35,8 @@ one class to another.
 | --- | --- | --- | --- |
 | Deterministic checks | `release:check`, `gate`, `bench`, unit tests | Contracts, invariants, bounded hot paths, packed-install behavior | Model quality, real savings, provider behavior |
 | Offline lifecycle runs | `task-eval` (default) | Real Pi `AgentSession`/tool/storage lifecycle with scripted model transport; oracle plumbing | Autonomous model decisions, live token cost or billing |
-| Opt-in live probes | `provider-eval:live`, `task-eval --live`, `visual-pilot --live`, Hindsight live canary | One bounded sample on one date, model and account | Production quality, other models, invoice-level cost |
-| Local telemetry | `telemetry-report`, dashboards | Aggregates over runs recorded on this machine | Anything about runs not recorded, or statistical confidence |
+| Opt-in live probes | `visual-pilot --live`, Hindsight live canary | One bounded sample on one date, model and account | Production quality, other models, invoice-level cost |
+| Local telemetry | Dashboards | Aggregates over runs recorded on this machine | Anything about runs not recorded, or statistical confidence |
 | Replay estimates | `replay-eval` | Estimated prompt tokens and catalog-priced deltas for recorded sessions under alternative trim policies | Real savings, provider cache behavior, billing |
 
 Rules that apply everywhere:
@@ -72,7 +72,7 @@ workspace, checks the manifest, peers and packed file list, registers the
 extension and its tools under stock Node, exercises Node SQLite and the
 optional Mnemopi worker on the user-installed `bun` component with no Bun on
 `PATH`, and
-runs the offline source CLIs (`telemetry-report` and all four
+runs the offline source CLI (all four
 offline `task-eval` arms) under a temporary `HOME`. Apart from package
 installation and a local loopback tripwire, it makes no network or model
 request. The exact release procedure is in
@@ -112,22 +112,6 @@ order. Older records derive the source from `method` (`heuristic` is always a
 fallback). A fallback still verifies at `100/100`: that is coverage of the
 deterministic text, not LLM quality.
 
-### Opt-in live scenario probe
-
-```bash
-# Paid API or subscription quota. Run only with explicit approval.
-bun run provider-eval:live --live \
-  --models=provider/model-a,provider/model-b
-```
-
-Refuses to run without both `--live` and `--models` (1 to 8 models). Each model
-receives the same three bounded coding-continuity scenarios (`implementation`,
-`debugging`, `continuity`) sequentially, with a 1,500-token output cap and a
-60-second timeout per call, scored by the deterministic verifier. It reports
-score, latency and reported usage. Apply a route manually, and only after
-representative evidence; one probe is not that evidence. Historical probe
-results are not a current model ranking.
-
 ## Paired continuation and memory evaluation
 
 `task-eval` runs the same synthetic coding task through four real stock-Pi
@@ -149,14 +133,9 @@ bun run task-eval --repeats=1 --json --out=/tmp/psc-task-eval-smoke
 
 Options (from `--help`): `--arms`, `--repeats=1..8` (default five rounds, probes
 after rounds two and five), `--out` (absolute directory; defaults to
-`./task-eval-reports/<timestamp>`), `--json`, and two offline-only
-cost-accounting fixtures, `--cache-warming=off|streaming|idle` and
-`--background-prep`. `--tool-loading=eager|lazy` selects the same exposure mode
+`./task-eval-reports/<timestamp>`), `--json`. `--tool-loading=eager|lazy` selects the same exposure mode
 for every arm (default eager). Offline lazy frames explicitly load missing groups;
-this measures host/discovery mechanics, not autonomous tool choice. Prefix
-comparisons include active tool schemas and the SDK-collapsed system prompt,
-not just conversation text. They model providers without in-place additions,
-not an exact provider wire payload or billed cache-hit rate.
+this measures host/discovery mechanics, not autonomous tool choice.
 
 For a paired exposure comparison:
 
@@ -165,12 +144,6 @@ bun run task-eval --arms=hybrid --repeats=2 --tool-loading=eager --out=/tmp/psc-
 bun run task-eval --arms=hybrid --repeats=2 --tool-loading=lazy --out=/tmp/psc-lazy
 ```
 
-With
-`--cache-warming=idle`, arms that have automatic cleanup on may commit a
-break-even trim at an idle boundary; the rebuilt context ends Pi's warming for
-that entry, so zero warm replays there is expected, while the `no-compaction`
-baseline keeps its refreshes.
-
 The default transport is scripted and offline: the arm sets `PI_OFFLINE=1` so
 Pi never downloads tools, and it fails before the first round when `rg`
 (ripgrep, used by Pi's grep tool) is not on PATH. Independent oracles execute the
@@ -178,97 +151,13 @@ changed store/server and test process, check preserved constraints, errors and
 side effects, require the newest decision, test unknown and false-premise
 answers, and verify archive retrieval plus actual saved-memory recall and use.
 Every arm runs the same explicitly approved synthetic memory task in temporary
-stores. Reports compare requests, reported usage and cache classes, tool
-interactions, compactions, retrieval, latency, hygiene and preparation
-measurements. A green offline report proves lifecycle and oracle behavior, not
+stores. Reports compare requests, tool interactions, compactions, retrieval
+and latency. A green offline report proves lifecycle and oracle behavior, not
 autonomous model quality, real token savings, or a production promotion.
-
-### Live mode
-
-```bash
-# Prepare once, before approving any provider spend. The empty context sends
-# no checkout, credentials or host files to the builder. Pull/apt needs network.
-EMPTY_CONTEXT=$(mktemp -d)
-docker build --file scripts/task-eval.Dockerfile \
-  --tag pi-smart-compact-task-eval:runtime-1 "$EMPTY_CONTEXT"
-rmdir "$EMPTY_CONTEXT"
-
-# Only with fresh explicit approval. PRIVATE_HOME contains only the approved
-# frozen credential/selected model; PRIVATE_TMPDIR is caller-owned and private.
-# Freeze the local endpoint before replacing HOME; do not copy Docker config.
-DOCKER_ENDPOINT=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
-env -i HOME="$PRIVATE_HOME" TMPDIR="$PRIVATE_TMPDIR" PATH="$PATH" LANG=en_US.UTF-8 \
-  DOCKER_HOST="$DOCKER_ENDPOINT" bun run task-eval --live --models=provider/model \
-  --main-max-tokens=4096 --context-window=200000 \
-  --budget-requests=N --budget-input-tokens=N --budget-output-tokens=N \
-  --out=/absolute/private/report-directory
-```
-
-Live mode requires the selected model and three positive budgets.
-`--summary-model` may select another model on the same approved provider.
-`--main-max-tokens` defaults to 4096. The context window is native unless an
-explicit `--context-window` fixture is supplied; a fixture cannot exceed the
-model catalog. Record both the fixture and native window when comparing arms.
-Offline warming/preparation fixtures are refused in live mode.
-
-Only the selected provider and selected custom model definitions enter the
-runtime. API keys may come from that provider's stored credential or a literal
-`models.json` key; commands and environment templates must already be resolved.
-The credential is held by a read-only in-memory store. OAuth refresh material
-is removed, mutation is refused, and expiring access tokens fail closed. Never
-copy an entire daily auth/models file or source an ambient `.env` for a pilot.
-
-Live tools require a local Unix-socket Docker daemon running Linux containers
-and the prebuilt image above. On macOS, use a VM-backed daemon. The image is
-resolved to its immutable ID before execution; startup probes must pass before
-a provider call. No native fallback exists: raw `KERN_PROCARGS2` defeated the
-macOS sandbox used by the rejected canary.5 candidate, even with a restricted
-sysctl allowlist.
-
-Model bash/read/write/grep, fixture snapshots and oracle processes run in fresh
-containers. Only the synthetic project and owned HOME are bound; the runtime
-image is read-only. No host credentials, Docker socket or ambient environment
-are mounted/passed. Network and PID namespaces isolate host/sibling processes.
-Capabilities are dropped, privilege elevation is disabled, and each container
-is bounded to 64 PIDs, 512 MiB and one CPU. Calls are serialized. Tools execute
-on Linux even when the evaluator is on macOS; record the image ID and policy
-hash with the evidence. Whole-arm latency includes container startup/teardown.
-These are evaluation prerequisites, not extension runtime dependencies.
-
-Each container is created before it is started, avoiding a cancellation race
-that could start a late container. Normal exit, timeout, abort and disposal
-remove its whole process tree, including detached children. File reads have a
-30-second command deadline and an 8 MiB output ceiling; local Docker control
-operations have a separate 15-second deadline. Normal completion/failure
-removes owned arm and child scratch directories. The caller must remove its
-frozen-credential HOME/TMPDIR on signals; SIGKILL or a failed daemon can leave
-owned resources requiring manual cleanup. Never delete unrelated containers.
-
-The SDK fetch guard allows only the selected origin, refuses redirects, and
-reserves a request's full output cap before dispatch. If that cap does not fit,
-it refuses rather than shortening the response. Input is a character-derived
-estimate, not a billed-token hard limit. Reports snapshot each arm after all
-usage accounting settles, including failed dispatched calls, main/summary
-classes, HTTP status, provider input/output/cache fields and per-request
-elapsed time. Anthropic input excludes its separate cache fields; missing
-fields remain null. Whole-arm time also includes tools and local oracles.
-`--json` writes the same report to stdout and `task-eval-report.json`.
-
-ChatGPT/Codex is refused by default: `--accept-codex-soft-cap` explicitly
-selects unbounded output and can never satisfy a hard output-token budget.
-Neither an offline loopback smoke nor one live paired sample is production
-evidence.
 
 ## Telemetry report
 
-Raw local JSONL stays available to the interactive dashboard. The aggregate
-report contains no session or project IDs, prompts, summaries, paths or error
-text:
-
-```bash
-bun run telemetry-report
-bun run telemetry-report --json
-```
+Raw local JSONL stays available to the interactive dashboard.
 
 Failures use a stable content-free taxonomy (cancelled, timeout, rate limit,
 authentication, budget, output limit, provider, persistence, validation,

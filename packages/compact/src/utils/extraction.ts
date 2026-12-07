@@ -38,13 +38,6 @@ import {
 import { extractFileRefs } from "./file-ref-detect.ts";
 import { findSection, summaryEvidenceLine } from "../domain/summary-parse.ts";
 
-/** pi-toolkit truncation marker: content.slice(0, 20) + `…✂${content.length}` */
-export const TRUNCATE_RE = /…✂\d+$/;
-
-function isTruncated(content: unknown): boolean {
-  return TRUNCATE_RE.test(extractText(content));
-}
-
 /** Reusable tool call index type */
 export type ToolCallIndex = Map<
   string,
@@ -298,10 +291,8 @@ export function trackFileOps(
     const filePath = extractToolPath(tc.arguments);
     if (!filePath) continue;
     if (operation === "mutate") {
-      // pi-toolkit truncation hides whether a write was a no-op, so a truncated
-      // result is treated as modified (safe default); otherwise skip true no-ops.
       const resultText = extractText(m.content);
-      if (isTruncated(resultText) || !NO_OP_RE.test(resultText)) {
+      if (!NO_OP_RE.test(resultText)) {
         const existing = modMap.get(filePath);
         modMap.set(filePath, {
           toolCalls: (existing?.toolCalls ?? 0) + 1,
@@ -377,9 +368,6 @@ function isCleanCommandExitOne(text: string, command?: string): boolean {
   const exit = text.match(/Command exited with code (\d+)\s*$/i)?.[1];
   if (exit !== "1") return false;
   if (command === undefined) return false;
-  // A truncated body may simply have lost its error line — fail closed. The
-  // marker is tested unanchored: the harness appends the exit line after it.
-  if (/…✂\d+/.test(text)) return false;
   const body = text.replace(/Command exited with code \d+\s*$/i, "");
   // Positive evidence a counting terminal actually ran: its zero count must
   // be the body's LAST non-empty line — an earlier zero proves nothing.

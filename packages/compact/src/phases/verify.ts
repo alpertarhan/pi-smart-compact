@@ -2309,7 +2309,6 @@ export function patchResponseIsTruncated(
  // always incomplete regardless of how plausible the text looks.
  if (reason && !TERMINAL_STOP_REASON_RE.test(reason)) return true;
  return (
-  /…✂\d+\s*$/.test(patched) ||
   hasUnclosedMarkdownFence(patched)
  );
 }
