@@ -136,8 +136,6 @@ export interface CompactConfig {
 export interface ProviderCapabilities {
  maxOutputTokens: number;
  supportsTools: boolean | "probe";
- jsonReliability: "high" | "medium" | "low";
- instructionFollowing: "high" | "medium" | "low";
  tokenRatioEstimate: number;
  concurrencyLimit: number;
  cacheStrategy: "anthropic" | "openai" | "none";
@@ -145,8 +143,6 @@ export interface ProviderCapabilities {
  timeoutMultiplier: number;
  /** Suggested upper bound for single-pass compaction before chunking is preferred. */
  singlePassTokenMultiplier: number;
- /** Whether provider can receive non-text blocks directly. We currently summarize metadata only. */
- multimodal: "native" | "metadata-only";
  /** Documented prompt-cache control surface; see ProviderCacheCaps. */
  cacheControl: ProviderCacheCaps;
 }
