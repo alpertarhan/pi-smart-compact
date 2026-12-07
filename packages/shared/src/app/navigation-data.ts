@@ -74,7 +74,7 @@ function matchesKeyword(anchor: AnchorState, keyword: string | undefined): boole
  return `${anchor.name}\n${anchor.summary}`.toLowerCase().includes(keyword.toLowerCase());
 }
 
-function page<T>(items: T[], query: AnchorQuery, defaultLimit: number): { anchors: T[]; total: number; nextOffset: number | null } {
+function page<T>(items: T[], query: AnchorQuery, defaultLimit: number): AnchorPage<T> {
  const whole = (value: number | undefined, fallback: number) =>
   value !== undefined && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : fallback;
  const limit = Math.min(MAX_PAGE_LIMIT, whole(query.limit, defaultLimit));
@@ -279,6 +279,9 @@ interface SessionAnchors {
 // still on disk after each completed scan. Only scanned sessions are stored.
 const sessionAnchorCache = new Map<string, SessionAnchors>();
 
+// Header cwd per file, so sessions of other projects are not re-opened on every cwd-scoped recall.
+const peekedCwdCache = new Map<string, { mtime: number; size: number; cwd: string | undefined }>();
+
 function mayHoldAnchor(line: string): boolean {
  return line.includes('"anchor"') && (
   line.includes(`"${NAVIGATION_TOOL_NAME}"`) || line.includes(`"${LEGACY_CONTEXT_TOOL_NAME}"`) || line.includes(`"${ANCHOR_CUSTOM_TYPE}"`)
@@ -359,8 +362,12 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
  for (const session of files) {
   throwIfAborted(signal);
   if (scope === "cwd") {
-   const peeked = await peekSessionCwd(session.file);
-   if (peeked !== undefined && homeRelative(peeked) !== wantCwd) continue;
+   let peek = peekedCwdCache.get(session.file);
+   if (!peek || peek.mtime !== session.mtime || peek.size !== session.size) {
+    peek = { mtime: session.mtime, size: session.size, cwd: await peekSessionCwd(session.file) };
+    peekedCwdCache.set(session.file, peek);
+   }
+   if (peek.cwd !== undefined && homeRelative(peek.cwd) !== wantCwd) continue;
   }
   const loaded = await loadSessionAnchors(session, signal);
   if (scope === "cwd" && (!loaded.cwd || homeRelative(loaded.cwd) !== wantCwd)) continue;
@@ -373,6 +380,9 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
  const onDisk = new Set(files.map(session => session.file));
  for (const file of sessionAnchorCache.keys()) {
   if (!onDisk.has(file) && file.startsWith(options.sessionsDir + path.sep)) sessionAnchorCache.delete(file);
+ }
+ for (const file of peekedCwdCache.keys()) {
+  if (!onDisk.has(file) && file.startsWith(options.sessionsDir + path.sep)) peekedCwdCache.delete(file);
  }
 
  // Stable: files are newest first and each file's anchors newest first.
