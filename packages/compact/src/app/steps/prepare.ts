@@ -18,22 +18,13 @@ import { BudgetGuard } from "../../infra/services.ts";
 
 export async function prepareRun(rc: RcBase): Promise<PreparedRc> {
  const config = rc.config ?? loadConfig();
- const { profileCfg, estimator, adapted, damageMedian } =
+ const { profileCfg, estimator } =
   preparePreflightProfile({
-   cwd: rc.ctx.cwd,
    summaryModel: rc.summaryModel,
    mode: rc.mode,
    tokenCalibration: rc.services.tokenCalibration,
    config,
   });
- if (adapted) {
-  rc.notify(
-   "Adaptive damage policy: median " +
-   damageMedian +
-   "/100 — preserving more recent context",
-   "info",
-  );
- }
  const providerCaps = getProviderCaps(rc.summaryModel.provider);
  // Reader-domain pricing for everything the ACTIVE model replays: the window
  // walk, the native split, and the final-yield check. Summary requests keep
@@ -99,7 +90,6 @@ export async function prepareRun(rc: RcBase): Promise<PreparedRc> {
   estimator,
   readerEstimator,
   usagePricing,
-  adapted,
  });
  return advance<RcBase, PreparedRc>(rc, "_prepared");
 }

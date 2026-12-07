@@ -287,7 +287,6 @@ describe("experimental setting marks", () => {
     expect(labelOf("hygiene", "contextPressureOnly")).toStartWith("Exp · ");
     expect(labelOf("hygiene", "artifactOffloadEnabled")).toStartWith("Exp · ");
     expect(labelOf("advanced", "focusWeighting")).toStartWith("Exp · ");
-    expect(labelOf("advanced", "adaptiveDamageFeedback")).toStartWith("Exp · ");
     expect(labelOf("advanced", "onlineDamageMonitor")).toStartWith("Exp · ");
     expect(labelOf("hygiene", "contextHygieneEnabled")).not.toStartWith("Exp · ");
   });

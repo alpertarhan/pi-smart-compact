@@ -104,7 +104,6 @@ interface PreparedExt {
   readerEstimator: TokenEstimator;
   /** Run-scoped immutable pricing snapshot for contextUsage basis computation. */
   usagePricing: UsagePricing;
-  adapted: boolean;
   summaryAuth?: ResolvedAuth;
   /** Optional routes resolve credentials only when the stage actually runs. */
   segAuth?: ResolvedAuth;
@@ -296,7 +295,7 @@ const STAGE_ORDER = [
 ] as const;
 type StageMarker = (typeof STAGE_ORDER)[number];
 const STAGE_REQUIRED_FIELDS: Record<StageMarker, readonly string[]> = {
-  _prepared: ["config", "profileCfg", "providerCaps", "estimator", "adapted"],
+  _prepared: ["config", "profileCfg", "providerCaps", "estimator"],
   _windowed: ["sessionId", "branch", "msgs", "toCompact", "totalTokens", "contextPercent", "keepFrom", "firstKeptId"],
   _recovered: ["llmMessages", "llmEntryIds"],
   _tiered: ["tier"],

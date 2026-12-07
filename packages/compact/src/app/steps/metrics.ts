@@ -151,7 +151,6 @@ export function buildSuccessMetrics(
    ? "budget-" + rc.services.budget.reason()
    : undefined,
   redactions: rc.services.scrubber.count(),
-  adapted: rc.adapted,
  };
 }
 

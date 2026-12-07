@@ -50,7 +50,6 @@ const BOOLEAN_KEYS = [
  "contextRecallEnabled",
  "contextPivotEnabled",
  "promptCacheRoutingEnabled",
- "adaptiveDamageFeedback",
  "onlineDamageMonitor",
 ] as const;
 const NULLABLE_MODEL_KEYS = [
@@ -738,6 +737,7 @@ const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, h
  ["contextGuidanceEnabled", true],
  // No default ever shipped in this tree (it arrived already removed), so every stored value is reported.
  ["hindsightLocalFallback", undefined],
+ ["adaptiveDamageFeedback", false],
 ];
 
 /** Silent for the old default; a different value is user intent that is now lost, so say so. */

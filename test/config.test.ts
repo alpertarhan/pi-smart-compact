@@ -60,7 +60,6 @@ describe("validateSmartCompactConfig", () => {
       scrubPii: false,
       focusWeighting: true,
       zeroCallEnabled: true,
-          adaptiveDamageFeedback: false,
       onlineDamageMonitor: true,
     };
     validateSmartCompactConfig(sc);
@@ -158,7 +157,6 @@ describe("validateSmartCompactConfig", () => {
     expect(DEFAULT_CONFIG.scrubSecrets).toBe(true);
     expect(DEFAULT_CONFIG.scrubPii).toBe(false);
     expect(DEFAULT_CONFIG.zeroCallEnabled).toBe(true);
-    expect(DEFAULT_CONFIG.adaptiveDamageFeedback).toBe(false);
     expect(DEFAULT_CONFIG.mode).toBe("auto");
     expect(DEFAULT_CONFIG.maxLlmCalls).toBe(8);
     expect(DEFAULT_CONFIG.maxLlmInputTokens).toBe(0);

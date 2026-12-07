@@ -152,7 +152,6 @@ export interface CompactConfig {
   * gateways may reject the field; enable for GPT-5.6+ / Azure routes.
   */
  promptCacheRoutingEnabled: boolean;
- adaptiveDamageFeedback: boolean;
  onlineDamageMonitor: boolean;
  /** File paths that must always survive compaction, regardless of what the
   *  LLM summary chooses to include. Surfaced in the summary's Files Read. */
@@ -364,7 +363,6 @@ export interface CompactMetricsEntry {
  phaseTimings?: PipelinePhaseTiming[];
  durationMs?: number;
  redactions?: number;
- adapted?: boolean;
  providerRoutes?: ProviderRouteMetric[];
  /** Durable post-apply side effects; compaction itself may still have succeeded. */
  persistenceStatus?: "complete" | "partial";

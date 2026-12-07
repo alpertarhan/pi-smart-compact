@@ -559,7 +559,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `focusWeighting` | boolean | `true` | `Prioritize current task` |
 | `zeroCallEnabled` | boolean | `true` | `Local summaries` |
 | `onlineDamageMonitor` | boolean | `true` | `Watch for lost details` |
-| `adaptiveDamageFeedback` | boolean | `false` | `Learn from lost details` |
 
 Notes on specific keys:
 
@@ -612,7 +611,6 @@ with the prefix `Exp ·`; settings without a row are listed here only.
 | `providerContextEditing` | Anthropic server-side cleanup of old tool results and thinking |
 | `promptCacheRoutingEnabled` | Per-session `prompt_cache_key` on OpenAI-shaped requests (no overlay row) |
 | `contextPressureOnly` | `false` opts into the legacy economic cleanup timing |
-| `adaptiveDamageFeedback` | Keeps more detail after earlier summaries dropped needed details |
 | `onlineDamageMonitor` | Records when you ask about something a summary dropped |
 | `pendingFingerprintTtlMs` | Extends a prepared summary's lifetime while the context fingerprint matches (no overlay row) |
 | `focusWeighting` | Gives the summary more room for the current task |
@@ -638,6 +636,7 @@ on eval or issue evidence, or is removed in the next major release.
 | `contextAnchorStatusEnabled` | Removed; the footer status is always on while session navigation is on. Ignored, with a notice unless the value is `true` |
 | `contextGuidanceEnabled` | Removed; the navigation guide is always available on request while session navigation is on. Ignored, with a notice unless the value is `true` |
 | `hindsightRecallMaxTokens` | Removed; fixed at 2048 tokens per recall (rendered output is also capped locally at about 3000 characters). Ignored, with a notice unless the value is `2048` |
+| `adaptiveDamageFeedback` | Removed; compaction no longer widens its retention after earlier damage reports. Ignored, with a notice unless the value is `false` |
 | `profile` | Removed. While `mode` is absent from `settings.json`, a stored `light`, `balanced` or `aggressive` still selects `thorough`, `balanced` or `fast`; the `Mode` row notes this. Once `mode` is saved, `profile` has no effect. Ignored with a notice unless the value is the old default (`"balanced"`) |
 | `contextGraphEnabled` | Removed; ignored, with a notice unless the value is the old default (`true`) |
 

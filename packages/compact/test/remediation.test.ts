@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { writeRemediationHints, readRemediationHints, writeVerificationGapHints, readVerificationGapHints, logDamageReport, readRecentDamageScores } from "../src/utils/damage.ts";
+import { writeRemediationHints, readRemediationHints, writeVerificationGapHints, readVerificationGapHints, logDamageReport } from "../src/utils/damage.ts";
 import { damageReportsFile, remediationHintsFile } from "../../shared/src/infra/paths.ts";
 
 // Per-test HOME swap so remediation hint files never touch the user's real
@@ -37,14 +37,6 @@ describe("damage log at a directory with no project id", () => {
     logDamageReport("s", { damageScore: 5, signals: [], summary: "x", reReadFiles: [] } as never, { runId: "r" } as never, "unknown");
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(fs.existsSync(damageReportsFile())).toBe(false);
-  });
-});
-
-describe("damage log rows from before the release channel was dropped", () => {
-  it("still reads their score", () => {
-    fs.mkdirSync(path.dirname(damageReportsFile()), { recursive: true });
-    fs.writeFileSync(damageReportsFile(), JSON.stringify({ projectId: PID, damageScore: 7, releaseChannel: "canary" }) + "\n");
-    expect(readRecentDamageScores(PID)).toEqual([7]);
   });
 });
 

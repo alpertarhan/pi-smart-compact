@@ -70,7 +70,7 @@ function fixture(turns = 64) {
   } as unknown as ExtensionContext;
   const profile = { ...PROFILES.balanced, keepRecentTokens: 1000, summaryBudgetTokens: 1024, minChunkTokens: 300, maxChunkTokens: 1800, batchMaxTokens: 4000, singlePassMaxTokens: 1000 };
   const config: CompactConfig = {
-    ...DEFAULT_CONFIG, mode: "balanced", zeroCallEnabled: false, adaptiveDamageFeedback: false,
+    ...DEFAULT_CONFIG, mode: "balanced", zeroCallEnabled: false,
     summaryModel: null, segmentationModel: null, verificationModel: null,
     profiles: { ...DEFAULT_CONFIG.profiles, balanced: profile, aggressive: { ...profile, singlePassMaxTokens: 500_000 } },
   };

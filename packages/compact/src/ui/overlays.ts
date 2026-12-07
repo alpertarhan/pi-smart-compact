@@ -48,7 +48,6 @@ import { getProviderCaps } from "../../../shared/src/utils/tokens.ts";
 import { sanitizeVisible } from "../../../shared/src/ui/tool-rows.ts";
 import {
  planManualPreflight,
- preflightDamageMedian,
  prepareManualPreflightContext,
  type ManualPreflight,
 } from "../app/preflight.ts";
@@ -262,14 +261,6 @@ export function recommendPreflight(
  const thorough = plans.get("thorough");
  const balanced = plans.get("balanced");
  const fast = plans.get("fast");
- if (thorough?.adapted && thorough.plan?.viable) {
-  return {
-   mode: "thorough",
-   reason:
-    "recent damage feedback favors richer retention; " +
-    recommendationEvidence(thorough),
-  };
- }
  if (
   (fast?.overflowedContext || (fast?.contextPercent ?? 0) >= 90) &&
   fast?.plan?.viable
@@ -364,7 +355,7 @@ export function formatPreflightSummary(
   "Estimator  ~" + tokenCount(preflight.rawEstimatedMessageTokens) + " messages · normalized ×" + preflight.estimatorScale.toFixed(2),
   "Boundary  " + (plan.hardBoundaryAdjusted ? "tool pair kept intact" : "no hard adjustment") +
   " · soft summarized: " + (plan.relaxedSoftBoundaries.map((kind) => SOFT_BOUNDARY_COPY[kind] ?? kind).join(", ") || "none"),
-  "Route  " + modelLabel + (preflight.adapted ? " · damage feedback " + preflight.damageMedian + "/100" : ""),
+  "Route  " + modelLabel,
  );
  return lines;
 }
@@ -923,7 +914,6 @@ export async function showCompactUI(
  if (!initialModel) return null;
  let selectedModel = asOption(initialModel);
  const calibration = createProductionServices().tokenCalibration;
- const damageMedian = preflightDamageMedian(ctx.cwd, opts.config);
 
  while (true) {
   const shared = prepareManualPreflightContext(
@@ -940,7 +930,6 @@ export async function showCompactUI(
      mode,
      calibration,
      opts.config,
-     damageMedian,
      shared,
     ),
    ]),

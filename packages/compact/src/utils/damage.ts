@@ -16,7 +16,6 @@ import { damageReportsFile, remediationHintsFile } from "../../../shared/src/inf
 import path from "node:path";
 import {
   appendLineLockedAsync,
-  readJsonlTail,
   writeJsonSync,
   readJsonSync,
   acquireLockSync,
@@ -272,20 +271,6 @@ export class OnlineDamageMonitor {
   size(): number {
     return this.active.size;
   }
-}
-
-export function readRecentDamageScores(projectId: string, limit = 5): number[] {
-  const entries = readJsonlTail<{ projectId?: string; damageScore?: number }>(
-    damageReportsFile(),
-    Math.max(limit * 8, 40),
-  );
-  return entries
-    .filter(
-      (entry) =>
-        entry.projectId === projectId && typeof entry.damageScore === "number",
-    )
-    .slice(-limit)
-    .map((entry) => entry.damageScore!);
 }
 
 const REMEDIATION_TTL_MS = SEVEN_DAYS_MS;

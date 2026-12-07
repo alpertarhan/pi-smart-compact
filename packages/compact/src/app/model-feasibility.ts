@@ -11,7 +11,7 @@ import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { pruneRedundant } from "../utils/pruning.ts";
 import { createBatches, getPreviousCompactionContext } from "../utils/helpers.ts";
 import { resolveModels } from "./model-routing.ts";
-import { planManualPreflight, preflightDamageMedian, prepareManualPreflightContext, preparePreflightProfile } from "./preflight.ts";
+import { planManualPreflight, prepareManualPreflightContext, preparePreflightProfile } from "./preflight.ts";
 import { batchOutputLimit, continuityRisk, deterministicExtractionConfidence, MODE_POLICIES, resolveMode } from "./mode-policy.ts";
 import { recoverSourceMessages } from "./steps/recover.ts";
 import { loadExtractionContinuity, selectCachedExtraction } from "./steps/extract.ts";
@@ -69,7 +69,6 @@ export async function createModelFeasibilityResolver(
  const shared = prepareManualPreflightContext(ctx, selectedSummary, services.tokenCalibration);
  const recovered = await recoverSourceMessages(sessionId, shared.msgs, ctx.cwd, ctx.sessionManager.getSessionFile?.());
  const cachedExt = loadCachedExtraction(sessionId, { readOnly: true });
- const damageMedian = preflightDamageMedian(ctx.cwd, config);
  const previousCompaction = getPreviousCompactionContext(shared.branch);
  const prefixes = new Map<string, PreparedPrefix>();
 
@@ -102,10 +101,10 @@ export async function createModelFeasibilityResolver(
 
  function plan(model: Model<Api>, modePreference: CompactionMode): SummaryRequestPlan {
   const initialMode = resolveMode(modePreference, shared.contextPercent);
-  const prepared = preparePreflightProfile({ cwd: ctx.cwd, summaryModel: model, mode: initialMode, tokenCalibration: services.tokenCalibration, config, damageMedian });
-  const preview = planManualPreflight(ctx, model, initialMode, services.tokenCalibration, config, damageMedian, shared);
+  const prepared = preparePreflightProfile({ summaryModel: model, mode: initialMode, tokenCalibration: services.tokenCalibration, config });
+  const preview = planManualPreflight(ctx, model, initialMode, services.tokenCalibration, config, shared);
   const data = prefix(preview.plan?.keepFrom ?? 0, prepared.profileCfg, MODE_POLICIES[initialMode].profile);
-  const mode = resolveMode(modePreference, shared.contextPercent, data.extraction, continuityRisk(data.previousState) + (prepared.adapted ? 12 : 0));
+  const mode = resolveMode(modePreference, shared.contextPercent, data.extraction, continuityRisk(data.previousState));
   const convTokens = prepared.estimator.text(data.convText);
   const zeroCall = config.zeroCallEnabled !== false && mode === "fast" && !steering.focus && !steering.userNote &&
    deterministicExtractionConfidence(data.extraction, { conversationTokens: convTokens, toolPercent: shared.toolPercent }) >= 0.85;
