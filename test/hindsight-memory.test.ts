@@ -58,11 +58,12 @@ function hindsightSettings(extra: Record<string, unknown> = {}): Record<string, 
 
 function setup(settings: Record<string, unknown>) {
   writeSettings({ toolLoading: "eager", ...settings });
-  const { tools, active, handlers } = registerHost({ active: ["read", "smart_recall", "smart_save_memory"] });
+  const host = registerHost({ active: ["read", "smart_recall", "smart_save_memory"] });
+  const { tools, active } = host;
   const confirmations: Array<{ title: string; message: string }> = [];
   let approve = true;
   const ctx: any = hostContext({ confirmations, approve: () => approve });
-  startSession({ tools, active, handlers }, ctx);
+  startSession(host, ctx);
   const run = (name: string, params: Record<string, unknown>, context = ctx) =>
     tools.get(name).execute("id", params, new AbortController().signal, () => { }, context);
   return {
