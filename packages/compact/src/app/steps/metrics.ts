@@ -15,6 +15,7 @@ import type {
  VerificationGap,
  VerificationGateStage,
 } from "../../../../shared/src/types.ts";
+import type { CompactionYieldEstimate, VerificationGateError } from "../../domain/error-classes.ts";
 import { aggregateProviderRoutes } from "../../domain/provider-evaluation.ts";
 import { classifyTelemetryFailure, summarySourceOf } from "../../domain/telemetry.ts";
 import { VERSION } from "../../../../shared/src/constants.ts";
@@ -215,8 +216,14 @@ export async function recordFailureMetrics(
  fields: FailureSummaryFields,
 ): Promise<void> {
  const failureKind = classifyTelemetryFailure(err, rc.cancellation.timedOut);
- const gate =
-  err && typeof err === "object" ? (err as Record<string, unknown>) : null;
+ type GateFields = Partial<
+  CompactionYieldEstimate &
+   Pick<
+    VerificationGateError,
+    "score" | "initialScore" | "gapKinds" | "stage" | "gapCount"
+   >
+ >;
+ const gate = err && typeof err === "object" ? (err as GateFields) : null;
  const finite = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;
  const softKinds = new Set(["recent-user-turn", "anchor", "topical"]);

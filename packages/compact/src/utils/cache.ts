@@ -690,12 +690,17 @@ export async function appendMetricsSnapshot(
  }
 }
 
-export function appendMetricsLog(
+export async function appendMetricsLog(
  sessionId: string,
  extra: Partial<Omit<CompactMetricsEntry, "ts" | "sessionId" | keyof ReturnType<typeof getMetricsSummary>>> | undefined,
  services: SmartCompactServices,
 ): Promise<boolean> {
- return appendMetricsSnapshot(sessionId, { ...getMetricsSummary(services), ...extra });
+ try {
+  return await appendMetricsSnapshot(sessionId, { ...getMetricsSummary(services), ...extra });
+ } catch (error) {
+  recordIssue({ key: "metrics.append", message: "Metrics could not be recorded (" + errorDetail(error) + ").", error });
+  return false;
+ }
 }
 
 /**
