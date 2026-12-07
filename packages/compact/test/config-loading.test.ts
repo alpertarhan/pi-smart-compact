@@ -52,6 +52,7 @@ describe("loadConfig", () => {
     ["pendingFingerprintTtlMs", 120_000, 0],
     ["codexMaxCallMs", 25_000, 0],
     ["focusWeighting", false, true],
+    ["contextPressureOnly", false, true],
   ];
 
   for (const [key, changed, original] of REMOVED_KEYS) {

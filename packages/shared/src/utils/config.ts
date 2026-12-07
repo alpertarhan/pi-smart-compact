@@ -44,7 +44,6 @@ const BOOLEAN_KEYS = [
  "visualArchiveEnabled",
  "artifactOffloadEnabled",
  "contextHygieneEnabled",
- "contextPressureOnly",
  "contextNavigationEnabled",
  "contextRecallEnabled",
  "contextPivotEnabled",
@@ -733,6 +732,7 @@ const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, h
  ["pendingFingerprintTtlMs", 0],
  ["codexMaxCallMs", 0],
  ["focusWeighting", true],
+ ["contextPressureOnly", true],
 ];
 
 /** Silent for the old default; a different value is user intent that is now lost, so say so. */

@@ -63,11 +63,6 @@ export const LONG_CONTEXT_PRICING_THRESHOLD_TOKENS = 200_000;
 export const AUTO_TRIM_BREAK_EVEN_REQUESTS = 24;
 /** Server-side budget for one Hindsight recall; rendered output is also capped locally. */
 export const HINDSIGHT_RECALL_MAX_TOKENS = 2048;
-/**
- * Expected savings (USD) a prompt-cache refresh must reach to be worth sending;
- * Pi warms when `continuationProbability * missCost - warmCost >= 0.05` (Pi docs/settings.md).
- */
-export const CACHE_WARMING_MIN_SAVINGS_USD = 0.05;
 
 /** Positive per-run bounds shared by CLI and tool arguments; config separately allows 0 as a mode-derived sentinel. */
 export const BUDGET_LIMITS = {
@@ -181,7 +176,6 @@ export const DEFAULT_CONFIG = {
  visualArchiveEnabled: false,
  artifactOffloadEnabled: false,
  contextHygieneEnabled: true,
- contextPressureOnly: true, // false opts into legacy break-even/cold-cache cleanup.
  providerContextEditing: "off" as const,
  contextNavigationEnabled: true,
  contextRecallEnabled: true,

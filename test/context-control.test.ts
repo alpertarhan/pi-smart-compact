@@ -13,7 +13,7 @@ import { contextMessageEntries } from "../packages/compact/src/infra/ai-messages
 import { makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
 import type { LlmMessage } from "../packages/shared/src/types.ts";
 import { fingerprintContext } from "../packages/compact/src/app/pending-slot.ts";
-import { formatDeferredTrim, registerSmartContextTool } from "../packages/compact/src/app/register-smart-context-tool.ts";
+import { registerSmartContextTool } from "../packages/compact/src/app/register-smart-context-tool.ts";
 import {
   CONTEXT_CONTROL_TYPE, describeTrimSkip, inspectContext, planContextTrim, planContextRewind, readContextReference,
   MAX_CONTEXT_EDITS, MIN_AUTO_TRIM_SAVING_CHARS, buildTrimMarker,
@@ -122,16 +122,11 @@ function harness(options: { background?: boolean; canTrim?: boolean; session?: S
     nextRequest: () => {
       for (const fn of handlers.get("context")!) fn({ type: "context", messages: [] }, ctx);
     },
-    /** A provider request as Pi runs it: `context` (conversation only) then `context_with_system` (full transcript, sent as returned). */
+    /** A provider request as Pi runs it: the conversation goes through the `context` handlers. */
     request: () => {
       const projected = buildSessionProjection(session.getBranch()).messages;
       for (const fn of handlers.get("context")!) fn({ type: "context", messages: structuredClone(projected) }, ctx);
-      const system = { role: "system", content: "prompt", timestamp: 0 };
-      const messages = [system, ...structuredClone(projected)];
-      const result = handlers.get("context_with_system")![0]({ type: "context_with_system", messages }, ctx);
-      // The leading system message must survive untouched, by identity.
-      if (result?.messages) expect(result.messages[0]).toBe(system);
-      return { messages, result };
+      return { messages: [{ role: "system", content: "prompt", timestamp: 0 }, ...projected] };
     },
     /** An ordinary completed (or overridden) turn, not a smart_context request. */
     turn: (overrides: Record<string, unknown> = {}) => {
@@ -567,7 +562,7 @@ describe("smart_context boundary lifecycle", () => {
     expect(ids(h.session)).toContain(research.result); // queued is not applied
     h.boundary(rewind);
     const request = h.request();
-    const messages = (request.result?.messages ?? request.messages).slice(1);
+    const messages = request.messages.slice(1);
     expect(messages.slice(0, prefix.length)).toEqual(prefix);
     expect(messages).toHaveLength(prefix.length + 1);
     expect(JSON.stringify(messages)).not.toContain("DISPOSABLE_");
@@ -821,8 +816,7 @@ describe("pressure-first policy", () => {
     tail(h.session);
     expect(h.turn()).toBeUndefined();
     h.setNow(ONE_HOUR_MS * 2);
-    expect(h.request().result).toBeUndefined();
-    expect(h.controller.deferredTrim(h.session.getSessionId())).toBeNull();
+    expect(h.turn()).toBeUndefined();
     const statusResult = await h.tool.execute("status", { action: "status" }, undefined, undefined, h.ctx);
     const status = JSON.parse(statusResult.content[0].text);
     // Fullness numbers are for the human renderer, not the agent's result text.
@@ -857,14 +851,6 @@ describe("pressure-first policy", () => {
     expect(h.changes()).toBe(0);
   });
 
-  it("rejects a deferred edit if signed thinking arrived after planning", () => {
-    const { h } = deferredFixture(ANTHROPIC, true);
-    h.turn();
-    h.session.appendMessage({ ...assistant([{ type: "thinking", thinking: "depends on old output", thinkingSignature: "signed" }]), api: "anthropic-messages" });
-    h.setNow(ONE_HOUR_MS);
-    expect(h.request().result).toBeUndefined();
-    expect(h.session.getBranch().some(entry => entry.type === "context_edit")).toBe(false);
-  });
 });
 
 /** A real offline AgentSession for genuine getContextUsage accounting on a
@@ -949,7 +935,6 @@ describe("trims at the compaction gate", () => {
     tail(h.session);
     h.setTokens(160_000);
     expect(h.turn()).toBeUndefined();
-    expect(h.controller.deferredTrim(h.session.getSessionId())).toBeNull();
     await expect(h.tool.execute("trim", { action: "trim" }, undefined, undefined, h.ctx)).rejects.toThrow("Automatic compaction runs when this turn settles");
     expect(h.controller.requestAnchorTrim(h.ctx, h.session.getLeafId()!, "anchor-call")).toEqual({
       state: "unavailable", notice: "Cleanup not requested: automatic compaction runs when this turn settles.",
@@ -1062,7 +1047,6 @@ describe("anchor consolidation", () => {
     h.boundary(batch);
     expect(inspectContext(h.session.getBranch(), h.session.getSessionId()).references.has(old.result)).toBe(true);
     expect(readContextReference(h.session.getBranch(), h.session.getSessionId(), old.result)).toBe("RECOVERABLE".repeat(600));
-    expect(h.cfg.contextPressureOnly).toBe(true);
     expect(JSON.stringify(h.session.getBranch())).toContain('"cause":"manual"');
     h.setConfirm(async () => false);
     await expect(h.executeAnchor("second", { userConfirmed: true })).rejects.toThrow("not approved");
@@ -1080,10 +1064,9 @@ describe("anchor consolidation", () => {
     expect(h.prompts[0]).toContain(batch.response.details.anchor.summary);
   });
 
-  it.each(["pressure", "economic"])("does not add consent prompts to an already permitted %s anchor", async mode => {
+  it("does not add consent prompts to an already permitted pressure anchor", async () => {
     const h = confirmedAnchorHarness();
-    if (mode === "pressure") h.setTokens(140_000);
-    else h.cfg.contextPressureOnly = false;
+    h.setTokens(140_000);
     await h.executeAnchor();
     expect(h.prompts).toHaveLength(0);
   });
@@ -1505,7 +1488,6 @@ function expectedTrim(session: SessionManager, model: PricedModel) {
 function deferredFixture(model: PricedModel | undefined, largeTail: boolean, hygiene = true) {
   const h = harness({ background: true, model });
   h.cfg.contextHygieneEnabled = hygiene;
-  h.cfg.contextPressureOnly = false; // Explicit legacy economics; pressure-only defaults are tested separately.
   h.setTokens(100_000); // below the 140k start gate
   const old = toolBatch(h.session, "read", "old research".repeat(2_000));
   if (largeTail) h.session.appendMessage({ role: "user", content: "Keep this spec in view. ".repeat(4_000), timestamp: 1 });
@@ -1532,9 +1514,9 @@ describe("automatic trim timing", () => {
     expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "manual", references: [old.result] });
   });
 
-  it.each([true, false])("keeps an uneconomic cached prefix in the cleanup band (pressure-only=%s)", pressureOnly => {
+  it("keeps an uneconomic cached prefix in the cleanup band", () => {
     const { h, old } = deferredFixture(OPENAI, true);
-    Object.assign(h.cfg, { autoTriggerStrategy: "settled", contextPressureOnly: pressureOnly });
+    Object.assign(h.cfg, { autoTriggerStrategy: "settled" });
     h.setTokens(150_000); // cleanup at 140k; compaction at 160k
     expect(contextPressure(h.ctx, h.cfg)).toMatchObject({ cleanup: true, compaction: false });
     expect(expectedTrim(h.session, OPENAI).breakEvenRequests).toBeGreaterThan(AUTO_TRIM_BREAK_EVEN_REQUESTS);
@@ -1544,36 +1526,29 @@ describe("automatic trim timing", () => {
     expect(h.turn()).toBeUndefined();
     expect(h.session.getBranch()).toEqual(before);
     expect(h.changes()).toBe(0);
-    expect(h.request().result).toBeUndefined();
-    if (pressureOnly) expect(h.controller.deferredTrim(h.session.getSessionId())).toBeNull();
-    else expect(h.controller.deferredTrim(h.session.getSessionId())).not.toBeNull();
 
     // At the compaction gate the due idle compaction replaces this context; a trim first would only rewrite its cache.
     h.setTokens(160_000);
     expect(h.turn()).toBeUndefined();
     expect(h.changes()).toBe(0);
-    expect(h.controller.deferredTrim(h.session.getSessionId())).toBeNull();
     // Without automatic compaction, freeing context wins over cache economics.
     h.cfg.autoTrigger = false;
     expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "pressure", references: [old.result] });
     expect(h.changes()).toBe(1);
-    expect(h.controller.deferredTrim(h.session.getSessionId())).toBeNull();
   });
 
   it("still allows a profitable automatic trim at the early cleanup gate", () => {
     const { h, old } = deferredFixture(OPENAI, false);
-    h.cfg.contextPressureOnly = true;
     h.setTokens(140_000);
     expect(expectedTrim(h.session, OPENAI).breakEvenRequests).toBeLessThanOrEqual(AUTO_TRIM_BREAK_EVEN_REQUESTS);
     expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "break-even", references: [old.result] });
   });
 
-  it("keeps an unpriced prefix until the compaction gate without queuing a cold trim in pressure-only mode", () => {
+  it("keeps an unpriced prefix until the compaction gate without queuing a cold trim", () => {
     const { h, old } = deferredFixture(undefined, false);
-    Object.assign(h.cfg, { contextPressureOnly: true, autoTrigger: false }); // no due compaction claims the gate
+    Object.assign(h.cfg, { autoTrigger: false }); // no due compaction claims the gate
     h.setTokens(150_000);
     expect(h.turn()).toBeUndefined();
-    expect(h.controller.deferredTrim(h.session.getSessionId())).toBeNull();
     h.setTokens(160_000);
     expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "pressure", references: [old.result] });
   });
@@ -1582,62 +1557,22 @@ describe("automatic trim timing", () => {
     const model = { ...OPENAI, id: "gpt-5.6", promptCache: { short: 1_800, long: 1_800 } };
     const { h } = deferredFixture(model, true);
     expect(h.turn()).toBeUndefined();
-    expect(h.controller.deferredTrim(h.session.getSessionId())).not.toBeNull();
     h.setNow(1 + 6 * 60_000);
-    expect(Boolean(h.request().result)).toBe(false);
+    expect(h.turn()).toBeUndefined();
     h.setNow(1 + 30 * 60_000);
-    expect(h.request().result).toBeUndefined();
+    expect(h.turn()).toBeUndefined();
     h.setNow(1 + 30 * 60_000 + 1);
-    expect(h.request().result).toBeDefined();
     expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "cold" });
   });
 
   it("does not infer a cold cache when model lifetime metadata is missing", () => {
     const { h } = deferredFixture(OPENAI, true);
     h.turn();
-    expect(h.controller.deferredTrim(h.session.getSessionId())).not.toBeNull();
     h.setNow(1 + 6 * 60_000);
-    expect(Boolean(h.request().result)).toBe(false);
+    expect(h.turn()).toBeUndefined();
     h.setNow(1 + 48 * ONE_HOUR_MS);
-    expect(h.request().result).toBeUndefined();
-    expect(h.session.getBranch().some(entry => entry.type === "context_edit")).toBe(false);
-  });
-
-  it("marks a warm-cache trim, applies it on the first cold request and commits it at the next completed turn", async () => {
-    const { h, old } = deferredFixture(ANTHROPIC, true);
-    const expected = expectedTrim(h.session, ANTHROPIC);
     expect(h.turn()).toBeUndefined();
     expect(h.session.getBranch().some(entry => entry.type === "context_edit")).toBe(false);
-    const deferred = h.controller.deferredTrim(h.session.getSessionId())!;
-    expect(deferred).toMatchObject({ savedTokens: expected.savedTokens, tailTokens: expected.tailTokens });
-    expect(deferred.breakEvenRequests).toBeCloseTo(expected.breakEvenRequests, 9);
-    expect(deferred.breakEvenRequests!).toBeGreaterThan(AUTO_TRIM_BREAK_EVEN_REQUESTS);
-    const statusResult = await h.tool.execute("s", { action: "status" }, undefined, undefined, h.ctx);
-    const status = JSON.parse(statusResult.content[0].text);
-    expect(status.deferredTrim).toBe(true);
-    expect((statusResult.details as { display: { deferredTrim: unknown } }).display.deferredTrim).toEqual(deferred);
-
-    expect(h.request().result).toBeUndefined(); // 1 minute after the last response: cache warm
-    h.setNow(1 + FIVE_MINUTES_MS + 1);
-    const cold = h.request();
-    const sent = cold.result!.messages;
-    expect(sent).toHaveLength(cold.messages.length);
-    const target = cold.messages.findIndex(message => message.role === "toolResult" && JSON.stringify(message.content).includes("old research"));
-    expect(sent[target]).toEqual(expected.marker(old.result));
-    sent.forEach((message: unknown, index: number) => { if (index !== target) expect(message).toBe(cold.messages[index]); });
-    // Inside the tool loop the cache is warm again, but the prefix must not flip back.
-    h.session.appendMessage({ ...assistant([{ type: "text", text: "loop" }]), timestamp: 1 + FIVE_MINUTES_MS + 2 });
-    expect(h.request().result!.messages[target]).toEqual(expected.marker(old.result));
-
-    expect(h.edits()).toEqual([]);
-    const committed = h.turn();
-    expect(committed!.entries.filter((entry: SessionBoundaryDraft) => entry.type === "context_edit")).toEqual(
-      expected.plan.entries.filter(entry => entry.type === "context_edit"));
-    expect(controlOf(committed!.entries)).toEqual({ version: 1, action: "trim", references: [old.result], archives: [archiveOf(old.result, "old research".repeat(2_000))], cause: "cold" });
-    expect(h.edits()).toEqual([]);
-    h.nextRequest();
-    expect(h.edits()).toEqual(["trim"]);
-    expect(h.controller.deferredTrim(h.session.getSessionId())).toBeNull();
   });
 
   it("does not borrow another route's response timestamp for expiry", () => {
@@ -1645,21 +1580,20 @@ describe("automatic trim timing", () => {
     h.turn();
     h.ctx.model = { ...h.ctx.model!, provider: "other", id: "other" };
     h.setNow(1 + 2 * ONE_HOUR_MS);
-    expect(h.request().result).toBeUndefined();
+    expect(h.turn()).toBeUndefined();
   });
 
   it("uses the longest advertised tier when the selected retention is unknown", () => {
     const { h } = deferredFixture({ ...ANTHROPIC, promptCache: { short: 300, long: 3_600 } }, true);
     h.turn();
     h.setNow(1 + 6 * 60_000);
-    expect(h.request().result).toBeUndefined();
+    expect(h.turn()).toBeUndefined();
     h.setNow(1 + ONE_HOUR_MS + 1);
-    expect(h.request().result).toBeDefined();
+    expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "cold" });
   });
 
   it("commits a pressure-only trim when the prompt cache is already cold at the turn boundary", () => {
     const { h, old } = deferredFixture(ANTHROPIC, true);
-    h.cfg.contextPressureOnly = true;
     // Still warm: nothing happens without pressure.
     expect(h.turn()).toBeUndefined();
     // Past the cache lifetime the rewrite is free, so the trim commits as cold.
@@ -1667,28 +1601,19 @@ describe("automatic trim timing", () => {
     expect(controlOf(h.turn()?.entries)).toMatchObject({ action: "trim", references: [old.result], cause: "cold" });
   });
 
-  it("keeps pressure-only histories intact beyond a known cache horizon", () => {
-    const { h } = deferredFixture(ANTHROPIC, true);
-    h.cfg.contextPressureOnly = true;
-    h.turn();
-    h.setNow(1 + 2 * ONE_HOUR_MS);
-    expect(h.controller.deferredTrim(h.session.getSessionId())).toBeNull();
-    expect(h.request().result).toBeUndefined();
-  });
-
   it("commits immediately when the tail is small enough to pay back within the horizon", () => {
     const { h, old } = deferredFixture(ANTHROPIC, false);
+    h.setTokens(150_000);
     expect(expectedTrim(h.session, ANTHROPIC).breakEvenRequests).toBeLessThanOrEqual(AUTO_TRIM_BREAK_EVEN_REQUESTS);
     expect(controlOf(h.turn()?.entries)).toEqual({ version: 1, action: "trim", references: [old.result], archives: [archiveOf(old.result, "old research".repeat(2_000))], cause: "break-even" });
-    expect(h.controller.deferredTrim(h.session.getSessionId())).toBeNull();
   });
 
   it("prices openai-codex trims as full-prompt misses, not a rewritten tail", () => {
     const codex: PricedModel = { ...OPENAI, provider: "openai-codex", id: "gpt-codex-test", api: "openai-codex-responses" };
     const fixture = (model: PricedModel) => {
       const h = harness({ background: true, model });
-      Object.assign(h.cfg, { contextHygieneEnabled: true, contextPressureOnly: false });
-      h.setTokens(100_000);
+      Object.assign(h.cfg, { contextHygieneEnabled: true });
+      h.setTokens(150_000);
       // A large cached prefix before the old output: only a whole-prompt miss sends it again.
       h.session.appendMessage({ role: "user", content: "Keep this spec in view. ".repeat(4_000), timestamp: 1 });
       const old = toolBatch(h.session, "read", "old research".repeat(2_000));
@@ -1701,26 +1626,22 @@ describe("automatic trim timing", () => {
     expect(controlOf(openai.h.turn()?.entries)).toMatchObject({ cause: "break-even", references: [openai.old.result] });
     const { h, expected } = fixture(codex);
     expect(h.turn()).toBeUndefined();
-    const deferred = h.controller.deferredTrim(h.session.getSessionId())!;
-    expect(deferred).toMatchObject({ savedTokens: expected.savedTokens, tailTokens: expected.promptTokens });
-    expect(deferred.tailTokens).toBeGreaterThan(expected.tailTokens);
-    expect(deferred.breakEvenRequests!).toBeGreaterThan(AUTO_TRIM_BREAK_EVEN_REQUESTS);
+    expect(expected.breakEvenRequests).toBeLessThanOrEqual(AUTO_TRIM_BREAK_EVEN_REQUESTS);
   });
 
   it("never commits a break-even trim when the model price is unknown", () => {
     const { h } = deferredFixture(undefined, false);
+    h.setTokens(150_000);
     expect(h.turn()).toBeUndefined();
-    expect(h.controller.deferredTrim(h.session.getSessionId())?.breakEvenRequests).toBeNull();
   });
 
   it("trims only under pressure when the background strategy enables cleanup without contextHygieneEnabled", () => {
     const { h, old } = deferredFixture(ANTHROPIC, false, false);
     expect(expectedTrim(h.session, ANTHROPIC).breakEvenRequests).toBeLessThanOrEqual(AUTO_TRIM_BREAK_EVEN_REQUESTS);
-    // Below the start gate: neither a break-even commit nor a held mark, and a cold request changes nothing.
+    // Below the start gate: no break-even commit, and a cold turn changes nothing.
     expect(h.turn()).toBeUndefined();
-    expect(h.controller.deferredTrim(h.session.getSessionId())).toBeNull();
     h.setNow(1 + FIVE_MINUTES_MS + 1);
-    expect(h.request().result).toBeUndefined();
+    expect(h.turn()).toBeUndefined();
     h.setTokens(150_000); // above the 140k start gate, with favorable economics
     expect(controlOf(h.turn()?.entries)).toMatchObject({ action: "trim", references: [old.result], cause: "break-even" });
   });
@@ -1729,83 +1650,10 @@ describe("automatic trim timing", () => {
     const { h } = deferredFixture(OPENAI, true, false);
     h.setTokens(150_000);
     expect(h.turn()).toBeUndefined();
-    expect(h.controller.deferredTrim(h.session.getSessionId())).toBeNull();
     // The background strategy always compacts at the gate, so its cleanup never trims there.
     h.setTokens(160_000);
     expect(h.turn()).toBeUndefined();
     expect(h.session.getBranch().some(entry => entry.type === "context_edit")).toBe(false);
-  });
-
-  it.each(["compaction", "context_edit"] as const)("drops a mark once a newer %s rewrote the context", kind => {
-    const { h, old } = deferredFixture(ANTHROPIC, true);
-    h.turn();
-    if (kind === "compaction") h.session.appendCompaction("intervening", h.session.getBranch()[0].id, 1000);
-    else h.session.appendContextEdit(old.result, { content: "foreign edit" });
-    h.setNow(1 + FIVE_MINUTES_MS + 1);
-    expect(h.request().result).toBeUndefined();
-    expect(h.turn()).toBeUndefined();
-    expect(h.session.getBranch().filter(entry => entry.type === "custom" && entry.customType === CONTEXT_CONTROL_TYPE)).toEqual([]);
-    expect(h.controller.deferredTrim(h.session.getSessionId())).toBeNull();
-  });
-
-  it.each(["aborted", "error"] as const)("keeps a cold-applied trim through an %s turn, whose response dates the cache again", outcome => {
-    const { h, old } = deferredFixture(ANTHROPIC, true);
-    const expected = expectedTrim(h.session, ANTHROPIC);
-    h.turn();
-    h.setNow(1 + FIVE_MINUTES_MS + 1);
-    expect(h.request().result).toBeDefined();
-    // Pi persists the interrupted response (fresh timestamp, no usage) before turn_end.
-    h.session.appendMessage({ ...assistant([], outcome === "aborted" ? "aborted" : "error"), timestamp: 1 + FIVE_MINUTES_MS + 2, usage: { ...assistant().usage, input: 0, output: 0, totalTokens: 0 } });
-    expect(h.turn({ outcome })).toBeUndefined();
-    expect(h.session.getBranch().some(entry => entry.type === "context_edit")).toBe(false);
-    // The provider cached the trimmed prefix; the next request must not flip it back.
-    const again = h.request();
-    expect(again.result!.messages.find((message: { role: string }) => message.role === "toolResult")).toEqual(expected.marker(old.result));
-    expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "cold" });
-    expect(h.session.getBranch().some(entry => entry.type === "context_edit")).toBe(true);
-  });
-
-  it("keeps a cold-applied trim while automatic cleanup is busy, then commits it", () => {
-    const { h, old } = deferredFixture(ANTHROPIC, true);
-    const expected = expectedTrim(h.session, ANTHROPIC);
-    h.turn();
-    h.setNow(1 + FIVE_MINUTES_MS + 1);
-    expect(h.request().result).toBeDefined();
-    h.setCanTrim(false); // background preparation or a running compaction
-    expect(h.turn()).toBeUndefined();
-    h.session.appendMessage({ ...assistant([{ type: "text", text: "meanwhile" }]), timestamp: 1 + FIVE_MINUTES_MS + 2 });
-    expect(h.request().result!.messages.find((message: { role: string }) => message.role === "toolResult")).toEqual(expected.marker(old.result));
-    h.setCanTrim(true);
-    expect(controlOf(h.turn()?.entries)).toMatchObject({ action: "trim", references: [old.result], cause: "cold" });
-  });
-
-  it("forgets a held or carried trim once automatic cleanup is turned off", () => {
-    const { h } = deferredFixture(ANTHROPIC, true);
-    h.turn();
-    h.setNow(1 + FIVE_MINUTES_MS + 1);
-    expect(h.request().result).toBeDefined();
-    h.cfg.contextHygieneEnabled = false;
-    expect(h.turn()).toBeUndefined();
-    expect(h.controller.deferredTrim(h.session.getSessionId())).toBeNull();
-    // Nothing is carried or committed without the setting: the next request is the recorded conversation.
-    expect(h.request().result).toBeUndefined();
-    expect(h.turn()).toBeUndefined();
-    expect(h.session.getBranch().some(entry => entry.type === "context_edit")).toBe(false);
-  });
-
-  it("keeps a cold-applied trim in force across a contested boundary until one can commit it", () => {
-    const { h, old } = deferredFixture(ANTHROPIC, true);
-    const expected = expectedTrim(h.session, ANTHROPIC);
-    h.turn();
-    h.setNow(1 + FIVE_MINUTES_MS + 1);
-    expect(h.request().result).toBeDefined();
-    // Queued user input owns this boundary: nothing commits, but the next
-    // request must not flip the prefix back to the untrimmed version.
-    expect(h.turn({ context: { pendingMessages: [{ role: "user", content: "queued" }], contextEntries: [] } })).toBeUndefined();
-    expect(h.session.getBranch().some(entry => entry.type === "context_edit")).toBe(false);
-    h.session.appendMessage({ ...assistant([{ type: "text", text: "after the queued input" }]), timestamp: 1 + FIVE_MINUTES_MS + 2 });
-    expect(h.request().result!.messages.find((message: { role: string }) => message.role === "toolResult")).toEqual(expected.marker(old.result));
-    expect(controlOf(h.turn()?.entries)).toEqual({ version: 1, action: "trim", references: [old.result], archives: [archiveOf(old.result, "old research".repeat(2_000))], cause: "cold" });
   });
 
   it("retains an observed 1h prefix across shorter tail writes and pure reads", () => {
@@ -1816,18 +1664,16 @@ describe("automatic trim timing", () => {
     h.session.appendMessage(oneHour);
     h.session.appendMessage({ ...assistant([{ type: "text", text: "short-lived tail" }]), ...route,
       usage: { ...assistant().usage, cacheWrite: 500, cacheWrite1h: 0 } });
-    const expected = expectedTrim(h.session, ANTHROPIC);
     expect(h.turn()).toBeUndefined();
-    expect(h.controller.deferredTrim(h.session.getSessionId())!.breakEvenRequests).toBeCloseTo(expected.breakEvenRequests, 9);
     h.setNow(1 + FIVE_MINUTES_MS + 1);
-    expect(h.request().result).toBeUndefined();
+    expect(h.turn()).toBeUndefined();
     // A fully cached response writes nothing but refreshes the 1h entry; its lifetime is the last writer's.
     const hit = { ...assistant([{ type: "text", text: "fully cached" }]), ...route, timestamp: 1 + FIVE_MINUTES_MS + 2, usage: { ...assistant().usage, cacheRead: 5_000, cacheWrite: 0 } };
     h.session.appendMessage(hit);
     h.setNow(hit.timestamp + FIVE_MINUTES_MS + 1);
-    expect(h.request().result).toBeUndefined();
+    expect(h.turn()).toBeUndefined();
     h.setNow(hit.timestamp + ONE_HOUR_MS + 1);
-    expect(h.request().result).toBeDefined();
+    expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "cold" });
   });
 
   const decide = (h: { handlers: Map<string, any[]>; ctx: ExtensionContext }, event: { warmCost: number; missCost: number; continuationProbability: number; action?: "warm" | "stop" }) =>
@@ -1840,9 +1686,8 @@ describe("automatic trim timing", () => {
     h.setNow(warmAt);
     expect(decide(h, { warmCost: 0.01, missCost: 10, continuationProbability: 1 })).toBeUndefined();
     h.setNow(1 + FIVE_MINUTES_MS + 1_000); // past the last response's lifetime, inside the refresh's
-    expect(h.request().result).toBeUndefined();
+    expect(h.turn()).toBeUndefined();
     h.setNow(warmAt + FIVE_MINUTES_MS + 1);
-    expect(h.request().result).toBeDefined();
     expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "cold" });
   });
 
@@ -1855,30 +1700,7 @@ describe("automatic trim timing", () => {
     h.session.appendMessage(response);
     for (const fn of h.handlers.get("message_end")!) fn({ type: "message_end", message: response }, h.ctx);
     h.setNow(response.timestamp + FIVE_MINUTES_MS + 1); // cold for the response, warm for the stale refresh
-    expect(h.request().result).toBeDefined();
     expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "cold" });
-  });
-
-  it("stops warming when the held cleanup makes a refresh not pay, net of the removed output", () => {
-    const { h } = deferredFixture(ANTHROPIC, true);
-    const economics = (removedUsd: number, margin: number) => ({ warmCost: 0.01, continuationProbability: 1, missCost: 0.06 + removedUsd + margin });
-    expect(decide(h, economics(0, -0.001))).toBeUndefined(); // no held mark: Pi decides
-    h.turn();
-    const sessionId = h.session.getSessionId();
-    const removedUsd = h.controller.deferredTrim(sessionId)!.savedTokens * ANTHROPIC.cost.cacheWrite / 1e6;
-    expect(removedUsd).toBeGreaterThan(0.001);
-    // Pi alone would warm (0.06 + removed − 0.01 − 0.001 ≥ 0.05), but net of the removed rewrite it is < 0.05.
-    expect(decide(h, { ...economics(removedUsd, -0.001), action: "stop" })).toBeUndefined();
-    expect(decide(h, economics(removedUsd, 0.001))).toBeUndefined();
-    expect(h.controller.deferredTrim(sessionId)!.warmingStopped).toBeUndefined();
-    expect(decide(h, economics(removedUsd, -0.001))).toEqual({ action: "stop" });
-    expect(formatDeferredTrim(h.controller.deferredTrim(sessionId)!)).toEndWith(" Prompt-cache warming was stopped so the cache can go cold.");
-    const unpriced = deferredFixture(undefined, true).h;
-    unpriced.turn();
-    expect(decide(unpriced, economics(removedUsd, -0.001))).toBeUndefined();
-    const unknownLifetime = deferredFixture(OPENAI, true).h;
-    unknownLifetime.turn();
-    expect(decide(unknownLifetime, economics(0, -0.001))).toBeUndefined();
   });
 });
 
@@ -1992,53 +1814,4 @@ describe("archived process notifications and answered peer messages", () => {
     expect(readContextReference(session.getBranch(), session.getSessionId(), answered.id)).toBe(answered.content);
   });
 
-  it("gives identical same-millisecond notices their own cold-deferred markers", () => {
-    setSystemTime(new Date("2026-11-05T12:00:00.000Z")); // both notices share type, millisecond and content
-    try {
-      const h = harness({ background: true, model: ANTHROPIC });
-      Object.assign(h.cfg, { contextHygieneEnabled: true, contextPressureOnly: false });
-      h.setTokens(100_000);
-      // Half-size notices keep the pair as uneconomic warm as the single notice above, so the trim defers to cold.
-      const first = notice(h.session, {}, "make deploy\n".repeat(1_000));
-      const second = notice(h.session, {}, "make deploy\n".repeat(1_000));
-      h.session.appendMessage({ role: "user", content: "Keep this spec in view. ".repeat(4_000), timestamp: 1 });
-      for (let i = 0; i < 4; i++) h.session.appendMessage({ ...assistant([{ type: "text", text: "Recent protected turn " + i }]),
-        provider: ANTHROPIC.provider, model: ANTHROPIC.id, api: "anthropic-messages" as const });
-      expect(h.turn()).toBeUndefined();
-      h.setNow(1 + FIVE_MINUTES_MS + 1);
-      const cold = h.request();
-      const targets = cold.messages.flatMap((message, index) =>
-        message.role === "custom" && message.content === first.content ? [index] : []);
-      expect(targets).toHaveLength(2);
-      const sent = cold.result!.messages;
-      expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "cold", references: [first.id, second.id] });
-      const committed = h.request();
-      for (const index of targets) expect(sent[index]).toEqual(committed.messages[index]);
-      expect(sent[targets[0]!]).not.toEqual(sent[targets[1]!]);
-    } finally {
-      setSystemTime();
-    }
-  });
-
-  it("carries a cold-deferred notification trim byte-identically to the committed edit", () => {
-    const h = harness({ background: true, model: ANTHROPIC });
-    Object.assign(h.cfg, { contextHygieneEnabled: true, contextPressureOnly: false });
-    h.setTokens(100_000);
-    const old = notice(h.session, {}, "make deploy\n".repeat(2_000));
-    h.session.appendMessage({ role: "user", content: "Keep this spec in view. ".repeat(4_000), timestamp: 1 });
-    for (let i = 0; i < 4; i++) h.session.appendMessage({ ...assistant([{ type: "text", text: "Recent protected turn " + i }]),
-      provider: ANTHROPIC.provider, model: ANTHROPIC.id, api: "anthropic-messages" as const });
-    expect(h.turn()).toBeUndefined();
-    expect(h.controller.deferredTrim(h.session.getSessionId())).not.toBeNull();
-    h.setNow(1 + FIVE_MINUTES_MS + 1);
-    const cold = h.request();
-    const target = cold.messages.findIndex(message => message.role === "custom" && message.content === old.content);
-    const sent = cold.result!.messages;
-    sent.forEach((message: unknown, index: number) => { if (index !== target) expect(message).toBe(cold.messages[index]); });
-    expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "cold", references: [old.id] });
-    const committed = h.request();
-    expect(committed.result).toBeUndefined();
-    expect(sent[target]).toEqual(committed.messages[target]);
-    expect(String((sent[target] as { content: string }).content)).toStartWith("[Archived ad-process:notification message");
-  });
 });

@@ -377,7 +377,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   onNativeApplyError,
   policy,
   requestManualTrim: ctx => smartContext.requestManualTrim(ctx),
-  deferredTrim: ctx => smartContext.deferredTrim(resolveSessionId(ctx)),
   navigation,
   recall: deps.handoffRecall,
   compactState: { loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord },

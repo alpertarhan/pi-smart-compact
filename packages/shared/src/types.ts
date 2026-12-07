@@ -131,7 +131,6 @@ export interface CompactConfig {
  /** Recoverable context hygiene, independent of automatic compaction. */
  contextHygieneEnabled: boolean;
  /** Require pressure for automatic cleanup and agent-requested history reduction; human commands bypass it. */
- contextPressureOnly: boolean;
  /** Anthropic server-side context editing for the session model (default off): clears old shell/research tool results, optionally old thinking. */
  providerContextEditing: "off" | "tool-results" | "tool-results-and-thinking";
  /** Session anchors and context navigation; independent of recoverable cleanup. */
