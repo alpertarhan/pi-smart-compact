@@ -4,8 +4,6 @@ import {
   Container,
   type Focusable,
   Input,
-  Key,
-  matchesKey,
   type SelectItem,
   SelectList,
   type SettingItem,
@@ -32,6 +30,7 @@ import {
   isValidHindsightBankId,
   normalizeHindsightBaseUrl,
 } from "../../../memory/src/index.ts";
+import { isSelectKey } from "./overlays.ts";
 import { errorDetail } from "../../../shared/src/utils/issues.ts";
 
 export type GlobalConfigWriter = (
@@ -495,12 +494,7 @@ class ModelSettingEditor extends Container implements Focusable {
   }
 
   handleInput(data: string): void {
-    if (
-      matchesKey(data, Key.up) ||
-      matchesKey(data, Key.down) ||
-      matchesKey(data, Key.enter) ||
-      matchesKey(data, Key.escape)
-    ) {
+    if (isSelectKey(data)) {
       this.list.handleInput(data);
     } else {
       this.search.handleInput(data);

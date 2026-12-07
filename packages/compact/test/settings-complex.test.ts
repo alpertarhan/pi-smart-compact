@@ -193,6 +193,15 @@ describe("model settings", () => {
     await settleActive(selector);
     expect(readGlobalConfigValue("summaryModel")).toBeUndefined();
   });
+
+  it("cancels the model picker with the default cancel keys, Esc and Ctrl+C", () => {
+    for (const key of ["", ""]) {
+      let closed = false;
+      const selector = modelSettingsItems(context(), () => {})[0].submenu?.("", () => { closed = true; });
+      selector?.handleInput?.(key);
+      expect(closed).toBe(true);
+    }
+  });
 });
 
 const branchPolicy = {
