@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { Glob } from "bun";
 
-const root = resolve(import.meta.dir, "../../..");
+const root = resolve(import.meta.dir, "..");
 const SPECIFIER = /(?:from|import)\s*\(?\s*["'](\.[^"']*)["']/g;
 
 /** Every relative import under the given directories as { file, spec, target }, all repo-relative. */
