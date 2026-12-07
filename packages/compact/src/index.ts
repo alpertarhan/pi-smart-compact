@@ -46,8 +46,6 @@ import {
  createCompactionCommitStore,
  type CommitDiscardReason,
 } from "./app/compaction-commit-store.ts";
-import {
-} from "./utils/damage.ts";
 import { bindIssueHost, errorDetail, flushIssues, ownIssues, recordIssue, reportIssue } from "../../shared/src/utils/issues.ts";
 import * as log from "../../shared/src/utils/logger.ts";
 import { deriveProjectIdFromCwd } from "../../shared/src/utils/fingerprint.ts";

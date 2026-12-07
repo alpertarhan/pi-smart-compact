@@ -183,8 +183,8 @@ export function detectDamage(
 /**
  * Save a damage report to the metrics log for future analysis.
  *
- * The append is fire-and-forget async: this runs from the message_end
- * handler, and the locked append path must never block the main thread on a
+ * The append is fire-and-forget async: the caller is the post-compaction
+ * persist step, and the locked append path must never block the main thread on a
  * contended lock. Failures are logged, not thrown.
  */
 export function logDamageReport(
