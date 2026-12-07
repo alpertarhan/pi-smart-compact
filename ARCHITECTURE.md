@@ -105,7 +105,7 @@ order and checks each surface is registered once.
 | `smart_navigation` tool | `view`/`recall` anchors, `anchor` this point, or `pivot` to an anchor with required carryover; a pivot terminates the turn and is applied by the host only after the batch settles and revalidation passes. |
 | `smart_compact` tool | Agent-callable. Prepares a pending summary; never compacts mid-turn. |
 | `smart_context` tool | Session-local checkpoint/rewind, safe trimming, and bounded original-output retrieval via native boundary drafts. |
-| `smart_recall` tool | Searches the selected memory backend only. `scope: "session"` is not supported by either backend; it is skipped and nothing else is read. |
+| `smart_recall` tool | Searches the selected memory backend for this project only. |
 | `smart_save_memory` tool | Saves a host-confirmed scrubbed fact through the selected backend, or resolves the exact store named by a target-bound ref. |
 
 `packages/compact/src/app/compaction-delivery.ts` coordinates participating notification extensions

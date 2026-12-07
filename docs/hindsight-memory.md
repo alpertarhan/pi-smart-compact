@@ -105,7 +105,6 @@ With `memoryBackend: "hindsight"`, saves and recalls contact only the server.
   current project tag with
   `tags_match: "all_strict"`, `budget: "low"`, and no chunks, source facts or
   entities. Results that lack the project tag are also discarded client-side.
-  `scope: "session"` is not supported on this backend and searches nothing.
 - **Resolve:** a `DELETE` of that single document id.
 
 Server-side caveats, observed on a real server (API 0.9.2); check your own
@@ -285,7 +284,6 @@ for the selected store only. It is read-only and sends nothing:
 | New saves refused, naming the receipts file | All 500 receipts are open. Run `smart_recall` so open receipts are refreshed; receipts the server has reported missing for 24 hours are marked `failed`, which frees their slot. |
 | Resolve refused because a retain is still open | A submitted, accepted or unknown save of that document could recreate it. Retry later; verify the operation on the server if its status was lost. |
 | Resolve refused with "Switch Memory store to …" | The ref belongs to another store. Select that store to act on it. |
-| `scope: "session"` recall returns nothing | Not supported on Hindsight; use project scope. |
 | Readiness says complete, but requests fail | Readiness does not contact the server. Check reachability, the key and the server logs. |
 
 ## Tests
