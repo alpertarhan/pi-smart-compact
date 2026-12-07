@@ -22,7 +22,7 @@ import { verifyAndPatch } from "../src/app/steps/verify.ts";
 import { buildState } from "../src/app/steps/state.ts";
 import { ATTENTION_CUSTOM_TYPE, CONTEXT_REPORT_TYPE } from "../src/app/context-operations.ts";
 import { extractOpenLoops, extractStructured, extractText } from "../src/utils/extraction.ts";
-import { hashMessages } from "../src/utils/id-fingerprint.ts";
+import { buildEntryIdFingerprint, hashMessages } from "../src/utils/id-fingerprint.ts";
 import { buildRestoreMessage } from "../src/utils/backups.ts";
 import { findSection } from "../src/domain/summary-parse.ts";
 import { setLlmClient, resetLlmClient } from "../src/infra/llm-client.ts";
@@ -129,7 +129,7 @@ describe("custom-message provenance", () => {
     const stale = extractStructured(legacy, PROFILES.balanced);
     const selection = selectCachedExtraction({
       llmMessages: messages, profileCfg: PROFILES.balanced, currentEntryIds: ids, currentKeptEntryIds: ids,
-      cachedExt: { lastMessageIndex: legacy.length - 1, extraction: stale, messageCount: legacy.length, timestamp: 1, generation: VERSION, entryIds: ids, keptEntryIds: ids, messagePrefixHash: hashMessages(legacy) },
+      cachedExt: { lastMessageIndex: legacy.length - 1, extraction: stale, messageCount: legacy.length, timestamp: 1, generation: VERSION, entryIdsFp: buildEntryIdFingerprint(ids), keptEntryIdsFp: buildEntryIdFingerprint(ids), messagePrefixHash: hashMessages(legacy) },
     });
     expect(selection.missReason).toBe("content-prefix-changed");
     userFactsOnly(selection.extraction);
@@ -312,7 +312,7 @@ describe("facts carried from before provenance", () => {
     const selection = selectCachedExtraction({
       llmMessages: messages, profileCfg: PROFILES.balanced, currentEntryIds: ids, currentKeptEntryIds: ids,
       cachedExt: { lastMessageIndex: prefix.length - 1, extraction: extractStructured(prefix, PROFILES.balanced), messageCount: prefix.length,
-        timestamp: 1, generation: VERSION, entryIds: prefixIds, keptEntryIds: prefixIds, messagePrefixHash: hashMessages(prefix) },
+        timestamp: 1, generation: VERSION, entryIdsFp: buildEntryIdFingerprint(prefixIds), keptEntryIdsFp: buildEntryIdFingerprint(prefixIds), messagePrefixHash: hashMessages(prefix) },
     });
     expect(selection.cache).toBe("incremental");
     const texts = selection.extraction.constraints.map(item => item.text);

@@ -18,7 +18,7 @@ import {
 import type { LlmMessage, ProfileConfig } from "../../shared/src/types.ts";
 import { EXTRACTION_LIMITS, PROFILES, VERSION } from "../../shared/src/constants.ts";
 import { selectCachedExtraction } from "../src/app/steps/extract.ts";
-import { hashMessages } from "../src/utils/id-fingerprint.ts";
+import { buildEntryIdFingerprint, hashMessages } from "../src/utils/id-fingerprint.ts";
 
 const PC: ProfileConfig = {
   summaryBudgetTokens: 6000,
@@ -1610,7 +1610,7 @@ describe("incremental extraction after an unknown write", () => {
     return selectCachedExtraction({
       llmMessages: messages, profileCfg: PROFILES.balanced, currentEntryIds: ids, currentKeptEntryIds: ids,
       cachedExt: { lastMessageIndex: prefix.length - 1, extraction: extractStructured(prefix, PROFILES.balanced), messageCount: prefix.length,
-        timestamp: 1, generation: VERSION, entryIds: prefixIds, keptEntryIds: prefixIds, messagePrefixHash: hashMessages(prefix) },
+        timestamp: 1, generation: VERSION, entryIdsFp: buildEntryIdFingerprint(prefixIds), keptEntryIdsFp: buildEntryIdFingerprint(prefixIds), messagePrefixHash: hashMessages(prefix) },
     });
   };
 

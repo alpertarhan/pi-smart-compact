@@ -5,7 +5,6 @@ import { Text } from "@earendil-works/pi-tui";
 import { MIN_TOKEN_THRESHOLD } from "../../../shared/src/constants.ts";
 import {
   buildMetricsReport,
-  writeMetricsDashboard,
 } from "../ui/metrics-report.ts";
 import { formatCompactErrorForUi } from "../ui/error-format.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
@@ -65,10 +64,6 @@ export function registerSmartCompactTool(
           type: "boolean",
           description: "Return metrics only.",
         },
-        dashboard: {
-          type: "boolean",
-          description: "Write metrics dashboard.",
-        },
         focus: {
           type: "string",
           description: "Topic/path to preserve more.",
@@ -81,7 +76,6 @@ export function registerSmartCompactTool(
         safeArg(args.mode, 20),
         args.dry_run === true ? "dry-run" : "",
         args.report === true ? "report" : "",
-        args.dashboard === true ? "dashboard" : "",
       ].filter(Boolean).join(" ");
       return new Text(label + theme.fg("muted", flags || "auto"), 0, 0);
     },
@@ -105,15 +99,10 @@ export function registerSmartCompactTool(
         action,
         focus,
       } = parsedInput.value;
-      if (action === "metrics" || action === "dashboard") {
+      if (action === "metrics") {
         // A failed run tells the agent to review metrics; the findings live in recent issues.
         const report = formatRecentIssues() + "\n\n" + buildMetricsReport();
-        const dashboard =
-          action === "dashboard" ? writeMetricsDashboard() : null;
-        return textResult(
-          report + (dashboard ? "\n\nDashboard: " + dashboard : ""),
-          { display: { kind: "metrics", dashboard: dashboard !== null } },
-        );
+        return textResult(report, { display: { kind: "metrics" } });
       }
 
       const config = loadConfig();
@@ -312,7 +301,7 @@ function renderCompactRow(
   } else if (display.state === "skipped") {
     lines.push(statusLabel(theme, "skipped") + " " + theme.fg("dim", summarizeLine(firstTextContent(result.content), 140)));
   } else if (display.kind === "metrics") {
-    lines.push(statusLabel(theme, "info") + " " + theme.fg("muted", "metrics report" + (display.dashboard ? " (dashboard written)" : "")));
+    lines.push(statusLabel(theme, "info") + " " + theme.fg("muted", "metrics report"));
   } else {
     return rawFallbackRow(theme, result, expanded);
   }
