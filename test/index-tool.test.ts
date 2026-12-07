@@ -87,6 +87,27 @@ describe("smart_compact tool cancellation", () => {
       fs.rmSync(home, { recursive: true, force: true });
     }
   });
+  it("checks the staged slot and rate-limits dry runs", async () => {
+    let tool: any;
+    let staged: unknown;
+    registerSmartCompactTool({ registerTool: (definition: any) => { tool = definition; } } as any, {
+      pendingRef: { peek: () => staged } as any,
+      runLock: { acquire: () => { throw new Error("synthetic pipeline failure"); } } as any,
+      onNativeApplyError: () => false, policy: { isAgentToolEnabled: () => true } as any,
+    });
+    const model = { provider: "openai", id: "test", contextWindow: 100_000 };
+    const ctx = {
+      model, modelRegistry: { getAvailable: () => [model], find: () => model },
+      sessionManager: { getSessionId: () => "dry-run-limit" }, getContextUsage: () => ({ tokens: 90_000 }),
+    };
+    const call = () => tool.execute("dry", { dry_run: true }, new AbortController().signal, () => {}, ctx);
+    staged = {};
+    expect((await call()).content[0].text).toContain("already staged");
+    staged = undefined;
+    await expect(call()).rejects.toThrow();
+    expect((await call()).content[0].text).toContain("dry run");
+  });
+
   it("refuses a stale call when tool loading is off", async () => {
     const originalHome = process.env.HOME;
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "smart-compact-tool-off-"));

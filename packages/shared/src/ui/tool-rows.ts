@@ -175,3 +175,17 @@ export function tryRow(
 		return rawFallbackRow(theme, result, expanded);
 		}
 }
+
+export interface ToolRowResult {
+ content?: ReadonlyArray<{ type: string; text?: string }>;
+ details?: unknown;
+}
+
+/** Failed tool row: the red "<label>" head, then the full content when
+ * expanded or its first line when collapsed. */
+export function failedRow(theme: Theme, result: ToolRowResult, expanded: boolean, label: string): Text {
+ const head = theme.fg("error", label);
+ return expanded
+  ? expandedRow(theme, result, [head])
+  : new Text(head + " " + summarizeLine(firstTextContent(result.content), 140), 0, 0);
+}

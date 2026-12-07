@@ -51,14 +51,6 @@ function makeExtraction(
   };
 }
 
-function makeMsgs(extra: Partial<LlmMessage>[]): LlmMessage[] {
-  return extra.map((e) => ({
-    role: e.role ?? "user",
-    content: e.content ?? "",
-    ...e,
-  }));
-}
-
 describe("extractOpenLoops", () => {
   it("creates bugfix loops from unresolved errors", () => {
     const extraction = makeExtraction({
@@ -75,8 +67,7 @@ describe("extractOpenLoops", () => {
         { path: "src/auth.ts", toolCalls: 1, lastModifiedIndex: 2 },
       ],
     });
-    const msgs = makeMsgs([]);
-    const loops = extractOpenLoops(msgs, extraction);
+    const loops = extractOpenLoops([], extraction);
     expect(loops.length).toBe(1);
     expect(loops[0].type).toBe("bugfix");
     expect(loops[0].priority).toBe("normal");
@@ -1695,31 +1686,12 @@ describe("goal identity when only the goal's text source changed", () => {
 });
 
 describe("loading a state file with a missing array field", () => {
-  it("treats it as no state instead of throwing", () => {
-    const projectId = "test-missing-array-" + Date.now();
-    const sessionId = "session-missing-array";
-    const { constraints: _dropped, ...damaged } = makeFullState({
-      goal: "x",
-      scope: { schemaVersion: 2, projectId, sessionId, branchHeadId: "head-0", branchAncestryIds: ["head-0"] },
-    });
-    const files = [scopedCompactionStateFile(projectId, sessionId, "head-0"), compactionStateFile(projectId)];
-    for (const file of files) {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, JSON.stringify(damaged));
-    }
-    try {
-      expect(loadScopedCompactionState({ projectId, sessionId, branchHeadId: "head-0" }, ["head-0"])).toBeNull();
-      expect(loadCompactionState(projectId)).toBeNull();
-    } finally {
-      for (const file of files) fs.rmSync(file, { force: true });
-    }
-  });
-
   it.each([
+    ["constraints", { constraints: undefined }],
     ["goal", { goal: 123 }],
     ["loopOverrides", { loopOverrides: 7 }],
     ["factOverrides", { factOverrides: "x" }],
-  ])("treats a non-conforming %s as no state", (name, extra) => {
+  ])("treats a missing or non-conforming %s as no state", (name, extra) => {
     const projectId = "test-bad-" + name + "-" + Date.now();
     const sessionId = "session-bad-" + name;
     const damaged = makeFullState({

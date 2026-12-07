@@ -38,6 +38,16 @@ describe("smart compact input parsing", () => {
     });
   });
 
+  it("rejects out-of-range budgets with the exact messages", () => {
+    for (const [input, error] of [
+      ["--max-calls=0", "--max-calls must be an integer from 1 to 100"],
+      ["--max-input-tokens=1.5", "--max-input-tokens must be an integer from 10000 to 1000000"],
+      ["--max-latency=abc", "--max-latency must be 5000–600000 ms"],
+    ]) {
+      expect(parseSmartCompactCommand(input, () => false)).toEqual({ ok: false, error });
+    }
+  });
+
   it("preserves explicit notes after the double-dash boundary", () => {
     const result = parseSmartCompactCommand(
       "--  keep  balanced and fast in src/auth.ts",
@@ -67,6 +77,12 @@ describe("smart compact input parsing", () => {
     expect(dry.ok && dry.value.dryRun).toBe(true);
     const light = parseSmartCompactCommand("light", () => false);
     expect(light.ok && light.value.mode).toBe("thorough");
+  });
+
+  it("caps the tool focus at 500 characters", () => {
+    const result = parseSmartCompactTool({ focus: " " + "f".repeat(2_000) });
+    expect(result.ok && result.value.focus).toBe("f".repeat(500));
+    expect(result.ok && result.value.focusNote).toBe("Focus was cut to the first 500 characters.");
   });
 
   it("treats inherited object keys as ordinary words", () => {

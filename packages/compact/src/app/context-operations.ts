@@ -322,6 +322,8 @@ function archivableNotices(projection: ProjectedSessionEntry[]): Map<string, { t
 }
 
 type Superseded = "edited" | "reread";
+/** A session entry never changes, so its marker only changes with the superseded note; the plan runs every turn under pressure. */
+const MARKERS = new WeakMap<SessionEntry, { note: string | undefined; marker: string }>();
 const SUPERSEDED_NOTE: Record<Superseded, string> = { edited: "(superseded: edited later)", reread: "(superseded: read again in full later)" };
 
 /**
@@ -502,9 +504,13 @@ export function planContextTrim(branch: SessionEntry[], afterId?: string, option
     const text = extractText(message.content);
     if (text.length < (reason ? MIN_SUPERSEDED_TRIM_CHARS : MIN_TRIM_CHARS)) return [];
     const flat = flattenToolCallBlock(call);
-    const marker = buildTrimMarker({
-      toolName: message.toolName, entryId: sourceEntry.id, text, call: flat.length === 1 ? flat[0] : undefined, note: reason && SUPERSEDED_NOTE[reason],
-    });
+    const note = reason && SUPERSEDED_NOTE[reason];
+    let built = MARKERS.get(sourceEntry);
+    if (!built || built.note !== note) {
+      built = { note, marker: buildTrimMarker({ toolName: message.toolName, entryId: sourceEntry.id, text, call: flat.length === 1 ? flat[0] : undefined, note }) };
+      MARKERS.set(sourceEntry, built);
+    }
+    const marker = built.marker;
     if (text.length - marker.length <= 0) return [];
     return [{ id: sourceEntry.id, text, marker, savedChars: text.length - marker.length }];
   }).sort((left, right) => rank(left) - rank(right)).slice(0, MAX_TRIM_EDITS);

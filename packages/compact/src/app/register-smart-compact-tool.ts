@@ -16,17 +16,21 @@ import type { PendingSlot } from "./pending-slot.ts";
 import { runSmartCompact } from "./run-smart-compact.ts";
 import {
  expandedRow,
+ failedRow,
  firstTextContent,
  metaLine,
  rawFallbackRow,
  safeArg,
  statusLabel,
  summarizeLine,
+ type ToolRowResult,
  tryRow,
 } from "../../../shared/src/ui/tool-rows.ts";
 import type { SessionRunLock } from "../../../shared/src/app/session-run-lock.ts";
 import { parseSmartCompactTool } from "./smart-compact-input.ts";
 import type { SmartCompactPolicy } from "./smart-compact-policy.ts";
+
+const DRY_RUN_COOLDOWN_MS = 5 * 60_000;
 
 interface SmartCompactToolDependencies {
   pendingRef: PendingSlot;
@@ -40,6 +44,7 @@ export function registerSmartCompactTool(
   dependencies: SmartCompactToolDependencies,
 ): void {
   const { pendingRef, runLock, onNativeApplyError, policy } = dependencies;
+  const lastDryRunAt = new Map<string, number>();
   pi.registerTool({
     name: "smart_compact",
     label: "Smart Compact",
@@ -101,6 +106,7 @@ export function registerSmartCompactTool(
         dryRun,
         action,
         focus,
+        focusNote,
       } = parsedInput.value;
       if (action === "metrics") {
         // A failed run tells the agent to review metrics; the findings live in recent issues.
@@ -111,7 +117,7 @@ export function registerSmartCompactTool(
       const config = loadConfig();
       const resolvedMode = mode ?? config.mode;
       const sessionId = resolveSessionId(ctx);
-      if (!dryRun && pendingRef.peek(sessionId)) {
+      if (pendingRef.peek(sessionId)) {
         return textResult(
           "A smart summary is already staged; context is unchanged. Run /compact before the configured staging TTL expires to apply it. No LLM calls were made.",
         );
@@ -149,8 +155,17 @@ export function registerSmartCompactTool(
       );
       if (!sumModel) return textResult("Error: Could not resolve model.");
 
+      const startedAt = Date.now();
+      if (dryRun) {
+        // A dry run costs real model calls and stages nothing, so an agent could repeat it without end.
+        if (startedAt - (lastDryRunAt.get(sessionId) ?? -Infinity) < DRY_RUN_COOLDOWN_MS) {
+          return textResult("A dry run was done recently in this session. Nothing to do now.");
+        }
+        lastDryRunAt.set(sessionId, startedAt);
+        for (const [id, at] of lastDryRunAt) if (startedAt - at >= DRY_RUN_COOLDOWN_MS) lastDryRunAt.delete(id);
+      }
+
       try {
-        const startedAt = Date.now();
         const outcome = await runSmartCompact({
           ctx,
           summaryModel: sumModel,
@@ -182,7 +197,8 @@ export function registerSmartCompactTool(
                   (staged.tokensBefore ?? 0).toLocaleString() +
                   " — staged, not applied, for " +
                   config.pendingTtlMs / 60_000 +
-                  " min. Context is unchanged. Run /compact within that time to apply it; expiry discards the candidate.",
+                  " min. Context is unchanged. Run /compact within that time to apply it; expiry discards the candidate." +
+                  (focusNote ? " " + focusNote : ""),
               },
             ],
             // Explicit display discriminant: staged is NEVER applied — the
@@ -210,7 +226,8 @@ export function registerSmartCompactTool(
                   resolvedMode +
                   ", " +
                   seconds +
-                  "s). Pipeline ran successfully; no summary was staged.",
+                  "s). Pipeline ran successfully; no summary was staged." +
+                  (focusNote ? " " + focusNote : ""),
               },
             ],
             details: {
@@ -251,29 +268,15 @@ function textResult(
   return { content: [{ type: "text", text }], details };
 }
 
-interface RenderableResult {
-  content?: ReadonlyArray<{ type: string; text?: string }>;
-  details?: unknown;
-}
-
-interface RenderContext {
-  isError: boolean;
-}
-
 /** Honest states only: staged is never green — only an actually applied
  * compaction would be, and this tool never applies. */
 function renderCompactRow(
-  result: RenderableResult,
+  result: ToolRowResult,
   expanded: boolean,
   theme: Theme,
-  context: RenderContext,
+  context: { isError: boolean },
 ): Text {
-  if (context.isError) {
-    const head = theme.fg("error", "smart_compact failed:");
-    return expanded
-      ? expandedRow(theme, result, [head])
-      : new Text(head + " " + summarizeLine(firstTextContent(result.content), 140), 0, 0);
-  }
+  if (context.isError) return failedRow(theme, result, expanded, "smart_compact failed:");
   const display = (result.details as { display?: Record<string, unknown> } | undefined)?.display;
   if (!display) return rawFallbackRow(theme, result, expanded);
   const lines: string[] = [];
