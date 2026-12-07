@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ONE_HOUR_MS, SEVEN_DAYS_MS } from "../../../shared/src/constants.ts";
-import { acquireLockSync, atomicWriteFileSync, ensureDir } from "../../../shared/src/infra/fs.ts";
+import { acquireLockSync, atomicWriteFileSync, ensureDir, sweepTempFiles } from "../../../shared/src/infra/fs.ts";
 import { nativeContinuityDir } from "../../../shared/src/infra/paths.ts";
 import * as log from "../../../shared/src/utils/logger.ts";
 
@@ -74,11 +74,7 @@ export function createNativeContinuityBridge(opts: {
     let names: string[] = [];
     try { names = fs.readdirSync(dir); }
     catch { return fresh; }
-    for (const name of names) {
-      if (!/\.tmp\.\d+\.[0-9a-f]+$/i.test(name)) continue;
-      const file = path.join(dir, name);
-      try { if (now() - fs.statSync(file).mtimeMs > ONE_HOUR_MS) fs.unlinkSync(file); } catch { /* another process won */ }
-    }
+    sweepTempFiles(dir, ONE_HOUR_MS, now());
     const files = names.filter(file => file.endsWith(".json"));
     for (const name of files) {
       const file = path.join(dir, name);
