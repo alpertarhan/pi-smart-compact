@@ -12,6 +12,8 @@ import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 import { loadScopedCompactionState, saveCompactionState } from "../packages/compact/src/utils/state.ts";
 import { readMetricsLog } from "../packages/compact/src/utils/cache.ts";
 import { resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
+import { createSessionRunLock } from "../packages/shared/src/app/session-run-lock.ts";
+import { runLocksDir } from "../packages/shared/src/infra/paths.ts";
 import { resetSummaryFallbackNoticesForTests } from "../packages/compact/src/ui/overlays.ts";
 import { describeEffectiveState } from "../packages/compact/src/app/effective-state.ts";
 import { loadConfig } from "../packages/shared/src/utils/config.ts";
@@ -493,6 +495,17 @@ describe("extension lifecycle end to end", () => {
     const response = await dispatch(handlers, "session_before_compact", { type: "session_before_compact", reason: "threshold", signal: new AbortController().signal }, ctx);
     expect(firstAborted).toBe(true);
     expect(response?.compaction?.details?.runId).toBeString();
+    // A fresh session (the cooldown blocks a second preparation here) must not start while another session holds a slot.
+    ctx.sessionManager = SessionManager.inMemory(cwd, undefined, [{ type: "session", version: CURRENT_SESSION_VERSION, id: "wiring-session", timestamp: "2026-08-09T00:00:00.000Z", cwd }, ...branch] as FileEntry[]);
+    await dispatch(handlers, "session_start", { type: "session_start", reason: "startup" }, ctx);
+    usage = tokens;
+    const holder = createSessionRunLock(2, { leaseDir: runLocksDir() });
+    expect(holder.acquire("foreground-elsewhere")).toBe(true);
+    const before = calls;
+    await dispatch(handlers, "turn_end", { type: "turn_end", outcome: "completed", entries: [], context: { pendingMessages: [] }, toolResults: [] }, ctx);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(calls).toBe(before);
+    holder.release("foreground-elsewhere");
     await dispatch(handlers, "session_shutdown", {}, ctx);
   }, 20_000);
 
