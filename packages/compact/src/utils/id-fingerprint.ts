@@ -66,8 +66,7 @@ export function hashIds(ids: ReadonlyArray<string>, count: number): string {
  *   2. Tail mismatch at the boundary → we don't need to hash.
  *   3. Hash check confirms the full prefix.
  *
- * Returns false on missing fingerprint (caller should fall back to the
- * legacy full-array compare).
+ * Returns false on missing fingerprint.
  */
 export function isPrefixOf(cached: EntryIdFingerprint | undefined, currentIds: ReadonlyArray<string>): boolean {
   if (!cached) return false;
@@ -78,20 +77,4 @@ export function isPrefixOf(cached: EntryIdFingerprint | undefined, currentIds: R
     if (currentIds[tailStart + i] !== cached.tail[i]) return false;
   }
   return hashIds(currentIds, cached.count) === cached.prefixHash;
-}
-
-/**
- * Backwards-compatible prefix check.
- *
- * Newer caches store a fingerprint; older caches store the full id array. We
- * accept both so the v7.13 upgrade path doesn't invalidate every existing
- * cache file at once — the next save rewrites the cache in the new shape.
- */
-export function legacyPrefixMatch(legacy: ReadonlyArray<string> | undefined, currentIds: ReadonlyArray<string>): boolean {
-  if (!legacy || legacy.length === 0) return false;
-  if (legacy.length > currentIds.length) return false;
-  for (let i = 0; i < legacy.length; i++) {
-    if (legacy[i] !== currentIds[i]) return false;
-  }
-  return true;
 }
