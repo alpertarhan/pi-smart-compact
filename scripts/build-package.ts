@@ -25,7 +25,7 @@ const TARGETS: Record<string, Target> = {
   root: {
     dir: ".",
     entries: ["./src/index.ts", "./src/rtk.ts"],
-    externals: [...EXTERNALS, "--external", "@resvg/resvg-js"],
+    externals: EXTERNALS,
     worker: true,
     tsconfig: "tsconfig.json",
   },
