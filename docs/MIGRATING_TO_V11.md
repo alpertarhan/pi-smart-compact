@@ -6,7 +6,7 @@
 ## Before you update
 
 - Pi 1.6.1 or newer is required.
-- Nothing needs editing in `settings.json`. Removed keys stay in the file and are ignored.
+- Nothing needs editing in `settings.json`: removed keys are ignored.
 
 ## Removed settings
 
