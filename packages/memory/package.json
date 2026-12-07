@@ -2,7 +2,71 @@
   "name": "pi-smart-memory",
   "version": "0.1.0",
   "private": true,
-  "description": "Memory backends and tools for Smart Compact (internal package, bundled into pi-smart-compact).",
+  "description": "Project memory for Pi Coding Agent: smart_recall and smart_save_memory over Mnemopi or Hindsight, standalone from Smart Compact.",
   "type": "module",
-  "license": "MIT"
+  "license": "MIT",
+  "main": "./dist/extension.js",
+  "types": "./dist/packages/memory/src/extension.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/packages/memory/src/extension.d.ts",
+      "default": "./dist/extension.js"
+    }
+  },
+  "author": "Alper Tarhan <alpertarhan@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alpertarhan/pi-smart-compact.git",
+    "directory": "packages/memory"
+  },
+  "homepage": "https://github.com/alpertarhan/pi-smart-compact/tree/main/packages/memory#readme",
+  "bugs": {
+    "url": "https://github.com/alpertarhan/pi-smart-compact/issues"
+  },
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "pi-coding-agent",
+    "pi-smart-memory",
+    "project-memory",
+    "mnemopi",
+    "hindsight"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "bun run ../../scripts/build-package.ts memory"
+  },
+  "pi": {
+    "extensions": [
+      "./dist/extension.js"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": ">=0.87.1",
+    "@earendil-works/pi-coding-agent": ">=0.87.1",
+    "@earendil-works/pi-tui": ">=0.87.1",
+    "@oh-my-pi/pi-mnemopi": "19.2.0",
+    "bun": "1.4.5",
+    "typebox": "*"
+  },
+  "peerDependenciesMeta": {
+    "@oh-my-pi/pi-mnemopi": {
+      "optional": true
+    },
+    "bun": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }
