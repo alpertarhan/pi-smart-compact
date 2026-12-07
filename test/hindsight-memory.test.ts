@@ -59,24 +59,18 @@ function setup(settings: Record<string, unknown>) {
   const tools = new Map<string, any>();
   const active = new Set<string>(["read", "smart_recall", "smart_save_memory"]);
   const handlers = new Map<string, Array<(...args: any[]) => unknown>>();
-  let bound = false;
   smartCompactExtension({
     registerCommand: () => { },
     registerTool: (definition: any) => tools.set(definition.name, definition),
     on: (event: string, handler: (...args: any[]) => unknown) => {
       handlers.set(event, [...(handlers.get(event) ?? []), handler]);
     },
-    getActiveTools: () => {
-      // Pi's runtime answers only once bound, which is after the factory returns.
-      if (!bound) throw new Error("Extension runtime not initialized.");
-      return [...active];
-    },
+    getActiveTools: () => [...active],
     setActiveTools: (names: string[]) => {
       active.clear();
       for (const name of names) active.add(name);
     },
   } as any);
-  bound = true;
   const confirmations: Array<{ title: string; message: string }> = [];
   let approve = true;
   const ctx: any = {

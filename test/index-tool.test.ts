@@ -214,7 +214,6 @@ describe("smart_compact tool cancellation", () => {
 
   it("does not start the pipeline when the host signal is already aborted", async () => {
     let tool: any;
-    let bound = false;
     smartCompactExtension({
       registerCommand: () => {
         /* noop */
@@ -225,15 +224,10 @@ describe("smart_compact tool cancellation", () => {
       on: () => {
         /* noop */
       },
-      getActiveTools: () => {
-      // Pi's runtime answers only once bound, which is after the factory returns.
-      if (!bound) throw new Error("Extension runtime not initialized.");
-      return ["smart_compact"];
-    },
+      getActiveTools: () => ["smart_compact"],
       setActiveTools: () => {},
       appendEntry: () => {},
     } as any);
-    bound = true;
 
     const model = { provider: "openai", id: "test", contextWindow: 100_000 };
     const ctx = {

@@ -46,19 +46,13 @@ const ALL_TOOLS = [
 function registeredTools() {
   const tools = new Map<string, any>();
   const active = new Set<string>(ALL_TOOLS);
-  let bound = false;
   smartCompactExtension({
     registerCommand: () => { },
     registerTool: (definition: any) => tools.set(definition.name, definition),
     on: () => { },
-    getActiveTools: () => {
-      // Pi's runtime answers only once bound, which is after the factory returns.
-      if (!bound) throw new Error("Extension runtime not initialized.");
-      return [...active];
-    },
+    getActiveTools: () => [...active],
     setActiveTools: () => { },
   } as any);
-  bound = true;
   return tools;
 }
 

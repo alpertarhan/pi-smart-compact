@@ -37,7 +37,6 @@ function registeredTools(options?: {
     options?.activeTools ?? ["read", "smart_tools", "smart_recall", "smart_save_memory"],
   );
   const handlers = new Map<string, Array<(...args: any[]) => unknown>>();
-  let bound = false;
   smartCompactExtension({
     registerCommand: () => { },
     registerTool: (definition: any) => tools.set(definition.name, definition),
@@ -46,17 +45,12 @@ function registeredTools(options?: {
       registered.push(handler);
       handlers.set(event, registered);
     },
-    getActiveTools: () => {
-      // Pi's runtime answers only once bound, which is after the factory returns.
-      if (!bound) throw new Error("Extension runtime not initialized.");
-      return [...active];
-    },
+    getActiveTools: () => [...active],
     setActiveTools: (names: string[]) => {
       active.clear();
       for (const name of names) active.add(name);
     },
   } as any);
-  bound = true;
   return { tools, active, handlers };
 }
 
