@@ -7,7 +7,8 @@ import { ONE_HOUR_MS } from "../constants.ts";
 import { ownerState, processStart } from "../infra/fs.ts";
 
 export interface SessionRunLock extends Cell<boolean> {
-  acquire(sessionId: string): boolean;
+  /** A background run starts only when two slots are free, so it never takes the last one. */
+  acquire(sessionId: string, background?: boolean): boolean;
   release(sessionId: string): void;
   isSessionActive(sessionId: string): boolean;
   size(): number;
@@ -137,8 +138,8 @@ export function createSessionRunLock(
   };
 
   const lock: SessionRunLock = {
-    acquire(sessionId) {
-      if (active.has(sessionId) || active.size >= capacity) return false;
+    acquire(sessionId, background = false) {
+      if (active.has(sessionId) || active.size + (background ? 2 : 1) > capacity) return false;
       if (!leaseDir) {
         active.set(sessionId, {});
         return true;
@@ -148,14 +149,18 @@ export function createSessionRunLock(
         const sessionHash = createHash("sha256").update(sessionId).digest("hex").slice(0, 24);
         session = acquireFileLease(path.join(leaseDir, "session-" + sessionHash + ".lock"), staleMs);
         if (!session) return false;
-        let slot: FileLease | null = null;
-        for (let index = 0; index < capacity && !slot; index++) {
-          slot = acquireFileLease(path.join(leaseDir, "slot-" + index + ".lock"), staleMs);
+        const slots: FileLease[] = [];
+        for (let index = 0; index < capacity && slots.length < (background ? 2 : 1); index++) {
+          const held = acquireFileLease(path.join(leaseDir, "slot-" + index + ".lock"), staleMs);
+          if (held) slots.push(held);
         }
-        if (!slot) {
+        if (slots.length < (background ? 2 : 1)) {
+          slots.forEach(releaseFileLease);
           releaseFileLease(session);
           return false;
         }
+        const slot = slots[slots.length - 1];
+        if (background) releaseFileLease(slots[0]);
         active.set(sessionId, { session, slot });
         return true;
       } catch {
@@ -176,8 +181,8 @@ export function createSessionRunLock(
   return lock;
 }
 
-export function acquireRunLock(lock: Cell<boolean> | SessionRunLock, sessionId: string): boolean {
-  if ("acquire" in lock && typeof lock.acquire === "function") return lock.acquire(sessionId);
+export function acquireRunLock(lock: Cell<boolean> | SessionRunLock, sessionId: string, background = false): boolean {
+  if ("acquire" in lock && typeof lock.acquire === "function") return lock.acquire(sessionId, background);
   if (lock.value) return false;
   lock.value = true;
   return true;

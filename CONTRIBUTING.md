@@ -52,7 +52,7 @@ gate runs on pull requests and pushes. A separate scheduled or manually
 dispatched CI job runs `bun run compat:pi` against the latest Pi in an isolated
 workspace. The full local `bun run release:check` includes that compatibility
 check as well; the locked minimum host is checked with
-`bun run compat:pi 0.87.1`.
+`bun run compat:pi 1.6.1`.
 
 The development install overrides `undici` to `8.12.3`, `cross-spawn` to
 `7.1.2`, `minimatch` to `11.0.10` and `ws` to `8.23.1` because the supported Pi
@@ -154,7 +154,7 @@ The tracked `docs/MIGRATING_TO_V8.md` remains a historical migration guide.
 
 ```bash
 bun run release:check      # typecheck, test, gate, bench, build, release:audit, compat:pi latest
-bun run compat:pi 0.87.1
+bun run compat:pi 1.6.1
 bun audit
 ```
 

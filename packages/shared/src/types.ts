@@ -134,8 +134,6 @@ export interface CompactConfig {
  contextNavigationEnabled: boolean;
  contextRecallEnabled: boolean;
  contextPivotEnabled: boolean;
- adaptiveDamageFeedback: boolean;
- onlineDamageMonitor: boolean;
  /** File paths that must always survive compaction, regardless of what the
   *  LLM summary chooses to include. Surfaced in the summary's Files Read. */
  pinPaths: string[];
@@ -265,7 +263,23 @@ export type TelemetryFailureKind =
  | "internal";
 export type VerificationGateStage = "post-synthesis" | "post-state";
 
-export interface CompactMetricsEntry {
+/** Content-free planner versus verified-summary estimator evidence. */
+export interface YieldEvidence {
+ plannedAfterTokens?: number;
+ plannedSavedTokens?: number;
+ plannedYield?: number;
+ estimatedAfterTokens?: number;
+ estimatedSavedTokens?: number;
+ estimatedYield?: number;
+ retainedTailTokens?: number;
+ summaryTokens?: number;
+ summaryBudgetTokens?: number;
+ targetAfterTokens?: number;
+ relaxedSoftBoundaries?: Array<"recent-user-turn" | "anchor" | "topical">;
+ hardBoundaryAdjusted?: boolean;
+}
+
+export interface CompactMetricsEntry extends YieldEvidence {
  ts: string;
  /** Local-only lifecycle id used to join post-compaction observations. */
  runId?: string;
@@ -306,18 +320,6 @@ export interface CompactMetricsEntry {
  toolPercent?: number;
  tokensBefore?: number;
  tokensSaved?: number;
- plannedAfterTokens?: number;
- plannedSavedTokens?: number;
- plannedYield?: number;
- estimatedAfterTokens?: number;
- estimatedSavedTokens?: number;
- estimatedYield?: number;
- retainedTailTokens?: number;
- summaryTokens?: number;
- summaryBudgetTokens?: number;
- targetAfterTokens?: number;
- relaxedSoftBoundaries?: Array<"recent-user-turn" | "anchor" | "topical">;
- hardBoundaryAdjusted?: boolean;
  pruneSavedTokens?: number;
  chunkCount?: number;
  /** Archived outputs re-read (smart_context read/search hits) since the previous compaction. */
@@ -341,7 +343,6 @@ export interface CompactMetricsEntry {
  phaseTimings?: PipelinePhaseTiming[];
  durationMs?: number;
  redactions?: number;
- adapted?: boolean;
  providerRoutes?: ProviderRouteMetric[];
  /** Durable post-apply side effects; compaction itself may still have succeeded. */
  persistenceStatus?: "complete" | "partial";
@@ -377,7 +378,7 @@ export interface ChunkSummary {
  priority: "critical" | "high" | "normal" | "low";
 }
 
-export interface SmartCompactDetails {
+export interface SmartCompactDetails extends YieldEvidence {
  /** Correlates session_before_compact staging with session_compact commit. */
  runId?: string;
  method: "eesv" | "single-pass" | "heuristic" | "native";
@@ -403,19 +404,6 @@ export interface SmartCompactDetails {
  version?: string;
  qualityScore: number;
  tokensBefore: number;
- /** Content-free planner versus verified-summary estimator evidence. */
- plannedAfterTokens?: number;
- plannedSavedTokens?: number;
- plannedYield?: number;
- estimatedAfterTokens?: number;
- estimatedSavedTokens?: number;
- estimatedYield?: number;
- retainedTailTokens?: number;
- summaryTokens?: number;
- summaryBudgetTokens?: number;
- targetAfterTokens?: number;
- relaxedSoftBoundaries?: Array<"recent-user-turn" | "anchor" | "topical">;
- hardBoundaryAdjusted?: boolean;
  provenance?: VerificationProvenance;
  redactions?: number;
  compactionState?: CompactionState;
@@ -456,6 +444,8 @@ export interface PreparedConversationBackup {
 export interface PendingCompaction {
  /** Unique lifecycle correlation id persisted in compaction details. */
  runId: string;
+ /** Set when the run itself asked Pi to apply it (manual run); a rejected candidate then cancels instead of falling back. */
+ applyRequested?: boolean;
  /**
   * Runtime-only immutable pricing carried from the prepared run. PendingCompaction
   * lives in the in-memory pending slot (with its callbacks) and is never serialized;

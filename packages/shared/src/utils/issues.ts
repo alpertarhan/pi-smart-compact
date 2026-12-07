@@ -57,9 +57,10 @@ const scrubber = new SecretScrubber(true, false);
 
 /** Scrub secrets, collapse to one line, bound length, add the prefix. */
 export function formatIssueMessage(message: string): string {
+  // [ \t]* only: a \s* that crosses newlines made this cubic on blank-line runs.
   const oneLine = scrubber
     .scrubText(message)
-    .value.replace(/\s*\n\s*at .*$/gs, "")
+    .value.replace(/\n[ \t]*at .*$/s, "")
     .replace(/\s+/g, " ")
     .trim();
   const prefixed = oneLine.startsWith(PREFIX) ? oneLine : PREFIX + oneLine;

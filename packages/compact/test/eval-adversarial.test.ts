@@ -23,7 +23,6 @@ import {
   createServices,
 } from "../src/infra/services.ts";
 import { trackedComplete } from "../src/utils/cache.ts";
-import { OnlineDamageMonitor } from "../src/utils/damage.ts";
 import { PROFILES } from "../../shared/src/constants.ts";
 import type {
   LlmMessage,
@@ -424,31 +423,5 @@ describe("adversarial planning and safety", () => {
     });
     const applied = applyLoopOverrides([{ ...loop, id: "new" }], overrides);
     expect(applied[0].priority).toBe("critical");
-  });
-
-  it("observes online damage only after activation", () => {
-    const monitor = new OnlineDamageMonitor();
-    const message: LlmMessage = {
-      role: "assistant",
-      content: [
-        {
-          type: "toolCall",
-          id: "r",
-          name: "read",
-          arguments: { path: "src/a.ts" },
-        },
-      ],
-    };
-    expect(monitor.observe("s", message)).toBeNull();
-    monitor.activate("s", "p", {
-      modifiedFiles: ["src/a.ts"],
-      readFiles: [],
-      topics: [],
-      method: "eesv",
-    } as any);
-    expect(monitor.observe("s", message)).toBeNull();
-    expect(monitor.observe("s", message)?.report.damageScore).toBeGreaterThan(
-      0,
-    );
   });
 });

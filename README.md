@@ -16,7 +16,7 @@ and keeps evidence, decisions and unfinished work within reach.
 
 ## Get started
 
-Requires **Pi 0.87.1+** and **Node.js 22.19+**. Compaction, cleanup, navigation and
+Requires **Pi 1.6.1+** and **Node.js 22.19+**. Compaction, cleanup, navigation and
 handoff run without extra components. Memory tools and the memory-recall section of
 a handoff need Mnemopi (an optional component) or your Hindsight server.
 

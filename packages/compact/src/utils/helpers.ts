@@ -33,7 +33,7 @@ export function getPreviousCompactionContext(branch: unknown[]): string {
     const entryTime = Date.parse(entry.timestamp ?? "") || 0;
     return entryTime >= latestTime ? entry : latest;
   });
-  const topics = last.details?.topics ?? [];
+  const topics = Array.isArray(last.details?.topics) ? last.details.topics : [];
   const previousSummary =
     typeof last.summary === "string"
       ? last.summary.slice(0, TRUNC.PREVIOUS_SUMMARY)

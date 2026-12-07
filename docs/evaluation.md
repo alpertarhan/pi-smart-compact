@@ -63,7 +63,7 @@ bun install --frozen-lockfile
 bun run release:check   # typecheck + tests + gate + bench + build + release:audit + compat:pi latest
 bun run gate            # adversarial parser/verify/tool/cache/budget/scrub/damage fixtures
 bun run bench           # standalone hot-path p95 regression gate
-bun run compat:pi 0.87.1   # locked minimum host, isolated workspace
+bun run compat:pi 1.6.1   # locked minimum host, isolated workspace
 bun run compat:pi latest   # latest Pi host, isolated workspace
 ```
 

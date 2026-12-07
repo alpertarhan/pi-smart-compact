@@ -19,8 +19,10 @@ export function home(): string {
  return configured || os.homedir();
 }
 
-/** Root pi agent directory (`~/.pi/agent`). */
+/** Root pi agent directory: `PI_CODING_AGENT_DIR` when set (as the pi host reads it), else `~/.pi/agent`. */
 export function piAgentDir(): string {
+ const configured = process.env.PI_CODING_AGENT_DIR?.trim();
+ if (configured) return configured === "~" ? home() : configured.startsWith("~/") ? path.join(home(), configured.slice(2)) : configured;
  return path.join(home(), ".pi", "agent");
 }
 
