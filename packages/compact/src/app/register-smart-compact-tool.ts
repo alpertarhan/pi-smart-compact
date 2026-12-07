@@ -91,6 +91,9 @@ export function registerSmartCompactTool(
           "smart_compact is hidden from the agent for this session. The user can still run /smart-compact manually.",
         );
       }
+      if (loadConfig().toolLoading === "off") {
+        throw new Error("smart_compact is disabled in Pi settings.");
+      }
       const parsedInput = parseSmartCompactTool(params);
       if (!parsedInput.ok) {
         return textResult("Invalid smart_compact input: " + parsedInput.error);

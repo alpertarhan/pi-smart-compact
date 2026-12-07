@@ -15,12 +15,11 @@ import {
  CACHE_INACTIVE_ROUTE_MIN_REQUESTS,
  AUTO_TRIGGER_TIMEOUT_CAP_MS,
 } from "../../shared/src/constants.ts";
-import { loadConfig } from "../../shared/src/utils/config.ts";
+import { loadConfig, type GlobalConfigPath } from "../../shared/src/utils/config.ts";
 import { effectiveContextWindow, getProviderCaps, safeContextPercent } from "../../shared/src/utils/tokens.ts";
 import { appendMetricsSnapshot, readMetricsLog } from "./utils/cache.ts";
 import { runSmartCompact } from "./app/run-smart-compact.ts";
 import { registerCompactionDelivery } from "./app/compaction-delivery.ts";
-import { applyGlobalSettingsRuntime } from "./app/global-settings-runtime.ts";
 import {
  clearCompactProgress,
  notifyAppliedCompaction,
@@ -350,7 +349,9 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   onGlobalSettingsApplied(paths, ctx) {
    invalidatePreparation(ctx, "config");
    try {
-    applyGlobalSettingsRuntime(paths, ctx, policy, toolExposure);
+    const policyPaths: readonly GlobalConfigPath[] = ["agentToolAccess", "autoTrigger", "showStatus", "toolLoading"];
+    if (paths.some(path => policyPaths.includes(path))) policy.restore(ctx);
+    else toolExposure.apply();
     navigation?.refresh(ctx);
    } catch (error) {
     reportIssue({

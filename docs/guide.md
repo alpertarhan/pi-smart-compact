@@ -556,7 +556,7 @@ Home → **History & recovery** → **Session navigation**, or `/smart-compact c
 | --- | --- |
 | **Anchors in this session** | Browse and filter anchors. Open one to read its summary before returning to it. |
 | **Mark this point** | Save an anchor here: a short name, then a summary written in Pi's editor. |
-| **Search other sessions** | Read-only search of anchors saved by earlier sessions of this project (or all projects). Results are history to check, not instructions. Use Pi's `/resume` to open another session; archived tool output of a session this one was handed off or forked from is readable from here with `smart_context` `"scope":"lineage"`. |
+| **Search other sessions** | Read-only search of anchors saved by earlier sessions of this project. In the navigation panel you can also search all projects; the agent's `smart_navigation` recall never leaves the current project. Results are history to check, not instructions. Use Pi's `/resume` to open another session; archived tool output of a session this one was handed off or forked from is readable from here with `smart_context` `"scope":"lineage"`. |
 | **How navigation works** | Opens the navigation guide. It is read only when you open it. |
 
 Returning to an anchor:
@@ -912,7 +912,7 @@ current session is not modified. Backups contain text, not binary attachments.
 
 ### Where files live
 
-Everything is under `~/.pi/agent/`. Directories Smart Compact creates are `0700`
+Everything is under `~/.pi/agent/`, or under `$PI_CODING_AGENT_DIR` when Pi is started with it. Directories Smart Compact creates are `0700`
 and its files are `0600`; a custom backup folder gets the same protection.
 
 | Path | Contents | Growth |
