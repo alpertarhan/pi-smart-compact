@@ -40,3 +40,6 @@ replay-eval-reports/
 progress.md
 context.md
 chain-runs/
+
+# Standalone package build output copied from the root assets
+packages/session/assets/

@@ -17,6 +17,8 @@ interface Target {
   externals: string[];
   worker: boolean;
   tsconfig: string;
+  /** Root-relative files or directories copied into the package dir (read next to dist at runtime). */
+  copy?: string[];
 }
 
 const TARGETS: Record<string, Target> = {
@@ -33,6 +35,7 @@ const TARGETS: Record<string, Target> = {
     externals: EXTERNALS,
     worker: false,
     tsconfig: "packages/session/tsconfig.build.json",
+    copy: ["assets/skills"],
   },
   memory: {
     dir: "packages/memory",
@@ -78,9 +81,13 @@ for (const entry of target.entries) {
     process.exit(1);
   }
 }
-const { rmSync, mkdirSync } = await import("node:fs");
+const { rmSync, mkdirSync, cpSync } = await import("node:fs");
 rmSync(resolve(root, dist), { recursive: true, force: true });
 mkdirSync(resolve(root, dist), { recursive: true });
+for (const path of target.copy ?? []) {
+  rmSync(resolve(root, target.dir, path), { recursive: true, force: true });
+  cpSync(resolve(root, path), resolve(root, target.dir, path), { recursive: true });
+}
 for (const step of steps) {
   const proc = Bun.spawnSync(step, { cwd: root, stdout: "inherit", stderr: "inherit" });
   if (proc.exitCode !== 0) process.exit(proc.exitCode ?? 1);

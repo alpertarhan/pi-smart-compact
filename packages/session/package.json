@@ -2,7 +2,61 @@
   "name": "pi-smart-session",
   "version": "0.1.0",
   "private": true,
-  "description": "Session navigation, anchors and handoff for Smart Compact (internal package, bundled into pi-smart-compact).",
+  "description": "Session navigation and anchors for Pi Coding Agent: smart_navigation, anchored pivots and handoff, standalone from Smart Compact.",
   "type": "module",
-  "license": "MIT"
+  "license": "MIT",
+  "main": "./dist/extension.js",
+  "types": "./dist/packages/session/src/extension.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/packages/session/src/extension.d.ts",
+      "default": "./dist/extension.js"
+    }
+  },
+  "author": "Alper Tarhan <alpertarhan@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alpertarhan/pi-smart-compact.git",
+    "directory": "packages/session"
+  },
+  "homepage": "https://github.com/alpertarhan/pi-smart-compact/tree/main/packages/session#readme",
+  "bugs": {
+    "url": "https://github.com/alpertarhan/pi-smart-compact/issues"
+  },
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "pi-coding-agent",
+    "pi-smart-session",
+    "session-navigation",
+    "context-anchors"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "dist",
+    "assets/skills",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "bun run ../../scripts/build-package.ts session"
+  },
+  "pi": {
+    "extensions": [
+      "./dist/extension.js"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": ">=0.87.1",
+    "@earendil-works/pi-coding-agent": ">=0.87.1",
+    "@earendil-works/pi-tui": ">=0.87.1",
+    "typebox": "*"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }
