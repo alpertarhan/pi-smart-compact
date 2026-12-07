@@ -40,4 +40,17 @@ describe("hindsight receipt createdAt", () => {
     expect(updated.createdAt).toBe(1_000);
     expect(updated.updatedAt).toBe(8_888);
   });
+
+  it("waits out a second process holding the ledger lock briefly instead of failing the save", async () => {
+    const fsPath = path.resolve(import.meta.dir, "../../shared/src/infra/fs.ts");
+    const child = Bun.spawn([process.execPath, "-e",
+      'import { acquireLockSync } from ' + JSON.stringify(fsPath) + ';' +
+      'const release = acquireLockSync(' + JSON.stringify(file) + ');console.log("held");' +
+      'Bun.sleepSync(150);release();'], { stdout: "pipe", stderr: "inherit" });
+    const reader = child.stdout.getReader();
+    await reader.read();
+    expect(() => upsertReceipt(receipt("submitted"), file)).not.toThrow();
+    await child.exited;
+    expect(listAllReceipts(file)).toHaveLength(1);
+  });
 });
