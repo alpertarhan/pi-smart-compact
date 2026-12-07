@@ -35,7 +35,7 @@ read for `smartCompact`.
 
 | Way to change | Notes |
 | --- | --- |
-| Home → **Settings** | Task-level presets: `How it runs`, `Summary format`, `Models`, `Memory` |
+| Home → **Settings** | Task-level presets: `How it runs`, `Models`, `Memory` |
 | `/smart-compact settings` or Settings → **Advanced settings** | Every setting by category, plus `This branch only` (TUI only) |
 | Edit `settings.json` | Any key; read on the next operation |
 
@@ -123,16 +123,6 @@ nothing new is stored.
 `Pressure-first (default)` is the built-in default, not a preset you pick.
 Cleanup timing defaults to pressure-only. Other combinations are shown as `Custom`. Existing
 `native-hook` configurations are not migrated to `settled`.
-
-### Summary format
-
-| Preset | `visualArchiveEnabled` |
-| --- | --- |
-| `Verified text` | default (`false`) |
-| `Text + images` | `true` |
-
-A row shows `text only now` when the current chat model cannot use images;
-you can still select it.
 
 ### Models
 
@@ -338,8 +328,8 @@ Choosing a route based on evidence is covered in
 
 ## Context hygiene and archives
 
-Pressure-gated automatic trimming is on by default; offload and image snapshots
-remain opt-in. Automatic trimming and offload run only
+Pressure-gated automatic trimming is on by default; offload
+remains opt-in. Automatic trimming and offload run only
 while the model can reach `smart_context`: active, or loadable through
 `smart_tools` in On demand mode. With agent tools `off`, or `smart_context`
 hidden with `/tools`, new automatic trims and offloads stop; existing archives
@@ -351,7 +341,6 @@ stay on disk and manual `/smart-compact trim` still works.
 | `contextPressureOnly` | `Cleanup timing` | `true` | Automatic cleanup and autonomous agent trim/anchor requests require the early pressure gate. Human commands and one host-confirmed anchor can bypass timing, never safety checks. Checkpoint/rewind research round trips are independent of pressure. `false` opts into the legacy early/economic timing below; no switch is needed for a user-confirmed anchor. |
 | `providerContextEditing` | `Anthropic server cleanup` | `"off"` | Direct Anthropic sessions only. `"tool-results"` adds Anthropic context editing (`clear_tool_uses_20250919`, beta `context-management-2025-06-27`) to the session model's requests: from the cleanup band, the API clears old shell and read-only research tool results, keeping the last 8 tool uses; reads, writes, user answers and unknown tools stay. `"tool-results-and-thinking"` also clears thinking older than the last 4 turns (`clear_thinking_20251015`). The session history is unchanged and signed thinking stays valid, unlike local trims. Each clearing rebuilds the prompt cache from the cleared point. |
 | `artifactOffloadEnabled` | `Offload huge outputs` | `false` | Saves eligible read-only text results above a window-relative floor (2% of the active model's window, bounded to 8,192–65,536 characters) before the model sees them. Independent of pressure gates. |
-| `visualArchiveEnabled` | `Image snapshots` | `false` | Experimental image snapshots beside the verified text. Adds image tokens; needs a vision model with a validated cost rule and the optional `@resvg/resvg-js` component (not installed with the extension; `Readiness & details` shows the install command). Without it, output falls back to text. |
 | `pinPaths` | `Always-kept files` | `[]` | Paths every summary must keep |
 
 User-guided early anchors use Pi's native confirmation when `requireApproval`
@@ -541,7 +530,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `contextPressureOnly` | boolean | `true` | `Cleanup timing` |
 | `providerContextEditing` | `"off"` \| `"tool-results"` \| `"tool-results-and-thinking"` | `"off"` | `Anthropic server cleanup` |
 | `artifactOffloadEnabled` | boolean | `false` | `Offload huge outputs` |
-| `visualArchiveEnabled` | boolean | `false` | `Image snapshots` |
 | `pinPaths` | string array | `[]` | `Always-kept files` |
 | `contextNavigationEnabled` | boolean | `true` | `Session navigation` |
 | `contextRecallEnabled` | boolean | `true` | `Search other sessions` |
@@ -607,7 +595,6 @@ with the prefix `Exp ·`; settings without a row are listed here only.
 
 | Key | Purpose |
 | --- | --- |
-| `visualArchiveEnabled` | Image snapshots of old output beside the verified text |
 | `artifactOffloadEnabled` | Stores very large tool outputs outside the context |
 | `providerContextEditing` | Anthropic server-side cleanup of old tool results and thinking |
 | `promptCacheRoutingEnabled` | Per-session `prompt_cache_key` on OpenAI-shaped requests (no overlay row) |
@@ -640,6 +627,7 @@ on eval or issue evidence, or is removed in the next major release.
 | `hindsightRecallMaxTokens` | Removed; fixed at 2048 tokens per recall (rendered output is also capped locally at about 3000 characters). Ignored, with a notice unless the value is `2048` |
 | `profile` | Removed. While `mode` is absent from `settings.json`, a stored `light`, `balanced` or `aggressive` still selects `thorough`, `balanced` or `fast`; the `Mode` row notes this. Once `mode` is saved, `profile` has no effect. Ignored with a notice unless the value is the old default (`"balanced"`) |
 | `contextGraphEnabled` | Removed; ignored, with a notice unless the value is the old default (`true`) |
+| `visualArchiveEnabled` | Removed with image snapshots; ignored, with a notice unless the value is the old default (`false`). Old image data in compaction entries stays inert |
 
 ## Examples
 
