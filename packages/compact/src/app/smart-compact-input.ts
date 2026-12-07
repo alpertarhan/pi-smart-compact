@@ -17,6 +17,7 @@ interface SmartCompactInput {
     | "trim"
     | "handoff";
   focus?: string;
+  focusNote?: string;
   note?: string;
   maxLlmCalls?: number;
   maxLlmInputTokens?: number;
@@ -126,6 +127,9 @@ function validateBudgets(
   }
   return { maxLlmCalls, maxLlmInputTokens, timeoutMs };
 }
+
+const MAX_TOOL_FOCUS_CHARS = 500;
+const TOOL_FOCUS_CUT_NOTE = "Focus was cut to the first 500 characters.";
 
 const ACTIONS: Record<string, SmartCompactInput["action"]> = {
   metrics: "metrics",
@@ -246,7 +250,11 @@ export function parseSmartCompactTool(
       action: params.report === true || params.dashboard === true ? "metrics" : undefined,
       focus:
         typeof params.focus === "string"
-          ? params.focus.trim() || undefined
+          ? params.focus.trim().slice(0, MAX_TOOL_FOCUS_CHARS) || undefined
+          : undefined,
+      focusNote:
+        typeof params.focus === "string" && params.focus.trim().length > MAX_TOOL_FOCUS_CHARS
+          ? TOOL_FOCUS_CUT_NOTE
           : undefined,
     },
   };
