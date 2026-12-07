@@ -3,8 +3,7 @@ import { buildState } from "../src/app/steps/state.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
 import { verifySummary } from "../src/phases/verify.ts";
 import { previewMergedContinuity } from "../src/utils/state.ts";
-import { createServices } from "../src/infra/services.ts";
-import { makeReaderTokenEstimator, makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
+import { makeBuildStateRc } from "./fixtures.ts";
 import type { CompactionState, StructuredExtraction } from "../../shared/src/types.ts";
 
 describe("buildState continuity integration", () => {
@@ -80,73 +79,13 @@ describe("buildState continuity integration", () => {
       lastErrors: [],
       messageCount: 2,
     };
-    const services = createServices();
-    const rc: any = {
-      ctx: { cwd: process.cwd() },
+    const rc = makeBuildStateRc({
       extraction,
       finalSummary: "## Goal\nShip auth safely\n\n## Next Steps\n1. Continue",
       projectId,
       continuityScope: previous.scope,
       previousState: previous,
-      factOverrides: [],
-      llmMessages: [],
-      explorationReport: null,
-      config: { pinPaths: [] },
-      services,
-      estimator: makeTokenEstimator(
-        "openai",
-        "test",
-        services.tokenCalibration,
-      ),
-      readerEstimator: makeReaderTokenEstimator({ provider: "openai", id: "test", api: "openai-responses" }, services.tokenCalibration),
-      profile: "balanced",
-      mode: "balanced",
-      method: "eesv",
-      chunkCount: 1,
-      summaries: [],
-      toCompact: [{}, {}],
-      convTokens: 1_000,
-      totalTokens: 50_000,
-      compactTokens: 20_000,
-      accTokens: 10_000,
-      compactionPlan: {
-        keepFrom: 2,
-        compactTokens: 20_000,
-        retainedTokens: 10_000,
-        projectedAfterTokens: 40_000,
-        projectedSavedTokens: 10_000,
-        projectedYield: 0.2,
-        fixedContextTokens: 20_000,
-        retentionTargetTokens: 10_000,
-        summaryBudgetTokens: 10_000,
-        targetAfterTokens: 40_000,
-        hardBoundaryAdjusted: false,
-        viable: true,
-        reason: "viable",
-        relaxedSoftBoundaries: [],
-      },
-      backupPath: null,
-      verified: true,
-      verificationGaps: [],
-      verificationScore: 100,
-      verificationProvenance: {
-        initialScore: 100,
-        deterministicPatched: [],
-        llmPatched: false,
-        finalScore: 100,
-        remainingGaps: [],
-      },
-      explorationRounds: 0,
-      modelLabel: "openai/test",
-      notify: () => {},
-      _prepared: true,
-      _windowed: true,
-      _recovered: true,
-      _tiered: true,
-      _extracted: true,
-      _synthesized: true,
-      _verified: true,
-    };
+    });
 
     const result = buildState(rc);
 
@@ -215,9 +154,8 @@ describe("buildState continuity integration", () => {
       lastErrors: [],
       messageCount: 2,
     };
-    const services = createServices();
     try {
-      buildState({
+      buildState(makeBuildStateRc({
         extraction,
         finalSummary:
           "## Goal\nRelease\n## Constraints & Preferences\n- Must publish stable now\n## Progress\n- working\n## Critical Context\n- none",
@@ -229,58 +167,7 @@ describe("buildState continuity integration", () => {
           branchHeadId: "b",
         },
         previousState: previous,
-        factOverrides: [],
-        llmMessages: [],
-        explorationReport: null,
-        config: { pinPaths: [] },
-        services,
-        estimator: makeTokenEstimator(
-          "openai",
-          "test",
-          services.tokenCalibration,
-        ),
-        readerEstimator: makeReaderTokenEstimator({ provider: "openai", id: "test", api: "openai-responses" }, services.tokenCalibration),
-        profile: "balanced",
-        mode: "balanced",
-        method: "eesv",
-        chunkCount: 1,
-        summaries: [],
-        toCompact: [{}, {}],
-        convTokens: 1_000,
-        totalTokens: 50_000,
-        compactTokens: 20_000,
-        accTokens: 10_000,
-        compactionPlan: {
-          keepFrom: 2,
-          compactTokens: 20_000,
-          retainedTokens: 10_000,
-          projectedAfterTokens: 40_000,
-          projectedSavedTokens: 10_000,
-          projectedYield: 0.2,
-          fixedContextTokens: 20_000,
-          retentionTargetTokens: 10_000,
-          summaryBudgetTokens: 10_000,
-          targetAfterTokens: 40_000,
-          hardBoundaryAdjusted: false,
-          viable: true,
-          reason: "viable",
-          relaxedSoftBoundaries: [],
-        },
-        backupPath: null,
-        verified: true,
-        verificationGaps: [],
-        verificationScore: 100,
-        verificationProvenance: {
-          initialScore: 100,
-          deterministicPatched: [],
-          llmPatched: false,
-          finalScore: 100,
-          remainingGaps: [],
-        },
-        explorationRounds: 0,
-        modelLabel: "openai/test",
-        notify: () => {},
-      } as any);
+      }, false));
       throw new Error("expected VerificationGateError");
     } catch (error) {
       expect(error).toMatchObject({
@@ -356,48 +243,18 @@ describe("buildState continuity integration", () => {
     expect(preview.constraints.some((item) => item.text === older)).toBe(false);
     expect(preview.constraints.some((item) => item.text === extended)).toBe(true);
 
-    const services = createServices();
-    const rc = (finalSummary: string): any => ({
-      ctx: { cwd: process.cwd() },
-      extraction,
-      finalSummary,
-      projectId,
-      continuityScope: { schemaVersion: 2, projectId, sessionId: "s", branchHeadId: "b" },
-      previousState: previous,
-      verificationContinuity: preview,
-      factOverrides: [],
-      llmMessages: [],
-      explorationReport: null,
-      config: { pinPaths: [] },
-      services,
-      estimator: makeTokenEstimator("openai", "test", services.tokenCalibration),
-      readerEstimator: makeReaderTokenEstimator({ provider: "openai", id: "test", api: "openai-responses" }, services.tokenCalibration),
-      profile: "aggressive",
-      mode: "fast",
-      method: "heuristic",
-      chunkCount: 1,
-      summaries: [],
-      toCompact: [{}, {}],
-      convTokens: 1_000,
-      totalTokens: 50_000,
-      compactTokens: 20_000,
-      accTokens: 10_000,
-      compactionPlan: {
-        keepFrom: 2, compactTokens: 20_000, retainedTokens: 10_000, projectedAfterTokens: 40_000,
-        projectedSavedTokens: 10_000, projectedYield: 0.2, fixedContextTokens: 20_000,
-        retentionTargetTokens: 10_000, summaryBudgetTokens: 10_000, targetAfterTokens: 40_000,
-        hardBoundaryAdjusted: false, viable: true, reason: "viable", relaxedSoftBoundaries: [],
-      },
-      backupPath: null,
-      verified: true,
-      verificationGaps: [],
-      verificationScore: 100,
-      verificationProvenance: { initialScore: 100, deterministicPatched: [], llmPatched: false, finalScore: 100, remainingGaps: [] },
-      explorationRounds: 0,
-      modelLabel: "openai/test",
-      notify: () => {},
-      _prepared: true, _windowed: true, _recovered: true, _tiered: true, _extracted: true, _synthesized: true, _verified: true,
-    });
+    const rc = (finalSummary: string): any =>
+      makeBuildStateRc({
+        extraction,
+        finalSummary,
+        projectId,
+        continuityScope: { schemaVersion: 2, projectId, sessionId: "s", branchHeadId: "b" },
+        previousState: previous,
+        verificationContinuity: preview,
+        profile: "aggressive",
+        mode: "fast",
+        method: "heuristic",
+      });
 
     // Old pipeline: floor built against the previous snapshot carries both variants.
     const oldFloor = assembleFallback([], extraction, {}, 10_000, previous, []);
@@ -419,7 +276,6 @@ describe("buildState continuity integration", () => {
   });
 
   it("rejects an oversized verified final state before details can exist", () => {
-    const services = createServices();
     const extraction: StructuredExtraction = {
       modifiedFiles: [],
       readFiles: [],
@@ -434,41 +290,17 @@ describe("buildState continuity integration", () => {
       lastErrors: [],
       messageCount: 2,
     };
-    const rc: any = {
+    const rc = makeBuildStateRc({
       extraction,
       finalSummary:
         "## Goal\nContinue safely\n\n## Progress\n" +
         "oversized-safe-text ".repeat(1_000),
       projectId: "yield-state",
-      continuityScope: {
-        schemaVersion: 2,
-        projectId: "yield-state",
-        sessionId: "s",
-      },
-      previousState: null,
-      factOverrides: [],
-      llmMessages: [],
-      explorationReport: null,
-      config: { pinPaths: [] },
-      services,
-      estimator: makeTokenEstimator(
-        "openai",
-        "test",
-        services.tokenCalibration,
-      ),
-      readerEstimator: makeReaderTokenEstimator({ provider: "openai", id: "test", api: "openai-responses" }, services.tokenCalibration),
-      profile: "balanced",
-      mode: "balanced",
-      method: "eesv",
-      chunkCount: 1,
-      summaries: [],
-      toCompact: [{}, {}],
-      convTokens: 1_000,
+      continuityScope: { schemaVersion: 2, projectId: "yield-state", sessionId: "s" },
       totalTokens: 1_000,
       compactTokens: 900,
       accTokens: 100,
       compactionPlan: {
-        keepFrom: 2,
         compactTokens: 900,
         retainedTokens: 100,
         projectedAfterTokens: 200,
@@ -479,25 +311,9 @@ describe("buildState continuity integration", () => {
         summaryBudgetTokens: 100,
         targetAfterTokens: 200,
         hardBoundaryAdjusted: true,
-        viable: true,
-        reason: "viable",
         relaxedSoftBoundaries: ["anchor"],
       },
-      backupPath: null,
-      verified: true,
-      verificationGaps: [],
-      verificationScore: 100,
-      verificationProvenance: {
-        initialScore: 100,
-        deterministicPatched: [],
-        llmPatched: false,
-        finalScore: 100,
-        remainingGaps: [],
-      },
-      explorationRounds: 0,
-      modelLabel: "openai/test",
-      notify: () => {},
-    };
+    }, false);
 
     try {
       buildState(rc);

@@ -1,6 +1,6 @@
 // pi-lens-ignore: ts:2307
 import { describe, it, expect } from "bun:test";
-import { makeExtraction, makeState as baseState } from "./fixtures.ts";
+import { makeBuildStateRc, makeExtraction, makeState as baseState } from "./fixtures.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
 import { verifySummary, repairSummaryDeterministically } from "../src/phases/verify.ts";
 import { buildState } from "../src/app/steps/state.ts";
@@ -19,8 +19,6 @@ import {
 	CARRIED_GOAL_LABEL,
 	summaryEvidenceLine,
 } from "../src/domain/summary-parse.ts";
-import { createServices } from "../src/infra/services.ts";
-import { makeTokenEstimator, makeReaderTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import type {
 	CompactionState,
 	GoalEvidence,
@@ -368,63 +366,17 @@ describe("owned pair verification and repair", () => {
 
 describe("state persistence seam (buildState)", () => {
 	function makeRc(overrides: Record<string, unknown>) {
-		const services = createServices();
-		return {
-			ctx: { cwd: process.cwd() },
+		return makeBuildStateRc({
 			extraction: makeExtraction({ mainGoal: B }),
 			finalSummary: "",
 			projectId: "goal-continuity-" + Date.now() + "-" + Math.random().toString(36).slice(2),
 			continuityScope: { schemaVersion: 2 as const, projectId: "p", sessionId: "s" },
-			previousState: null,
-			factOverrides: [],
-			llmMessages: [],
-			explorationReport: null,
-			config: { pinPaths: [] },
-			services,
-			estimator: makeTokenEstimator("openai", "test", services.tokenCalibration),
-			// K's reader-domain pricing: buildState prices the final summary in the
-			// active reader's domain (house fixture pattern from state-step-continuity).
-			readerEstimator: makeReaderTokenEstimator(
-				{ provider: "openai", id: "test", api: "openai-responses" },
-				services.tokenCalibration,
-			),
-			profile: "balanced",
-			mode: "balanced",
 			method: "heuristic",
 			methodForMetrics: "heuristic",
-			chunkCount: 1,
-			summaries: [],
 			toCompact: [{}],
-			convTokens: 1_000,
-			totalTokens: 50_000,
-			compactTokens: 20_000,
-			accTokens: 10_000,
-			compactionPlan: {
-				keepFrom: 1, compactTokens: 20_000, retainedTokens: 10_000,
-				projectedAfterTokens: 40_000, projectedSavedTokens: 10_000, projectedYield: 0.2,
-				fixedContextTokens: 20_000, retentionTargetTokens: 10_000, summaryBudgetTokens: 10_000,
-				targetAfterTokens: 40_000, hardBoundaryAdjusted: false, viable: true, reason: "viable",
-				relaxedSoftBoundaries: [],
-			},
-			backupPath: null,
-			verified: true,
-			verificationGaps: [],
-			verificationScore: 100,
-			verificationProvenance: {
-				initialScore: 100, deterministicPatched: [], llmPatched: false, finalScore: 100, remainingGaps: [],
-			},
-			explorationRounds: 0,
-			modelLabel: "openai/test",
-			notify: () => {},
-			_prepared: true,
-			_windowed: true,
-			_recovered: true,
-			_tiered: true,
-			_extracted: true,
-			_synthesized: true,
-			_verified: true,
+			compactionPlan: { keepFrom: 1 },
 			...overrides,
-		} as any;
+		});
 	}
 
 	const pairGe: GoalEvidence = { prior: A, direction: B, directionSource: "user-turn", pair: true };
