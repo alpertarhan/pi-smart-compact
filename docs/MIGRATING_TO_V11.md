@@ -1,0 +1,49 @@
+# Migrating to v11
+
+> Current documentation: [guide](./guide.md) · [configuration](./configuration.md) ·
+> [documentation index](./README.md). Full list of changes: [CHANGELOG](../CHANGELOG.md).
+
+## Before you update
+
+- Pi 1.6.1 or newer is required.
+- Nothing needs editing in `settings.json`. Removed keys stay in the file and are ignored.
+
+## Removed settings
+
+Smart Compact shows a one-time notice for a stored value that differs from the
+old default; a stored old default is dropped silently. Delete the key to clear
+the notice. [Legacy and removed keys](./configuration.md#legacy-and-removed-keys)
+lists every key with its old default.
+
+- `profile`: use `mode`. A stored `profile` still picks the mode while `mode` is unset.
+- `autoTrimBreakEvenRequests`, `autoTrimMinSavingChars`, `hindsightRecallMaxTokens`,
+  `contextAnchorCacheEnabled`, `contextAnchorStatusEnabled`, `contextGuidanceEnabled`,
+  `contextPressureOnly`, `focusWeighting`, `codexMaxCallMs`, `pendingFingerprintTtlMs`:
+  fixed at their old defaults; the behavior is always on.
+- `compactionEngines`, `telemetryChannel`, `contextGraphEnabled`, `hindsightLocalFallback`,
+  `providerContextEditing`, `promptCacheRoutingEnabled`, `adaptiveDamageFeedback`,
+  `onlineDamageMonitor`, `visualArchiveEnabled`: removed with their features (below).
+- `backupDir` must be absolute or start with `~/`; a relative path is rejected.
+- `SMART_COMPACT_LOG_CACHE_MAX` is ignored.
+
+## Removed features
+
+| Removed | What to do |
+| --- | --- |
+| Local context graph and `memoryBackend: "local"` | Memory uses Mnemopi (the default; it needs its optional component and Bun, and Readiness & details shows the install command) or Hindsight. Old facts are not migrated and `~/.pi/agent/.cache/smart-compact/context-graph.sqlite` stays on disk; delete it when you no longer need it. `/smart-compact forget` is gone. |
+| Provider-native compaction engine | Nothing; Smart Compact's own engine is used. Pi's `/compact` and the `native-hook` trigger work as before. |
+| Image snapshots, `@resvg/resvg-js` | Nothing; summaries are text only. |
+| Anthropic server cleanup, prompt cache routing | Nothing. |
+| Damage feedback and monitor | Nothing; lost details are still checked at the next compaction. |
+| HTML metrics dashboard, `dashboard` tool parameter | Use `/smart-compact metrics` (text) or `/smart-compact dashboard` (TUI). |
+| pi-toolkit context-hook support | Do not run that hook alongside Smart Compact. |
+
+## Changed behavior
+
+- `smart_navigation` with `action=recall` (agent use) reads only the current
+  project. Search all projects from the navigation panel.
+- Sessions saved with a version 1 or 2 policy (before 9.6.0) resume with the configured defaults.
+
+## Rollback
+
+Reinstall the previous version (`pi install npm:pi-smart-compact@10.9.0`).

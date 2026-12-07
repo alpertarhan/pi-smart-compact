@@ -53,6 +53,7 @@ completed. Those distinctions are intentional in both tools and the UI.
 
 ## Historical material
 
+- [Migrating to v11](./MIGRATING_TO_V11.md) lists removed settings and features.
 - [v7 → v8 migration](./MIGRATING_TO_V8.md) applies only to that old transition.
   Use the current guide for installation and configuration.
 - Dated research and review material under `docs/reports/` and `docs/findings/`
