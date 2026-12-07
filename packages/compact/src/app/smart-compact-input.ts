@@ -128,8 +128,8 @@ function validateBudgets(
   return { maxLlmCalls, maxLlmInputTokens, timeoutMs };
 }
 
-export const MAX_TOOL_FOCUS_CHARS = 500;
-export const TOOL_FOCUS_CUT_NOTE = "Focus was cut to the first 500 characters.";
+const MAX_TOOL_FOCUS_CHARS = 500;
+const TOOL_FOCUS_CUT_NOTE = "Focus was cut to the first 500 characters.";
 
 const ACTIONS: Record<string, SmartCompactInput["action"]> = {
   metrics: "metrics",
