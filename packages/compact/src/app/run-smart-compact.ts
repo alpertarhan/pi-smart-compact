@@ -76,7 +76,7 @@ export interface SmartCompactOptions {
  pendingRef: PendingSlot;
  isRunning: Cell<boolean> | SessionRunLock;
  autoTriggered?: boolean;
- /** Speculative preparation: it never takes a slot from another run. */
+ /** Speculative preparation: it starts only when two slots are free, so it never takes the last one. */
  background?: boolean;
  userNote?: string;
  focus?: string;
@@ -191,12 +191,7 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
  };
  // Built first: a throw here must not leave the lock held.
  const base = makeBase(opts);
- let acquired = acquireRunLock(opts.isRunning, runSessionId);
- if (!acquired && !opts.background && "yieldSlot" in opts.isRunning && opts.isRunning.yieldSlot) {
-  await opts.isRunning.yieldSlot();
-  acquired = acquireRunLock(opts.isRunning, runSessionId);
- }
- if (!acquired) {
+ if (!acquireRunLock(opts.isRunning, runSessionId, opts.background)) {
   if (!opts.autoTriggered) {
    const sessionBusy = "isSessionActive" in opts.isRunning ? opts.isRunning.isSessionActive(runSessionId) : true;
    notifyUser(opts.ctx, sessionBusy

@@ -303,7 +303,7 @@ describe("cancellation during semantic repair", () => {
 });
 
 describe("run slot contention", () => {
-  const start = (lock: ReturnType<typeof createSessionRunLock>, notices: string[]) => {
+  const start = (lock: ReturnType<typeof createSessionRunLock>, notices: string[], background = false) => {
     const manager = SessionManager.inMemory(home);
     for (let i = 0; i < 12; i++) {
       manager.appendMessage({ role: "user", content: "Preserve slot evidence. " + "Detail about this task. ".repeat(600), timestamp: i * 2 });
@@ -324,18 +324,21 @@ describe("run slot contention", () => {
     const run = runSmartCompact({
       ctx, summaryModel: model, segModel: model, mode: "fast", dryRun: true,
       config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
-      pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: lock, abortSignal: host.signal,
+      pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: lock, abortSignal: host.signal, background,
     });
     return { run, authCalls: () => authCalls };
   };
 
-  it("lets a foreground run take the slot from background preparation", async () => {
-    const lock = createSessionRunLock(1, { leaseDir: null });
-    expect(lock.acquire("background")).toBe(true);
-    lock.yieldSlot = async () => { lock.release("background"); };
-    const foreground = start(lock, []);
-    expect((await foreground.run).kind).toBe("cancelled");
-    expect(foreground.authCalls()).toBe(1);
+  it("starts a background run only while two slots are free, and makes no model call otherwise", async () => {
+    const lock = createSessionRunLock(2, { leaseDir: null });
+    expect(lock.acquire("other")).toBe(true);
+    const refused = start(lock, [], true);
+    expect(await refused.run).toEqual({ kind: "skipped", reason: "already-running" });
+    expect(refused.authCalls()).toBe(0);
+    lock.release("other");
+    const started = start(lock, [], true);
+    expect((await started.run).kind).toBe("cancelled");
+    expect(started.authCalls()).toBe(1);
   });
 
   it("names a full machine, not the session, when no slot is free", async () => {
