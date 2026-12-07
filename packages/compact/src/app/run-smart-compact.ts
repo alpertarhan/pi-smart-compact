@@ -76,6 +76,8 @@ export interface SmartCompactOptions {
  pendingRef: PendingSlot;
  isRunning: Cell<boolean> | SessionRunLock;
  autoTriggered?: boolean;
+ /** Speculative preparation: it starts only when two slots are free, so it never takes the last one. */
+ background?: boolean;
  userNote?: string;
  focus?: string;
  maxLlmCalls?: number;
@@ -189,8 +191,13 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
  };
  // Built first: a throw here must not leave the lock held.
  const base = makeBase(opts);
- if (!acquireRunLock(opts.isRunning, runSessionId)) {
-  if (!opts.autoTriggered) notifyUser(opts.ctx, "Smart compact is already running for this session.", "warning");
+ if (!acquireRunLock(opts.isRunning, runSessionId, opts.background)) {
+  if (!opts.autoTriggered) {
+   const sessionBusy = "isSessionActive" in opts.isRunning ? opts.isRunning.isSessionActive(runSessionId) : true;
+   notifyUser(opts.ctx, sessionBusy
+    ? "Smart compact is already running for this session."
+    : "No compaction slot is free: other sessions hold them. Try again shortly.", "warning");
+  }
   return { kind: "skipped", reason: "already-running" };
  }
 
