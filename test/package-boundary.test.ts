@@ -40,6 +40,12 @@ function deepImports(fromDirs: string[], exemptPackages: string[] = []): string[
     .map(({ file, spec }) => file + " -> " + spec);
 }
 
+/** A named or namespace import of the shared constants that reaches VERSION. */
+function importsVersion(source: string): boolean {
+  if (/import\s*\{[^}]*\bVERSION\b[^}]*\}\s*from\s*["'][^"']*constants(?:\.ts)?["']/.test(source)) return true;
+  return [...source.matchAll(/import\s*\*\s*as\s+(\w+)\s+from\s*["'][^"']*constants(?:\.ts)?["']/g)].some(([, ns]) => new RegExp("\\b" + ns + "\\.VERSION\\b").test(source));
+}
+
 describe("workspace package boundaries", () => {
   it.each(["session", "shared", "memory", "compact"])("packages/%s does not import the root src tree", pkg => {
     expect(rootSrcImports(pkg)).toEqual([]);
@@ -85,7 +91,7 @@ describe("workspace package boundaries", () => {
   it("only the compact package imports VERSION from the shared constants", () => {
     const importers = ["src", "packages/session/src", "packages/memory/src", "packages/shared/src"].flatMap(dir =>
       [...new Glob("**/*.ts").scanSync({ cwd: join(root, dir), absolute: true })]
-        .filter(file => /import\s*\{[^}]*\bVERSION\b[^}]*\}\s*from\s*["'][^"']*constants(?:\.ts)?["']/.test(readFileSync(file, "utf8")))
+        .filter(file => importsVersion(readFileSync(file, "utf8")))
         .map(file => relative(root, file)),
     );
     expect(importers).toEqual([]);
