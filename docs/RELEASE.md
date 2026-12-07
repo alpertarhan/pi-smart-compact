@@ -71,8 +71,7 @@ pinned `bun` component (installed with the command Readiness shows into a
 Pi-style npm root, then kept across a Pi update) and checks the
 install-command, missing-engine and missing-Bun negatives (no store, no
 model/network request). Evaluation and report CLIs are source-checkout tools,
-not packed: the audit runs
-`scripts/telemetry-report.ts` and all four offline continuation/memory arms of
+not packed: the audit runs all four offline continuation/memory arms of
 `scripts/task-eval.ts` under its isolated HOME; scripted transport is not
 live quality evidence. The test suite covers storage durability with real
 `SessionManager` artifacts aged past 20 days by timestamps — deterministic
@@ -98,7 +97,6 @@ leave source peer ranges and checked-in development pins unchanged.
 
 ```bash
 npm pack --dry-run
-bun run telemetry-report
 bun run task-eval --out=/tmp/psc-task-eval-new
 ```
 
@@ -116,12 +114,7 @@ Check that:
 - [ ] Data Confidence is honest (legacy evidence may keep it below 85).
 
 The task evaluator defaults to real stock Pi sessions with offline scripted
-transport and temporary memory stores. Live mode needs a fresh explicit
-request/input/output budget and selected-provider credentials; it is not part
-of `release:check`. Input estimates and output reservations are not invoices.
-The SDK fetch guard is not a subprocess network/filesystem sandbox. Codex is
-rejected unless explicitly selected as unbounded output; that exception never
-satisfies a hard output-token budget. No provider-quality or savings claim
+transport and temporary memory stores. No provider-quality or savings claim
 follows from a passing offline report.
 
 ## 4. Roll out the RC
@@ -129,7 +122,7 @@ follows from a passing offline report.
 After explicit approval to publish an RC, use the npm `next` tag rather than
 `latest`. Keep all stage model routes null unless a separate routing decision
 is approved. Promotion authority is manual; the release owner decides from the
-dashboard and `telemetry-report` evidence.
+dashboard evidence.
 
 - [ ] dashboard Data Confidence is ≥85;
 - [ ] no unresolved security, data-loss, cross-session, or cancellation issue.
