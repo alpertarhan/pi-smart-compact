@@ -37,8 +37,7 @@ Helpful things to include:
   readiness and effective settings; nothing is sent to a provider
 - `/smart-compact metrics`: effective state, recent issues and the metrics
   report
-- `/smart-compact dashboard`: interactive dashboard; it can also write a local
-  HTML report
+- `/smart-compact dashboard`: interactive dashboard (TUI only)
 - `/smart-compact storage`: read-only inventory of saved tool output; nothing
   is deleted
 - Restart Pi with `DEBUG=smart-compact` to see full stacks for a failure

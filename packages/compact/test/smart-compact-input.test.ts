@@ -73,6 +73,11 @@ describe("smart compact input parsing", () => {
     expect(parseSmartCompactTool({ mode: "light" }).ok).toBe(false);
   });
 
+  it("keeps the dropped dashboard flag on the read-only report", () => {
+    const result = parseSmartCompactTool({ dashboard: true });
+    expect(result.ok && result.value.action).toBe("metrics");
+  });
+
   it("rejects an invalid tool mode and ignores keys the tool schema dropped", () => {
     expect(parseSmartCompactTool({ mode: "turbo" })).toEqual({
       ok: false,

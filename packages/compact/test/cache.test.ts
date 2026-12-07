@@ -674,7 +674,7 @@ describe("selectCachedExtraction — deletes in the delta", () => {
     const selection = selectCachedExtraction({
       llmMessages: messages, profileCfg: PROFILES.balanced, currentEntryIds: ids, currentKeptEntryIds: ids,
       cachedExt: { lastMessageIndex: prefix.length - 1, extraction: extractStructured(prefix, PROFILES.balanced), messageCount: prefix.length,
-        timestamp: 1, generation: VERSION, entryIds: prefixIds, keptEntryIds: prefixIds, messagePrefixHash: hashMessages(prefix) },
+        timestamp: 1, generation: VERSION, entryIdsFp: buildEntryIdFingerprint(prefixIds), keptEntryIdsFp: buildEntryIdFingerprint(prefixIds), messagePrefixHash: hashMessages(prefix) },
     });
     const cold = extractStructured(messages, PROFILES.balanced);
     expect(selection.extraction.modifiedFiles.map((f) => f.path)).toEqual(cold.modifiedFiles.map((f) => f.path));

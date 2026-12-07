@@ -10,7 +10,7 @@
 
 import { describe, it, expect } from "bun:test";
 import {
-  buildEntryIdFingerprint, hashIds, isPrefixOf, legacyPrefixMatch,
+  buildEntryIdFingerprint, hashIds, isPrefixOf,
   FINGERPRINT_TAIL_LEN,
 } from "../src/utils/id-fingerprint.ts";
 
@@ -70,25 +70,6 @@ describe("isPrefixOf", () => {
 
   it("returns false on undefined fingerprint (caller must fall back)", () => {
     expect(isPrefixOf(undefined, ["a"])).toBe(false);
-  });
-});
-
-describe("legacyPrefixMatch", () => {
-  it("matches when legacy ids are a strict prefix", () => {
-    expect(legacyPrefixMatch(["a", "b"], ["a", "b", "c"])).toBe(true);
-  });
-
-  it("rejects when legacy ids exceed the current list", () => {
-    expect(legacyPrefixMatch(["a", "b", "c"], ["a", "b"])).toBe(false);
-  });
-
-  it("rejects an interior mismatch", () => {
-    expect(legacyPrefixMatch(["a", "X"], ["a", "b", "c"])).toBe(false);
-  });
-
-  it("rejects empty / missing legacy lists so the caller forces a full extraction", () => {
-    expect(legacyPrefixMatch(undefined, ["a"])).toBe(false);
-    expect(legacyPrefixMatch([], ["a"])).toBe(false);
   });
 });
 
