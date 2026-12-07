@@ -39,7 +39,7 @@ import { type SettingsTab, type SettingsTabBuild, SettingsTabs } from "./setting
 import type { ModelFeasibility } from "../app/model-feasibility.ts";
 import { CHANGED_MARK, SmartSettingsList } from "../../../shared/src/ui/settings-list.ts";
 import { DEFAULT_CONFIG } from "../../../shared/src/constants.ts";
-import { notifyUser, recentIssues } from "../../../shared/src/utils/issues.ts";
+import { errorDetail, notifyUser, recentIssues } from "../../../shared/src/utils/issues.ts";
 import type {
   SmartCompactPolicy,
   SmartCompactPolicyField,
@@ -133,7 +133,7 @@ export class GlobalSettingsCoordinator {
           this.emit(id, { display, config });
         }
       } catch (error) {
-        onError(error instanceof Error ? error.message : String(error));
+        onError(errorDetail(error));
         if (this.pending.get(id)?.revision === revision) {
           this.pending.delete(id);
           this.emit(id, {
@@ -638,7 +638,7 @@ async function resetInput(env: CategoryEnv, setting: InputSetting, item: Setting
     env.requestRender();
     return config;
   } catch (error) {
-    notifyUser(env.ctx, "Setting not reset: " + (error instanceof Error ? error.message : String(error)), "error");
+    notifyUser(env.ctx, "Setting not reset: " + errorDetail(error), "error");
     return undefined;
   }
 }
@@ -781,7 +781,7 @@ function buildCategoryList(
             item.currentValue = "default";
             env.requestRender();
           },
-          (error) => notifyUser(env.ctx, "Setting not reset: " + (error instanceof Error ? error.message : String(error)), "error"),
+          (error) => notifyUser(env.ctx, "Setting not reset: " + errorDetail(error), "error"),
         );
       }
     },
@@ -915,7 +915,7 @@ function sessionSettingsList(
       }
     } catch (error) {
       notifyUser(ctx,
-        "Setting not applied: " + (error instanceof Error ? error.message : String(error)),
+        "Setting not applied: " + errorDetail(error),
         "error",
       );
       list.updateValue(id, displayValue(policyField(id), policy));

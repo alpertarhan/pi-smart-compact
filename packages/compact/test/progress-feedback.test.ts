@@ -51,7 +51,7 @@ describe("semantic compact progress", () => {
       qualityScore: 100,
       generationFallbacks: ["1 synthesis batch fallback"],
       provenance: { initialScore: 11, deterministicPatched: [{ kind: "missing-goal", goal: "ship" }], llmPatched: false, qualityFloorUsed: true, finalScore: 100, remainingGaps: [] },
-    } as any, false);
+    } as any);
     expect(calls.at(-1)).toContain("1,000t → planned ~550t / ~600t applied estimate");
     expect(calls.at(-1)).toContain("verified 100/100 coverage (source 11/100, safety fallback)");
     expect(calls.at(-1)).toContain("0 remaining gaps");
