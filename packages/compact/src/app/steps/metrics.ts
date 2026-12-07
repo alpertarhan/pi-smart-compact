@@ -22,7 +22,6 @@ import {
  appendMetricsLog,
  appendMetricsSnapshot,
  getMetricsSummary,
- getExtractionCacheStats,
  effectivePromptInputTokens,
 } from "../../utils/cache.ts";
 
@@ -79,7 +78,7 @@ export function buildSuccessMetrics(
  rc: StatedRc,
  status: "success" | "dry-run" | "cancelled",
 ): MetricsSnapshot {
- const ecs = getExtractionCacheStats(rc.services);
+ const ecs = rc.services.extractionCacheStats.snapshot();
  const details = rc.details ?? ({} as StatedRc["details"]);
  return {
   ...getMetricsSummary(rc.services),
@@ -157,7 +156,7 @@ export async function recordSuccessMetrics(
  status: "success" | "dry-run" | "cancelled",
 ): Promise<void> {
  await appendMetricsSnapshot(rc.sessionId, buildSuccessMetrics(rc, status));
- const ecs = getExtractionCacheStats(rc.services);
+ const ecs = rc.services.extractionCacheStats.snapshot();
  const ms = getMetricsSummary(rc.services);
  if (status === "success" && ms.totalCalls > 0) {
   const providerCacheRate = Math.round(ms.cacheHitRate * 100);
@@ -217,27 +216,7 @@ export async function recordFailureMetrics(
 ): Promise<void> {
  const failureKind = classifyTelemetryFailure(err, rc.cancellation.timedOut);
  const gate =
-  err && typeof err === "object"
-   ? (err as {
-    score?: unknown;
-    initialScore?: unknown;
-    gapCount?: unknown;
-    gapKinds?: unknown;
-    stage?: unknown;
-    plannedAfterTokens?: unknown;
-    plannedSavedTokens?: unknown;
-    plannedYield?: unknown;
-    estimatedAfterTokens?: unknown;
-    estimatedSavedTokens?: unknown;
-    estimatedYield?: unknown;
-    retainedTailTokens?: unknown;
-    summaryTokens?: unknown;
-    summaryBudgetTokens?: unknown;
-    targetAfterTokens?: unknown;
-    relaxedSoftBoundaries?: unknown;
-    hardBoundaryAdjusted?: unknown;
-   })
-   : null;
+  err && typeof err === "object" ? (err as Record<string, unknown>) : null;
  const finite = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;
  const softKinds = new Set(["recent-user-turn", "anchor", "topical"]);
