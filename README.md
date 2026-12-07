@@ -5,7 +5,7 @@
 
 # Smart Compact
 
-**Less context noise. More room for the work.**
+Less context noise. More room for the work.
 
 Smart Compact is a context-management extension for
 [Pi Coding Agent](https://github.com/earendil-works/pi). It clears recoverable
@@ -18,7 +18,7 @@ and keeps evidence, decisions and unfinished work within reach.
 
 ## Get started
 
-Requires **Pi 1.6.1+** and **Node.js 22.19+**. Compaction, cleanup, navigation and
+Requires Pi 1.6.1+ and Node.js 22.19+. Compaction, cleanup, navigation and
 handoff run without extra components. Memory tools and the memory part of a
 handoff need Mnemopi (an optional component) or your Hindsight server.
 
@@ -26,16 +26,19 @@ handoff need Mnemopi (an optional component) or your Hindsight server.
 pi install npm:pi-smart-compact
 ```
 
+Release candidates are published under the npm tag `next`, for example
+`pi install npm:pi-smart-compact@next`.
+
 Inside Pi, open the extension:
 
 ```text
 /smart-compact
 ```
 
-1. **Open Home.** It shows context usage, effective permissions and the actions
-   below. Opening Home changes nothing.
-2. **Choose how it runs.** Settings → **How it runs** offers manual,
-   agent-assisted, cleanup-only and automatic operation. The default is
+1. **Open Home.** It shows context usage, the automatic mode, whether the agent
+   may compact, and the actions below. Opening Home changes nothing.
+2. **Choose how it runs.** Settings → **How it runs** offers Manual only,
+   Manual + agent, Cleanup only and Fully automatic. The default is
    pressure-first: recoverable cleanup under pressure, then compaction when
    idle at 80% context.
 3. **Try Compact now.** Review the plan and summary. **A** applies; **C** or
@@ -64,7 +67,7 @@ and reads the archived output with `smart_context`.
 
 ### Compact long conversations
 
-Compaction runs **Extract → Explore → Synthesize → Verify**: facts (goals,
+Compaction runs Extract → Explore → Synthesize → Verify: facts (goals,
 constraints, decisions, files, errors, open work) are extracted
 deterministically, the summary is written, and deterministic checks look for
 missing facts and unsupported claims before Pi applies it. Recent turns stay
@@ -85,8 +88,8 @@ Verification is a guard, not a promise of lossless memory.
 
 ### Respect the prompt cache
 
-On Anthropic models, the cache breakpoint stays on the newest anchor, so the
-prefix up to it can be reused while later turns change. Automatic cleanup is
+On Anthropic models, while session navigation is on, the cache breakpoint stays
+on the newest anchor, so the prefix up to it can be reused while later turns change. Automatic cleanup is
 priced against cache expiry: early in the pressure band it runs only when the
 rewrite pays back within 24 requests or the cache has already expired (`cold`),
 and unknown prices leave history unchanged. Hits still depend on provider caching.
@@ -166,7 +169,9 @@ Details: [command reference](https://github.com/alpertarhan/pi-smart-compact/blo
 | `smart_recall` | Search this project's memory | `pi-smart-compact`, `pi-smart-memory` |
 | `smart_save_memory` | Save or resolve one fact by ref | `pi-smart-compact`, `pi-smart-memory` |
 
-Permissions and pressure gates apply to every action.
+Permissions apply to every action. The context-pressure check gates only
+`smart_context` trims, an early `smart_navigation` anchor and compaction; status,
+plan, read, search, checkpoint, view and recall are never gated.
 
 ## Install only part of it
 
@@ -181,9 +186,9 @@ Install the root package **or** the standalones; both together is not supported.
 Neither standalone has the `/smart-compact` command or a settings UI, so edit
 `settings.json`. Session records anchors but runs no cleanup after them and has
 no compaction controller; memory has no handoff recall. Both read the same
-settings file. A standalone is released after the root package of the same
-version ([release checklist](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/RELEASE.md)), so it may not be on npm yet
-for a release candidate.
+settings file. Standalones keep their own version; each is published only after the root
+version it ships with is on npm
+([release checklist](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/RELEASE.md)).
 
 ## Optional components
 
@@ -208,8 +213,8 @@ package directory. [Memory store setup](https://github.com/alpertarhan/pi-smart-
 - **Privacy has limits.** Secret scrubbing reduces exposure; it is not a DLP
   system. Raw session logs and debug output may contain sensitive content.
   [Security](./SECURITY.md) · [Storage](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#storage-and-privacy)
-- **Provider integrations differ.** Claude OAuth needs a compatible adapter
-  for nested requests.
+- **Provider integrations differ.** On a Claude subscription, summaries use the
+  OAuth provider registered in Pi; no specific adapter package is required.
   [Compatibility details](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#claude-subscription-routes)
 
 ## Documentation
