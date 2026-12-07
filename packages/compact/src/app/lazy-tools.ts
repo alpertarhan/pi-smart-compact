@@ -3,11 +3,11 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import {
  expandedRow,
- firstTextContent,
+ failedRow,
  rawFallbackRow,
  safeArg,
  statusLabel,
- summarizeLine,
+ type ToolRowResult,
  tryRow,
 } from "../../../shared/src/ui/tool-rows.ts";
 import { Type } from "typebox";
@@ -193,27 +193,13 @@ export function registerContextToolLoader(pi: ExtensionAPI, exposure: ContextToo
  });
 }
 
-interface RenderableResult {
-  content?: ReadonlyArray<{ type: string; text?: string }>;
-  details?: unknown;
-}
-
-interface RenderContext {
-  isError: boolean;
-}
-
 function renderToolsRow(
-  result: RenderableResult,
+  result: ToolRowResult,
   theme: import("@earendil-works/pi-coding-agent").Theme,
-  context: RenderContext,
+  context: { isError: boolean },
   expanded: boolean,
 ): Text {
-  if (context.isError) {
-    const head = theme.fg("error", "smart_tools failed:");
-    return expanded
-      ? expandedRow(theme, result, [head])
-      : new Text(head + " " + summarizeLine(firstTextContent(result.content), 140), 0, 0);
-  }
+  if (context.isError) return failedRow(theme, result, expanded, "smart_tools failed:");
   const details = result.details as { display?: { state?: string; kind?: string; group?: string; tools?: string[] }; status?: { mode?: string; groups?: Array<{ group: string; available: boolean; active: string[] }> } } | undefined;
   if (!details) return rawFallbackRow(theme, result, expanded);
   const lines: string[] = [];
