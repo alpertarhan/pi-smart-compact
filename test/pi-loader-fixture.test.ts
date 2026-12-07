@@ -28,8 +28,11 @@ let home = "";
 let agentDir = "";
 let cwd = "";
 
+const BUILD_TIMEOUT_MS = 60_000;
+
 beforeAll(() => {
-  // Always rebuild (about 2 s): a dist left over from older source would let a broken registration pass.
+  // Always rebuild: a dist left over from older source would let a broken registration pass.
+  // build:all takes about 2 s locally but exceeds bun's 5 s default hook timeout on CI runners.
   const built = Bun.spawnSync(["bun", "run", "build:all"], { cwd: repo, stdout: "pipe", stderr: "pipe" });
   if (built.exitCode !== 0) throw new Error("build:all failed: " + built.stderr.toString());
   tmp = realpathSync(mkdtempSync(join(os.tmpdir(), "psc-loader-")));
@@ -40,7 +43,7 @@ beforeAll(() => {
   mkdirSync(cwd, { recursive: true });
   process.env.HOME = home;
   process.env.PI_CODING_AGENT_DIR = agentDir;
-});
+}, BUILD_TIMEOUT_MS);
 
 afterAll(() => {
   for (const [key, value] of [["HOME", saved.HOME], ["PI_CODING_AGENT_DIR", saved.agentDir]] as const) {
