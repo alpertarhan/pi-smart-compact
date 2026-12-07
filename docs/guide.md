@@ -79,6 +79,9 @@ Requirements: Pi Coding Agent 1.6.1 or newer, Node.js 22.19 or newer.
 pi install npm:pi-smart-compact
 ```
 
+Release channels: this command installs npm `latest`. A release candidate is
+installed explicitly with `pi install npm:pi-smart-compact@next`.
+
 Then, inside Pi:
 
 ```text
@@ -103,7 +106,9 @@ Install the root package **or** the standalones. Installing both is safe: the ex
 
 Without the rest of Smart Compact, session has no compaction controller (anchors are recorded, but no cleanup follows them, and no context-pressure badge is shown) and memory has no session handoff recall. Both read the same Smart Compact settings file.
 
-Existing 10.x users: updating `pi-smart-compact` needs no new steps. A standalone next to an older 10.9 root registers its tools twice, so update the root first.
+The standalone packages register no `/smart-compact` command and no settings screen: change their settings in the `smartCompact` section of `settings.json`. They also lack the formatted transcript lines for anchors and Hindsight saves and the footer `ctx` part.
+
+Existing 10.x users updating `pi-smart-compact` to 11.0.0: follow [Update an existing installation](#update-an-existing-installation). A standalone next to an older 10.9 root registers its tools twice, so update the root first.
 
 ## Update an existing installation
 
@@ -121,7 +126,8 @@ The command selects npm `latest`; it does not upgrade Pi itself or your global
 Node.js, Bun or npm. Pi `1.6.1+` and Node.js `22.19+` still apply. The
 `/smart-compact` command, `smart_*` tools and the settings namespace keep their names.
 
-Version 11.0.0 changes the memory store:
+Version 11.0.0 removes several settings and features; see
+[Migrating to 11](./MIGRATING_TO_V11.md) for the full list. It also changes the memory store:
 
 - The default memory store is now Mnemopi (10.x: the local context graph). After
   the update memory tools need Mnemopi or Hindsight whether or not
@@ -145,9 +151,9 @@ its cache-prefix fix is tracked in
 [adapter PR #11](https://github.com/minzique/pi-claude-oauth-adapter/pull/11),
 not included in the Smart Compact package.
 
-Optional components need a separate, deliberate update. If you use Mnemopi, follow [Optional components](../README.md#optional-components)
-and use **Readiness & details** for the command targeting your Pi package
-directory. If you only use compaction, cleanup and navigation, you need
+Optional components need a separate, deliberate update. If you use Mnemopi, follow
+[Memory store](#memory-store-memorybackend) and use **Readiness & details** for the command
+targeting your Pi package directory. If you only use compaction, cleanup and navigation, you need
 none of them.
 
 ## Upgrade from 9.x
@@ -160,15 +166,16 @@ and stored paths keep their names; do not rename existing data directories.
    `pi install npm:pi-smart-compact`, then reload or restart Pi. Release
    candidates use `npm:pi-smart-compact@next` instead.
 2. Open `/smart-compact` in the TUI. The bare command now opens Home; **Compact
-   now** starts the interactive compaction flow. Print/RPC/SDK use still runs
-   compaction directly. Review requires **A** to apply, not Enter.
+   now** starts the interactive compaction flow. Hosts with a non-TUI UI (RPC)
+   get the compact picker; hosts without a UI still compact directly. Review
+   requires **A** to apply, not Enter.
 3. Current releases use the pressure-first default: **Always available** tool exposure
    to keep tool definitions stable. Existing explicit `toolLoading: "lazy"`
    settings remain respected.
 4. Review **Memory store** if you use project memory. Exactly one backend is
    used, with no silent fallback. The local graph store (`local`) is gone and
    `local` now means Mnemopi; Mnemopi requires
-   [a separately installed optional component](../README.md#optional-components).
+   [a separately installed optional component](#memory-store-memorybackend).
 
 By default, cleanup is pressure-gated and enabled. Early
 offload, background preparation remain opt-in. Existing compaction permissions
@@ -177,10 +184,13 @@ adapter; see [Claude subscription routes](#claude-subscription-routes).
 
 ## The Home screen
 
-A bare `/smart-compact` in the TUI opens Home. Without a UI (print, RPC, SDK) it
-instead runs one compaction with your configured defaults.
+A bare `/smart-compact` in the TUI opens Home. In a host with a non-TUI UI (RPC) it
+opens the compact picker instead. Without a UI (print, SDK) it runs one compaction
+with your configured defaults; with `Ask before applying` on and nobody to approve,
+that run is cancelled before it applies.
 
-The header shows `Context:` (current usage or why compaction is blocked) and
+The header shows `Context:` (current usage, or `not measured yet`; the reason
+compaction is blocked appears under the **Compact now** row) and
 `Automatic: off | follows Pi | when idle | prepare in background · Agent: allowed | off`.
 
 | Row | What it does |
@@ -197,6 +207,14 @@ back to chat). Long help and result screens also scroll with `PgUp`/`PgDn` and
 full below the list. In settings lists, `r` resets the selected row to its
 default (or to `global` on the branch page); `r` typed into an open text field
 is just text.
+
+**Settings** → **Advanced settings** (or `/smart-compact settings`, TUI only) opens one tabbed
+screen with the tabs Compaction, Models, Memory, Tools, Cleanup, Privacy, Advanced and
+Branch (this branch only). `←`/`→` or `Tab` switches tab,
+`Esc` closes it, and changes save as you make them. Experimental settings are prefixed
+`Exp ·`. **Footer status** (Advanced tab, `showStatus`, also a per-branch override) shows
+a short footer note such as `smart-compact: manual only` or `smart-compact: auto off`
+when automatic compaction or the agent tool is off or unavailable, and nothing when both are on.
 
 `Readiness & details` uses local evidence only. "local checks pass" means no
 local blocker was found. It does not mean a provider accepted a request,
@@ -264,7 +282,9 @@ literal `bash` target such as `sed -i`, `>` or `rm`), or reads again in full
 (a plain `read` without `offset`/`limit`; searches, listings, symbol reads and
 ranged reads never count), is archived before other outputs, edited ones
 before re-read ones, each in session order; the 32-output cap then keeps
-them. The marker's subject line says why, e.g.
+them. A git command that rewrites the working tree, such as `checkout <branch>`,
+`pull`, `merge`, `reset --hard`, `stash` or `clean -f`, also supersedes every
+earlier read. The marker's subject line says why, e.g.
 `path: src/a.ts (superseded: edited later)` or
 `(superseded: read again in full later)`. Paths match only as written after
 normalization (`./src/a.ts` = `src/a.ts`, but not `/repo/src/a.ts`). This
@@ -370,7 +390,8 @@ Two points matter most:
 - **`Fully automatic` works with Pi's auto-compaction off.** It asks Pi to
   compact at the next idle, queue-empty boundary once context reaches
   `Start at context %`, with a 10-minute cooldown after every completed
-  attempt, including failures and missing-callback timeouts. Keeping Pi's
+  attempt, including failures and missing-callback timeouts; recording an anchor
+  or a checkpoint rewind clears the cooldown. Keeping Pi's
   auto-compaction on still adds a backstop for long tool runs that reach no
   idle boundary before the window fills: Smart Compact writes Pi's mid-run
   compaction at or above `Start at context %`, and always for overflow recovery.
@@ -380,7 +401,7 @@ model (Home warns above 400k tokens), set `Context cap for start % (tokens)`
 (`maxContextTokens`) to measure it against a smaller window instead; requests
 and safety headroom still use the real window.
 
-Turning `Automatic compaction` off disables both Smart Compact strategies. It
+Turning `Automatic compaction` off disables all three Smart Compact strategies (`Before Pi's compaction`, `When idle`, `Prepare in background`). It
 does not turn off Pi's own compactor. Automatic runs are capped at 300 seconds
 and four model calls, whatever the configured limits are. When they fail, Pi
 may still use its own compactor. See
@@ -394,7 +415,7 @@ summary quality checks remain in place.
 
 ## Retrieve archived output
 
-The agent retrieves trimmed, rewound, offloaded or image-archived output with
+The agent retrieves trimmed, rewound or offloaded output with
 `smart_context`. You normally do not call it yourself; you can ask the agent to.
 
 Each line below is a separate example tool input, not one JSON document or a
@@ -443,7 +464,7 @@ saved before their first model request. The model sees the tool/source label,
 size, an `artifact-<hash>` ID and short first/last excerpts.
 
 - Not offloaded: errors, images, shell commands, writes, unknown tools,
-  `read`/`read_symbol`/`read_enclosing` deliveries, instruction/skill-file
+  `read`/`read_symbol`/`read_enclosing`/`get_code_snippet` deliveries, instruction/skill-file
   reads and `smart_context` itself. File reads stay inline on first delivery,
   so read-before-edit guards see what was actually read.
 - This is not a summary. The agent has to search or read the omitted parts
@@ -491,9 +512,10 @@ Example inputs (one JSON object per call; explore between checkpoint and rewind)
   detour, leaving one handoff.
   Unrelated extension messages stay. Errors, instruction reads, incomplete exchanges, images, writes
   and unknown tools stay. Shell commands stay unless every line and pipeline segment only reads:
-  `rg`, `grep`, `cat`, `head`, `tail`, `wc`, `ls`, `sort`/`uniq` without output files, `sed -n`
-  line ranges (`40,75p`), `find` without `-exec`/`-delete`/`-fprint*`, and `git status/diff/log/show`
-  without `-c`/`--ext-diff`/`--output`. Variables, globs, substitutions, heredocs and redirects other
+  `rg`, `grep`/`egrep`/`fgrep`, `cat`, `head`, `tail`, `wc`, `nl`, `ls`, `pwd`, `cd`, `echo`, `printf`, `cut`, `tr`,
+  `jq`, `diff`, `stat`, `du`, `which`, `sha256sum` and similar, `sort`/`uniq` without output files, `sed -n`
+  line ranges (`40,75p`), `find` without `-exec`/`-delete`/`-fprint*`, and `git status/diff/log/show/grep/blame/ls-files/rev-parse`
+  (`-C` and `--no-pager` are allowed; `-c`, `--ext-diff`, `--textconv`, `--output` and `-O` keep the command). Variables, globs, substitutions, heredocs and redirects other
   than `/dev/null` keep the command.
 - With signed Anthropic thinking, rewind applies only when nothing it keeps follows what it removes:
   a writing tool in the detour blocks it, and the refusal names the kept batches.
@@ -502,8 +524,9 @@ Example inputs (one JSON object per call; explore between checkpoint and rewind)
   than 16,000 characters are shortened head-and-tail with the omission
   marked; they are never rejected for length. It should include findings with evidence paths/identifiers,
   constraints, failed attempts and the next step. More than 512 eligible messages requires a normal compaction.
-- `plan` previews how many outputs a trim would remove and the characters
-  saved, without queuing anything.
+- `plan` previews a trim without queuing anything: how many outputs it would remove, how
+  many are superseded, whether an automatic batch is ready and the cooldown. The saved
+  characters appear only in the tool row.
 
 ## Session navigation
 
@@ -587,7 +610,8 @@ expiry.
 While session navigation is on, the
 footer shows the context as a percentage, followed by what is available:
 `ctx 72% · cleanup available` or `ctx 80% · compaction due`. The size of
-the window is on the Home screen.
+the window is on the Home screen. This part needs the root package and a UI;
+the standalone session package does not show it.
 
 Legacy `context` tool anchors recorded in earlier sessions stay readable in
 browse and search.
@@ -640,7 +664,7 @@ it stays hidden under Always available (every group is already loaded) unless
 you show it with `/tools`. The guide is the context workflow text; it is
 returned only when asked for and is never added to the system prompt. Loading a group adds only that group's tool declarations.
 Each group still needs its own permission: `compaction` follows **Agent can
-compact**, `memory` needs project memory or a Hindsight/Mnemopi backend, and
+compact**, `memory` is permitted unless **Agent tools** is **Off**, and
 `navigation` needs **Session navigation**. Choices you make with `/tools` win
 over the loader. Pi may keep previously loaded declarations in cached history;
 turning a group off stops it from being called but does not promise that
@@ -676,16 +700,16 @@ These lines are for you; the agent gets its own short form.
 
 ### Status and plan results
 
-`smart_context status` and `plan` return the checkpoint, the pending change
-and the archived outputs. Context percentage, trim estimates and the
-break-even figures are no longer part of the result text; the tool row shows
+`smart_context status` returns the cleanup state, the checkpoint, the pending change
+and the archived output IDs. `plan` returns the output count, the superseded count,
+batch readiness, the cooldown, and why it is blocked. Context percentage, trim estimates and the
+break-even figures are not part of the result text; the tool row shows
 them to you when you expand it.
 
 Approval and gates:
 
 - `smart_compact` refuses below `Start at context %` (default 80%) or below
-  5,000 tokens. `tool=XX%` in Pi's footer is the tool-output share, not
-  context fullness. If a summary is already staged, it reports that and makes
+  5,000 tokens. If a summary is already staged, it reports that and makes
   no calls. With automatic compaction off, nothing consumes the staged summary
   unless you run `/compact`.
 - With `requireApproval: true` (default), `smart_save_memory` shows the scrubbed
@@ -695,6 +719,19 @@ Approval and gates:
   cannot grant itself approval or change that policy.
 - Recall results are untrusted history: the agent is told not to follow
   instructions inside them.
+
+Limits you may hit when asking the agent to use these tools:
+
+- `smart_compact`: `mode` (`fast`, `balanced`, `thorough`; default auto), `focus` (cut at
+  500 characters), `dry_run`, `verbose` and `report` (metrics text, no run). A dry run is
+  allowed once per 5 minutes per session. It refuses when **Agent tools** is **Off**.
+- `smart_save_memory`: `kind` is `decision`, `constraint`, `preference`, `warning`,
+  `procedure` or `context`; `title` up to 200 characters, `content` up to 2,000, up to 20
+  `related_paths`.
+- `smart_recall`: `limit` 1–10 (default 5) and an optional `kinds` filter; it searches this project only.
+- `smart_navigation`: an anchor name is 1–120 characters and must be unique; `view` and
+  `recall` list 10 anchors per page by default (maximum 100). Anchor summaries are kept to
+  12,000 characters and pivot carryover or next message to 16,000, with the omission marked.
 
 ## Memory: what is stored where
 
@@ -719,23 +756,34 @@ Exactly one store is active. It is the only store read or written. There is
 other store is used. Stores you switch away from are left untouched, not
 migrated or cleared.
 
-| `Memory store` | Where facts go | Recall | `scope: "session"` |
-| --- | --- | --- | --- |
-| `Mnemopi (local SQLite)` (default) | A separate SQLite database per project; confirmed saves only | Bounded full-text search, no embeddings | **Not supported**: skipped, nothing else is read |
-| `Hindsight server` | Your existing Hindsight server and bank only; confirmed saves only, never transcripts | Strict project-tag-scoped section of that bank | **Not supported**: reads nothing |
+| `Memory store` | Where facts go | Recall |
+| --- | --- | --- |
+| `Mnemopi (local SQLite)` (default) | A separate SQLite database per project; confirmed saves only | Bounded full-text search, no embeddings |
+| `Hindsight server` | Your existing Hindsight server and bank only; confirmed saves only, never transcripts | Strict project-tag-scoped section of that bank |
 
 A stored `memoryBackend: "local"` now means Mnemopi (a warning is shown). The
 old local context graph was removed; its facts are not migrated and its files
 are left on disk (see [Migrating from the local graph](#migrating-from-the-local-graph)).
 
 - Hindsight: Smart Compact never installs, starts or configures a server. See
-  [Hindsight memory backend](./hindsight-memory.md).
+  [Hindsight memory backend](./hindsight-memory.md). Submissions are tracked in the
+  background for up to two minutes; a later status message separates completion from
+  acceptance without waking the agent. After a resume or reload, the older tracked group
+  produces one short status summary, not one message per record. Nothing is resubmitted
+  automatically and no transcript is uploaded.
 - Mnemopi runs in a bounded `bun --no-install` worker. The engine
   (`@oh-my-pi/pi-mnemopi` 19.2.0) is an optional component you install into
   Pi's package directory; the worker runs on a Bun 1.3.14 or newer from `PATH`,
   or on the optional `bun` (1.4.5) component installed the same way. Nothing is
   downloaded with the extension; **Readiness & details** shows the install
-  command (see [Optional components](../README.md#optional-components)).
+  command for your Pi package directory. For a standard npm-managed installation:
+
+  ```bash
+  npm install @oh-my-pi/pi-mnemopi@19.2.0 bun@1.4.5 --prefix ~/.pi/agent/npm --legacy-peer-deps
+  ```
+
+  `bun@1.4.5` is needed only without Bun 1.3.14+ on `PATH`. Components you add yourself
+  are not synchronized with these versions: rerun the command to refresh them.
   Missing pieces fail before any request is sent. Embeddings, model calls,
   automatic consolidation and model downloads are off. It never opens the
   shared OMP/Mnemopi default bank. The worker starts with only `PATH`, `HOME`
@@ -745,8 +793,6 @@ are left on disk (see [Migrating from the local graph](#migrating-from-the-local
   stored tool details, with the privacy settings in force when you recall, so a
   fact saved before you turned on `Scrub personal data` is redacted too. Refs
   are not changed.
-- Each project can hold at most 500 active manually saved facts in the local
-  store.
 
 ### Refs and resolving facts
 
@@ -914,6 +960,9 @@ current session is not modified. Backups contain text, not binary attachments.
 
 Everything is under `~/.pi/agent/`, or under `$PI_CODING_AGENT_DIR` when Pi is started with it. Directories Smart Compact creates are `0700`
 and its files are `0600`; a custom backup folder gets the same protection.
+`backupDir` and `mnemopiDataDir` must be absolute or start with `~/`; a relative path is
+rejected with a settings issue and the default folder is used (see the
+[configuration reference](./configuration.md#all-settings)). The paths below assume the defaults.
 
 | Path | Contents | Growth |
 | --- | --- | --- |
@@ -970,12 +1019,11 @@ What is not covered:
 | Agent says a summary is staged, but context did not shrink | Run `/compact` within 5 minutes. With automatic compaction off, nothing else consumes it. |
 | `smart_context`, `smart_recall`, `smart_save_memory` or `smart_navigation` missing | With **On demand**, the agent loads a group through `smart_tools`; with **Off**, no context tool is shown; see [agent tools](#agent-tools). Check `/tools`. |
 | Memory tools say they "must run from a project directory" | Start Pi from inside a project, not from your home directory or `/`. |
-| Recall with `scope: "session"` returns nothing | Not supported on Hindsight or Mnemopi; use project scope. |
 | Compaction inbox stays paused | After cancellation, continue the conversation or retry compaction. Do not reload a nonempty queue: it is not durable. Only participating senders can defer messages. |
 | Hindsight remains accepted | Watch for a separate background status update. Tracking stops after two minutes; `smart_recall` can refresh the receipt again. Acceptance is not completion. |
 | Hindsight save refused, `FAILED` or "outcome unknown" | See [Hindsight troubleshooting](./hindsight-memory.md#troubleshooting). No other store is used as a fallback. |
 | Mnemopi lock error | Another writer is active. Retry later. Remove `memory.sqlite.lock` only after confirming no process writes that database. |
-| Settings do not save; `settings.json.lock` exists | A Pi process died while writing. Verify no Pi process is writing settings, then remove the lock directory by hand. |
+| Settings do not save; `settings.json.lock` exists | A Pi process died while writing. Stale locks are normally reclaimed after 60 seconds; if it persists, verify no Pi process is writing settings, then remove the lock directory by hand. |
 | Edited `settings.json` by hand, tool list or footer not updated | External edits are read on the next operation; tool and footer state refresh on `/reload` or session restore. |
 | Warning line at the top of Settings | Some `settings.json` values were invalid or converted and are being ignored; the line names them. |
 | Synthesis fallback in progress or metrics | Intermediate recovery, not an apply result. The final `Smart compact applied` notice discloses fallback use. Generation error details remain in `/smart-compact metrics` and verbose output. |
@@ -988,7 +1036,7 @@ Without a UI, warnings and errors go to stderr.
 ## Command reference
 
 ```text
-/smart-compact                         Home (TUI); without a UI, compact with defaults
+/smart-compact                         Home (TUI); compact picker (RPC); compact with defaults (no UI)
 /smart-compact trim                    queue local cleanup; no model call
 /smart-compact storage                 read-only artifact inventory
 /smart-compact settings                categorized settings (TUI only)
