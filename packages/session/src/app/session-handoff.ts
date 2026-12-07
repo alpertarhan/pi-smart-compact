@@ -4,16 +4,16 @@
  * paths, memory recall); no model writes it.
  */
 import type { ExtensionCommandContext, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { HANDOFF_MAX_CHARS, HANDOFF_RECALL_MAX_CHARS } from "../../packages/shared/src/constants.ts";
-import { SecretScrubber } from "../../packages/shared/src/domain/scrub.ts";
-import { boundedBranchLineageIds, resolveSessionId } from "../../packages/shared/src/infra/session-identity.ts";
-import type { CompactConfig, CompactionState } from "../../packages/shared/src/types.ts";
-import { loadConfig } from "../../packages/shared/src/utils/config.ts";
-import { deriveProjectIdFromCwd } from "../../packages/shared/src/utils/fingerprint.ts";
-import { errorDetail, notifyUser } from "../../packages/shared/src/utils/issues.ts";
-import { isRecord } from "../../packages/shared/src/utils/type-guards.ts";
-import { lastAnchorBoundary } from "../../packages/shared/src/app/navigation-data.ts";
-import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry } from "../../packages/shared/src/app/navigation-data.ts";
+import { HANDOFF_MAX_CHARS, HANDOFF_RECALL_MAX_CHARS } from "../../../shared/src/constants.ts";
+import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
+import { boundedBranchLineageIds, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
+import type { CompactConfig, CompactionState } from "../../../shared/src/types.ts";
+import { loadConfig } from "../../../shared/src/utils/config.ts";
+import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
+import { errorDetail, notifyUser } from "../../../shared/src/utils/issues.ts";
+import { isRecord } from "../../../shared/src/utils/type-guards.ts";
+import { lastAnchorBoundary } from "../../../shared/src/app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry } from "../../../shared/src/app/navigation-data.ts";
 import { showHandoffPanel } from "../ui/handoff-overlay.ts";
 
 const QUERY_MAX_CHARS = 500;

@@ -19,7 +19,7 @@ import {
   MAX_CONTEXT_EDITS, MIN_AUTO_TRIM_SAVING_CHARS, buildTrimMarker,
 } from "../src/app/context-operations.ts";
 import { contextEvidence } from "../src/app/context-evidence.ts";
-import { registerNavigation } from "../src/app/register-navigation.ts";
+import { registerNavigation } from "../packages/session/src/app/register-navigation.ts";
 import { anchorFromEntry, lastAnchorBoundary } from "../packages/shared/src/app/navigation-data.ts";
 import { createSettledAutoTrigger } from "../src/app/settled-auto-trigger.ts";
 import { contextPressure } from "../src/app/background-preparation.ts";

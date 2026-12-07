@@ -29,10 +29,10 @@ import type {
   AnchorRecallPage,
   AnchorRecord,
   NavigationPanelActions,
-} from "../../packages/shared/src/app/navigation-types.ts";
-import { TextPanel } from "../../packages/shared/src/ui/text-panel.ts";
-import { SmartSettingsList } from "../../packages/shared/src/ui/settings-list.ts";
-import { sanitizeVisible } from "../../packages/shared/src/ui/tool-rows.ts";
+} from "../../../shared/src/app/navigation-types.ts";
+import { TextPanel } from "../../../shared/src/ui/text-panel.ts";
+import { SmartSettingsList } from "../../../shared/src/ui/settings-list.ts";
+import { sanitizeVisible } from "../../../shared/src/ui/tool-rows.ts";
 
 const PAGE_SIZE = 8;
 // Summaries can be long; rows and confirmation show a readable excerpt.

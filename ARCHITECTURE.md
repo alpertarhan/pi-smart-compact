@@ -81,7 +81,7 @@ Registered in [`src/index.ts`](https://github.com/alpertarhan/pi-smart-compact/b
 
 | Surface | Lifecycle |
 | --- | --- |
-| `/smart-compact` | Manual command. A bare TUI invocation opens the keyboard Home (`ui/home-overlay.ts`); `Compact now` opens the target-first preflight. Direct arguments bypass Home. `trim` and `storage` expose the shared cleanup controller and the read-only storage inventory; `context` opens the session-navigation panel (`ui/navigation-overlay.ts`). Bypasses the adaptive pressure gate, not yield or verification gates. |
+| `/smart-compact` | Manual command. A bare TUI invocation opens the keyboard Home (`ui/home-overlay.ts`); `Compact now` opens the target-first preflight. Direct arguments bypass Home. `trim` and `storage` expose the shared cleanup controller and the read-only storage inventory; `context` opens the session-navigation panel (`packages/session/src/ui/navigation-overlay.ts`). Bypasses the adaptive pressure gate, not yield or verification gates. |
 | `session_before_compact` | Auto hook. Returns or stages a pending summary, or runs under pressure; the durable commit waits for the matching `session_compact`. |
 | `session_compact_failed` | Clears extension-owned staged state and records one error or cancellation outcome. |
 | `turn_end` | Commits queued local context edits first; background mode tries bounded trimming before non-blocking speculative preparation. |
@@ -89,7 +89,7 @@ Registered in [`src/index.ts`](https://github.com/alpertarhan/pi-smart-compact/b
 | `session_shutdown` | Cancels speculative work and awaits late preparation plus discard-metric writes; never applies an unconfirmed candidate. |
 | `context` | Optionally rehydrates validated bitmap evidence beside the matching text summary; does not mutate session history. |
 | `tool_result` | Opt-in early spill of large safe read-only text: verify persistence, then replace content with a preview and reference; errors leave the original result intact. |
-| `before_provider_request` | `app/anchor-cache.ts`: on Anthropic Messages routes, moves one `cache_control` marker to the newest anchor on the branch so the prefix before it stays cacheable while later turns change. |
+| `before_provider_request` | `packages/session/src/app/anchor-cache.ts`: on Anthropic Messages routes, moves one `cache_control` marker to the newest anchor on the branch so the prefix before it stays cacheable while later turns change. |
 | `session_before_tree` / `session_tree` | Own pivots supply the branch summary (carryover) for the exact prepared target; a foreign navigation cancels a queued pivot. Boundaries re-decide lazy tool exposure and refresh the anchor footer. |
 | `smart_tools` tool | Agent-callable loader (`app/lazy-tools.ts`): `load`/`unload` one tool group (`navigation`, `history`, `memory`, `compaction`), `status`, or `guide` (reads `assets/skills/context-management/SKILL.md` on demand; never injected). |
 | `smart_navigation` tool | `view`/`recall` anchors, `anchor` this point, or `pivot` to an anchor with required carryover; a pivot terminates the turn and is applied by the host only after the batch settles and revalidation passes. |
@@ -380,8 +380,8 @@ bytes, and hold the per-origin caps without losing earlier evidence.
 
 ### Session navigation and apply-time validation
 
-`app/register-navigation.ts` owns anchors, cross-session recall, pivots, the
-anchor footer and the Anthropic anchor cache marker (`app/anchor-cache.ts`).
+`packages/session/src/app/register-navigation.ts` owns anchors, cross-session recall, pivots, the
+anchor footer and the Anthropic anchor cache marker (`packages/session/src/app/anchor-cache.ts`).
 `packages/shared/src/app/navigation-data.ts` reads both owned anchors (`custom_message` entries of
 type `smart-context-anchor`, plus `smart_navigation` tool results) and legacy
 `context` tool anchors; recall scans other sessions' JSONL read-only.
@@ -1112,7 +1112,7 @@ stores by default.
 | `app/context-operations.ts` | pure checkpoint validation, pair-safe edit planning, branch-scoped archived-output access |
 | `app/tool-artifacts.ts` | safe early tool-output spill, private storage quotas/integrity, branch-owned references |
 | `app/context-evidence.ts` | common bounded listing/search/read for session output, visual excerpts and artifacts, active branch first then loaded lineage |
-| `app/session-handoff.ts` | handoff seed from recorded state only; preview and `ctx.newSession` seeding |
+| `packages/session/src/app/session-handoff.ts` | handoff seed from recorded state only; preview and `ctx.newSession` seeding |
 | `app/host-cache-ledger.ts` | session-local ledger of Pi's own requests: rebuild detection, cause attribution, cache lifetime |
 | `app/artifact-storage.ts` | read-only storage inventory and lineage classification |
 | `app/visual-archive.ts` | bounded evidence selection, persisted archive validation, request-local image rehydration |
@@ -1124,8 +1124,8 @@ stores by default.
 | `app/effective-state.ts` | shared local-only readiness, effective policy and runtime-state view |
 | `app/model-feasibility.ts` | lazy local estimate of planned stage requests for model rows |
 | `app/lazy-tools.ts` | tool exposure: on-demand groups, eager and off modes, user `/tools` precedence, reachability for offload |
-| `app/register-navigation.ts` | anchors, recall, queued/revalidated pivots, footer status and the `smart_navigation` tool |
-| `app/anchor-cache.ts` | Anthropic prompt-cache marker on the newest anchor |
+| `packages/session/src/app/register-navigation.ts` | anchors, recall, queued/revalidated pivots, footer status and the `smart_navigation` tool |
+| `packages/session/src/app/anchor-cache.ts` | Anthropic prompt-cache marker on the newest anchor |
 | `app/model-routing.ts` | stage model resolution and explicit-model precedence |
 | `app/stage-auth.ts` | per-stage credential availability preflight; the session runtime resolves auth per request |
 | `app/smart-compact-policy.ts` | branch-scoped agent visibility and auto-trigger policy; owns active-tool updates |
@@ -1214,11 +1214,11 @@ All external-world interaction.
 | `ui/profiles.ts` | presets derived from exact persisted flags; model feasibility snapshot type |
 | `ui/overlays.ts` | progressive preflight, phase progress and approval review |
 | `ui/storage-report.ts` | read-only storage inventory rendering; no deletion verbs |
-| `ui/navigation-overlay.ts` | human session navigation: browse anchors, mark a point, search earlier sessions, confirmed return |
+| `packages/session/src/ui/navigation-overlay.ts` | human session navigation: browse anchors, mark a point, search earlier sessions, confirmed return |
 | `ui/metrics-dashboard-overlay.ts` | interactive metrics dashboard |
 | `ui/backup-overlays.ts` | backup picker, viewer and restore action |
 | `ui/open-loops-overlay.ts` | persisted open-loop manager |
-| `ui/handoff-overlay.ts` | Home handoff panel: note, seed preview, open |
+| `packages/session/src/ui/handoff-overlay.ts` | Home handoff panel: note, seed preview, open |
 | `ui/settings-overlay.ts` | settings TUI: task-grouped categories, named values, dependency rules, branch overrides |
 | `ui/settings-complex.ts` | input, model and profile-budget rows with inline validation |
 | `ui/error-format.ts` | one-line failure text with the scrubbed first provider error line |

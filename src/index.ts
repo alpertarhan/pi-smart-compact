@@ -76,8 +76,7 @@ import { registerSmartContextTool } from "./app/register-smart-context-tool.ts";
 import { registerSmartCompactCommand } from "./app/register-smart-compact-command.ts";
 import { createSmartCompactPolicy } from "./app/smart-compact-policy.ts";
 import { createContextToolExposure, registerContextToolLoader } from "./app/lazy-tools.ts";
-import { registerNavigation, type NavigationController } from "./app/register-navigation.ts";
-import { registerAnchorCache } from "./app/anchor-cache.ts";
+import { registerAnchorCache, registerSession, type NavigationController } from "../packages/session/src/index.ts";
 import { registerProviderContextEditing } from "./app/provider-context-editing.ts";
 import { applyCacheRoutingKey } from "./app/cache-routing.ts";
 import { buildSummaryAnchor } from "./app/summary-anchor.ts";
@@ -332,7 +331,7 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
  });
  registerMemoryTools(pi);
  registerContextToolLoader(pi, toolExposure);
- navigation = registerNavigation(pi, {
+ navigation = registerSession(pi, {
   config: automaticConfig,
   mutationBlocked: ctx => isRunning.isSessionActive(resolveSessionId(ctx)) ? "Compaction is running; wait for it to finish." : undefined,
   contextPressure: ctx => contextPressure(ctx, automaticConfig()),
