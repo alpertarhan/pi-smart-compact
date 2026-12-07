@@ -1,4 +1,7 @@
-/** Orchestrator: threads the typed run context (run-context.ts) through every stage; owns the run lock, timeout and cleanup. */
+/**
+ * Orchestrator: threads the typed run context (run-context.ts) through every stage; owns the run lock, the timeout,
+ * the auto-trigger hard-timeout bail-out, the result screen with the apply trigger, and cleanup.
+ */
 
 import { readerUsage } from "./context-usage.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
