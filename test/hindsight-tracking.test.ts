@@ -410,9 +410,10 @@ describe("background Hindsight tracking", () => {
   it("session_start does not wait for a status check stuck on a slow server", async () => {
     const f = fixture(60_000);
     await f.save();
-    fake.failNext.set("GET operations/:id", -2);
+    const checking = Promise.withResolvers<void>();
+    fake.beforeNext.set("GET operations/:id", () => { fake.failNext.set("GET operations/:id", -2); checking.resolve(); });
     await f.emit("session_start");
-    await waitUntil(() => fake.requests.some(request => request.method === "GET"));
+    await checking.promise;
     const started = Date.now();
     await f.emit("session_start");
     expect(Date.now() - started).toBeLessThan(250);
