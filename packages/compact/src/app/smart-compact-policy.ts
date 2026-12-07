@@ -86,35 +86,6 @@ function persistedPolicy(value: unknown): Partial<DesiredSmartCompactPolicy> | n
     }
     return overrides;
   }
-  if (
-    candidate.version === 2 &&
-    (candidate.agentToolAccess === "inherit" ||
-      candidate.agentToolAccess === "enabled" ||
-      candidate.agentToolAccess === "disabled") &&
-    typeof candidate.autoTrigger === "boolean"
-  ) {
-    const desired: DesiredSmartCompactPolicy = {
-      agentToolAccess: candidate.agentToolAccess,
-      autoTrigger: candidate.autoTrigger,
-      showStatus: true,
-    };
-    if (typeof candidate.showStatus === "boolean") {
-      desired.showStatus = candidate.showStatus;
-    }
-    return desired;
-  }
-  // Version 1 stored a boolean. Preserve an explicit user choice while moving
-  // new/default sessions to host-owned `inherit` behavior.
-  if (
-    candidate.version === 1 &&
-    typeof candidate.agentToolEnabled === "boolean" &&
-    typeof candidate.autoTrigger === "boolean"
-  ) {
-    return {
-      agentToolAccess: candidate.agentToolEnabled ? "enabled" : "disabled",
-      autoTrigger: candidate.autoTrigger,
-    };
-  }
   return null;
 }
 

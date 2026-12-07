@@ -1231,7 +1231,7 @@ All external-world interaction.
 | `packages/compact/src/ui/error-format.ts` | one-line failure text with the scrubbed first provider error line |
 | `packages/compact/src/ui/dashboard-format.ts` | shared pure formatters for metrics surfaces |
 | `packages/compact/src/ui/dashboard-insights.ts` | Data Confidence, quality/provider drilldowns |
-| `packages/compact/src/ui/metrics-report.ts` | text report + local HTML metrics dashboard |
+| `packages/compact/src/ui/metrics-report.ts` | text metrics report |
 | `packages/compact/src/ui/message-renderers.ts` | plain transcript rows for memory-status and anchor custom messages |
 
 ### Shared source (`packages/shared/src/`)
