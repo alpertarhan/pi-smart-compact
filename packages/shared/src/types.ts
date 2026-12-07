@@ -263,7 +263,23 @@ export type TelemetryFailureKind =
  | "internal";
 export type VerificationGateStage = "post-synthesis" | "post-state";
 
-export interface CompactMetricsEntry {
+/** Content-free planner versus verified-summary estimator evidence. */
+export interface YieldEvidence {
+ plannedAfterTokens?: number;
+ plannedSavedTokens?: number;
+ plannedYield?: number;
+ estimatedAfterTokens?: number;
+ estimatedSavedTokens?: number;
+ estimatedYield?: number;
+ retainedTailTokens?: number;
+ summaryTokens?: number;
+ summaryBudgetTokens?: number;
+ targetAfterTokens?: number;
+ relaxedSoftBoundaries?: Array<"recent-user-turn" | "anchor" | "topical">;
+ hardBoundaryAdjusted?: boolean;
+}
+
+export interface CompactMetricsEntry extends YieldEvidence {
  ts: string;
  /** Local-only lifecycle id used to join post-compaction observations. */
  runId?: string;
@@ -304,18 +320,6 @@ export interface CompactMetricsEntry {
  toolPercent?: number;
  tokensBefore?: number;
  tokensSaved?: number;
- plannedAfterTokens?: number;
- plannedSavedTokens?: number;
- plannedYield?: number;
- estimatedAfterTokens?: number;
- estimatedSavedTokens?: number;
- estimatedYield?: number;
- retainedTailTokens?: number;
- summaryTokens?: number;
- summaryBudgetTokens?: number;
- targetAfterTokens?: number;
- relaxedSoftBoundaries?: Array<"recent-user-turn" | "anchor" | "topical">;
- hardBoundaryAdjusted?: boolean;
  pruneSavedTokens?: number;
  chunkCount?: number;
  /** Archived outputs re-read (smart_context read/search hits) since the previous compaction. */
@@ -374,7 +378,7 @@ export interface ChunkSummary {
  priority: "critical" | "high" | "normal" | "low";
 }
 
-export interface SmartCompactDetails {
+export interface SmartCompactDetails extends YieldEvidence {
  /** Correlates session_before_compact staging with session_compact commit. */
  runId?: string;
  method: "eesv" | "single-pass" | "heuristic" | "native";
@@ -400,19 +404,6 @@ export interface SmartCompactDetails {
  version?: string;
  qualityScore: number;
  tokensBefore: number;
- /** Content-free planner versus verified-summary estimator evidence. */
- plannedAfterTokens?: number;
- plannedSavedTokens?: number;
- plannedYield?: number;
- estimatedAfterTokens?: number;
- estimatedSavedTokens?: number;
- estimatedYield?: number;
- retainedTailTokens?: number;
- summaryTokens?: number;
- summaryBudgetTokens?: number;
- targetAfterTokens?: number;
- relaxedSoftBoundaries?: Array<"recent-user-turn" | "anchor" | "topical">;
- hardBoundaryAdjusted?: boolean;
  provenance?: VerificationProvenance;
  redactions?: number;
  compactionState?: CompactionState;
