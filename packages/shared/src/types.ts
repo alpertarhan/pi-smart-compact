@@ -133,7 +133,6 @@ export interface CompactConfig {
   */
  mnemopiDataDir: string | null;
  /** Experimental: add bounded bitmap evidence beside the verified text summary. */
- visualArchiveEnabled: boolean;
  /** Spill oversized safe tool results before they enter model context. */
  artifactOffloadEnabled: boolean;
  /** Recoverable context hygiene, independent of automatic compaction. */
@@ -287,9 +286,6 @@ export type VerificationGateStage = "post-synthesis" | "post-state";
 
 export interface CompactMetricsEntry {
  ts: string;
- /** Content-free estimates; actual image billing is charged on later agent requests. */
- visualTokens?: number;
- visualFrames?: number;
  /** Local-only lifecycle id used to join post-compaction observations. */
  runId?: string;
  metricsSchemaVersion?: 2;
@@ -400,14 +396,6 @@ export interface ChunkSummary {
  priority: "critical" | "high" | "normal" | "low";
 }
 
-export interface VisualArchive {
- version: 1;
- reader: { provider: string; id: string; api: string };
- sources: Array<{ id: string; text: string }>;
- frames: Array<{ data: string; width: number; height: number }>;
- estimatedTokens: number;
-}
-
 export interface SmartCompactDetails {
  /** Correlates session_before_compact staging with session_compact commit. */
  runId?: string;
@@ -451,8 +439,6 @@ export interface SmartCompactDetails {
  redactions?: number;
  compactionState?: CompactionState;
  openLoops?: OpenLoop[];
- visualArchive?: VisualArchive;
- visualTokens?: number;
 }
 
 

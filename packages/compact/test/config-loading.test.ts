@@ -50,6 +50,7 @@ describe("loadConfig", () => {
     ["contextAnchorStatusEnabled", false, true],
     ["contextGuidanceEnabled", false, true],
     ["hindsightLocalFallback", "on-failure", undefined],
+    ["visualArchiveEnabled", true, false],
   ];
 
   for (const [key, changed, original] of REMOVED_KEYS) {

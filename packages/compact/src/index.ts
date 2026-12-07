@@ -64,7 +64,6 @@ import { createNativeContinuityBridge } from "./app/native-continuity-bridge.ts"
 import { createSettledAutoTrigger } from "./app/settled-auto-trigger.ts";
 import { contextPressure, createBackgroundPreparation } from "./app/background-preparation.ts";
 import { createHostCacheLedger, formatCacheLedgerSummary } from "./app/host-cache-ledger.ts";
-import { injectVisualArchive } from "./app/visual-archive.ts";
 import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
 import { compactionUsage } from "./domain/compaction-usage.ts";
 import { registerArtifactOffload } from "./app/tool-artifacts.ts";
@@ -328,21 +327,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   }
  };
 
- pi.on("context", (event, ctx) => {
-  const config = loadConfig();
-  if (!config.visualArchiveEnabled) return;
-  try {
-   const messages = injectVisualArchive(event.messages, ctx.sessionManager.getBranch(), ctx, true,
-    new SecretScrubber(config.scrubSecrets, config.scrubPii));
-   return messages === event.messages ? undefined : { messages };
-  } catch (error) {
-   reportIssue({
-    key: "visual.context",
-    message: "Visual archive could not be attached (" + errorDetail(error) + "). The text context is used unchanged. Disable visualArchiveEnabled if this repeats.",
-    error,
-   }, ctx);
-  }
- });
  deps.registerMemory(pi);
  registerContextToolLoader(pi, toolExposure);
  navigation = deps.registerSession(pi, {

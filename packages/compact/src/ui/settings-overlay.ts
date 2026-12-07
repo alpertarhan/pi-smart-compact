@@ -437,15 +437,6 @@ const CATEGORIES: ReadonlyArray<{
           },
         },
         { kind: "input", setting: PIN_PATHS_SETTING },
-        {
-          kind: "choice",
-          setting: {
-            id: "visualArchiveEnabled",
-            label: "Exp · Image snapshots",
-            description: "Adds image snapshots of old output to summaries. Costs image tokens; needs a vision model and the optional @resvg/resvg-js component (Readiness & details shows the install command).",
-            values: BOOLEAN_VALUES,
-          },
-        },
       ],
     },
     {

@@ -28,11 +28,7 @@ import {
   type ConfigPatch,
   deriveBehaviorProfile,
   deriveModelProfile,
-  deriveOutputProfile,
   modelProfilePatch,
-  OUTPUT_PROFILES,
-  type OutputProfileId,
-  outputProfileLimit,
   type ProfileOption,
 } from "./profiles.ts";
 import type { ModelFeasibility } from "../app/model-feasibility.ts";
@@ -189,7 +185,6 @@ export function createHomeList(
     description: "Check what can run, resolve setup issues, or review recent results. Nothing is sent to a provider.",
   };
   const behavior: SettingItem = { id: "behavior", label: "How it runs", currentValue: "" };
-  const output: SettingItem = { id: "output", label: "Summary format", currentValue: "" };
   const models: SettingItem = { id: "models", label: "Models", currentValue: "" };
   const memory: SettingItem = { ...category("memory"), label: "Memory", currentValue: "" };
   const tools = category("navigation");
@@ -229,10 +224,6 @@ export function createHomeList(
     behavior.description = (behaviorProfile.detail ? behaviorProfile.detail + " " : "") +
       "Choose who starts cleanup and compaction. Changes apply to global defaults" +
       (scopeSuffix(policy) ? "; this branch has overrides (see This branch)." : ".");
-    const out = deriveOutputProfile(config);
-    const outLimit = out.id === "custom" ? undefined : outputProfileLimit(out.id, ctx.model);
-    output.currentValue = out.label + (outLimit ? " (text only now)" : "");
-    output.description = (out.detail ?? "Checked text, or text with images.") + (outLimit ? " Now: " + outLimit + "." : "");
     const modelProfile = deriveModelProfile(config);
     models.currentValue = modelProfile.label;
     models.description = (modelProfile.detail ? modelProfile.detail + " " : "") +
@@ -302,19 +293,6 @@ export function createHomeList(
       [{ ...branch, label: "This branch", currentValue: String(branch.currentValue) }],
     );
   };
-  output.submenu = (_value, done) =>
-    profileList(
-      OUTPUT_PROFILES,
-      () => deriveOutputProfile(loadConfig()),
-      (id) => outputProfileLimit(id, ctx.model),
-      new Set<OutputProfileId>(),
-      apply,
-      (label) => {
-        refresh();
-        done(label === undefined ? undefined : output.currentValue);
-      },
-      notify,
-    );
   models.submenu = (_value, done) => {
     const close = (label?: string) => {
       refresh();
@@ -404,7 +382,7 @@ export function createHomeList(
     return tabs;
   };
   settings.submenu = (_value, done) => new SmartSettingsList(
-    [behavior, output, models, memory, tools, advanced], 6, () => { },
+    [behavior, models, memory, tools, advanced], 6, () => { },
     () => { refresh(); done(); },
   );
   setup.submenu = (_value, done) => new SmartSettingsList(

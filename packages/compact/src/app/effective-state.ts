@@ -68,9 +68,6 @@ export async function describeReadiness(
   }
   const memory = await describeMemoryBackendReadiness(config);
   if (!memory.ready) warnings.push("Memory: " + memory.reason + " Compaction can still run.");
-  if (config.visualArchiveEnabled && !componentInstalled("resvg")) {
-    warnings.push("Image snapshots: the optional @resvg/resvg-js component is not installed, so snapshots fall back to text. Install it with: " + installCommand(["resvg"]));
-  }
   return { canCompact: blockers.length === 0, blockers, warnings, memory };
 }
 
@@ -167,9 +164,6 @@ export async function describeEffectiveState(
     const target = resolveHindsightTarget(config);
     if ("ok" in target && target.ok) lines.push("Existing server: " + label(target.target.baseUrl) + "; bank " + label(target.target.bankId));
     lines.push("Hindsight only: no Mnemopi access or local fallback; no server is installed.");
-  }
-  if (config.visualArchiveEnabled) {
-    lines.push("Image snapshots: renderer @resvg/resvg-js " + (componentInstalled("resvg") ? "installed" : "not installed (text fallback; install it with: " + installCommand(["resvg"]) + ")"));
   }
   const sessionRuns = isUnresolvedSessionId(sessionId) ? [] : readMetricsLog(200).filter(entry => entry?.sessionId === sessionId);
   const last = sessionRuns.at(-1);

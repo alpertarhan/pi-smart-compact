@@ -282,7 +282,6 @@ describe("experimental setting marks", () => {
     ))!.label;
 
   it("marks experimental rows and leaves core rows unmarked", () => {
-    expect(labelOf("hygiene", "visualArchiveEnabled")).toStartWith("Exp · ");
     expect(labelOf("hygiene", "providerContextEditing")).toStartWith("Exp · ");
     expect(labelOf("hygiene", "contextPressureOnly")).toStartWith("Exp · ");
     expect(labelOf("hygiene", "artifactOffloadEnabled")).toStartWith("Exp · ");
