@@ -99,7 +99,7 @@ describe("constraint origin mining", () => {
         usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
       } as AssistantMessage);
       session.appendCustomMessageEntry(DUP_TYPE, RULE, true);
-      const { messages } = await recoverSourceMessages(session.getSessionId(), contextMessageEntries(session.getBranch()), "/tmp");
+      const { messages } = recoverSourceMessages(contextMessageEntries(session.getBranch()));
       const llm = messages.map((item) => item.message);
       const constraints = extractStructured(llm, PROFILES.balanced).constraints;
       expect(constraints.map((item) => [item.text, item.origin]), api).toEqual([[RULE, "human"]]);
