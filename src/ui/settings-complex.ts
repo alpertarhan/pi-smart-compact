@@ -31,7 +31,7 @@ import { MODE_POLICIES } from "../app/mode-policy.ts";
 import {
   isValidHindsightBankId,
   normalizeHindsightBaseUrl,
-} from "../../packages/memory/src/infra/hindsight-client.ts";
+} from "../../packages/memory/src/index.ts";
 
 export type GlobalConfigWriter = (
   path: GlobalConfigPath,

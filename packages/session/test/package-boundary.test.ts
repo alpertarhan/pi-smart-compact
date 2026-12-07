@@ -31,11 +31,11 @@ function rootSrcImports(pkg: string): string[] {
 }
 
 /** Imports from one package into another package that has an index, other than that index. */
-function deepImports(fromDirs: string[], skip: (target: string) => boolean = () => false): string[] {
+function deepImports(fromDirs: string[]): string[] {
   return relativeImports(fromDirs)
     .filter(({ file, target }) => {
       const pkg = packageOf(target);
-      return pkg && hasIndex(pkg) && !file.startsWith(`packages/${pkg}/`) && !isIndex(pkg, target) && !skip(target);
+      return pkg && hasIndex(pkg) && !file.startsWith(`packages/${pkg}/`) && !isIndex(pkg, target);
     })
     .map(({ file, spec }) => file + " -> " + spec);
 }
@@ -57,7 +57,6 @@ describe("workspace package boundaries", () => {
   });
 
   it("the root src tree reaches a package with an index only through that index", () => {
-    // The memory package is composed in a later commit; until then the root still imports its modules directly.
-    expect(deepImports(["src"], target => target.startsWith("packages/memory/"))).toEqual([]);
+    expect(deepImports(["src"])).toEqual([]);
   });
 });
