@@ -192,8 +192,6 @@ export interface ProviderCacheCaps {
  writeMultiplier: number;
  /** Typical cache-read multiplier over base input; 1 = no discount. Informational — economics use model cost. */
  readMultiplier: number;
- /** Request field/header documented to improve routing stickiness; null when none is documented. */
- routingKey: { location: "body" | "header"; name: string } | null;
 }
 
 export interface LLMCallMetric {
