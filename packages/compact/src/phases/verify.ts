@@ -23,7 +23,7 @@ import type {
 } from "../../../shared/src/types.ts";
 import { COMPACT_SYSTEM_PREFIX, LIKELY_ERROR_RE, TRUNC } from "../../../shared/src/constants.ts";
 import { trackedComplete } from "../utils/cache.ts";
-import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
+import { estimateTokens, outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
 import {
  buildToolCallIndex,
@@ -2335,7 +2335,7 @@ export function buildPatchRequest(
 
  return {
   context: { systemPrompt: COMPACT_SYSTEM_PREFIX, messages: [{ role: "user", content: [{ type: "text", text: patchPrompt }], timestamp: Date.now() }] },
-  maxTokens: outputCeiling(model, 8192),
+  maxTokens: outputCeiling(model, Math.max(8192, Math.ceil(estimateTokens(summary, model.provider, model.id) * 1.25))),
  };
 }
 
