@@ -421,7 +421,6 @@ export function clearCompactProgress(ctx: ExtensionContext): void {
 export function notifyAppliedCompaction(
  ctx: ExtensionContext,
  details: SmartCompactDetails,
- concise: boolean,
 ): void {
  const before = details.tokensBefore ?? 0;
  const after =
@@ -455,19 +454,7 @@ export function notifyAppliedCompaction(
  const fallback = generationNote(details);
  const planned = details.plannedAfterTokens ?? after;
  notifyUser(ctx,
-  concise
-   ? "Smart compact applied · " +
-   before.toLocaleString() +
-   "t → ~" +
-   after.toLocaleString() +
-   "t estimate (plan ~" +
-   planned.toLocaleString() +
-   "t) · " +
-   saving +
-   "% saved · " +
-   verification +
-   fallback
-   : "Smart compact applied — " +
+  "Smart compact applied — " +
    before.toLocaleString() +
    "t → planned ~" +
    planned.toLocaleString() +
