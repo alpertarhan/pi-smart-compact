@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { createEventBus } from "@earendil-works/pi-coding-agent";
 import smartCompactExtension from "../src/index.ts";
 import { registerMemory } from "../packages/memory/src/index.ts";
@@ -107,5 +107,26 @@ describe("package registration binds the issue host", () => {
     register(api);
     reportIssue({ key: "bound", message: "Through the package host." }, sink());
     expect(emitted).toEqual(["bound"]);
+  });
+});
+
+describe("issue owner exception contract", () => {
+  it("a throwing owner stays inside the bus: reportIssue returns and the record is kept once", async () => {
+    const bus = createEventBus();
+    bindIssueHost(bus);
+    ownIssues(bus);
+    const stderr = spyOn(process.stderr, "write").mockImplementation(() => { throw new Error("stderr closed"); });
+    const busErrors = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const headless = { hasUI: false, sessionManager: { getSessionId: () => "s1" } };
+      expect(() => reportIssue({ key: "throws", message: "Owner write fails." }, headless)).not.toThrow();
+      await Promise.resolve();
+      expect(stderr).toHaveBeenCalledTimes(1);
+      expect(busErrors).toHaveBeenCalledTimes(1);
+      expect(recentIssues().filter(issue => issue.key === "throws")).toEqual([expect.objectContaining({ count: 1 })]);
+    } finally {
+      stderr.mockRestore();
+      busErrors.mockRestore();
+    }
   });
 });
