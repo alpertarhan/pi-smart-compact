@@ -1,13 +1,11 @@
-/** One bounded retrieval surface for native-history references, visual excerpts, and spill files. */
+/** One bounded retrieval surface for native-history references and spill files. */
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
 import { extractToolPath } from "../domain/tool-semantics.ts";
 import { extractText } from "../utils/extraction.ts";
 import { inspectContext, readContextReference } from "./context-operations.ts";
 import type { LineageSession } from "../../../shared/src/app/session-lineage.ts";
-import { activeVisualArchive } from "./visual-archive.ts";
 import { artifactId, branchToolArtifacts, readToolArtifact, type ToolArtifact } from "./tool-artifacts.ts";
-import type { VisualArchive } from "../../../shared/src/types.ts";
 
 /** Read-back counter: how often archived evidence is actually re-read. The
  * number that decides whether trim/offload limits can rise; flushed into the
@@ -28,7 +26,7 @@ export const MAX_READ_CHARS = 4_096;
 
 interface EvidenceSource {
   id: string;
-  kind: "session-output" | "visual-excerpt" | "tool-artifact";
+  kind: "session-output" | "tool-artifact";
   tool: string;
   source: string;
   chars: number;
@@ -47,7 +45,7 @@ interface BranchEvidence {
   read(id: string): Promise<string>;
 }
 
-function branchEvidence(branch: SessionEntry[], sessionId: string, scrubber: SecretScrubber, visual?: VisualArchive["sources"]): BranchEvidence {
+function branchEvidence(branch: SessionEntry[], sessionId: string, scrubber: SecretScrubber): BranchEvidence {
   const state = inspectContext(branch, sessionId);
   const artifacts = branchToolArtifacts(branch, state.references);
   const payloads = new Map<string, ToolArtifact>();
@@ -75,9 +73,6 @@ function branchEvidence(branch: SessionEntry[], sessionId: string, scrubber: Sec
       source: calls.get(entry.message.toolCallId) ?? entry.message.toolName, chars: extractText(entry.message.content).length,
       hashed: state.archives.has(id) });
   }
-  for (const source of visual ?? []) {
-    records.set(source.id, { id: source.id, kind: "visual-excerpt", tool: "historical-read", source: "Bounded visual excerpt", chars: source.text.length });
-  }
   for (const artifact of artifacts.values()) {
     const id = artifactId(artifact);
     payloads.set(id, artifact); // Existing content IDs remain valid read aliases.
@@ -87,11 +82,10 @@ function branchEvidence(branch: SessionEntry[], sessionId: string, scrubber: Sec
     records.delete(key);
     records.set(key, { id, kind: "tool-artifact", tool: artifact.tool, source, chars: artifact.chars });
   }
-  const owns = (id: string) => artifacts.has(id) || payloads.has(id) || state.references.has(id) || Boolean(visual?.some(item => item.id === id));
+  const owns = (id: string) => artifacts.has(id) || payloads.has(id) || state.references.has(id);
   const read = async (id: string): Promise<string> => {
     const artifact = artifacts.get(id) ?? payloads.get(id);
-    const source = visual?.find(item => item.id === id);
-    const text = artifact ? await readToolArtifact(artifact) : source?.text ?? readContextReference(branch, sessionId, id);
+    const text = artifact ? await readToolArtifact(artifact) : readContextReference(branch, sessionId, id);
     // All representations are redacted in full before matching or paging.
     return scrubber.scrubText(text).value;
   };
@@ -100,11 +94,10 @@ function branchEvidence(branch: SessionEntry[], sessionId: string, scrubber: Sec
 
 /**
  * Active-branch evidence, then (with `lineage`, nearest-first) parent-session outputs and artifacts.
- * An id resolves in the nearest scope that owns it; visual excerpts stay active-branch only.
+ * An id resolves in the nearest scope that owns it.
  */
 export function contextEvidence(branch: SessionEntry[], sessionId: string, scrubber: SecretScrubber, lineage: readonly LineageSession[] = []) {
-  const visual = activeVisualArchive(branch);
-  const active = branchEvidence(branch, sessionId, scrubber, visual?.archive.sources);
+  const active = branchEvidence(branch, sessionId, scrubber);
   const scopes: Array<{ evidence: BranchEvidence; parent?: LineageSession }> = [{ evidence: active }];
   const list = [...active.list];
   for (const parent of lineage) {
@@ -149,7 +142,7 @@ export function contextEvidence(branch: SessionEntry[], sessionId: string, scrub
     }
     return { matches, scanned, unavailable, nextOffset: cursor < sources.length ? cursor : null };
   };
-  return { state: active.state, list, read, search, origin, visualExcerpts: visual?.archive.sources.length };
+  return { state: active.state, list, read, search, origin };
 }
 
 /** Line reads are still character-capped; nextOffset can finish a single oversized line. */

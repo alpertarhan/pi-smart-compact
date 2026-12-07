@@ -17,7 +17,7 @@ function preview(mode: ManualPreflight["mode"], viable: boolean, reason: ManualP
   return {
     mode, plan, reason, totalTokens: 90_000,
     profileCfg: { keepRecentTokens: 20_000, summaryBudgetTokens: 6_000, minChunkTokens: 500, maxChunkTokens: 8_000, singlePassMaxTokens: 30_000, batchMaxTokens: 24_000 },
-    rawEstimatedMessageTokens: 100_000, estimatorScale: 0.8, adapted: false, damageMedian: 0,
+    rawEstimatedMessageTokens: 100_000, estimatorScale: 0.8,
     contextWindowTokens: 140_000, contextPercent: 64, toolPercent: 10, overflowedContext: false,
   };
 }
@@ -86,18 +86,6 @@ describe("smart compact preflight UI", () => {
     }));
     const recommendation = recommendPreflight(plans);
     expect(recommendation.mode).toBe("fast");
-  });
-
-  it("prioritizes Thorough when damage feedback adapted retention", () => {
-    const plans = new Map((["thorough", "balanced", "fast"] as const).map(mode => {
-      const item = preview(mode, true);
-      item.adapted = true;
-      item.damageMedian = 40;
-      item.contextPercent = 96;
-      return [mode, item] as const;
-    }));
-    const recommendation = recommendPreflight(plans);
-    expect(recommendation.mode).toBe("thorough");
   });
 
   it("accepts a viable mode without overflowing narrow screens", async () => {

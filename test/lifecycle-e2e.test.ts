@@ -7,9 +7,9 @@ import smartCompactExtension from "../src/index.ts";
 import { branchEntryIds } from "../packages/shared/src/infra/session-identity.ts";
 import { resetLlmClient, setLlmClient } from "../packages/compact/src/infra/llm-client.ts";
 import { __resetProcessCalibrationForTests } from "../packages/compact/src/infra/services.ts";
-import { loadProjectFingerprint } from "../packages/shared/src/utils/fingerprint.ts";
+import { deriveProjectIdFromCwd, loadProjectFingerprint } from "../packages/shared/src/utils/fingerprint.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
-import { loadScopedCompactionState } from "../packages/compact/src/utils/state.ts";
+import { loadScopedCompactionState, saveCompactionState } from "../packages/compact/src/utils/state.ts";
 import { readMetricsLog } from "../packages/compact/src/utils/cache.ts";
 import { resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 import { resetSummaryFallbackNoticesForTests } from "../packages/compact/src/ui/overlays.ts";
@@ -104,14 +104,7 @@ async function dispatch(handlers: Map<string, Array<(event: any, ctx: any) => un
 }
 
 describe("extension lifecycle end to end", () => {
-  it.each([false, true])("runs correlated host apply once, keeping an unmeasured model text-only (visual requested=%s)", async visual => {
-    if (visual) {
-      const settingsFile = path.join(home, ".pi", "agent", "settings.json");
-      const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
-      settings.smartCompact.visualArchiveEnabled = true;
-      fs.writeFileSync(settingsFile, JSON.stringify(settings));
-      resetConfigCache();
-    }
+  it("runs correlated host apply once", async () => {
     const handlers = new Map<
       string,
       Array<(event: any, ctx: any) => unknown>
@@ -137,13 +130,6 @@ describe("extension lifecycle end to end", () => {
     smartCompactExtension(extensionApi as any);
 
     const branch: any[] = activeBranch();
-    if (visual) {
-      branch[2].message = { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "visual-read", name: "read", arguments: { path: "auth.ts" } }] };
-      branch[3].message = {
-        role: "toolResult", toolCallId: "visual-read", toolName: "read", isError: false,
-        content: [{ type: "text", text: "ARCHIVE_ONLY_LITERAL Türkçe auth evidence and exact source locations.\n".repeat(40) }]
-      };
-    }
     const estimator = makeTokenEstimator(
       "openai",
       "lifecycle",
@@ -232,9 +218,6 @@ describe("extension lifecycle end to end", () => {
     );
     expect(response?.compaction?.details?.runId).toBeString();
     expect(widgets.some((value) => value != null)).toBe(true);
-    // This synthetic OpenAI model has no validated bitmap cost rule. Opt-in is not
-    // permission to attach unprofitable/unmeasured pixels; native text must still commit.
-    expect(response.compaction.details.visualArchive).toBeUndefined();
     expect(readMetricsLog().filter(entry => entry.status === "success")).toHaveLength(0);
 
     const projectId = response.compaction.details.compactionState.scope
@@ -263,12 +246,6 @@ describe("extension lifecycle end to end", () => {
       );
     }
     expect(fingerprint.sessionCount).toBe(1);
-    if (visual) {
-      const metrics = readMetricsLog().find(entry => entry.runId === response.compaction.details.runId)!;
-      expect(metrics.visualTokens ?? 0).toBe(0);
-      expect(metrics.visualFrames ?? 0).toBe(0);
-      expect(JSON.stringify(metrics)).not.toContain("ARCHIVE_ONLY_LITERAL");
-    }
     expect(
       loadScopedCompactionState(
         { projectId, sessionId: "lifecycle-session" },
@@ -404,6 +381,30 @@ describe("extension lifecycle end to end", () => {
     await dispatch(handlers, "session_shutdown", {}, ctx);
   }, 20_000);
 
+  it("keeps the continuity capsule after Pi's own compaction through a passive append", async () => {
+    const handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>();
+    smartCompactExtension(new Proxy({
+      on: (name: string, handler: (event: any, ctx: any) => unknown) => { handlers.set(name, [...handlers.get(name) ?? [], handler]); },
+      registerCommand() {}, registerTool() {}, getActiveTools: () => [], setActiveTools() {},
+    }, { get: (target, key) => key in target ? target[key as keyof typeof target] : () => {} }) as never);
+    const session = SessionManager.inMemory(cwd);
+    const first = session.appendMessage({ role: "user", content: "Keep the billing retry decision", timestamp: 1 });
+    const projectId = deriveProjectIdFromCwd(cwd)!;
+    expect(saveCompactionState(projectId, {
+      goal: "Keep the billing retry decision", modifiedFiles: [], readFiles: [], deletedFiles: [], unresolvedErrors: [], resolvedErrors: [],
+      topics: [], nextActions: [], criticalContext: [], sessionType: "implementation", compactionVersion: "test", updatedAt: Date.now(),
+      scope: { schemaVersion: 2, projectId, sessionId: session.getSessionId(), branchHeadId: first },
+      constraints: [], decisions: [], openLoops: [],
+    })).toBe(true);
+    const ctx: any = { cwd, hasUI: false, sessionManager: session, ui: { notify() {}, setWidget() {}, setStatus() {} } };
+    const compactionId = session.appendCompaction("Pi summary", first, 1_000);
+    await dispatch(handlers, "session_compact", { type: "session_compact", fromExtension: false, compactionEntry: session.getEntry(compactionId) }, ctx);
+    session.appendCustomMessageEntry("note", "passive entry", false);
+    const result = await dispatch(handlers, "before_agent_start", { type: "before_agent_start" }, ctx);
+    expect(result?.message?.customType).toBe("smart-compact-native-continuity");
+    expect(result.message.content).toContain("Keep the billing retry decision");
+  });
+
   it("marks committed summary fallbacks and warns when they repeat in the session", async () => {
     resetSummaryFallbackNoticesForTests();
     const handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>();
@@ -489,7 +490,7 @@ describe("extension lifecycle end to end", () => {
   it.each([
     ["settled", "unchanged"], ["background", "unchanged"], ["background", "stale-tail"],
     ["settled", "instructions"], ["settled", "model-event"], ["settled", "model-silent"], ["settled", "grown-tail"],
-    ["settled", "pivot-cancelled"], ["settled", "pivot-finished"], ["settled", "native-reserve"],
+    ["settled", "pivot-cancelled"], ["settled", "pivot-finished"], ["settled", "native-reserve"], ["settled", "manual-model"],
   ])("requests %s compaction through the correlated host lifecycle (%s)", async (strategy, change) => {
     const settingsFile = path.join(home, ".pi", "agent", "settings.json");
     const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
@@ -616,6 +617,7 @@ describe("extension lifecycle end to end", () => {
       },
       compact: (options: any) => {
         compactRequests++;
+        if (change === "manual-model" && compactRequests > 1) model.id = "changed-reader";
         void (async () => {
           try {
             const response = (await dispatch(handlers, "session_before_compact",
@@ -766,6 +768,16 @@ describe("extension lifecycle end to end", () => {
 
     session = SessionManager.inMemory(cwd, undefined, [header("settled-tool-session"), ...session.getBranch()] as FileEntry[]);
     await dispatch(handlers, "session_start", { type: "session_start", reason: "resume" }, ctx);
+    if (change === "manual-model") {
+      // The reader changes after the manual run stages its summary, before the host applies it.
+      const applied = appliedRunIds.length;
+      await commands.get("smart-compact")!.handler("fast", ctx);
+      await new Promise(resolve => setTimeout(resolve, 50));
+      expect(compactRequests).toBe(2);
+      expect(appliedRunIds).toHaveLength(applied);
+      await dispatch(handlers, "session_shutdown", {}, ctx);
+      return;
+    }
     await loadTools("compaction"); // lazy: the agent loads smart_compact before calling it
     const callsBeforeTool = llmCalls;
     const toolResult = await tools
