@@ -15,11 +15,12 @@ const ENTRIES = {
 type Name = keyof typeof ENTRIES;
 
 /** Surface -> who can provide it, and the tools/commands that surface registers. */
-const SURFACES = {
+type Surface = { providers: readonly string[]; names: readonly string[]; /** Registered only when the standalone package wins the surface. */ standaloneNames?: readonly string[] };
+const SURFACES: Record<string, Surface> = {
   compact: { providers: ["root"], names: ["smart_compact", "smart_context", "smart_tools", "smart-compact"] },
-  session: { providers: ["root", "session"], names: ["smart_navigation"] },
+  session: { providers: ["root", "session"], names: ["smart_navigation"], standaloneNames: ["smart-session"] },
   memory: { providers: ["root", "memory"], names: ["smart_recall", "smart_save_memory"] },
-} as const;
+};
 
 const realHome = os.userInfo().homedir;
 const saved = { HOME: process.env.HOME, agentDir: process.env.PI_CODING_AGENT_DIR };
@@ -92,6 +93,7 @@ function expectedOwners(order: Name[]): Record<string, Name> {
   for (const surface of Object.values(SURFACES)) {
     const winner = order.find(name => (surface.providers as readonly string[]).includes(name))!;
     for (const name of surface.names) owners[name] = winner;
+    if (winner === "session") for (const name of surface.standaloneNames ?? []) owners[name] = winner;
   }
   return owners;
 }
@@ -139,7 +141,7 @@ describe("real Pi loader over the built extensions", () => {
         for (const name of surfaceNames(item)) expect({ name, owner: item.name }).toEqual({ name, owner: owners[name] });
       }
       // Every surface a loaded package can provide is provided by someone.
-      const wanted = Object.values(SURFACES).filter(surface => order.some(name => (surface.providers as readonly string[]).includes(name))).flatMap(surface => surface.names);
+      const wanted = Object.values(SURFACES).filter(surface => order.some(name => (surface.providers as readonly string[]).includes(name))).flatMap(surface => [...surface.names, ...(owners[surface.names[0]!] === "session" ? surface.standaloneNames ?? [] : [])]);
       expect([...present].sort()).toEqual([...wanted].sort());
       // No duplicate renderer, and handler totals equal what a single install of the same surfaces registers.
       const renderers = loaded.flatMap(item => item.renderers);

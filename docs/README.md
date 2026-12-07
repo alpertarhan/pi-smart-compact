@@ -60,6 +60,7 @@ completed. Those distinctions are intentional in both tools and the UI.
   is local, ignored and not shipped. Its evidence belongs to its stated date
   and revision; earlier copies may still exist in Git history.
 
-User guides and brand assets ship in the npm package. Developer source, tests
-and evaluation scripts do not. A green offline run establishes neither live
+The npm package ships the runtime, the context guide, README, CHANGELOG, LICENSE,
+SECURITY and SUPPORT. User guides, brand assets, developer source, tests and
+evaluation scripts do not. A green offline run establishes neither live
 model quality nor billed savings; see the [evidence limits](./evaluation.md).
