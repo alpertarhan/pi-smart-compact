@@ -33,7 +33,6 @@ import { extractWithCache } from "./steps/extract.ts";
 import { summarizeConversation } from "./steps/synthesize.ts";
 import { verifyAndPatch } from "./steps/verify.ts";
 import { buildState } from "./steps/state.ts";
-import { attachVisualArchive } from "./steps/visual.ts";
 import { runDamageDetection, stagePendingCompaction, applyCompaction } from "./steps/persist.ts";
 import { buildSuccessMetrics, recordSuccessMetrics, recordFailureMetrics } from "./steps/metrics.ts";
 import { errorDetail, notifyUser, recordIssue, reportIssue } from "../../../shared/src/utils/issues.ts";
@@ -268,9 +267,10 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   if (base.cancellation.timeoutId) clearTimeout(base.cancellation.timeoutId);
   releaseRunLock(opts.isRunning, runSessionId);
   if (!keepApplyProgress) clearCompactProgress(base.ctx);
-  // A timed-out run stages and applies nothing; failure metrics and the visual archive may already have run.
-  // Cancelled work must never remain available to a later compaction hook.
-  if (base.cancellation.signal.aborted) {
+  // A timed-out run stages and applies nothing; failure metrics may already have run.
+  // Cancelled work must never remain available to a later compaction hook; a failed run
+  // clears only its own candidate (a synchronous ctx.compact throw leaves it staged).
+  if (base.cancellation.signal.aborted || (runFailed && base.pendingRef.peek(runSessionId)?.runId === base.runId)) {
    base.pendingRef.clear(runSessionId);
   }
   const pipelineMs = Date.now() - base.pipelineStart;
@@ -335,7 +335,6 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
 
   const stated = buildState(verified);
   finalRc = stated;
-  await attachVisualArchive(stated);
   stated.cancellation.signal.throwIfAborted();
 
   stated.vlog(

@@ -125,26 +125,15 @@ export interface CompactConfig {
   */
  mnemopiDataDir: string | null;
  /** Experimental: add bounded bitmap evidence beside the verified text summary. */
- visualArchiveEnabled: boolean;
  /** Spill oversized safe tool results before they enter model context. */
  artifactOffloadEnabled: boolean;
  /** Recoverable context hygiene, independent of automatic compaction. */
  contextHygieneEnabled: boolean;
  /** Require pressure for automatic cleanup and agent-requested history reduction; human commands bypass it. */
- /** Anthropic server-side context editing for the session model (default off): clears old shell/research tool results, optionally old thinking. */
- providerContextEditing: "off" | "tool-results" | "tool-results-and-thinking";
  /** Session anchors and context navigation; independent of recoverable cleanup. */
  contextNavigationEnabled: boolean;
  contextRecallEnabled: boolean;
  contextPivotEnabled: boolean;
- /**
-  * Stamp a stable per-session `prompt_cache_key` on OpenAI-shaped payloads so
-  * same-prefix requests route to one inference engine. Off by default: strict
-  * gateways may reject the field; enable for GPT-5.6+ / Azure routes.
-  */
- promptCacheRoutingEnabled: boolean;
- adaptiveDamageFeedback: boolean;
- onlineDamageMonitor: boolean;
  /** File paths that must always survive compaction, regardless of what the
   *  LLM summary chooses to include. Surfaced in the summary's Files Read. */
  pinPaths: string[];
@@ -191,8 +180,6 @@ export interface ProviderCacheCaps {
  writeMultiplier: number;
  /** Typical cache-read multiplier over base input; 1 = no discount. Informational — economics use model cost. */
  readMultiplier: number;
- /** Request field/header documented to improve routing stickiness; null when none is documented. */
- routingKey: { location: "body" | "header"; name: string } | null;
 }
 
 export interface LLMCallMetric {
@@ -278,9 +265,6 @@ export type VerificationGateStage = "post-synthesis" | "post-state";
 
 export interface CompactMetricsEntry {
  ts: string;
- /** Content-free estimates; actual image billing is charged on later agent requests. */
- visualTokens?: number;
- visualFrames?: number;
  /** Local-only lifecycle id used to join post-compaction observations. */
  runId?: string;
  metricsSchemaVersion?: 2;
@@ -355,7 +339,6 @@ export interface CompactMetricsEntry {
  phaseTimings?: PipelinePhaseTiming[];
  durationMs?: number;
  redactions?: number;
- adapted?: boolean;
  providerRoutes?: ProviderRouteMetric[];
  /** Durable post-apply side effects; compaction itself may still have succeeded. */
  persistenceStatus?: "complete" | "partial";
@@ -389,14 +372,6 @@ export interface ChunkSummary {
  filesRead: string[];
  filesDeleted: string[];
  priority: "critical" | "high" | "normal" | "low";
-}
-
-export interface VisualArchive {
- version: 1;
- reader: { provider: string; id: string; api: string };
- sources: Array<{ id: string; text: string }>;
- frames: Array<{ data: string; width: number; height: number }>;
- estimatedTokens: number;
 }
 
 export interface SmartCompactDetails {
@@ -442,8 +417,6 @@ export interface SmartCompactDetails {
  redactions?: number;
  compactionState?: CompactionState;
  openLoops?: OpenLoop[];
- visualArchive?: VisualArchive;
- visualTokens?: number;
 }
 
 
@@ -480,6 +453,8 @@ export interface PreparedConversationBackup {
 export interface PendingCompaction {
  /** Unique lifecycle correlation id persisted in compaction details. */
  runId: string;
+ /** Set when the run itself asked Pi to apply it (manual run); a rejected candidate then cancels instead of falling back. */
+ applyRequested?: boolean;
  /**
   * Runtime-only immutable pricing carried from the prepared run. PendingCompaction
   * lives in the in-memory pending slot (with its callbacks) and is never serialized;

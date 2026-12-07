@@ -26,7 +26,7 @@ body:
     id: pi-version
     attributes:
       label: Pi Coding Agent version
-      placeholder: "0.87.1"
+      placeholder: "1.6.1"
     validations:
       required: false
   - type: dropdown
@@ -42,7 +42,6 @@ body:
         - smart_tools loader
         - memory (smart_recall, smart_save_memory, backend)
         - provider-native compaction engine
-        - visual evidence
         - RTK companion
         - metrics/dashboard/storage report
         - install/build/optional components
