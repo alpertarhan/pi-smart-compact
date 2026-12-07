@@ -944,7 +944,6 @@ and its files are `0600`; a custom backup folder gets the same protection.
 | `smart-compact-memory/mnemopi/<projectId>/memory.sqlite` | Mnemopi facts (only when selected) | Until resolved |
 | `.cache/compact-extraction-<session>.json` | Incremental extraction cache | Cache |
 | `.cache/compact-metrics.jsonl` | Local metrics | 5 MiB cap |
-| `.cache/smart-compact-report.html` | Local dashboard | Overwritten |
 | `.cache/smart-compact/projects/` | Project fingerprints | Small |
 | `.cache/smart-compact/states/` | Continuity state and loop overrides | Per branch |
 | `.cache/smart-compact/run-locks/` | Cross-process run leases | Transient |

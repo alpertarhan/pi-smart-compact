@@ -733,14 +733,9 @@ export interface CachedExtraction {
  /** First/last entry IDs for branch-aware cache invalidation */
  firstEntryId?: string;
  lastEntryId?: string;
- /** Legacy: full id array. Kept on the type for backwards-compatible reads of
-  *  older cache files. New saves use {entryIdsFp, keptEntryIdsFp} instead. */
- entryIds?: string[];
- /** Legacy: full kept-id array. See `entryIds`. */
- keptEntryIds?: string[];
- /** Compact branch fingerprint (replaces `entryIds` for new caches). */
+ /** Compact branch fingerprint. */
  entryIdsFp?: EntryIdFingerprint;
- /** Compact pruned fingerprint (replaces `keptEntryIds` for new caches). */
+ /** Compact pruned fingerprint. */
  keptEntryIdsFp?: EntryIdFingerprint;
  /** Hash of the exact pruned message domain; IDs alone do not capture context edits. */
  messagePrefixHash?: string;

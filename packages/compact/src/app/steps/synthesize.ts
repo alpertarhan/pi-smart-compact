@@ -554,179 +554,122 @@ export async function summarizeConversation(
   }
 
   rc.cancellation.signal.throwIfAborted();
-  if (totalBatches <= 1) {
-   const single = plan[0];
-   if (single) {
-    if (rc.services.budget.remainingCalls() <= 1) {
-     summaries.push(...single.map((ch) => fallbackChunkSummary(ch, extraction, "budget")));
-     cacheable = false;
-     generationFallbacks.push("call budget reserved for final assembly");
-     rc.notify(
-      "Call budget: chunk synthesis uses deterministic evidence so final assembly remains available",
-      "info",
+  const results: ChunkSummary[][] = new Array(totalBatches);
+  const errors: (Error | null)[] = new Array(totalBatches).fill(null);
+  // Reserve one call for final assembly; map calls without reduce produce
+  // more prose but a less coherent continuation summary.
+  const batchCallLimit = Math.max(
+   0,
+   Math.min(totalBatches, rc.services.budget.remainingCalls() - 1),
+  );
+  for (let index = batchCallLimit; index < totalBatches; index++) {
+   results[index] = plan[index].map((chunk) =>
+    fallbackChunkSummary(chunk, extraction, "budget"),
+   );
+  }
+  if (batchCallLimit < totalBatches) {
+   rc.notify(
+    "Call budget: " +
+    (totalBatches - batchCallLimit) +
+    " batch(es) use deterministic fallback to reserve assembly",
+    "info",
+   );
+   cacheable = false;
+   generationFallbacks.push(
+    totalBatches - batchCallLimit + " synthesis batch budget fallback(s)",
+   );
+  }
+  let completed = totalBatches - batchCallLimit;
+  let nextBatch = 0;
+  let budgetStopped = false;
+  const runWorker = async (): Promise<void> => {
+   while (true) {
+    rc.cancellation.signal.throwIfAborted();
+    const idx = nextBatch++;
+    if (idx >= batchCallLimit) return;
+    // Retries can consume the allowance calculated before workers start.
+    if (budgetStopped || rc.services.budget.reason() || rc.services.budget.remainingCalls() <= 1) {
+     budgetStopped = true;
+     results[idx] = plan[idx].map((chunk) =>
+      fallbackChunkSummary(chunk, extraction, "budget"),
      );
     } else {
      try {
-      summaries.push(
-       ...(await summarizeBatch(
-        single,
-        extraction,
-        rc.summaryModel,
-        summaryAuth,
-        rc.cancellation.signal,
-        rc.services,
-        batchOutputLimit(
-         rc.mode,
-         single.length,
-         rc.providerCaps.maxOutputTokens,
-        ),
-        rc.sessionId,
-       )),
+      const batch = plan[idx];
+      results[idx] = await summarizeBatch(
+       batch,
+       extraction,
+       rc.summaryModel,
+       summaryAuth,
+       rc.cancellation.signal,
+       rc.services,
+       batchOutputLimit(
+        rc.mode,
+        batch.length,
+        rc.providerCaps.maxOutputTokens,
+       ),
+       rc.sessionId,
       );
      } catch (err) {
       rc.cancellation.signal.throwIfAborted();
-      summaries.push(...single.map((ch) => fallbackChunkSummary(ch, extraction, "batch-failed")));
-      cacheable = false;
-      generationFallbacks.push("1 synthesis batch fallback");
-      reportIssue({ key: "synth.batch", message: "Synthesis batch used deterministic fallback (" + errorDetail(err) + ").", error: err }, rc.ctx);
-      rc.notify(
-       "Synthesis batch stopped · deterministic evidence fallback preserved coverage [" + formatGenerationFailureForUi(err) + "]",
-       "info",
-      );
-      showProgressOverlay(rc.ctx, {
-       phase: 3,
-       phaseName: "Synthesize",
-       detail:
-        "1 batch fallback · preserving coverage from deterministic evidence",
-       explorationRounds,
-      });
-     }
-    }
-   } else {
-    // Defensive: empty chunk list (no messages to summarize). Skip batch
-    // summarization; the deterministic assembleFallback below covers it.
-    rc.vlog(
-     "Synthesize: 0 batches — skipping summarization, using fallback assembly",
-    );
-   }
-  } else {
-   const results: ChunkSummary[][] = new Array(totalBatches);
-   const errors: (Error | null)[] = new Array(totalBatches).fill(null);
-   // Reserve one call for final assembly; map calls without reduce produce
-   // more prose but a less coherent continuation summary.
-   const batchCallLimit = Math.max(
-    0,
-    Math.min(totalBatches, rc.services.budget.remainingCalls() - 1),
-   );
-   for (let index = batchCallLimit; index < totalBatches; index++) {
-    results[index] = plan[index].map((chunk) =>
-     fallbackChunkSummary(chunk, extraction, "budget"),
-    );
-   }
-   if (batchCallLimit < totalBatches) {
-    rc.notify(
-     "Call budget: " +
-     (totalBatches - batchCallLimit) +
-     " batch(es) use deterministic fallback to reserve assembly",
-     "info",
-    );
-    cacheable = false;
-    generationFallbacks.push(
-     totalBatches - batchCallLimit + " synthesis batch budget fallback(s)",
-    );
-   }
-   let completed = totalBatches - batchCallLimit;
-   let nextBatch = 0;
-   let budgetStopped = false;
-   const runWorker = async (): Promise<void> => {
-    while (true) {
-     rc.cancellation.signal.throwIfAborted();
-     const idx = nextBatch++;
-     if (idx >= batchCallLimit) return;
-     // Retries can consume the allowance calculated before workers start.
-     if (budgetStopped || rc.services.budget.reason() || rc.services.budget.remainingCalls() <= 1) {
-      budgetStopped = true;
+      errors[idx] = err instanceof Error ? err : new Error(String(err));
       results[idx] = plan[idx].map((chunk) =>
-       fallbackChunkSummary(chunk, extraction, "budget"),
+       fallbackChunkSummary(chunk, extraction, "batch-failed"),
       );
-     } else {
-      try {
-       const batch = plan[idx];
-       results[idx] = await summarizeBatch(
-        batch,
-        extraction,
-        rc.summaryModel,
-        summaryAuth,
-        rc.cancellation.signal,
-        rc.services,
-        batchOutputLimit(
-         rc.mode,
-         batch.length,
-         rc.providerCaps.maxOutputTokens,
-        ),
-        rc.sessionId,
-       );
-      } catch (err) {
-       rc.cancellation.signal.throwIfAborted();
-       errors[idx] = err instanceof Error ? err : new Error(String(err));
-       results[idx] = plan[idx].map((chunk) =>
-        fallbackChunkSummary(chunk, extraction, "batch-failed"),
-       );
-      }
      }
-     completed++;
-     showProgressOverlay(rc.ctx, {
-      phase: 3,
-      phaseName: "Synthesize",
-      detail:
-       "Compressing older history · batch " +
-       completed +
-       "/" +
-       totalBatches,
-      model: rc.modelLabel,
-      profile: rc.profile,
-      extraction,
-      explorationRounds,
-      totalBatches,
-      currentBatch: completed,
-     });
     }
-   };
-   const workerCount = Math.max(1, Math.min(concurrency, batchCallLimit));
-   await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
-   if (budgetStopped) {
-    rc.notify(
-     "Synthesis budget reached · remaining batches use deterministic fallback",
-     "info",
-    );
-    cacheable = false;
-    generationFallbacks.push(
-     "synthesis budget exhausted during batch pool",
-    );
-   }
-   for (const r of results) if (r) summaries.push(...r);
-   const failedBatches = errors.filter(Boolean);
-   for (const error of failedBatches)
-    reportIssue({ key: "synth.batch", message: "Synthesis batch used deterministic fallback (" + errorDetail(error) + ").", error: error }, rc.ctx);
-   if (failedBatches.length) {
-    cacheable = false;
-    generationFallbacks.push(
-     failedBatches.length + " synthesis batch fallback(s)",
-    );
-    rc.notify(
-     failedBatches.length +
-     " synthesis batch(es) stopped · deterministic evidence fallback preserved coverage [" + formatGenerationFailureForUi(failedBatches[0]) + "]",
-     "info",
-    );
+    completed++;
     showProgressOverlay(rc.ctx, {
      phase: 3,
      phaseName: "Synthesize",
      detail:
-      failedBatches.length +
-      " batch fallback(s) · preserving coverage from deterministic evidence",
+      "Compressing older history · batch " +
+      completed +
+      "/" +
+      totalBatches,
+     model: rc.modelLabel,
+     profile: rc.profile,
+     extraction,
      explorationRounds,
+     totalBatches,
+     currentBatch: completed,
     });
    }
+  };
+  const workerCount = Math.max(1, Math.min(concurrency, batchCallLimit));
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  if (budgetStopped) {
+   rc.notify(
+    "Synthesis budget reached · remaining batches use deterministic fallback",
+    "info",
+   );
+   cacheable = false;
+   generationFallbacks.push(
+    "synthesis budget exhausted during batch pool",
+   );
+  }
+  for (const r of results) if (r) summaries.push(...r);
+  const failedBatches = errors.filter(Boolean);
+  for (const error of failedBatches)
+   reportIssue({ key: "synth.batch", message: "Synthesis batch used deterministic fallback (" + errorDetail(error) + ").", error: error }, rc.ctx);
+  if (failedBatches.length) {
+   cacheable = false;
+   generationFallbacks.push(
+    failedBatches.length + " synthesis batch fallback(s)",
+   );
+   rc.notify(
+    failedBatches.length +
+    " synthesis batch(es) stopped · deterministic evidence fallback preserved coverage [" + formatGenerationFailureForUi(failedBatches[0]) + "]",
+    "info",
+   );
+   showProgressOverlay(rc.ctx, {
+    phase: 3,
+    phaseName: "Synthesize",
+    detail:
+     failedBatches.length +
+     " batch fallback(s) · preserving coverage from deterministic evidence",
+    explorationRounds,
+   });
   }
 
   rc.cancellation.signal.throwIfAborted();
