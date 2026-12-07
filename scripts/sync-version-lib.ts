@@ -58,3 +58,10 @@ export function rewriteVersionLiteral(source: string, newVersion: string): Rewri
     result: updated,
   };
 }
+
+/** Paths (as keys of the input) whose parsed package.json lacks a valid semver `version`. */
+export function invalidManifestVersions(manifests: Record<string, unknown>): string[] {
+  return Object.entries(manifests)
+    .filter(([, m]) => !(typeof m === "object" && m !== null && "version" in m && isValidSemver(m.version)))
+    .map(([path]) => path);
+}

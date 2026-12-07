@@ -74,4 +74,13 @@ describe("workspace package boundaries", () => {
       .map(({ file, spec }) => file + " -> " + spec);
     expect(outside).toEqual([]);
   });
+
+  it("only the compact package imports VERSION from the shared constants", () => {
+    const importers = ["src", "packages/session/src", "packages/memory/src", "packages/shared/src"].flatMap(dir =>
+      [...new Glob("**/*.ts").scanSync({ cwd: join(root, dir), absolute: true })]
+        .filter(file => /import\s*\{[^}]*\bVERSION\b[^}]*\}\s*from\s*["'][^"']*constants(?:\.ts)?["']/.test(readFileSync(file, "utf8")))
+        .map(file => relative(root, file)),
+    );
+    expect(importers).toEqual([]);
+  });
 });
