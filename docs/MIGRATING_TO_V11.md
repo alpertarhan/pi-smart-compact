@@ -7,11 +7,14 @@
 
 - Pi 1.6.1 or newer is required.
 - Nothing needs editing in `settings.json`: removed keys are ignored.
+- Memory tools need Mnemopi or Hindsight whether or not `memoryBackend` is stored.
+- Update `pi-smart-compact` before you add `pi-smart-session` or `pi-smart-memory`:
+  an older root next to a standalone registers the same tools twice.
 
 ## Removed settings
 
 Smart Compact shows a notice once per session for a stored value that differs from the
-old default; a stored old default is dropped silently. Delete the key to clear
+old default (`/smart-compact metrics` also lists it); a stored old default is dropped silently. Delete the key to clear
 the notice. [Legacy and removed keys](./configuration.md#legacy-and-removed-keys)
 lists every key with its old default.
 
@@ -41,6 +44,7 @@ lists every key with its old default.
 
 - `smart_navigation` with `action=recall` (agent use) reads only the current
   project. Search all projects from the navigation panel.
+- A stored `memoryBackend: "local"` is treated as Mnemopi, with a warning.
 - Sessions saved with a version 1 or 2 policy (before 9.6.0) resume with the configured defaults.
 - `backupDir` must be absolute or start with `~/`; a relative path is rejected and the default folder is used.
 
