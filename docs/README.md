@@ -11,6 +11,7 @@ candidates and unpublished work.
 | Your next action | Read |
 | --- | --- |
 | Install, update or choose how it runs | [Get started](../README.md#get-started) · [Update an existing installation](./guide.md#update-an-existing-installation) |
+| Upgrade from 10.x | [Migrating to v11](./MIGRATING_TO_V11.md) |
 | Reduce noise or compact a long conversation | [User guide](./guide.md) |
 | Recover evidence, revisit an anchor or hand off a task | [Recovery](./guide.md#recovery) · [Navigation](./guide.md#session-navigation) |
 | Set a model, permission, threshold or budget | [Configuration reference](./configuration.md) |
@@ -53,7 +54,6 @@ completed. Those distinctions are intentional in both tools and the UI.
 
 ## Historical material
 
-- [Migrating to v11](./MIGRATING_TO_V11.md) lists removed settings and features.
 - [v7 → v8 migration](./MIGRATING_TO_V8.md) applies only to that old transition.
   Use the current guide for installation and configuration.
 - Dated research and review material under `docs/reports/` and `docs/findings/`

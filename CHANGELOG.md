@@ -9,7 +9,7 @@
 ### Breaking
 
 - Pi 1.6.1 or newer is required. Peer ranges, the docs and the publish compatibility check use it.
-- Removed settings. A stored value is ignored. Smart Compact shows a one-time "was removed and is ignored" notice unless the stored value equals the old default; a stored value that still matches the old default is dropped silently. `docs/configuration.md` lists each key with its old default.
+- Removed settings. A stored value is ignored. Smart Compact shows a "was removed and is ignored" notice once per session unless the stored value equals the old default; a stored value that still matches the old default is dropped silently. `docs/configuration.md` lists each key with its old default.
   - Always fixed at the old default: `autoTrimBreakEvenRequests` (24), `autoTrimMinSavingChars` (16384), `hindsightRecallMaxTokens` (2048), `contextAnchorCacheEnabled`, `contextAnchorStatusEnabled`, `contextGuidanceEnabled` (all `true`).
   - Behavior now always on: `contextPressureOnly` (cleanup runs only under context pressure, or for free once the prompt cache has expired), `focusWeighting` (a `--focus` topic always steers the summary), `codexMaxCallMs` (the stuck-call timeout is automatic) and `pendingFingerprintTtlMs` (a prepared summary is never served past `pendingTtlMs`). The `smart_context` status result no longer reports `pressureOnly` or `deferredTrim`.
   - Removed with their feature: `compactionEngines`, `telemetryChannel` (and the release channel in metrics and telemetry; old rows that carry one still load), `contextGraphEnabled`, `providerContextEditing`, `promptCacheRoutingEnabled`, `adaptiveDamageFeedback`, `onlineDamageMonitor`, `visualArchiveEnabled`, and `hindsightLocalFallback` (every stored value is reported).
@@ -26,7 +26,7 @@
 - Sessions whose latest saved policy is in the version 1 or 2 format (written before 9.6.0) resume with the configured defaults for the agent tool, automatic trigger and footer status. Extraction cache files that hold only full entry-id arrays are no longer read; the next run re-extracts once.
 - `backupDir` must be an absolute path or start with `~/`. A relative path is rejected with a settings issue and the default folder is used.
 
-See [docs/MIGRATING_TO_V11.md](docs/MIGRATING_TO_V11.md).
+See [MIGRATING_TO_V11.md](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/MIGRATING_TO_V11.md).
 
 ### Added
 - Standalone packages `pi-smart-session` (`smart_navigation`) and `pi-smart-memory` (`smart_recall`, `smart_save_memory`) can be installed without the rest of Smart Compact. Existing `pi-smart-compact` installs keep every feature without them.
@@ -56,10 +56,8 @@ See [docs/MIGRATING_TO_V11.md](docs/MIGRATING_TO_V11.md).
   tool details, with the privacy settings in force at recall time. Facts saved
   before a privacy setting was turned on are redacted too; refs are unchanged.
 - Mnemopi recall marks excerpts and omitted results, and prints a ref only for
-  an id that can be resolved. The Mnemopi resolve dialog closes its kind bracket.
+  an id that can be resolved.
 - The Mnemopi and Bun install hint is one command.
-- Balanced mode batches up to 40,000 tokens per synthesis request, which needs
-  fewer synthesis calls on long histories.
 - Anchor text in the navigation overlay is clipped by display width, so wide characters no longer overrun a row.
 
 ### Fixed
@@ -119,7 +117,7 @@ See [docs/MIGRATING_TO_V11.md](docs/MIGRATING_TO_V11.md).
 - Recalled memory cannot close its evidence wrapper with a tag split by a control character.
 - Handoff memory recall stops after one Hindsight timeout instead of waiting up to four. A Hindsight save no longer reports an unknown result when the server confirmed completion but the local receipt ledger could not be updated. Saving while another Pi session writes the receipt ledger waits up to one second for the lock instead of failing with "nothing was sent", and ledger temp files left by a killed save are removed by the next save.
 - The "Smart compact applied" notice reads the same for automatic and manual runs. Settings, Home, navigation and backup-restore errors show one scrubbed line instead of the raw message. The model picker in Settings follows remapped select keys and can be cancelled with Ctrl+C.
-- Secret scrubbing redacts more credential forms and the phone-number rule is narrower.
+- Secret scrubbing redacts npm `_authToken=` values, SendGrid `SG.` keys, Google `ya29.` access tokens and the password in `-u user:pass`. With personal-data scrubbing on, the phone rule needs a leading `+`, a parenthesized area code or digit groups split by spaces or hyphens, so timestamps, dates and build numbers are no longer redacted; bare 10-digit numbers are no longer treated as phone numbers.
 
 ### Removed
 

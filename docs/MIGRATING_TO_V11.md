@@ -10,7 +10,7 @@
 
 ## Removed settings
 
-Smart Compact shows a one-time notice for a stored value that differs from the
+Smart Compact shows a notice once per session for a stored value that differs from the
 old default; a stored old default is dropped silently. Delete the key to clear
 the notice. [Legacy and removed keys](./configuration.md#legacy-and-removed-keys)
 lists every key with its old default.
@@ -23,7 +23,6 @@ lists every key with its old default.
 - `compactionEngines`, `telemetryChannel`, `contextGraphEnabled`, `hindsightLocalFallback`,
   `providerContextEditing`, `promptCacheRoutingEnabled`, `adaptiveDamageFeedback`,
   `onlineDamageMonitor`, `visualArchiveEnabled`: removed with their features (below).
-- `backupDir` must be absolute or start with `~/`; a relative path is rejected.
 - `SMART_COMPACT_LOG_CACHE_MAX` is ignored.
 
 ## Removed features
@@ -43,7 +42,8 @@ lists every key with its old default.
 - `smart_navigation` with `action=recall` (agent use) reads only the current
   project. Search all projects from the navigation panel.
 - Sessions saved with a version 1 or 2 policy (before 9.6.0) resume with the configured defaults.
+- `backupDir` must be absolute or start with `~/`; a relative path is rejected and the default folder is used.
 
 ## Rollback
 
-Reinstall the previous version (`pi install npm:pi-smart-compact@10.9.0`).
+If `pi-smart-session` or `pi-smart-memory` is installed, remove it first: 10.9.0 next to either registers the same tools twice. Then reinstall the previous version (`pi install npm:pi-smart-compact@10.9.0`).
