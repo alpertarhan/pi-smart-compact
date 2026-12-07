@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createEventBus } from "@earendil-works/pi-coding-agent";
+import smartCompactExtension from "../src/index.ts";
 import {
   bindIssueHost,
   formatRecentIssues,
@@ -68,5 +69,19 @@ describe("issue event seam", () => {
     expect(ctx.notices).toEqual(["Smart Compact: Only once."]);
     expect(recentIssues()).toHaveLength(1);
     expect(recentIssues()[0]).toMatchObject({ key: "once", count: 1 });
+  });
+
+  it("is wired by the compact composition: the extension owns issues reported on its host", () => {
+    const bus = createEventBus();
+    const api = new Proxy({ events: bus, on: () => {}, registerCommand: () => {}, registerTool: () => {}, getActiveTools: () => [], setActiveTools: () => {} },
+      { get: (target, key) => (key in target ? target[key as keyof typeof target] : () => {}) });
+    smartCompactExtension(api as any);
+    const claimed: unknown[] = [];
+    bus.on(ISSUE_EVENT, data => { claimed.push((data as { handled?: boolean }).handled); });
+    const ctx = sink();
+    reportIssue({ key: "wired", message: "Through the host." }, ctx);
+    expect(claimed).toEqual([true]);
+    expect(ctx.notices).toEqual(["Smart Compact: Through the host."]);
+    expect(recentIssues()).toHaveLength(1);
   });
 });

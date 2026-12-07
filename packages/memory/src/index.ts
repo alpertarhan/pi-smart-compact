@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { HANDOFF_RECALL_LIMIT } from "../../shared/src/constants.ts";
+import { bindIssueHost } from "../../shared/src/utils/issues.ts";
 import type { HandoffRecall } from "../../session/src/index.ts";
 import { executeRecall, registerMemoryTools } from "./app/register-memory-tools.ts";
 
@@ -10,6 +11,7 @@ export { isValidHindsightBankId, normalizeHindsightBaseUrl } from "./infra/hinds
 
 /** Registers smart_recall, smart_save_memory and the Hindsight receipt tracking. */
 export function registerMemory(pi: ExtensionAPI): void {
+  bindIssueHost(pi.events);
   registerMemoryTools(pi);
 }
 

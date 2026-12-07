@@ -52,7 +52,7 @@ import {
  logDamageReport,
  writeRemediationHints,
 } from "./utils/damage.ts";
-import { errorDetail, flushIssues, notifyUser, recordIssue, reportIssue } from "../packages/shared/src/utils/issues.ts";
+import { bindIssueHost, errorDetail, flushIssues, notifyUser, ownIssues, recordIssue, reportIssue } from "../packages/shared/src/utils/issues.ts";
 import * as log from "../packages/shared/src/utils/logger.ts";
 import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
 import {
@@ -133,6 +133,8 @@ function unwrapConsumed(
 }
 
 export default function smartCompactExtension(pi: ExtensionAPI) {
+ bindIssueHost(pi.events);
+ ownIssues(pi.events);
  registerMessageRenderers(pi);
  const delivery = registerCompactionDelivery(pi);
  // Opt-in `pendingFingerprintTtlMs` lets a prepared summary serve past its
