@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import smartCompactExtension from "../src/index.ts";
+import { hostContext, registerHost, startSession } from "./helpers/memory-host.ts";
 import {
   documentLedger,
   hindsightReceiptsFile,
@@ -58,40 +58,12 @@ function hindsightSettings(extra: Record<string, unknown> = {}): Record<string, 
 
 function setup(settings: Record<string, unknown>) {
   writeSettings({ toolLoading: "eager", ...settings });
-  const tools = new Map<string, any>();
-  const active = new Set<string>(["read", "smart_recall", "smart_save_memory"]);
-  const handlers = new Map<string, Array<(...args: any[]) => unknown>>();
-  smartCompactExtension({
-    registerCommand: () => { },
-    registerTool: (definition: any) => tools.set(definition.name, definition),
-    on: (event: string, handler: (...args: any[]) => unknown) => {
-      handlers.set(event, [...(handlers.get(event) ?? []), handler]);
-    },
-    getActiveTools: () => [...active],
-    setActiveTools: (names: string[]) => {
-      active.clear();
-      for (const name of names) active.add(name);
-    },
-  } as any);
+  const host = registerHost({ active: ["read", "smart_recall", "smart_save_memory"] });
+  const { tools, active } = host;
   const confirmations: Array<{ title: string; message: string }> = [];
   let approve = true;
-  const ctx: any = {
-    cwd: process.cwd(),
-    hasUI: true,
-    getContextUsage: () => undefined,
-    ui: {
-      confirm: async (title: string, message: string) => {
-        confirmations.push({ title, message });
-        return approve;
-      },
-      setStatus: () => { },
-    },
-    sessionManager: {
-      getSessionId: () => "session-a",
-      getBranch: () => [{ id: "branch-root" }, { id: "branch-head" }],
-    },
-  };
-  for (const handler of handlers.get("session_start") ?? []) handler({}, ctx);
+  const ctx: any = hostContext({ confirmations, approve: () => approve });
+  startSession(host, ctx);
   const run = (name: string, params: Record<string, unknown>, context = ctx) =>
     tools.get(name).execute("id", params, new AbortController().signal, () => { }, context);
   return {
