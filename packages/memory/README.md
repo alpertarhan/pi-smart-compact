@@ -12,8 +12,8 @@ Install the root package `pi-smart-compact` **or** the standalone packages. Inst
 
 ## Mnemopi
 
-The local Mnemopi backend needs the optional `@oh-my-pi/pi-mnemopi` component and Bun. Neither is installed by default; the readiness view in the settings shows the exact install command. Hindsight needs no component.
+The local Mnemopi backend needs the optional `@oh-my-pi/pi-mnemopi` component and Bun. Neither is installed by default; a tool failure message shows the exact install command. The database is `<agent dir>/smart-compact-memory/mnemopi/<project>/memory.sqlite`; `<agent dir>` is `~/.pi/agent` or `$PI_CODING_AGENT_DIR` when set, and `mnemopiDataDir` overrides the base directory. Hindsight needs no component.
 
 ## Without Smart Compact
 
-Session handoff recall is part of Smart Compact and is not available here. Settings are read from the same Smart Compact settings file.
+Session handoff recall is part of Smart Compact and is not available here. Settings are read from the same Smart Compact settings file; this package has no settings screen, so edit that file by hand.

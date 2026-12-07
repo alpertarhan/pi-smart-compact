@@ -78,22 +78,31 @@ compacted summary is not a lossless copy of the history it replaces.
 ## Integration surfaces
 
 The published package root holds only two entries. [`src/index.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/src/index.ts)
-is the 16-line composition entry: it calls `registerCompact` from `packages/compact` and passes it the
-session and memory register functions, so every surface below registers in one fixed order.
+is the 26-line composition entry: it calls `registerCompact` from `packages/compact` and passes it the
+session and memory register functions, so every surface below registers in one fixed order (compact, session, memory).
 `src/rtk.ts` is the public `./rtk` export. The application lives in `packages/compact`, `packages/session`,
 `packages/memory` and `packages/shared`.
 
+**Co-install claims.** Each surface (`compact`, `session`, `memory`) is registered by exactly one
+extension. During its factory, every entry (the root and the standalone `pi-smart-session` and
+`pi-smart-memory`) calls `claimSurface` (`packages/shared/src/infra/co-install.ts`), which emits
+`smart-compact.claim` on `pi.events`. Pi runs factories in load order and delivers the event
+synchronously, so the first loader wins; a later entry registers nothing for a surface that is
+already claimed. The root claims `compact` first and registers nothing when another extension owns it,
+then claims `session` and `memory` separately. `bun run release:audit:co-install` loads the
+extensions in every order and checks that each tool, command and renderer is registered once.
+
 | Surface | Lifecycle |
 | --- | --- |
-| `/smart-compact` | Manual command. A bare TUI invocation opens the keyboard Home (`packages/compact/src/ui/home-overlay.ts`); `Compact now` opens the target-first preflight. Direct arguments bypass Home. `trim` and `storage` expose the shared cleanup controller and the read-only storage inventory; `context` opens the session-navigation panel (`packages/session/src/ui/navigation-overlay.ts`). Bypasses the adaptive pressure gate, not yield or verification gates. |
+| `/smart-compact` | Manual command. A bare TUI invocation opens the keyboard Home (`packages/compact/src/ui/home-overlay.ts`); `Compact now` opens the target-first preflight. Direct arguments bypass Home: a mode (`fast`, `balanced`, `thorough`, `auto`), a model, `--focus`, `--note` or `-- text`, and the budget flags `--max-calls`, `--max-input-tokens` and `--max-latency`. Subcommands are `settings`, `metrics`, `dashboard`, `restore`, `loops`, `storage`, `trim`, `handoff [dry-run]` and `context`. `trim` and `storage` expose the shared cleanup controller and the read-only storage inventory; `context` opens the session-navigation panel (`packages/session/src/ui/navigation-overlay.ts`). Bypasses the adaptive pressure gate, not yield or verification gates. |
 | `session_before_compact` | Auto hook. Returns or stages a pending summary, or runs under pressure; the durable commit waits for the matching `session_compact`. |
 | `session_compact_failed` | Clears extension-owned staged state and records one error or cancellation outcome. |
 | `turn_end` | Commits queued local context edits first; background mode tries bounded trimming before non-blocking speculative preparation. |
 | `agent_settled` | Checks background preparation and requests native `ctx.compact()` at the idle pressure gate; does not commit itself. |
 | `session_shutdown` | Cancels speculative work and awaits late preparation plus discard-metric writes; never applies an unconfirmed candidate. |
-| `context` | Optionally rehydrates validated bitmap evidence beside the matching text summary; does not mutate session history. |
+| `context` | Confirms committed context edits and refreshes the anchor footer; does not mutate session history. |
 | `tool_result` | Opt-in early spill of large safe read-only text: verify persistence, then replace content with a preview and reference; errors leave the original result intact. |
-| `before_provider_request` | `packages/session/src/app/anchor-cache.ts`: on Anthropic Messages routes, moves one `cache_control` marker to the newest anchor on the branch so the prefix before it stays cacheable while later turns change. |
+| `before_provider_request` | `packages/session/src/app/anchor-cache.ts`: on Anthropic Messages routes, moves one `cache_control` marker to the newest anchor on the branch so the prefix before it stays cacheable while later turns change; inactive when `contextNavigationEnabled` is off. |
 | `session_before_tree` / `session_tree` | Own pivots supply the branch summary (carryover) for the exact prepared target; a foreign navigation cancels a queued pivot. Boundaries re-decide lazy tool exposure and refresh the anchor footer. |
 | `smart_tools` tool | Agent-callable loader (`packages/compact/src/app/lazy-tools.ts`): `load`/`unload` one tool group (`navigation`, `history`, `memory`, `compaction`), `status`, or `guide` (reads `assets/skills/context-management/SKILL.md` on demand; never injected). |
 | `smart_navigation` tool | `view`/`recall` anchors, `anchor` this point, or `pivot` to an anchor with required carryover; a pivot terminates the turn and is applied by the host only after the batch settles and revalidation passes. |
@@ -184,7 +193,9 @@ calls a model.
 
 ### Command hygiene (optional RTK companion)
 
-`src/rtk.ts` is a separate entry point, absent from `pi.extensions`. It
+`src/rtk.ts` is a separate entry point, absent from `pi.extensions`. Setting
+`RTK_DISABLED=1` turns the rewrite off; with RTK missing or older than 0.50 it reports once that
+rewriting is inactive and commands run unchanged. It
 delegates rewrite rules to the external RTK binary and never executes the
 original command itself. Eligibility is only bare `git status`, `cargo test`
 and `bun test`, tested against RTK 0.50: `bun test` joined after a paired
@@ -204,13 +215,14 @@ Compact artifacts and are not covered by its scrubbing.
 `tool_result` before the next model request, using the shared conservative
 read-only allowlist. Errors, images, commands, mutations, unknown tools,
 instruction/skill reads, file/symbol read deliveries (`read`, `read_symbol`,
-`read_enclosing`) and the extension's own recovery tool stay inline. File reads
+`read_enclosing`, `get_code_snippet`) and the extension's own recovery tool stay inline. File reads
 are excluded until read guards can honor actual delivered coverage rather than
 the original call's implied full range. Earlier hooks' content is the capture
 boundary; no arbitrary full-output path is read. Native details and status are
 preserved.
 
-After scrubbing, text of 16k+ characters (maximum 2 MiB) is content-addressed
+After scrubbing, text of at least a window-scaled floor (2% of the model's window in tokens at four
+characters each, clamped to 8,192-65,536 characters; 16,384 when the window is unknown) and at most 2 MiB is content-addressed
 in a session-origin directory under `smart-compact-artifacts/`, separate from
 disposable caches. Async atomic-write and cross-process lock helpers protect
 writes and quota checks. The final file is read back with bounded I/O, size and
@@ -257,8 +269,8 @@ reference marker: read-only, shell and `process` `output`/`list` results, old
 and summary), and `agent_mesh` deliveries a later successful `agent_mesh`
 `reply` answered by `reply_to` (the marker keeps message id, sender and first
 line). Unanswered deliveries, `agent_mesh` tool results and other `process`
-actions stay whole. Already-edited entries are not rewritten. Since
-10.4.0, planning is also tail-aware: eligible outputs are scored along a
+actions stay whole. Already-edited entries are not rewritten. Planning is
+also tail-aware: eligible outputs are scored along a
 prefix-drop frontier (the rewritten cache suffix runs from the first edited
 entry to the branch end; `openai-codex` trims are priced as whole-prompt
 misses, after 6 of 11 observed ones lost the whole cache), and the largest batch whose first edit still passes
@@ -295,8 +307,8 @@ pressure and readiness gates. Below the compaction gate an agent trim or anchor
 cleanup must also pay back within the break-even limit (unknown prices keep
 today's behavior).
 
-Instruction and skill sources stay inline through trim, rewind, artifact,
-bitmap and pre-compaction pruning; recovery tool output is not recursively
+Instruction and skill sources stay inline through trim, rewind, artifact
+spill and pre-compaction pruning; recovery tool output is not recursively
 re-archived. Pre-compaction dedup requires identical text content plus
 arguments and no intervening changed observation or unsafe operation.
 Unproven status-looking user text is never a deletion signal. Hygiene yields to
@@ -383,6 +395,11 @@ anchor footer and the Anthropic anchor cache marker (`packages/session/src/app/a
 `packages/shared/src/app/navigation-data.ts` reads both owned anchors (`custom_message` entries of
 type `smart-context-anchor`, plus `smart_navigation` tool results) and legacy
 `context` tool anchors; recall scans other sessions' JSONL read-only.
+
+Every applied compaction also posts a synthetic anchor named `compaction: <first line of the summary>`
+(`packages/compact/src/app/summary-anchor.ts`, posted after the commit when `contextNavigationEnabled`
+is on). It is hidden from the model's context (the summary is already there), serves as a recall surface
+and pivot target for the post-compaction branch, and only the newest two are listed in views.
 
 Autonomous agent anchors require the shared early pressure gate by default.
 An early user-requested anchor uses native `ctx.ui.confirm`: only a literal
@@ -557,7 +574,7 @@ with no non-null assertions: the type system proves `buildState` has run.
 
 ### Entry, modes and routing
 
-`src/index.ts` owns host lifecycle wiring. `packages/compact/src/app/register-smart-compact-command.ts`,
+`packages/compact/src/index.ts` owns host lifecycle wiring (`src/index.ts` only composes the packages). `packages/compact/src/app/register-smart-compact-command.ts`,
 `register-smart-compact-tool.ts`, `smart-compact-input.ts` and `model-routing.ts`
 validate input, resolve models and route work into `runSmartCompact()`. Before
 expensive work, context size is checked against the thresholds in
@@ -573,7 +590,9 @@ details. A plan must meet the tail target and at least 10% projected net
 savings before any model call. A pending summary for the same session is reused
 instead of running the pipeline again. `auto` is a selector, not a fourth
 policy (`packages/compact/src/app/mode-policy.ts`): it chooses one of the three from context pressure
-and deterministic extraction risk. Legacy `aggressive` maps to Fast.
+and deterministic extraction risk (Fast at 85% context or more; otherwise a risk score of 12 or more
+chooses Thorough, 3 or less Fast, anything between Balanced). Legacy `aggressive` maps to Fast. An
+automatic run is capped at four model calls and 300 seconds.
 
 Model routes are stage-specific and never inferred from mode. With no explicit
 configuration, Explore, Synthesize and Verify use the selected Pi model;
@@ -662,7 +681,8 @@ inside an attributed Smart Compact warning.
 mode or when `auto` selects it from deterministic risk. The model inspects the
 conversation through a small toolset: message ranges, conversation search,
 recent user messages, local context around an index, file-change lookups and
-error chains. Tool support is probed once and cached per run; without function
+error chains. Tool support is probed once per model route and cached for the process (only an explicit provider
+rejection marks a route unsupported; rate limits and outages do not); without function
 calling the system falls back to a direct structured analysis. The tool
 conversation is capped at three rounds, each response is capped where the
 provider supports output limits (a reasoning model gets the synthesis thinking
@@ -676,7 +696,8 @@ deterministic boundaries.
 
 [`packages/compact/src/phases/synthesize.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/packages/compact/src/phases/synthesize.ts). Three paths:
 
-- **Deterministic zero-call** for high-confidence Fast extractions.
+- **Deterministic zero-call** for high-confidence Fast extractions, when `zeroCallEnabled` is on and
+  no focus or note steers the run.
 - **Single-pass** when the compacted conversation fits under the configured
   threshold.
 - **Hierarchical** for larger sessions: merge available boundaries, split
@@ -767,8 +788,8 @@ and wrapping cannot create false missing-error gaps. Fallback constraints keep
 the full extraction bound (`TRUNC.CONSTRAINT_TEXT`, 300 characters) without a
 second preview cut or category label, because decorating or shortening a
 faithful compound instruction can defeat exact-source matching.
-`packages/compact/src/domain/keywords.ts` supplies the shared salient-keyword check used by
-verification and damage detection.
+`packages/compact/src/domain/keywords.ts` supplies the salient-keyword check used by
+damage detection.
 
 ### EESV hardening and control surfaces
 
@@ -802,9 +823,9 @@ verification and damage detection.
   serialization or provider calls, redact secret-bearing primitive values, and
   scrub plus hard-cap exploration tool feedback. PII scrubbing is opt-in.
   Backups stay unmaterialized until confirmed apply.
-- **Policy controls** include focus weighting, exact call/latency budgets,
+- **Policy controls** include exact call/latency budgets,
   default fail-closed manual approval and persisted
-  open-loop overrides. Interactive review time is outside the pipeline
+  open-loop overrides. A `--focus` topic always steers the summary. Interactive review time is outside the pipeline
   deadline.
 - **Release gates** (`bun run gate`, `bun run bench`) cover adversarial parser,
   verification, tool, cache, budget, scrub and damage fixtures plus bounded p95
@@ -837,8 +858,7 @@ configured server; nothing installs or starts one. Continuity state, backups and
 spill are session mechanisms outside this choice. When `requireApproval` is on,
 manual saves require host confirmation of the complete scrubbed content. No
 backend receives facts automatically from compactions. A ref with the old `local:`
-prefix is refused. The former local context graph was removed; its files are not
-read, migrated or deleted.
+prefix is refused.
 
 - **Hindsight** (`packages/memory/src/app/hindsight-memory.ts`, `packages/memory/src/infra/hindsight-client.ts`,
   `packages/memory/src/infra/hindsight-receipts.ts`): four fixed routes (retain, status, recall,
@@ -864,7 +884,11 @@ read, migrated or deleted.
   Mnemopi manages its own SQLite transactions. Stable per-fact engine sessions
   make duplicate saves and metadata-id resolution work without a sidecar index.
   No shared default bank, embeddings, LLM extraction, consolidation, runtime
-  model download or silent backend fallback is enabled.
+  model download or silent backend fallback is enabled. The database is
+  `<agent dir>/smart-compact-memory/mnemopi/<project>/memory.sqlite` (`mnemopiDataDir` overrides the base
+  directory; `<agent dir>` is `~/.pi/agent` or `$PI_CODING_AGENT_DIR`). The worker gets only `PATH`, `HOME`,
+  `USERPROFILE`, `TMPDIR`, `TEMP`, `TMP` and `SystemRoot` from the environment and is killed after 10 seconds.
+  Resolving a fact by ref deletes it permanently.
 
 `packages/memory/src/infra/memory-ref.ts` supplies opaque backend/id refs with mandatory 96-bit
 target digests. Mnemopi refs bind their store path; Hindsight also
@@ -923,9 +947,9 @@ that runs without an owner on the bus handles its issues through the same module
 
 **Retention limits:** pending in-memory compaction `pendingTtlMs` (default 5 min) · exploration
 tool-support cache 1 h / 128 routes · token calibration 128 routes · extraction
-cache 1 h · compaction state 7 d / 64 snapshots · 500 active manual
-memories per project · remediation hints 7 d · metrics and damage JSONL logs
-5 MiB each · one exploration tool result 12,000 characters. File locations are
+cache no TTL (generation, prefix and content-hash guards) · compaction state 7 d / 64 snapshots ·
+remediation hints 7 d · metrics and damage JSONL logs
+5 MiB each · one exploration tool result 12,000 characters. Paths sit under the Pi agent directory, `~/.pi/agent` or `$PI_CODING_AGENT_DIR` when set. File locations are
 listed in the guide's [storage and privacy](./docs/guide.md#storage-and-privacy)
 section.
 
@@ -977,8 +1001,8 @@ prevents half-truncated readers but does not claim fsync/power-loss
 durability. Append/trim operations run asynchronously, yield before
 synchronous filesystem work, and hold a `mkdir`-based cross-process lock for
 the whole transaction. Lock ownership is reclaimed by atomic rename, never by
-deleting a possibly renewed lease in place. SQLite supplies its own WAL
-durability.
+deleting a possibly renewed lease in place. Mnemopi manages its own SQLite
+transactions (section 4).
 
 The session run lock (`packages/shared/src/app/session-run-lock.ts`) uses file leases reclaimed
 when the owning PID dies or, on Linux, belongs to another process (a lease
@@ -1005,7 +1029,7 @@ with a safe default and fuzzy alias matching for unknowns:
 | `timeoutMultiplier` | auto-trigger hard-timeout headroom |
 | `singlePassTokenMultiplier` | single-pass vs chunked threshold |
 | `tokenRatioEstimate` | token estimation; refined by per-(provider, model) EMA calibration |
-| `cacheControl` | documented prompt-cache surface: marker level (message / top-level / implicit / none), selectable TTLs, write/read price multipliers, routing key. Drives anchor-cache gating (routes documented to ignore message-level markers are left byte-identical) and routing-key stamping; unverified providers keep current behavior |
+| `cacheControl` | documented prompt-cache surface: marker level (message / top-level / implicit / none), selectable TTLs, write/read price multipliers. Drives anchor-cache gating (routes documented to ignore message-level markers are left byte-identical); unverified providers keep current behavior |
 
 Every provider call is raced against one aborting hard deadline, so a
 transport that ignores cancellation cannot hold the run lock indefinitely.
@@ -1058,14 +1082,15 @@ stores by default.
 
 | File | Responsibility |
 | --- | --- |
-| `src/index.ts` | extension composition root and host lifecycle hooks |
+| `src/index.ts` | extension composition root: claims and registers the compact, session and memory packages |
+| `packages/compact/src/index.ts` | host lifecycle hooks (`registerCompact`) |
 | `src/rtk.ts` | optional RTK companion entry point (not in `pi.extensions`) |
 
-### Orchestration layer (`src/app/`)
+### Orchestration layer (`packages/*/src/app/`)
 
 | File | Responsibility |
 | --- | --- |
-| `packages/compact/src/app/run-smart-compact.ts` | top-level pipeline orchestrator and engine chain |
+| `packages/compact/src/app/run-smart-compact.ts` | top-level pipeline orchestrator |
 | `packages/compact/src/app/register-smart-compact-command.ts` | manual command adapter: Home, preflight args, trim/storage/restore/loops actions |
 | `packages/compact/src/app/register-smart-compact-tool.ts` | bounded agent-tool adapter |
 | `packages/compact/src/app/smart-compact-input.ts` | command and tool argument parsing |
@@ -1095,6 +1120,8 @@ stores by default.
 | `packages/compact/src/app/mode-policy.ts` | Auto selector and finite Fast/Balanced/Thorough policies; legacy Aggressive maps to Fast |
 | `packages/compact/src/app/pending-slot.ts` | encapsulated pending-compaction state cell |
 | `packages/compact/src/app/compaction-commit-store.ts` | holds summaries between `session_before_compact` and `session_compact` |
+| `packages/compact/src/app/compaction-delivery.ts` | opt-in `smart-compact:defer-delivery` gate: FIFO callbacks held across compaction |
+| `packages/compact/src/app/summary-anchor.ts` | synthetic `compaction: …` anchor for an applied summary |
 | `packages/compact/src/app/settled-auto-trigger.ts` | guarded proactive host compact requests; no EESV or pending-state ownership |
 | `packages/compact/src/app/background-preparation.ts` | early snapshots, invalidation, validated handoff, discard accounting and shutdown drain |
 | `packages/compact/src/app/steps/prepare.ts` | resolve config, provider caps, budgets and cancellation |
@@ -1108,7 +1135,7 @@ stores by default.
 | `packages/compact/src/app/steps/persist.ts` | apply compaction, save fingerprint, persist state |
 | `packages/compact/src/app/steps/metrics.ts` | record success / failure metrics |
 
-### Domain layer (`src/domain/`)
+### Domain layer (`packages/compact/src/domain/`)
 
 Pure semantics: no I/O, no async, no globals.
 
@@ -1117,14 +1144,14 @@ Pure semantics: no I/O, no async, no globals.
 | `packages/compact/src/domain/summary-parse.ts` | parse/render canonical H1/H2/H3 sections; merge duplicates; placement |
 | `packages/compact/src/domain/tool-semantics.ts` | fine tool operation taxonomy with broad compatibility wrapper; file-operation paths for superseded ordering |
 | `packages/compact/src/domain/compaction-usage.ts` | applied run's provider usage in Pi's `Usage` shape, priced per route |
-| `packages/compact/src/domain/keywords.ts` | salient-keyword extraction shared by verify and damage detection |
+| `packages/compact/src/domain/keywords.ts` | salient-keyword extraction for damage detection |
 | `packages/compact/src/domain/model-capacity.ts` | per-request output clamping and capacity reasons |
 | `packages/compact/src/domain/yield-gate.ts` | final yield proof |
 | `packages/compact/src/domain/error-classes.ts` | `YieldGateError`, `VerificationGateError`, `ModelCapacityError` and verification gap formatting |
 | `packages/compact/src/domain/provider-evaluation.ts` | route telemetry aggregation |
 | `packages/compact/src/domain/telemetry.ts` | privacy-safe aggregates and failure taxonomy |
 
-### Algorithm layer (`src/phases/`)
+### Algorithm layer (`packages/compact/src/phases/`)
 
 | File | Responsibility |
 | --- | --- |
@@ -1132,7 +1159,7 @@ Pure semantics: no I/O, no async, no globals.
 | `packages/compact/src/phases/synthesize.ts` | chunking, single-pass compact, batch summarization, assembly |
 | `packages/compact/src/phases/verify.ts` | typed gap detection, collision-safe coverage, deterministic/LLM repair |
 
-### Infrastructure layer (`src/infra/`)
+### Infrastructure layer (`packages/*/src/infra/`)
 
 All external-world interaction.
 
@@ -1148,7 +1175,7 @@ All external-world interaction.
 | `packages/shared/src/infra/optional-components.ts` | read-only presence checks and exact install commands for optional peers (Mnemopi, Bun); no shell or network |
 | `packages/memory/src/infra/memory-ref.ts` | opaque backend/id refs and target-binding checks |
 
-### Utility layer (`src/utils/`)
+### Utility layer (`packages/compact/src/utils/`)
 
 | File | Responsibility |
 | --- | --- |
@@ -1163,7 +1190,7 @@ All external-world interaction.
 | `packages/compact/src/utils/file-needles.ts` | path-suffix needles for error→file attribution |
 | `packages/compact/src/utils/file-ref-detect.ts` | fabricated file-reference detection (SemVer-rejecting) |
 
-### UI layer (`src/ui/`)
+### UI layer (`packages/*/src/ui/`)
 
 | File | Responsibility |
 | --- | --- |
@@ -1176,7 +1203,8 @@ All external-world interaction.
 | `packages/compact/src/ui/backup-overlays.ts` | backup picker, viewer and restore action |
 | `packages/compact/src/ui/open-loops-overlay.ts` | persisted open-loop manager |
 | `packages/session/src/ui/handoff-overlay.ts` | Home handoff panel: note, seed preview, open |
-| `packages/compact/src/ui/settings-overlay.ts` | settings TUI: task-grouped categories, named values, dependency rules, branch overrides |
+| `packages/compact/src/ui/settings-overlay.ts` | settings content: task-grouped categories, named values, dependency rules, branch overrides; `Exp ·` prefixes experimental rows |
+| `packages/compact/src/ui/settings-tabs.ts` | the settings screen: one tab per category, lists built on first visit, `•` on a tab with changed values |
 | `packages/compact/src/ui/settings-complex.ts` | input, model and profile-budget rows with inline validation |
 | `packages/compact/src/ui/error-format.ts` | one-line failure text with the scrubbed first provider error line |
 | `packages/compact/src/ui/dashboard-format.ts` | shared pure formatters for metrics surfaces |
@@ -1186,7 +1214,7 @@ All external-world interaction.
 
 ### Shared source (`packages/shared/src/`)
 
-Unpublished source shared by the packages, mirroring the `src/` layout. It has no
+Unpublished source shared by the packages, organized like the compact package. It has no
 package of its own: the build bundles it into the root `dist` through relative imports,
 and its declarations are emitted under `dist/packages/shared/src/`. Files here import
 only each other and external packages.
@@ -1204,6 +1232,8 @@ only each other and external packages.
 | `infra/fs.ts` | atomic writes, advisory locks, yielding async append/trim |
 | `infra/paths.ts` | canonical cache/session/backup paths |
 | `infra/git.ts` | cached git-root discovery |
+| `infra/co-install.ts` | surface claims between co-installed extensions |
+| `infra/string-enum.ts` | string-enum schema helper typed with TypeBox |
 | `infra/session-identity.ts` | session-ID resolution with opaque `unresolved:` fallback |
 | `utils/config.ts` | validated config loading and mtime-keyed cache |
 | `utils/fingerprint.ts` | project fingerprinting (language, framework, deps) |
@@ -1212,6 +1242,9 @@ only each other and external packages.
 | `utils/logger.ts` | debug-only trace shim |
 | `utils/issues.ts` | user-facing problem reporting: once-per-session dedupe, scrubbed one-line messages, recent-issue history |
 | `utils/lru.ts` | small bounded LRU primitive |
+| `utils/text.ts` | control-character detection and text bounding helpers |
+| `ui/rule.ts` / `ui/scroll.ts` / `ui/text-panel.ts` | horizontal rule, scroll state and scrollable read-only text panel |
+| `ui/tool-rows.ts` | pure renderers for tool rows |
 | `ui/settings-list.ts` | settings list with per-row `r` reset and dimmed inactive rows |
 
 ## Host dependency boundary
@@ -1236,8 +1269,8 @@ the bundles.
   lists use budgeted path tails plus collision-checked digests while scoped
   state keeps full paths.
 - The recent tail stays live outside the compacted region.
-- Memory is confined to one selected backend; explicit saves need per-fact
-  host confirmation, and no backend receives facts automatically.
+- Memory is confined to one selected backend; explicit saves follow `requireApproval`
+  (host confirmation by default), and no backend receives facts automatically.
 
 ## Extending the system
 

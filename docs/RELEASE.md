@@ -70,7 +70,8 @@ runs the installed worker under a Bun-free `PATH` on the user-installed
 pinned `bun` component (installed with the command Readiness shows into a
 Pi-style npm root, then kept across a Pi update) and checks the
 install-command, missing-engine and missing-Bun negatives (no store, no
-model/network request). Evaluation and report CLIs are source-checkout tools,
+model/network request). `bun run audit:all` adds the session, memory and
+co-install audits; CI and the publish workflow run it. Evaluation and report CLIs are source-checkout tools,
 not packed: the audit runs all four offline continuation/memory arms of
 `scripts/task-eval.ts` under its isolated HOME; scripted transport is not
 live quality evidence. The test suite covers storage durability with real

@@ -21,8 +21,8 @@ checks. Good contributions keep all three in balance.
    constraints and open loops must survive; verification is a guard, not a
    guarantee that every detail survives.
 4. **Memory stays confined and confirmed.** Cross-session memory uses one
-   selected backend; explicit saves follow `requireApproval`, and only the local
-   backend indexes derived facts, from confirmed compactions.
+   selected backend; explicit saves follow `requireApproval`, and no backend
+   receives facts derived from compactions.
 5. **Minimize documentation drift.** Update docs in the same change as
    behavior or metadata.
 6. **Edit the source of truth.** `dist/` is build output; brand exports come
@@ -37,17 +37,21 @@ network access for package installation.
 
 ```bash
 bun install --frozen-lockfile
+bun audit
 bun run typecheck
+bun run build:all
 bun test
 bun run gate
 bun run bench
-bun run build
-bun run release:audit
+bun run audit:all
 ```
 
 These are the pull-request CI `verify` steps in
 [`.github/workflows/ci.yml`](./.github/workflows/ci.yml), which pins Bun to the
-`packageManager` version and installs ripgrep before the audit. The adversarial
+`packageManager` version and installs ripgrep before the audit. `build:all`
+builds the root, session and memory packages; `audit:all` runs
+`release:audit` plus the `release:audit:session`, `release:audit:memory` and
+`release:audit:co-install` checks on them. The adversarial
 gate runs on pull requests and pushes. A separate scheduled or manually
 dispatched CI job runs `bun run compat:pi` against the latest Pi in an isolated
 workspace. The full local `bun run release:check` includes that compatibility
@@ -56,7 +60,8 @@ check as well; the locked minimum host is checked with
 
 The development install overrides `undici` to `8.12.3`, `cross-spawn` to
 `7.1.2`, `minimatch` to `11.0.10` and `ws` to `8.23.1` because the supported Pi
-SDKs pin vulnerable versions (`undici` `8.10.2`). Remove each override once the
+SDKs pin older or vulnerable versions of them (Pi 1.6.1 pins `cross-spawn`
+`7.0.6` and `minimatch` `11.0.3`). Remove each override once the
 pinned SDK's own dependency is patched. This fixes the checkout/CI dependency tree, not
 an installed user's Pi host; npm does not inherit a dependency's overrides.
 
@@ -72,16 +77,20 @@ cross-session memory.
 
 ```text
 src/
-  index.ts            extension entry point (commands, hooks, tools)
+  index.ts            root composition: claims and registers the three packages
   rtk.ts              optional RTK companion entry point
-  app/                orchestration: pipeline, context control, memory, policy
+packages/compact/src/ compaction: commands, hooks, tools, pipeline
+  index.ts            host lifecycle wiring (registerCompact)
+  app/                orchestration: pipeline, context control, policy
     steps/            ten typed pipeline stages (prepare … metrics)
   domain/             pure semantics, no I/O
   phases/             algorithms (explore / synthesize / verify)
-  infra/              external-world adapters (fs, llm, sqlite, hindsight, …)
+  infra/              external-world adapters (llm, services, synthesis cache)
   ui/                 TUI Home, settings, overlays, dashboard
   utils/              focused helpers (extraction, state, cache, …)
-packages/shared/src/  source shared with src/, bundled into dist
+packages/session/src/ anchors, navigation and cache marker (pi-smart-session)
+packages/memory/src/  smart_recall, smart_save_memory, Mnemopi and Hindsight (pi-smart-memory)
+packages/shared/src/  shared by compact, session, memory and src/, bundled into dist
   constants.ts        version, thresholds, prompts, config keys
   types.ts            shared types and discriminated unions
   app/ domain/ infra/ ui/ utils/
@@ -90,9 +99,10 @@ packages/shared/src/  source shared with src/, bundled into dist
 assets/               shipped runtime files (packed)
   skills/context-management/SKILL.md
                       agent context guide, read only on request via smart_tools
-scripts/              build, audit, compatibility, evaluation and pilot CLIs
+scripts/              build, audit, compatibility and evaluation CLIs
 bench/                hot-path benchmark gate
-test/                 unit, integration and regression tests
+test/                 cross-package, lifecycle and release tests
+packages/*/test/      unit and integration tests per package
 docs/                 guide, configuration, evaluation, release, migration
   assets/             brand files (banner, package image); not runtime assets
   reports/            dated reports and pilots (historical; not packed)
@@ -112,7 +122,7 @@ guide, with absolute GitHub URLs; other links stay relative.
 
 ### 1. Edit the source of truth
 
-Runtime behavior belongs in `src/`; never patch `dist/` by hand. For a docs-only
+Runtime behavior belongs in `packages/*/src/` (`src/` holds only the composition entry and the RTK companion); never patch `dist/` by hand. For a docs-only
 change, edit the page that owns the topic (below). For branding, edit the appropriate master
 SVG and regenerate its exports using [the identity guide](./docs/identity.md#regenerate-the-exports).
 
@@ -162,17 +172,18 @@ bun audit
 
 Keep nearby tests telling a coherent story:
 
-- extraction logic → `test/extraction.test.ts`
-- exploration heuristics / parsing → `test/exploration.test.ts`
-- synthesis / end-to-end evaluation → `test/eval.test.ts`
-- verification / repair → `test/verify.test.ts`
-- state / delta / open loops → `test/state.test.ts`
-- token logic / provider caps → `test/tokens.test.ts`
-- incremental cache merge → `test/cache.test.ts`
-- typed stage chain / lifecycle → `test/stage-machine.test.ts`
-- pending slot / cross-session guard → `test/pending-slot.test.ts`
+- extraction logic → `packages/compact/test/extraction.test.ts`
+- exploration heuristics / parsing → `packages/compact/test/exploration.test.ts`
+- synthesis / end-to-end evaluation → `packages/compact/test/eval.test.ts`
+- verification / repair → `packages/compact/test/verify.test.ts`
+- state / delta / open loops → `packages/compact/test/state.test.ts`
+- token logic / provider caps → `packages/compact/test/tokens.test.ts`
+- incremental cache merge → `packages/compact/test/cache.test.ts`
+- typed stage chain / lifecycle → `packages/compact/test/stage-machine.test.ts`
+- pending slot / cross-session guard → `packages/compact/test/pending-slot.test.ts`
 - checkpoint, rewind, trimming → `test/context-control.test.ts`
-- tool-output artifacts and long-session storage → `test/tool-artifacts.test.ts`, `test/long-session-storage.test.ts`
+- tool-output artifacts and long-session storage → `packages/compact/test/tool-artifacts.test.ts`, `packages/compact/test/long-session-storage.test.ts`
+- standalone packages and co-install → `test/standalone-*.test.ts`, `test/co-install.test.ts`
 - memory backends → `packages/memory/test/memory-backend.test.ts` and the Hindsight/Mnemopi tests
 
 Change summary structure, verification rules or state persistence only with
@@ -189,7 +200,7 @@ server evaluations without explicit approval of their cost and data exposure.
 - Release numbers must match current metadata. Keep the unpublished checkout
   version and the latest npm release distinct.
 - Use current configuration keys (`smartCompact`, not only legacy aliases) and
-  exact UI labels from `src/ui`.
+  exact UI labels from `packages/*/src/ui`.
 - Prefer relative links between shipped pages. Use absolute GitHub URLs for
   repository-only content; never leave an installed-package link pointing at
   an excluded file. Keep linked headings stable.

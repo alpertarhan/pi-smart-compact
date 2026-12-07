@@ -45,14 +45,16 @@ Operational guidance:
 - Review provider and model configuration before enabling automatic
   compaction; summaries are produced by the configured model provider.
 - Memory uses exactly one selected backend. The default backend,
-  Mnemopi, stores confirmed facts in a local SQLite database per project;
-  manual saves require confirmation by default (`requireApproval: true`). Nothing is
+  Mnemopi, stores confirmed facts in a local SQLite database per project
+  (`<agent dir>/smart-compact-memory/mnemopi/<project>/memory.sqlite`, or under
+  `mnemopiDataDir`); manual saves require confirmation by default
+  (`requireApproval: true`). Resolving a fact by ref permanently deletes it. Nothing is
   derived from compactions automatically. Remote memory is opt-in: with the Hindsight
   backend, confirmed facts and recall queries go to the configured server,
   which may store raw text and run its own models; see
   [Hindsight memory backend](./docs/hindsight-memory.md).
 
-Runtime artifacts are written under `~/.pi/agent/`; private artifact
+Runtime artifacts are written under `~/.pi/agent/` (or `$PI_CODING_AGENT_DIR` when set); private artifact
 directories are enforced as `0700` and files as `0600`. Pre-compaction backups
 contain the complete selected pre-prune conversation after configured
 secret/PII scrubbing. Opt-in tool-output artifacts are scrubbed before they are
@@ -61,7 +63,7 @@ exposure but is not a guarantee. Project-memory writes fail closed when the
 working directory is exactly `HOME` or the filesystem root. With
 `requireApproval: true`, they require interactive confirmation of the complete
 scrubbed content. Disabling that setting permits headless writes without a
-confirmation dialog. Each project can hold at most 500 active manual facts in the local store. The optional RTK companion's own recall store is
+confirmation dialog. The optional RTK companion's own recall store is
 outside this extension's scrubbing and retention.
 
 File locations and retention are listed in the guide's

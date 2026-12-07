@@ -4,7 +4,7 @@
 
 Cross-session memory is the optional fourth layer of Smart Compact, after context hygiene, recoverable continuity and
 compaction. The guide's [memory section](./guide.md#memory-what-is-stored-where)
-compares the three stores; see
+compares the two stores; see
 [architecture](../ARCHITECTURE.md#4-optional-cross-session-memory) for how the
 backends fit together and [configuration](./configuration.md#memory) for all
 settings.
@@ -52,10 +52,10 @@ What this feature does **not** do:
 2. If the server needs a key, export it in the environment Pi starts from,
    for example `export HINDSIGHT_API_TOKEN=…`. Only the variable's **name**
    goes into settings.
-3. Configure the store (below), either in `~/.pi/agent/settings.json` or in
+3. Configure the store (below), either in `~/.pi/agent/settings.json` (under `$PI_CODING_AGENT_DIR` when set) or in
    `/smart-compact settings` → **Memory**: set *Memory store* to *Hindsight
    server*, then fill the *› Hindsight server* submenu (Server URL, Memory
-   bank, API key variable, Request timeout (ms), Recall size (tokens)).
+   bank, API key variable, Request timeout (ms)).
 4. Open Home → **Status & help** → **Readiness & details**. `configuration
    complete` means the values are present; it does not prove the server is
    reachable or the key is valid.
@@ -89,10 +89,7 @@ In `~/.pi/agent/settings.json` (only this global file is read):
 Invalid values are dropped with a warning and the defaults apply. Rejected
 values are never echoed, because they may be pasted secrets.
 
-The historical `hindsightLocalFallback` setting (`always` / `on-failure` /
-`never`) is removed: the selected backend is now exclusive, so no local copy
-policy exists. A stale key still present in `settings.json` is ignored and
-reported once as a settings issue; the file is left alone.
+The recall budget sent to the server is fixed at 2048 tokens; there is no setting for it.
 
 With `memoryBackend: "hindsight"`, saves and recalls contact only the server.
 
@@ -163,10 +160,11 @@ What to save:
   configuration and compared against the digest, so after a config switch an
   old ref cannot silently act on another server, bank, or data root.
 - **Refs are exclusive to their backend:** resolving requires
-  `memoryBackend` to match the ref's own backend. A `local:` or `mnemopi:` ref
-  presented while Hindsight is selected (or any other mismatch) is refused
+  `memoryBackend` to match the ref's own backend. A `mnemopi:` ref
+  presented while Hindsight is selected (or the reverse) is refused
   with an explicit "Switch Memory store to …" message — the inactive store
   is not contacted, and nothing is migrated, copied, or deleted anywhere.
+  A `local:` ref is refused as belonging to the removed local graph.
   Switch back to that backend to act on the ref; its data is unchanged.
   Saving the same fact to two backends (by switching between two saves) yields
   two distinct refs and two independent copies that never observe each other.
@@ -185,7 +183,7 @@ What to save:
   If the server acknowledges a different operation id, the receipt stores it
   and status checks use the server's id.
 - **Receipts:** stored at `~/.pi/agent/.cache/smart-compact/hindsight-receipts.json`
-  (in the Smart Compact cache directory). They are keyed by origin, bank, project,
+  (in the Smart Compact cache directory, under `$PI_CODING_AGENT_DIR` when set). They are keyed by origin, bank, project,
   document and revision, so changing the target can never resolve or report
   another server's state. There are at most 500 receipts. Completed, failed
   and deleted receipts are pruned oldest-first; the deleted and failed ones
@@ -259,8 +257,7 @@ Status checks are bounded:
 
 **Failure honesty:** remote failure is never silent and never triggers a
 fallback. The tool text and `details.remote` always carry the remote state;
-`failed` and `unknown` outcomes leave every other store untouched (no local
-graph file is even created). "Queued" is never reported as "completed".
+`failed` and `unknown` outcomes leave every other store untouched. "Queued" is never reported as "completed".
 
 ## Readiness
 
@@ -293,8 +290,8 @@ for the selected store only. It is read-only and sends nothing:
 
 ## Tests
 
-For maintainers. The test files live in the
-[source repository](https://github.com/alpertarhan/pi-smart-compact/tree/main/test),
+For maintainers. The test files live in `test/` and `packages/*/test/` of the
+[source repository](https://github.com/alpertarhan/pi-smart-compact/tree/main),
 not in the npm package.
 
 - `packages/memory/test/hindsight-client.test.ts`: HTTP contract against a loopback fake —
@@ -307,7 +304,7 @@ not in the npm package.
   old data unchanged, foreign refs refused), resolve racing a pending
   retain, target-scoped receipts, cap blocking, render caps and injection
   neutralization.
-- `test/hindsight-config.test.ts`: validation, defaults, stale-key removal
+- `packages/compact/test/hindsight-config.test.ts`: validation, defaults, stale-key removal
   and hot-apply.
 - `test/context-tools.test.ts`: tool-layer validation and the refusal of
   removed `local:` refs.

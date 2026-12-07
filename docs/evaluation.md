@@ -69,9 +69,9 @@ bun run compat:pi latest   # latest Pi host, isolated workspace
 
 `release:audit` packs the tarball, installs it in an isolated frozen
 workspace, checks the manifest, peers and packed file list, registers the
-extension and its tools under stock Node, exercises Node SQLite and the
-optional Mnemopi worker on the user-installed `bun` component with no Bun on
-`PATH`, and
+extension and its tools under stock Node, exercises the optional Mnemopi
+worker (checking that its store is a real SQLite file) on the user-installed
+`bun` component with no Bun on `PATH`, and
 runs the offline source CLI (all four
 offline `task-eval` arms) under a temporary `HOME`. Apart from package
 installation and a local loopback tripwire, it makes no network or model
@@ -81,8 +81,9 @@ request. The exact release procedure is in
 A previous green run does not carry over: rerun the full `release:check` after
 any change to the candidate.
 
-Pull-request CI runs frozen install, `typecheck`, `bun test`, `gate`, `bench`,
-`build` and `release:audit`. The latest-Pi compatibility job runs only on a
+Pull-request CI runs frozen install, `bun audit`, `typecheck`, `build:all`,
+`bun test`, `gate`, `bench` and `audit:all` (`release:audit` plus the session,
+memory and co-install audits). The latest-Pi compatibility job runs only on a
 schedule or manual dispatch. A green CI badge therefore does not replace a
 full local `release:check` on the exact candidate.
 
@@ -248,11 +249,6 @@ no provider request.
 | Command | Default | Purpose |
 | --- | --- | --- |
 | `PSC_HINDSIGHT_LIVE=1 … bun run test/hindsight-live.canary.ts` | Not run by `bun test` | Live Hindsight contract with a hard call budget; see [Hindsight memory](./hindsight-memory.md#tests) |
-
-For `PSC_CLAUDE_OAUTH_EXTENSION`, use the adapter's actual extension entrypoint
-from its `package.json` `pi.extensions` manifest; no package name or directory
-layout is hard-coded. Record the adapter build with each pilot result; evidence
-for one adapter does not validate another.
 
 Dated reports record what was measured on their date, with the code and host
 versions stated inside. Preserve their provenance; add dated addenda rather
