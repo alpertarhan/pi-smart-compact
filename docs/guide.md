@@ -73,7 +73,7 @@ Settings and defaults are listed in the
 
 ## Install and first run
 
-Requirements: Pi Coding Agent 0.87.1 or newer, Node.js 22.19 or newer.
+Requirements: Pi Coding Agent 1.6.1 or newer, Node.js 22.19 or newer.
 
 ```bash
 pi install npm:pi-smart-compact
@@ -118,7 +118,7 @@ For an existing 10.x installation on the stable npm channel, updating to 11.0.0:
 3. Restart Pi and open `/smart-compact` → **Status & help** to check readiness.
 
 The command selects npm `latest`; it does not upgrade Pi itself or your global
-Node.js, Bun or npm. Pi `0.87.1+` and Node.js `22.19+` still apply. The
+Node.js, Bun or npm. Pi `1.6.1+` and Node.js `22.19+` still apply. The
 `/smart-compact` command, `smart_*` tools and the settings namespace keep their names.
 
 Version 11.0.0 changes the memory store:
@@ -156,7 +156,7 @@ The 10.x series introduced the current Home and pressure-first workflow. The npm
 `/smart-compact` commands, `smart_*` tools, `smartCompact` settings namespace
 and stored paths keep their names; do not rename existing data directories.
 
-1. Update Pi to **0.87.1+** and use **Node.js 22.19+**. Install the release with
+1. Update Pi to **1.6.1+** and use **Node.js 22.19+**. Install the release with
    `pi install npm:pi-smart-compact`, then reload or restart Pi. Release
    candidates use `npm:pi-smart-compact@next` instead.
 2. Open `/smart-compact` in the TUI. The bare command now opens Home; **Compact
@@ -556,7 +556,7 @@ Home → **History & recovery** → **Session navigation**, or `/smart-compact c
 | --- | --- |
 | **Anchors in this session** | Browse and filter anchors. Open one to read its summary before returning to it. |
 | **Mark this point** | Save an anchor here: a short name, then a summary written in Pi's editor. |
-| **Search other sessions** | Read-only search of anchors saved by earlier sessions of this project (or all projects). Results are history to check, not instructions. Use Pi's `/resume` to open another session; archived tool output of a session this one was handed off or forked from is readable from here with `smart_context` `"scope":"lineage"`. |
+| **Search other sessions** | Read-only search of anchors saved by earlier sessions of this project. In the navigation panel you can also search all projects; the agent's `smart_navigation` recall never leaves the current project. Results are history to check, not instructions. Use Pi's `/resume` to open another session; archived tool output of a session this one was handed off or forked from is readable from here with `smart_context` `"scope":"lineage"`. |
 | **How navigation works** | Opens the navigation guide. It is read only when you open it. |
 
 Returning to an anchor:
@@ -912,7 +912,7 @@ current session is not modified. Backups contain text, not binary attachments.
 
 ### Where files live
 
-Everything is under `~/.pi/agent/`. Directories Smart Compact creates are `0700`
+Everything is under `~/.pi/agent/`, or under `$PI_CODING_AGENT_DIR` when Pi is started with it. Directories Smart Compact creates are `0700`
 and its files are `0600`; a custom backup folder gets the same protection.
 
 | Path | Contents | Growth |

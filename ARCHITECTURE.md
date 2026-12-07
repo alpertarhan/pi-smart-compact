@@ -172,7 +172,7 @@ informational: an unready optional backend warns but never blocks compaction.
 planned stage requests; it never refreshes credentials.
 
 Preflight and result overlays size their own viewports from terminal rows,
-because Pi 0.87.1 renders overlays with `render(width)` and no height. Actions
+because Pi renders overlays with `render(width)` and no height. Actions
 stay outside scrolling content. Result approval is explicit (`A` only);
 technical details are opt-in, while verification and fallback warnings stay
 visible.
@@ -1088,7 +1088,6 @@ stores by default.
 | `packages/compact/src/app/model-routing.ts` | stage model resolution and explicit-model precedence |
 | `packages/compact/src/app/stage-auth.ts` | per-stage credential availability preflight; the session runtime resolves auth per request |
 | `packages/compact/src/app/smart-compact-policy.ts` | branch-scoped agent visibility and auto-trigger policy; owns active-tool updates |
-| `packages/compact/src/app/global-settings-runtime.ts` | refresh each runtime owner once after an atomic global-settings patch |
 | `packages/compact/src/app/preflight.ts` | shared deterministic preparation for preview and real run |
 | `packages/compact/src/app/run-context.ts` | typed stage chain (`RcBase → … → StatedRc`) |
 | `packages/compact/src/app/mode-policy.ts` | Auto selector and finite Fast/Balanced/Thorough policies; legacy Aggressive maps to Fast |
@@ -1215,9 +1214,9 @@ only each other and external packages.
 
 ## Host dependency boundary
 
-Pi core modules are host-supplied peers requiring 0.87.1+; `typebox` is a
+Pi core modules are host-supplied peers requiring 1.6.1+; `typebox` is a
 wildcard peer. Neither is bundled. Development dependencies pin Pi 1.6.1;
-`bun run compat:pi latest` and `bun run compat:pi 0.87.1` check the current
+`bun run compat:pi latest` and `bun run compat:pi 1.6.1` check the current
 release and the minimum supported API in isolated workspaces. The optional Mnemopi engine stays external to
 the bundles.
 

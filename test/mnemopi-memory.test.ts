@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import smartCompactExtension from "../src/index.ts";
+import { hostContext, registerHost, startSession } from "./helpers/memory-host.ts";
 import { formatMnemopiOutcome, mnemopiTarget, runMnemopi } from "../packages/memory/src/app/mnemopi-memory.ts";
 import { resolveBunExecutable } from "../packages/memory/src/app/memory-backend.ts";
 import { OPTIONAL_COMPONENTS } from "../packages/shared/src/constants.ts";
@@ -41,54 +41,21 @@ function setup() {
     smartCompact: { toolLoading: "eager", memoryBackend: "mnemopi" },
   }));
   resetConfigCache();
-  const tools = new Map<string, MemoryTool>();
-  const handlers = new Map<string, Array<(event: unknown, ctx: ExtensionContext) => unknown>>();
-  let active: string[] = ["read"];
-  // This in-process host double implements only the extension APIs exercised here.
-  const api = {
-    registerCommand: () => { },
-    registerTool: (definition: ToolDefinition) => {
-      active.push(definition.name);
-      // Registration erases the details generic; these two tools return memory outcomes.
-      if (["smart_recall", "smart_save_memory"].includes(definition.name)) tools.set(definition.name, definition as MemoryTool);
-    },
-    on: (name: string, handler: (event: unknown, ctx: ExtensionContext) => unknown) => {
-      handlers.set(name, [...(handlers.get(name) ?? []), handler]);
-    },
-    getActiveTools: () => active,
-    setActiveTools: (names: string[]) => { active = names; },
-  } as unknown as ExtensionAPI;
-  smartCompactExtension(api);
-  const confirmations: string[] = [];
+  const host = registerHost({ active: ["read"], activateRegistered: true });
+  const confirmations: Array<{ title: string; message: string }> = [];
   let approve = true;
-  const ctx = {
-    cwd: path.join(home, "project-a"),
-    hasUI: true,
-    getContextUsage: () => undefined,
-    ui: {
-      confirm: async (_title: string, message: string) => {
-        confirmations.push(message);
-        return approve;
-      },
-      setStatus: () => { },
-    },
-    sessionManager: {
-      getSessionId: () => "session-a",
-      getBranch: () => [{ id: "root" }],
-    },
-  };
+  const ctx = hostContext({ cwd: path.join(home, "project-a"), confirmations, approve: () => approve });
   // Nested tool execution is unexpected in these tests; the stub fails loudly.
-  const hostContext = Object.assign(ctx as unknown as ExtensionContext, {
+  const execCtx = Object.assign(ctx as unknown as ExtensionContext, {
     tools: [],
     executeTool: async () => {
       throw new Error("unexpected nested executeTool in mnemopi memory tests");
     },
   });
-  // Other host context fields are unreachable in the memory tool path.
-  for (const handler of handlers.get("session_start") ?? []) handler({}, hostContext);
+  startSession(host, execCtx);
   const run = async (name: string, params: Record<string, unknown>, signal?: AbortSignal) => {
-    if (!active.includes(name)) throw new Error(name + " is unavailable to the model");
-    const result = await tools.get(name)!.execute("id", params, signal, () => { }, hostContext);
+    if (!host.active.has(name)) throw new Error(name + " is unavailable to the model");
+    const result = await (host.tools.get(name) as MemoryTool).execute("id", params, signal, () => { }, execCtx);
     return { ...result, content: result.content.filter((item) => item.type === "text") };
   };
   return {
@@ -129,8 +96,8 @@ describe("Mnemopi confirmed project memory", () => {
     const secret = "sk-" + "a1b2c3d4e5".repeat(4);
     const saved = await harness.save({ title: "Project boundary", content: FACT + " token=" + secret });
     expect(saved.details.mnemopi.state).toBe("saved");
-    expect(harness.confirmations[0]).toContain(saved.details.mnemopi.dbPath);
-    expect(harness.confirmations[0]).not.toContain(secret);
+    expect(harness.confirmations[0].message).toContain(saved.details.mnemopi.dbPath);
+    expect(harness.confirmations[0].message).not.toContain(secret);
     harness.ctx.sessionManager.getSessionId = () => "session-b";
     const duplicate = await harness.save({ content: FACT.toUpperCase() + "  token=" + secret });
     expect(duplicate.details.mnemopi.id).toBe(saved.details.mnemopi.id);
@@ -439,9 +406,9 @@ describe("Mnemopi confirmed project memory", () => {
       content: "closing note token=" + secret + " contact alice@example.com",
     });
     expect(harness.confirmations).toHaveLength(1);
-    expect(harness.confirmations[0]).toContain("closing note");
-    expect(harness.confirmations[0]).not.toContain(secret);
-    expect(harness.confirmations[0]).not.toContain("alice@example.com");
+    expect(harness.confirmations[0].message).toContain("closing note");
+    expect(harness.confirmations[0].message).not.toContain(secret);
+    expect(harness.confirmations[0].message).not.toContain("alice@example.com");
     expect(resolved.details.ref).toBe(saved.details.ref);
     expect(resolved.details.mnemopi.closed).toBe(true);
   }, 30_000);
@@ -452,7 +419,7 @@ describe("Mnemopi confirmed project memory", () => {
     harness.confirmations.length = 0;
     await harness.save({ status: "resolved", ref: saved.details.ref });
     expect(harness.confirmations).toHaveLength(1);
-    expect(harness.confirmations[0]).toMatch(/Stored fact:\n\[[a-z-]+\] \S/);
+    expect(harness.confirmations[0].message).toMatch(/Stored fact:\n\[[a-z-]+\] \S/);
   }, 30_000);
 
   it("reports a failed save without a ref when the store cannot be written", async () => {
