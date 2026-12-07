@@ -189,7 +189,7 @@ async function restoreBackup(ctx: ExtensionCommandContext): Promise<void> {
    ) {
     notifyUser(ctx,
      "Exact restore failed: " +
-     (error instanceof Error ? error.message : String(error)),
+     errorDetail(error),
      "error",
     );
     return;
@@ -214,7 +214,7 @@ async function restoreBackup(ctx: ExtensionCommandContext): Promise<void> {
   log.debugError("Backup restore into new session failed", error);
   notifyUser(ctx,
    "Restore failed: " +
-   (error instanceof Error ? error.message : String(error)),
+   errorDetail(error),
    "error",
   );
  }

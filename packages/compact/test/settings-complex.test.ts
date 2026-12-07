@@ -295,7 +295,7 @@ describe("validated input settings", () => {
     expect(modes.render(100).join("\n")).toMatch(/Thorough.*1 changed/);
 
     const failing = profileBudgetsList(() => {}, () => {}, async () => {
-      throw new Error("settings.json is read-only");
+      throw new Error("settings.json is read-only\n    at write (settings.ts:1)");
     }, (message) => errors.push(message));
     failing.selectItem("thorough");
     failing.handleInput("\r");

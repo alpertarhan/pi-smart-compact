@@ -108,7 +108,7 @@ function profileList<Id extends string>(
     }
     void apply(option.patch).then(
       () => done(current().label),
-      (error: unknown) => notify(error instanceof Error ? error.message : String(error)),
+      (error: unknown) => notify(errorDetail(error)),
     );
     return true;
   });
@@ -147,7 +147,7 @@ function modelPicker(
     if (!model || !verdict(model).selectable) return true; // visible but not selectable
     void apply(modelProfilePatch("summary", id)).then(
       () => done(deriveModelProfile(loadConfig()).label),
-      (error: unknown) => notify(error instanceof Error ? error.message : String(error)),
+      (error: unknown) => notify(errorDetail(error)),
     );
     return true;
   });
@@ -281,7 +281,7 @@ export function createHomeList(
       lines = [...readinessLines(readiness), "", "Effective state", ...state.split("\n")];
       requestRender();
     }, (error: unknown) => {
-      lines = ["Readiness could not be read: " + (error instanceof Error ? error.message : String(error))];
+      lines = ["Readiness could not be read: " + (errorDetail(error))];
       requestRender();
     });
     return new TextPanel(() => ["Readiness & details", "", ...lines], () => done());
@@ -342,7 +342,7 @@ export function createHomeList(
     const list: SmartSettingsList = new SmartSettingsList(rows, 9, () => { }, () => close(), () => { }, new Set(), (id) => {
       if (id !== "chat") return false;
       void apply(modelProfilePatch("chat")).then(() => close(models.currentValue), (error: unknown) =>
-        notify(error instanceof Error ? error.message : String(error)));
+        notify(errorDetail(error)));
       return true;
     });
     return list;

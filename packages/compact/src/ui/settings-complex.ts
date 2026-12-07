@@ -32,6 +32,7 @@ import {
   isValidHindsightBankId,
   normalizeHindsightBaseUrl,
 } from "../../../memory/src/index.ts";
+import { errorDetail } from "../../../shared/src/utils/issues.ts";
 
 export type GlobalConfigWriter = (
   path: GlobalConfigPath,
@@ -384,7 +385,7 @@ class InputSettingEditor extends Container implements Focusable {
       try {
         parsed = setting.parse(value);
       } catch (error) {
-        this.status.setText(error instanceof Error ? error.message : String(error));
+        this.status.setText(errorDetail(error));
         this.requestRender();
         return;
       }
@@ -396,7 +397,7 @@ class InputSettingEditor extends Container implements Focusable {
         .catch((error) => {
           this.saving = false;
           this.status.setText(
-            error instanceof Error ? error.message : String(error),
+            errorDetail(error),
           );
           this.requestRender();
         });
@@ -480,7 +481,7 @@ class ModelSettingEditor extends Container implements Focusable {
         .catch((error) => {
           this.saving = false;
           this.status.setText(
-            error instanceof Error ? error.message : String(error),
+            errorDetail(error),
           );
           this.requestRender();
         });
@@ -581,7 +582,7 @@ export function inputSettingsList(
       item.currentValue = setting.format(undefined);
       item.description = inputEffectiveDescription(setting, config);
       requestRender();
-    }, (error: unknown) => onError(error instanceof Error ? error.message : String(error)));
+    }, (error: unknown) => onError(errorDetail(error)));
   });
 }
 
