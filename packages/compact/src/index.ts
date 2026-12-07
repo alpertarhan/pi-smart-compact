@@ -424,6 +424,13 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
     },
    };
   }
+  if (foreground?.applyRequested) {
+   reportIssue({
+    key: "apply.rejected",
+    message: "The prepared summary no longer fits the conversation, so compaction was cancelled and nothing changed. Run /smart-compact again.",
+   }, ctx);
+   return { cancel: true };
+  }
   if (!config.autoTrigger) return;
   try {
    const usage = readerUsage(ctx);
