@@ -58,7 +58,6 @@ describe("validateSmartCompactConfig", () => {
       requireApproval: "yes",
       scrubSecrets: true,
       scrubPii: false,
-      focusWeighting: true,
       zeroCallEnabled: true,
           adaptiveDamageFeedback: false,
       onlineDamageMonitor: true,
@@ -73,26 +72,22 @@ describe("validateSmartCompactConfig", () => {
     const valid: Record<string, unknown> = {
       maxLlmCalls: 8,
       maxLlmInputTokens: 120_000,
-      codexMaxCallMs: 25_000,
       maxLatencyMs: 20_000,
     };
     validateSmartCompactConfig(valid);
     expect(valid).toEqual({
       maxLlmCalls: 8,
       maxLlmInputTokens: 120_000,
-      codexMaxCallMs: 25_000,
       maxLatencyMs: 20_000,
     });
     const invalid: Record<string, unknown> = {
       maxLlmCalls: -1,
       maxLlmInputTokens: -1,
-      codexMaxCallMs: 1_000,
       maxLatencyMs: 1000,
     };
     validateSmartCompactConfig(invalid);
     expect(invalid.maxLlmCalls).toBeUndefined();
     expect(invalid.maxLlmInputTokens).toBeUndefined();
-    expect(invalid.codexMaxCallMs).toBeUndefined();
     expect(invalid.maxLatencyMs).toBeUndefined();
   });
 
@@ -111,19 +106,15 @@ describe("validateSmartCompactConfig", () => {
 
   it("accepts slow-model timeout values up to the raised ceilings (#61)", () => {
     const sc: Record<string, unknown> = {
-      codexMaxCallMs: 1_800_000,
       maxLatencyMs: 7_200_000,
     };
     validateSmartCompactConfig(sc);
-    expect(sc.codexMaxCallMs).toBe(1_800_000);
     expect(sc.maxLatencyMs).toBe(7_200_000);
 
     const over: Record<string, unknown> = {
-      codexMaxCallMs: 3_600_001,
       maxLatencyMs: 7_200_001,
     };
     validateSmartCompactConfig(over);
-    expect(over.codexMaxCallMs).toBeUndefined();
     expect(over.maxLatencyMs).toBeUndefined();
   });
 
@@ -162,7 +153,6 @@ describe("validateSmartCompactConfig", () => {
     expect(DEFAULT_CONFIG.mode).toBe("auto");
     expect(DEFAULT_CONFIG.maxLlmCalls).toBe(8);
     expect(DEFAULT_CONFIG.maxLlmInputTokens).toBe(0);
-    expect(DEFAULT_CONFIG.codexMaxCallMs).toBe(0);
     expect(DEFAULT_CONFIG.summaryThinkingLevel).toBe("minimal");
     expect(DEFAULT_CONFIG.segmentationThinkingLevel).toBe("minimal");
     expect(DEFAULT_CONFIG.maxLatencyMs).toBe(0);

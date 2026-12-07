@@ -13,9 +13,9 @@ const rc = (sessionId: string, entries = ["a"], mode = "balanced") => ({
   verifyModel: { provider: "openai", id: "verifier", api: "responses", baseUrl: "https://verify.example" },
   profileCfg: { summaryBudgetTokens: 6_000, keepRecentTokens: 20_000, minChunkTokens: 4_000, maxChunkTokens: 20_000, singlePassMaxTokens: 20_000, batchMaxTokens: 60_000 },
   config: {
-    focusWeighting: true, zeroCallEnabled: true,
+    zeroCallEnabled: true,
     summaryThinkingLevel: "minimal", segmentationThinkingLevel: "minimal",
-    maxLlmCalls: 0, maxLlmInputTokens: 0, codexMaxCallMs: 0, maxLatencyMs: 0,
+    maxLlmCalls: 0, maxLlmInputTokens: 0, maxLatencyMs: 0,
   },
   focus: "auth", userNote: undefined,
 }) as any;
@@ -61,11 +61,9 @@ describe("synthesis cache", () => {
   });
 
 
-  it("separates differing focus even when focus weighting is disabled", () => {
+  it("separates differing focus", () => {
     const first = rc("s1");
-    first.config.focusWeighting = false;
     const second = rc("s1");
-    second.config.focusWeighting = false;
     second.focus = "database";
 
     expect(synthesisCacheKey(first)).not.toBe(synthesisCacheKey(second));

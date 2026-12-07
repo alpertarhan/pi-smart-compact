@@ -131,7 +131,6 @@ describe("planned-request model eligibility", () => {
 
   it("includes known focus text in the single-pass request", async () => {
     const f = fixture(4);
-    f.config.focusWeighting = true;
     const ordinary = await createModelFeasibilityResolver(f.ctx, f.config, "fast");
     const focused = await createModelFeasibilityResolver(f.ctx, f.config, "fast", { focus: "Preserve this detailed focus. ".repeat(8000) });
     expect(ordinary(f.small, "summary").selectable).toBe(true);

@@ -40,12 +40,10 @@ const BOOLEAN_KEYS = [
  "requireApproval",
  "scrubSecrets",
  "scrubPii",
- "focusWeighting",
  "zeroCallEnabled",
  "visualArchiveEnabled",
  "artifactOffloadEnabled",
  "contextHygieneEnabled",
- "contextPressureOnly",
  "contextNavigationEnabled",
  "contextRecallEnabled",
  "contextPivotEnabled",
@@ -500,12 +498,6 @@ const NUMERIC_RULES: readonly NumericRule[] = [
    "smart-compact config: maxContextTokens must be 0 or 16384–2000000; using 0 (off).",
  },
  {
-  key: "codexMaxCallMs",
-  valid: (value) => validNumericLimit("codexMaxCallMs", value),
-  message: () =>
-   "smart-compact config: codexMaxCallMs must be 0 or 5000–3600000; 0 derives a cap from maxTokens.",
- },
- {
   key: "maxLatencyMs",
   valid: (value) => validNumericLimit("maxLatencyMs", value),
   message: () =>
@@ -516,12 +508,6 @@ const NUMERIC_RULES: readonly NumericRule[] = [
   valid: (value) => validNumericLimit("pendingTtlMs", value),
   message: () =>
    "smart-compact config: pendingTtlMs must be 1000–3600000 (staged summary TTL).",
- },
- {
-  key: "pendingFingerprintTtlMs",
-  valid: (value) => validNumericLimit("pendingFingerprintTtlMs", value),
-  message: () =>
-   "smart-compact config: pendingFingerprintTtlMs must be 0 or 60000–3600000; 0 keeps the plain TTL.",
  },
  {
   key: "hindsightTimeoutMs",
@@ -738,6 +724,10 @@ const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, h
  ["contextGuidanceEnabled", true],
  // No default ever shipped in this tree (it arrived already removed), so every stored value is reported.
  ["hindsightLocalFallback", undefined],
+ ["pendingFingerprintTtlMs", 0],
+ ["codexMaxCallMs", 0],
+ ["focusWeighting", true],
+ ["contextPressureOnly", true],
 ];
 
 /** Silent for the old default; a different value is user intent that is now lost, so say so. */

@@ -95,7 +95,6 @@ describe("complex settings coverage", () => {
       "maxLlmInputTokens",
       "maxLatencyMs",
       "autoTriggerTimeoutMs",
-      "codexMaxCallMs",
       "pendingTtlMs",
       "backupDir",
       "pinPaths",
@@ -311,13 +310,5 @@ describe("validated input settings", () => {
     failing.handleInput("r");
     await Bun.sleep(0);
     expect(errors).toEqual(["settings.json is read-only"]);
-  });
-});
-
-describe("experimental limit marks", () => {
-  it("marks the stuck-call timeout only", () => {
-    const label = (id: string) => LIMIT_SETTINGS.find((setting) => setting.id === id)!.label;
-    expect(label("codexMaxCallMs")).toStartWith("Exp · ");
-    expect(label("pendingTtlMs")).not.toStartWith("Exp · ");
   });
 });
