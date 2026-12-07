@@ -188,6 +188,15 @@ describe("recallAnchors", () => {
     expect(keyword.anchors.map(a => a.data.name)).toEqual(["moved"]);
   });
 
+  it("ignores a symlinked session file", async () => {
+    const root = sessionsRoot();
+    const elsewhere = sessionsRoot();
+    const real = writeSession(elsewhere, "--p--", project, [["linked", "outside the sessions dir", "2026-01-01T00:00:00.000Z"]], 100);
+    fs.mkdirSync(path.join(root, "--p--"));
+    fs.symlinkSync(real, path.join(root, "--p--", "link.jsonl"));
+    expect((await recallAnchors({ sessionsDir: root, cwd: project })).total).toBe(0);
+  });
+
   it("sees anchors appended since the previous recall", async () => {
     const root = sessionsRoot();
     const file = writeSession(root, "--p--", project, [["first", "one", "2026-01-01T00:00:00.000Z"]], 100);

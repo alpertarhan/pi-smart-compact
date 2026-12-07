@@ -1191,6 +1191,18 @@ describe("extractStructured", () => {
 
 // ── multi_tool_use.parallel wrapper shape ──
 
+const parallel = (id: string, ...uses: [string | undefined, string, object][]): LlmMessage => ({
+  role: "assistant",
+  content: [
+    {
+      type: "toolCall",
+      id,
+      name: "multi_tool_use.parallel",
+      arguments: { tool_uses: uses.map(([useId, tool, parameters]) => ({ id: useId, recipient_name: "functions." + tool, parameters })) },
+    },
+  ],
+});
+
 describe("buildToolCallIndex — multi_tool_use.parallel", () => {
   it("uses one exact identity contract for real and synthetic nested calls", () => {
     expect(nestedToolCallId("wrapper", 7, 2, "real-id")).toBe("real-id");
@@ -1200,30 +1212,7 @@ describe("buildToolCallIndex — multi_tool_use.parallel", () => {
 
   it("flattens nested tool_uses with real ids when present", () => {
     const msgs: LlmMessage[] = [
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "toolCall",
-            id: "call_mtu_abc",
-            name: "multi_tool_use.parallel",
-            arguments: {
-              tool_uses: [
-                {
-                  id: "call_read1",
-                  recipient_name: "functions.read",
-                  parameters: { path: "/src/a.ts" },
-                },
-                {
-                  id: "call_write1",
-                  recipient_name: "functions.write",
-                  parameters: { path: "/src/b.ts", content: "x" },
-                },
-              ],
-            },
-          },
-        ],
-      },
+      parallel("call_mtu_abc", ["call_read1", "read", { path: "/src/a.ts" }], ["call_write1", "write", { path: "/src/b.ts", content: "x" }]),
       { role: "toolResult", toolCallId: "call_read1", content: "a content" },
       { role: "toolResult", toolCallId: "call_write1", content: "written" },
     ];
@@ -1236,29 +1225,8 @@ describe("buildToolCallIndex — multi_tool_use.parallel", () => {
 
   it("falls back to synthetic ids when real ids are missing", () => {
     const msgs: LlmMessage[] = [
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "toolCall",
-            id: "call_mtu_xyz",
-            name: "multi_tool_use.parallel",
-            arguments: {
-              tool_uses: [
-                {
-                  recipient_name: "functions.read",
-                  parameters: { path: "/src/a.ts" },
-                },
-              ],
-            },
-          },
-        ],
-      },
-      {
-        role: "toolResult",
-        toolCallId: "call_mtu_xyz_0",
-        content: "a content",
-      },
+      parallel("call_mtu_xyz", [undefined, "read", { path: "/src/a.ts" }]),
+      { role: "toolResult", toolCallId: "call_mtu_xyz_0", content: "a content" },
     ];
     const idx = buildToolCallIndex(msgs);
     expect(idx.has("call_mtu_xyz_0")).toBe(true);
@@ -1267,30 +1235,7 @@ describe("buildToolCallIndex — multi_tool_use.parallel", () => {
 
   it("trackFileOps sees flattened multi-tool file ops", () => {
     const msgs: LlmMessage[] = [
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "toolCall",
-            id: "call_mtu",
-            name: "multi_tool_use.parallel",
-            arguments: {
-              tool_uses: [
-                {
-                  id: "r1",
-                  recipient_name: "functions.read",
-                  parameters: { path: "/src/config.ts" },
-                },
-                {
-                  id: "w1",
-                  recipient_name: "functions.write",
-                  parameters: { path: "/src/out.ts", content: "x" },
-                },
-              ],
-            },
-          },
-        ],
-      },
+      parallel("call_mtu", ["r1", "read", { path: "/src/config.ts" }], ["w1", "write", { path: "/src/out.ts", content: "x" }]),
       { role: "toolResult", toolCallId: "r1", content: "config content" },
       { role: "toolResult", toolCallId: "w1", content: "file written" },
     ];
@@ -1301,31 +1246,8 @@ describe("buildToolCallIndex — multi_tool_use.parallel", () => {
 
   it("catalogErrors links multi-tool errors via real ids", () => {
     const msgs: LlmMessage[] = [
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "toolCall",
-            id: "call_mtu",
-            name: "multi_tool_use.parallel",
-            arguments: {
-              tool_uses: [
-                {
-                  id: "b1",
-                  recipient_name: "functions.bash",
-                  parameters: { cmd: "npm test" },
-                },
-              ],
-            },
-          },
-        ],
-      },
-      {
-        role: "toolResult",
-        toolCallId: "b1",
-        content:
-          "FAIL src/auth.test.ts\n  ● login should return token\n    Error: connect ECONNREFUSED",
-      },
+      parallel("call_mtu", ["b1", "bash", { cmd: "npm test" }]),
+      { role: "toolResult", toolCallId: "b1", content: "FAIL src/auth.test.ts\n  ● login should return token\n    Error: connect ECONNREFUSED" },
     ];
     const errs = catalogErrors(msgs);
     expect(errs.length).toBe(1);
@@ -1335,30 +1257,7 @@ describe("buildToolCallIndex — multi_tool_use.parallel", () => {
   it("segmentTopicsHeuristic sees flattened multi-tool file ops", () => {
     const msgs: LlmMessage[] = [
       { role: "user", content: "Do parallel work" },
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "toolCall",
-            id: "call_mtu",
-            name: "multi_tool_use.parallel",
-            arguments: {
-              tool_uses: [
-                {
-                  id: "w1",
-                  recipient_name: "functions.write",
-                  parameters: { path: "/src/a.ts", content: "x" },
-                },
-                {
-                  id: "r1",
-                  recipient_name: "functions.read",
-                  parameters: { path: "/src/b.ts" },
-                },
-              ],
-            },
-          },
-        ],
-      },
+      parallel("call_mtu", ["w1", "write", { path: "/src/a.ts", content: "x" }], ["r1", "read", { path: "/src/b.ts" }]),
       { role: "toolResult", toolCallId: "w1", content: "written" },
       { role: "toolResult", toolCallId: "r1", content: "content" },
     ];
@@ -1401,50 +1300,9 @@ describe("buildToolCallIndex — multi_tool_use.parallel", () => {
 
   it("detects retry and resolution inside multi_tool_use.parallel", () => {
     const msgs: LlmMessage[] = [
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "toolCall",
-            id: "call_mtu1",
-            name: "multi_tool_use.parallel",
-            arguments: {
-              tool_uses: [
-                {
-                  id: "b1",
-                  recipient_name: "functions.bash",
-                  parameters: { cmd: "npm test" },
-                },
-              ],
-            },
-          },
-        ],
-      },
-      {
-        role: "toolResult",
-        toolCallId: "b1",
-        content:
-          "FAIL src/auth.test.ts\n  ● login should return token\n    Error: connect ECONNREFUSED",
-      },
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "toolCall",
-            id: "call_mtu2",
-            name: "multi_tool_use.parallel",
-            arguments: {
-              tool_uses: [
-                {
-                  id: "b2",
-                  recipient_name: "functions.bash",
-                  parameters: { cmd: "npm test -- --retry" },
-                },
-              ],
-            },
-          },
-        ],
-      },
+      parallel("call_mtu1", ["b1", "bash", { cmd: "npm test" }]),
+      { role: "toolResult", toolCallId: "b1", content: "FAIL src/auth.test.ts\n  ● login should return token\n    Error: connect ECONNREFUSED" },
+      parallel("call_mtu2", ["b2", "bash", { cmd: "npm test -- --retry" }]),
       { role: "toolResult", toolCallId: "b2", content: "Tests passing ✓" },
     ];
     const errs = catalogErrors(msgs);

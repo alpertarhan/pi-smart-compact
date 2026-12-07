@@ -126,13 +126,6 @@ function cacheOpts(
 // sanctioned fallback lives at the top of `trackedComplete` — the deep
 // phases seam — and is resolved exactly once there.
 
-export function recordMetric(
- m: LLMCallMetric,
- services: SmartCompactServices,
-): void {
- services.metrics.record(m);
-}
-
 export function effectivePromptInputTokens(
  inputTokens: number,
  cacheHitTokens: number,
@@ -243,22 +236,19 @@ export async function trackedComplete(
    effectivePromptInputTokens(inputT, cacheT, cacheWriteT),
   );
   svc.budget.reconcileOutput(outputReservation, outputT);
-  recordMetric(
-   {
-    phase,
-    model: model.id,
-    provider: model.provider,
-    inputTokens: inputT,
-    outputTokens: outputT,
-    cacheHitTokens: cacheT,
-    cacheWriteTokens: cacheWriteT,
-    latencyMs: latency,
-    success: true,
-    usageEstimated,
-    billing: oauth ? "subscription" : "api",
-   },
-   svc,
-  );
+  svc.metrics.record({
+   phase,
+   model: model.id,
+   provider: model.provider,
+   inputTokens: inputT,
+   outputTokens: outputT,
+   cacheHitTokens: cacheT,
+   cacheWriteTokens: cacheWriteT,
+   latencyMs: latency,
+   success: true,
+   usageEstimated,
+   billing: oauth ? "subscription" : "api",
+  });
   try {
    if (hasInputUsage && inputT > 0) {
     const calibration = svc.tokenCalibration;
@@ -276,22 +266,19 @@ export async function trackedComplete(
   return resp;
  } catch (err) {
   svc.budget.commitFailedOutput(outputReservation);
-  recordMetric(
-   {
-    phase,
-    model: model.id,
-    provider: model.provider,
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheHitTokens: 0,
-    cacheWriteTokens: 0,
-    latencyMs: Date.now() - start,
-    success: false,
-    failureKind: classifyTelemetryFailure(err),
-    billing: oauth ? "subscription" : "api",
-   },
-   svc,
-  );
+  svc.metrics.record({
+   phase,
+   model: model.id,
+   provider: model.provider,
+   inputTokens: 0,
+   outputTokens: 0,
+   cacheHitTokens: 0,
+   cacheWriteTokens: 0,
+   latencyMs: Date.now() - start,
+   success: false,
+   failureKind: classifyTelemetryFailure(err),
+   billing: oauth ? "subscription" : "api",
+  });
   throw err;
  }
 }
@@ -300,25 +287,6 @@ export async function trackedComplete(
 
 function getCachePath(sessionId: string): string {
  return extractionCacheFile(sessionId);
-}
-
-// Extraction cache stats delegate to the caller's services container —
-// explicit injection, same contract as the metrics surface above.
-export function getExtractionCacheStats(services: SmartCompactServices): {
- hits: number;
- misses: number;
- hitRate: number;
-} {
- return services.extractionCacheStats.snapshot();
-}
-
-export function recordExtractionCacheHit(services: SmartCompactServices): void {
- services.extractionCacheStats.recordHit();
-}
-export function recordExtractionCacheMiss(
- services: SmartCompactServices,
-): void {
- services.extractionCacheStats.recordMiss();
 }
 
 /**
@@ -704,27 +672,17 @@ export function mergeExtractions(
 }
 
 // ── Metrics log ──
-/** Extended metrics entry including pipeline context for regression detection. */
-async function appendMetricsEntry(entry: CompactMetricsEntry): Promise<void> {
- const logPath = metricsLogFile();
- await appendLineLockedAsync(
-  logPath,
-  JSON.stringify(entry),
-  RUNTIME_LOG_MAX_BYTES,
- );
-}
-
-/** Append a fully materialized payload after an external lifecycle commits. */
+/** Append a metrics entry; the caller supplies every metric field. */
 export async function appendMetricsSnapshot(
  sessionId: string,
  snapshot: Omit<CompactMetricsEntry, "ts" | "sessionId">,
 ): Promise<boolean> {
  try {
-  await appendMetricsEntry({
-   ts: new Date().toISOString(),
-   sessionId,
-   ...snapshot,
-  });
+  await appendLineLockedAsync(
+   metricsLogFile(),
+   JSON.stringify({ ts: new Date().toISOString(), sessionId, ...snapshot }),
+   RUNTIME_LOG_MAX_BYTES,
+  );
   return true;
  } catch (error) {
   recordIssue({ key: "metrics.append", message: "Metrics could not be recorded (" + errorDetail(error) + ").", error });
@@ -734,32 +692,11 @@ export async function appendMetricsSnapshot(
 
 export async function appendMetricsLog(
  sessionId: string,
- extra:
-  | Partial<
-   Omit<
-    CompactMetricsEntry,
-    | "ts"
-    | "sessionId"
-    | "totalCalls"
-    | "totalInput"
-    | "totalOutput"
-    | "totalCacheHit"
-    | "totalCacheWrite"
-    | "avgLatency"
-    | "cacheHitRate"
-   >
-  >
-  | undefined,
+ extra: Partial<Omit<CompactMetricsEntry, "ts" | "sessionId" | keyof ReturnType<typeof getMetricsSummary>>> | undefined,
  services: SmartCompactServices,
 ): Promise<boolean> {
  try {
-  await appendMetricsEntry({
-   ts: new Date().toISOString(),
-   sessionId,
-   ...getMetricsSummary(services),
-   ...extra,
-  });
-  return true;
+  return await appendMetricsSnapshot(sessionId, { ...getMetricsSummary(services), ...extra });
  } catch (error) {
   recordIssue({ key: "metrics.append", message: "Metrics could not be recorded (" + errorDetail(error) + ").", error });
   return false;

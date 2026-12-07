@@ -1312,62 +1312,22 @@ export function formatDeltaSection(delta: CompactionDelta): string {
   );
  }
 
- if (delta.resolvedLoops.length) {
+ const rows: [string, string[], number, string, boolean?][] = [
+  ["Resolved loops", delta.resolvedLoops, TRUNC.DECISION_DETAIL, ", ", true],
+  ["Still open", delta.persistentLoops, TRUNC.DECISION_DETAIL, "; "],
+  ["New loops", delta.newLoops, TRUNC.DECISION_DETAIL, "; "],
+  ["New decisions", delta.newDecisions, TRUNC.SNIPPET, "; "],
+  ["Removed decisions", delta.removedDecisions, TRUNC.SNIPPET, "; ", true],
+  ["Resolved errors", delta.resolvedErrors, TRUNC.DECISION_DETAIL, "; "],
+  ["New errors", delta.newErrors, TRUNC.DECISION_DETAIL, "; "],
+  ["New files touched", delta.newModifiedFiles, TRUNC.MESSAGE, ", "],
+ ];
+ for (const [label, items, max, sep, strike] of rows) {
+  if (!items.length) continue;
+  const wrap = strike ? "~~" : "";
   lines.push(
-   "- **Resolved loops**: " +
-   delta.resolvedLoops
-    .map((s) => "~~" + safe(s, TRUNC.DECISION_DETAIL) + "~~")
-    .join(", "),
-  );
- }
- if (delta.persistentLoops.length) {
-  lines.push(
-   "- **Still open**: " +
-   delta.persistentLoops
-    .map((s) => safe(s, TRUNC.DECISION_DETAIL))
-    .join("; "),
-  );
- }
- if (delta.newLoops.length) {
-  lines.push(
-   "- **New loops**: " +
-   delta.newLoops.map((s) => safe(s, TRUNC.DECISION_DETAIL)).join("; "),
-  );
- }
- if (delta.newDecisions.length) {
-  lines.push(
-   "- **New decisions**: " +
-   delta.newDecisions.map((s) => safe(s, TRUNC.SNIPPET)).join("; "),
-  );
- }
- if (delta.removedDecisions.length) {
-  lines.push(
-   "- **Removed decisions**: " +
-   delta.removedDecisions
-    .map((s) => "~~" + safe(s, TRUNC.SNIPPET) + "~~")
-    .join("; "),
-  );
- }
- if (delta.resolvedErrors.length) {
-  lines.push(
-   "- **Resolved errors**: " +
-   delta.resolvedErrors
-    .map((s) => safe(s, TRUNC.DECISION_DETAIL))
-    .join("; "),
-  );
- }
- if (delta.newErrors.length) {
-  lines.push(
-   "- **New errors**: " +
-   delta.newErrors.map((s) => safe(s, TRUNC.DECISION_DETAIL)).join("; "),
-  );
- }
- if (delta.newModifiedFiles.length) {
-  lines.push(
-   "- **New files touched**: " +
-   delta.newModifiedFiles
-    .map((file) => safe(file, TRUNC.MESSAGE))
-    .join(", "),
+   `- **${label}**: ` +
+   items.map((s) => wrap + safe(s, max) + wrap).join(sep),
   );
  }
 

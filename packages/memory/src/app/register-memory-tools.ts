@@ -197,9 +197,7 @@ interface RenderContext<TArgs> {
 
 /** Count receipt states into honest buckets for the recall row; derived
  * from the refresh that already ran — no new status calls. */
-function receiptBuckets(
- receipts: ReadonlyArray<{ state?: string }>,
-): { done: number; pending: number; failed: number; unknown: number } {
+function receiptCounts(receipts: ReadonlyArray<{ state?: string }>): string {
  const buckets = { done: 0, pending: 0, failed: 0, unknown: 0 };
  for (const receipt of receipts) {
   const state = receipt.state ?? "unknown";
@@ -208,7 +206,7 @@ function receiptBuckets(
   else if (state === "unknown") buckets.unknown++;
   else buckets.pending++;
  }
- return buckets;
+ return buckets.done + " completed, " + buckets.pending + " pending, " + buckets.failed + " failed, " + buckets.unknown + " unknown";
 }
 
 function renderRecallRow(
@@ -260,7 +258,6 @@ function renderRecallRow(
   | undefined;
  if (remote) {
   if (remote.state === "ok") {
-   const buckets = receiptBuckets(remote.receipts ?? []);
    lines.push(
     statusLabel(theme, remote.facts?.length ? "done" : "skipped") +
     " " +
@@ -268,11 +265,7 @@ function renderRecallRow(
    );
    if (remote.receipts?.length) {
     lines.push(
-     metaLine(
-      theme,
-      "prior saves",
-      buckets.done + " completed, " + buckets.pending + " pending, " + buckets.failed + " failed, " + buckets.unknown + " unknown",
-     ),
+     metaLine(theme, "prior saves", receiptCounts(remote.receipts)),
     );
    }
    if (!expanded) {
@@ -468,6 +461,11 @@ export async function executeRecall(
   HINDSIGHT_RECALL_MAX_TOKENS,
   signal,
  );
+ const receipts = refreshed.map((receipt) => ({
+  documentId: receipt.documentId,
+  operationId: receipt.operationId,
+  state: receipt.state,
+ }));
  const pending = refreshed.filter((receipt) => receipt.state !== "completed");
  const pendingNote = pending.length
   ? "\nNot yet searchable remotely: " +
@@ -478,11 +476,7 @@ export async function executeRecall(
  if (outcome.state === "failed") {
   return textResult("Hindsight recall FAILED: " + outcome.reason + "." + pendingNote, {
    remote: { state: "failed", reason: outcome.reason },
-   receipts: refreshed.map((receipt) => ({
-    documentId: receipt.documentId,
-    operationId: receipt.operationId,
-    state: receipt.state,
-   })),
+   receipts,
   });
  }
  const kinds = params.kinds?.length ? new Set(params.kinds) : null;
@@ -491,11 +485,7 @@ export async function executeRecall(
   .slice(0, params.limit ?? 5);
  // Receipt counts come from the refresh that already ran — no extra status
  // calls — so the agent sees refreshed receipt state alongside results.
- const buckets = receiptBuckets(refreshed);
- const receiptSummary = refreshed.length
-  ? "Receipts refreshed: " + buckets.done + " completed, " + buckets.pending +
-  " pending, " + buckets.failed + " failed, " + buckets.unknown + " unknown."
-  : "";
+ const receiptSummary = refreshed.length ? "Receipts refreshed: " + receiptCounts(refreshed) + "." : "";
  return textResult(scrubber.scrubText(formatHindsightFacts(hindsight.target, projectId, facts) + pendingNote + (receiptSummary ? "\n" + receiptSummary : "")).value, {
   remote: {
    state: "ok",
@@ -509,18 +499,24 @@ export async function executeRecall(
     preview: scrubber.scrubText(fact.text.replace(/\s+/g, " ")).value.slice(0, 160),
    })),
    redactions: scrubber.count(),
-   receipts: refreshed.map((receipt) => ({
-    documentId: receipt.documentId,
-    operationId: receipt.operationId,
-    state: receipt.state,
-   })),
+   receipts,
   },
  });
 }
 
-// Model-written or stored text must not move the cursor or erase lines in an approval dialog.
-function confirmClean(ctx: ExtensionContext, title: string, body: string): Promise<boolean> {
- return ctx.ui.confirm(stripControlChars(title), stripControlChars(body));
+/** The refusal result when the user declines or the call is aborted; undefined to proceed. */
+async function declined(
+ ctx: ExtensionContext,
+ config: CompactConfig,
+ signal: AbortSignal | undefined,
+ title: string,
+ body: string,
+): Promise<ToolResult | undefined> {
+ // Model-written or stored text must not move the cursor or erase lines in an approval dialog.
+ const approved = !config.requireApproval || (await ctx.ui.confirm(stripControlChars(title), stripControlChars(body)));
+ return approved && !signal?.aborted
+  ? undefined
+  : textResult("Project memory not changed: user did not approve.", { approved: false });
 }
 
 interface SaveParams {
@@ -581,18 +577,14 @@ async function executeSaveMemory(
  if (config.memoryBackend === "mnemopi") {
   const target = mnemopiTarget(config, projectId);
   const memoryId = manualMemoryId(projectId, kind, content);
-  const approved = config.requireApproval ? await confirmClean(ctx, 
+  const refused = await declined(ctx, config, signal,
    "Save Project Memory",
    confirmBody +
    "\n\nDestination:\n- Local Mnemopi database " + target.dbPath +
    "\n- Project " + projectId + ", ref mnemopi:" + memoryId + "@" + mnemopiTargetDigest(target.dbPath) +
    "\n- Full-text search only; no embeddings, downloads or model calls. No other copy is kept.",
-  ) : true;
-  if (!approved || signal?.aborted) {
-   return textResult("Project memory not changed: user did not approve.", {
-    approved: false,
-   });
-  }
+  );
+  if (refused) return refused;
   const outcome = await runMnemopi({
    ...target, projectId, memoryId, kind, title, content, relatedPaths, operation: "save",
   }, signal);
@@ -619,7 +611,7 @@ async function executeSaveMemory(
  const digest = hindsightTargetDigest(
   hindsight.target.baseUrl, hindsight.target.bankId, projectId, memoryId,
  );
- const approved = config.requireApproval ? await confirmClean(ctx, 
+ const refused = await declined(ctx, config, signal,
   "Save Project Memory",
   confirmBody +
   "\n\nDestination:\n- Remote Hindsight server " + describeHindsightTarget(hindsight.target) +
@@ -627,12 +619,8 @@ async function executeSaveMemory(
   ", document " + hindsightDocumentId(memoryId) +
   ", ref hindsight:" + memoryId + "@" + digest +
   " (text below is stored server-side and processed by the server's extraction models)",
- ) : true;
- if (!approved || signal?.aborted) {
-  return textResult("Project memory not changed: user did not approve.", {
-   approved: false,
-  });
- }
+ );
+ if (refused) return refused;
  const outcome = await saveHindsightMemory(
   hindsight.target,
   { projectId, memoryId, kind, title, content, relatedPaths },
@@ -744,27 +732,15 @@ async function resolveMemoryByRef(
     { ref: fullRef, mnemopi: inspect },
    );
   }
-  const approved = config.requireApproval ? await confirmClean(ctx, 
+  const refused = await declined(ctx, config, signal,
    "Resolve Project Memory",
-   "Ref: " +
-   fullRef +
-   "\nSource: local Mnemopi database " +
-   target.dbPath +
-   " (project " +
-   projectId +
-   ")" +
-   "\n\nStored fact:\n[" +
-   inspect.fact.kind +
-   "] " +
-   inspect.fact.title +
-   "\n" +
-   inspect.fact.content +
+   "Ref: " + fullRef +
+   "\nSource: local Mnemopi database " + target.dbPath + " (project " + projectId + ")" +
+   "\n\nStored fact:\n[" + inspect.fact.kind + "] " + inspect.fact.title + "\n" + inspect.fact.content +
    description +
    "\n\nAction: DELETE this one fact from the Mnemopi database.",
-  ) : true;
-  if (!approved || signal?.aborted) {
-   return textResult("Project memory not changed: user did not approve.", { approved: false });
-  }
+  );
+  if (refused) return refused;
   const outcome = await runMnemopi(
    { dbPath: target.dbPath, projectId, operation: "resolve", memoryId: ref.id },
    signal,
@@ -797,22 +773,15 @@ async function resolveMemoryByRef(
  }
  const fullRef = "hindsight:" + ref.id + "@" + digest;
  const documentId = hindsightDocumentId(ref.id);
- const approved = config.requireApproval ? await confirmClean(ctx, 
+ const refused = await declined(ctx, config, signal,
   "Resolve Project Memory",
-  "Ref: " +
-  fullRef +
-  "\nSource: Hindsight server " +
-  describeHindsightTarget(target) +
-  ", project tag " +
-  projectTag(projectId) +
-  ", document " +
-  documentId +
+  "Ref: " + fullRef +
+  "\nSource: Hindsight server " + describeHindsightTarget(target) +
+  ", project tag " + projectTag(projectId) + ", document " + documentId +
   description +
   "\n\nAction: DELETE this one document from the server. Server backups are outside this guarantee.",
- ) : true;
- if (!approved || signal?.aborted) {
-  return textResult("Project memory not changed: user did not approve.", { approved: false });
- }
+ );
+ if (refused) return refused;
  const outcome = await resolveHindsightMemory(target, projectId, ref.id, signal);
  return textResult(describeRemoteResolve(outcome), { ref: fullRef, remote: outcome });
 }
