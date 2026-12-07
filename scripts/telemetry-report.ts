@@ -1,5 +1,5 @@
-import { buildPrivacySafeTelemetry, formatPrivacySafeTelemetry } from "../src/domain/telemetry.ts";
-import { readMetricsLog } from "../src/utils/cache.ts";
+import { buildPrivacySafeTelemetry, formatPrivacySafeTelemetry } from "../packages/compact/src/domain/telemetry.ts";
+import { readMetricsLog } from "../packages/compact/src/utils/cache.ts";
 
 const report = buildPrivacySafeTelemetry(readMetricsLog(10_000));
 console.log(process.argv.includes("--json")

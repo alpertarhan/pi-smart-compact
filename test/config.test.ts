@@ -2,7 +2,7 @@ import { describe, it, expect } from "bun:test";
 import {
   selectCompactionTier,
   computeToolCharPercentage,
-} from "../src/utils/helpers.ts";
+} from "../packages/compact/src/utils/helpers.ts";
 import { validateSmartCompactConfig } from "../packages/shared/src/utils/config.ts";
 import {
   AUTO_TRIGGER_TIMEOUT_CAP_MS,

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import type { ManualPreflight } from "../src/app/preflight.ts";
+import type { ManualPreflight } from "../packages/compact/src/app/preflight.ts";
 import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
-import type { CompactionWindowPlan } from "../src/app/run-context.ts";
-import { recommendPreflight, showCompactUI } from "../src/ui/overlays.ts";
+import type { CompactionWindowPlan } from "../packages/compact/src/app/run-context.ts";
+import { recommendPreflight, showCompactUI } from "../packages/compact/src/ui/overlays.ts";
 import { resolveModels } from "../src/index.ts";
 
 function preview(mode: ManualPreflight["mode"], viable: boolean, reason: ManualPreflight["reason"] = viable ? "viable" : "insufficient-projected-saving"): ManualPreflight {

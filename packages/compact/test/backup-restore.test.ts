@@ -1,0 +1,100 @@
+import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { listBackups, readConversationBackup, buildRestoreMessage } from "../src/utils/backups.ts";
+import { resetConfigCache } from "../../shared/src/utils/config.ts";
+
+let prevHome: string | undefined;
+let tmp: string;
+
+beforeEach(() => {
+  prevHome = process.env.HOME;
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sc-restore-"));
+  process.env.HOME = tmp;
+  resetConfigCache();
+});
+afterEach(() => {
+  process.env.HOME = prevHome;
+  resetConfigCache();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+function writeBackup(name: string, date: string, session: string, body: string): string {
+  const dir = path.join(tmp, ".pi", "agent", "compact-backups");
+  fs.mkdirSync(dir, { recursive: true });
+  const fp = path.join(dir, name);
+  fs.writeFileSync(fp, "# Smart Compact Backup\n# Date: " + date + "\n# Session: " + session + "\n\n" + body);
+  return fp;
+}
+
+describe("listBackups", () => {
+  it("returns [] when the backup dir does not exist", () => {
+    expect(listBackups()).toEqual([]);
+  });
+
+  it("lists backups newest-first with parsed metadata", () => {
+    writeBackup("s1-old.md", "2026-06-01T00:00:00.000Z", "s1", "old content");
+    writeBackup("s1-new.md", "2026-06-02T00:00:00.000Z", "s1", "new content");
+    const list = listBackups();
+    expect(list.length).toBe(2);
+    expect(list[0].date).toBe("2026-06-02T00:00:00.000Z");
+    expect(list[1].date).toBe("2026-06-01T00:00:00.000Z");
+    expect(list[0].sessionId).toBe("s1");
+    expect(list[0].sizeBytes).toBeGreaterThan(0);
+    expect(list[0].path).toContain("s1-new.md");
+  });
+
+  it("ignores files it does not own", () => {
+    writeBackup("s1-x.md", "2026-06-01T00:00:00.000Z", "s1", "x");
+    const dir = path.join(tmp, ".pi", "agent", "compact-backups");
+    fs.writeFileSync(path.join(dir, "notes.txt"), "junk");
+    fs.writeFileSync(path.join(dir, "user-notes.md"), "keep me");
+    expect(listBackups().length).toBe(1);
+  });
+
+  it("falls back to filename when the header lacks a session", () => {
+    const dir = path.join(tmp, ".pi", "agent", "compact-backups");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "orphan.md"), "# Smart Compact Backup\nno proper header here\n\nbody");
+    const list = listBackups();
+    expect(list.length).toBe(1);
+    expect(list[0].sessionId).toBe("orphan.md");
+  });
+});
+
+describe("readConversationBackup content", () => {
+  it("strips the backup header and returns the conversation body", () => {
+    const fp = writeBackup("s1.md", "2026-06-01T00:00:00.000Z", "s1", "## Goal\nDo the thing.\n\nMore body.");
+    expect(readConversationBackup(fp)?.content ?? null).toBe("## Goal\nDo the thing.\n\nMore body.");
+  });
+
+  it("returns null for missing or foreign files", () => {
+    expect(readConversationBackup(path.join(tmp, "nope.md"))?.content ?? null).toBeNull();
+    const foreign = path.join(tmp, "notes.md");
+    fs.writeFileSync(foreign, "private notes");
+    expect(readConversationBackup(foreign)?.content ?? null).toBeNull();
+  });
+
+  it("returns null for an empty body", () => {
+    const fp = writeBackup("empty.md", "2026-06-01T00:00:00.000Z", "s1", "");
+    expect(readConversationBackup(fp)?.content ?? null).toBeNull();
+  });
+});
+
+describe("buildRestoreMessage", () => {
+  it("wraps content with a restore header and tags the source", () => {
+    const m = buildRestoreMessage("## Goal\nDo thing.", "/path/bk.md");
+    expect(m.customType).toBe("smart-compact-restore");
+    expect(m.display).toBe(true);
+    expect(m.content).toContain("Restored pre-compaction context");
+    expect(m.content).toContain("## Goal\nDo thing.");
+    expect(m.details.source).toBe("/path/bk.md");
+    expect(typeof m.details.restoredAt).toBe("number");
+  });
+
+  it("preserves the original content verbatim (no truncation)", () => {
+    const body = "line1\nline2\nline3";
+    expect(buildRestoreMessage(body, "x").content).toContain(body);
+  });
+});

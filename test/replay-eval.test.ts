@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import { loadSession, policiesFor, replaySession, type ModelInfo } from "../scripts/replay-eval-lib.ts";
-import { contextMessageEntries } from "../src/infra/ai-messages.ts";
+import { contextMessageEntries } from "../packages/compact/src/infra/ai-messages.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "replay-eval-test-"));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));

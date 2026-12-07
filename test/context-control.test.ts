@@ -9,22 +9,22 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import { AUTO_TRIM_BREAK_EVEN_REQUESTS, DEFAULT_CONFIG, FIVE_MINUTES_MS, ONE_HOUR_MS, TRIM_MARKER_MAX_CHARS, TRIM_MARKER_MAX_LINES } from "../packages/shared/src/constants.ts";
-import { contextMessageEntries } from "../src/infra/ai-messages.ts";
+import { contextMessageEntries } from "../packages/compact/src/infra/ai-messages.ts";
 import { makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
 import type { LlmMessage } from "../packages/shared/src/types.ts";
-import { fingerprintContext } from "../src/app/pending-slot.ts";
-import { formatDeferredTrim, registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";
+import { fingerprintContext } from "../packages/compact/src/app/pending-slot.ts";
+import { formatDeferredTrim, registerSmartContextTool } from "../packages/compact/src/app/register-smart-context-tool.ts";
 import {
   CONTEXT_CONTROL_TYPE, describeTrimSkip, inspectContext, planContextTrim, planContextRewind, readContextReference,
   MAX_CONTEXT_EDITS, MIN_AUTO_TRIM_SAVING_CHARS, buildTrimMarker,
-} from "../src/app/context-operations.ts";
-import { contextEvidence } from "../src/app/context-evidence.ts";
+} from "../packages/compact/src/app/context-operations.ts";
+import { contextEvidence } from "../packages/compact/src/app/context-evidence.ts";
 import { registerNavigation } from "../packages/session/src/app/register-navigation.ts";
 import { anchorFromEntry, lastAnchorBoundary } from "../packages/shared/src/app/navigation-data.ts";
-import { createSettledAutoTrigger } from "../src/app/settled-auto-trigger.ts";
-import { contextPressure } from "../src/app/background-preparation.ts";
+import { createSettledAutoTrigger } from "../packages/compact/src/app/settled-auto-trigger.ts";
+import { contextPressure } from "../packages/compact/src/app/background-preparation.ts";
 import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
-import { ATTENTION_CUSTOM_TYPE } from "../src/app/context-operations.ts";
+import { ATTENTION_CUSTOM_TYPE } from "../packages/compact/src/app/context-operations.ts";
 function assistant(content: AssistantMessage["content"] = [], stopReason: AssistantMessage["stopReason"] = "stop"): AssistantMessage {
   return {
     role: "assistant", content, api: "openai-completions", provider: "test", model: "test", stopReason, timestamp: 1,

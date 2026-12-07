@@ -31,17 +31,17 @@ function rootSrcImports(pkg: string): string[] {
 }
 
 /** Imports from one package into another package that has an index, other than that index. */
-function deepImports(fromDirs: string[]): string[] {
+function deepImports(fromDirs: string[], exemptPackages: string[] = []): string[] {
   return relativeImports(fromDirs)
     .filter(({ file, target }) => {
       const pkg = packageOf(target);
-      return pkg && hasIndex(pkg) && !file.startsWith(`packages/${pkg}/`) && !isIndex(pkg, target);
+      return pkg && !exemptPackages.includes(pkg) && hasIndex(pkg) && !file.startsWith(`packages/${pkg}/`) && !isIndex(pkg, target);
     })
     .map(({ file, spec }) => file + " -> " + spec);
 }
 
 describe("workspace package boundaries", () => {
-  it.each(["session", "shared", "memory"])("packages/%s does not import the root src tree", pkg => {
+  it.each(["session", "shared", "memory", "compact"])("packages/%s does not import the root src tree", pkg => {
     expect(rootSrcImports(pkg)).toEqual([]);
   });
 
@@ -52,11 +52,27 @@ describe("workspace package boundaries", () => {
     expect(outside).toEqual([]);
   });
 
-  it("packages reach another package with an index only through that index", () => {
-    expect(deepImports(["packages/session/src", "packages/memory/src", "packages/shared/src"])).toEqual([]);
+  it("the compact package imports only itself, shared and the session and memory indexes", () => {
+    const outside = relativeImports(["packages/compact/src", "packages/compact/test"])
+      .filter(({ target }) => !/^packages\/(compact|shared)\//.test(target) && !isIndex("session", target) && !isIndex("memory", target))
+      .map(({ file, spec }) => file + " -> " + spec);
+    expect(outside).toEqual([]);
   });
 
+  it("packages reach another package with an index only through that index", () => {
+    expect(deepImports(["packages/session/src", "packages/memory/src", "packages/shared/src", "packages/compact/src"])).toEqual([]);
+  });
+
+  // Exempts compact until the root entry composes it through registerCompact (next commit makes this strict).
   it("the root src tree reaches a package with an index only through that index", () => {
-    expect(deepImports(["src"])).toEqual([]);
+    expect(deepImports(["src"], ["compact"])).toEqual([]);
+  });
+
+  it("the root src tree imports only shared and package indexes", () => {
+    const outside = relativeImports(["src"])
+      .filter(({ target }) => !target.startsWith("packages/shared/") && !target.startsWith("packages/compact/")
+        && !isIndex("session", target) && !isIndex("memory", target))
+      .map(({ file, spec }) => file + " -> " + spec);
+    expect(outside).toEqual([]);
   });
 });

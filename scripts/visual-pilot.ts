@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { ModelRegistry, ModelRuntime, SessionManager, convertToLlm } from "@earendil-works/pi-coding-agent";
 import type { Api, AssistantMessage, Context, Model, Usage } from "@earendil-works/pi-ai";
 import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
-import { contextMessageEntries } from "../src/infra/ai-messages.ts";
-import { createModelRuntimeLlmClient, type LlmClient } from "../src/infra/llm-client.ts";
-import { estimateVisualTokens, renderVisualPages } from "../src/infra/visual-renderer.ts";
-import { canReadVisual, injectVisualArchive, selectVisualSources, visualEconomics, visualPages, VISUAL_CONTEXT_TYPE } from "../src/app/visual-archive.ts";
+import { contextMessageEntries } from "../packages/compact/src/infra/ai-messages.ts";
+import { createModelRuntimeLlmClient, type LlmClient } from "../packages/compact/src/infra/llm-client.ts";
+import { estimateVisualTokens, renderVisualPages } from "../packages/compact/src/infra/visual-renderer.ts";
+import { canReadVisual, injectVisualArchive, selectVisualSources, visualEconomics, visualPages, VISUAL_CONTEXT_TYPE } from "../packages/compact/src/app/visual-archive.ts";
 import type { VisualArchive } from "../packages/shared/src/types.ts";
 
 export const PILOT_LIMITS = { calls: 9, outputTokens: 1_024, timeoutMs: 60_000 } as const;

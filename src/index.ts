@@ -4,7 +4,7 @@
  * Architecture: Extract -> Explore -> Synthesize -> Verify
  */
 
-import { readerUsage } from "./app/context-usage.ts";
+import { readerUsage } from "../packages/compact/src/app/context-usage.ts";
 import {
  convertToLlm,
  type ExtensionAPI,
@@ -18,16 +18,16 @@ import {
 } from "../packages/shared/src/constants.ts";
 import { loadConfig } from "../packages/shared/src/utils/config.ts";
 import { effectiveContextWindow, getProviderCaps, safeContextPercent } from "../packages/shared/src/utils/tokens.ts";
-import { appendMetricsSnapshot, readMetricsLog } from "./utils/cache.ts";
-import { runSmartCompact } from "./app/run-smart-compact.ts";
-import { registerCompactionDelivery } from "./app/compaction-delivery.ts";
-import { applyGlobalSettingsRuntime } from "./app/global-settings-runtime.ts";
+import { appendMetricsSnapshot, readMetricsLog } from "../packages/compact/src/utils/cache.ts";
+import { runSmartCompact } from "../packages/compact/src/app/run-smart-compact.ts";
+import { registerCompactionDelivery } from "../packages/compact/src/app/compaction-delivery.ts";
+import { applyGlobalSettingsRuntime } from "../packages/compact/src/app/global-settings-runtime.ts";
 import {
  clearCompactProgress,
  notifyAppliedCompaction,
  notifySummaryFallback,
-} from "./ui/overlays.ts";
-import { registerMessageRenderers } from "./ui/message-renderers.ts";
+} from "../packages/compact/src/ui/overlays.ts";
+import { registerMessageRenderers } from "../packages/compact/src/ui/message-renderers.ts";
 import {
  branchEntryIds,
  resolveSessionId,
@@ -40,18 +40,18 @@ import {
  revalidatePending,
  type PendingSlot,
  type ConsumeResult,
-} from "./app/pending-slot.ts";
+} from "../packages/compact/src/app/pending-slot.ts";
 import { createSessionRunLock } from "../packages/shared/src/app/session-run-lock.ts";
-import { commitAppliedCompaction } from "./app/steps/persist.ts";
+import { commitAppliedCompaction } from "../packages/compact/src/app/steps/persist.ts";
 import {
  createCompactionCommitStore,
  type CommitDiscardReason,
-} from "./app/compaction-commit-store.ts";
+} from "../packages/compact/src/app/compaction-commit-store.ts";
 import {
  OnlineDamageMonitor,
  logDamageReport,
  writeRemediationHints,
-} from "./utils/damage.ts";
+} from "../packages/compact/src/utils/damage.ts";
 import { bindIssueHost, errorDetail, flushIssues, notifyUser, ownIssues, recordIssue, reportIssue } from "../packages/shared/src/utils/issues.ts";
 import * as log from "../packages/shared/src/utils/logger.ts";
 import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
@@ -59,27 +59,27 @@ import {
  isCompactionStateRecord,
  loadScopedCompactionState,
  renderContinuityCapsule,
-} from "./utils/state.ts";
-import { createNativeContinuityBridge } from "./app/native-continuity-bridge.ts";
-import { createSettledAutoTrigger } from "./app/settled-auto-trigger.ts";
-import { contextPressure, createBackgroundPreparation } from "./app/background-preparation.ts";
-import { createHostCacheLedger, formatCacheLedgerSummary } from "./app/host-cache-ledger.ts";
-import { injectVisualArchive } from "./app/visual-archive.ts";
+} from "../packages/compact/src/utils/state.ts";
+import { createNativeContinuityBridge } from "../packages/compact/src/app/native-continuity-bridge.ts";
+import { createSettledAutoTrigger } from "../packages/compact/src/app/settled-auto-trigger.ts";
+import { contextPressure, createBackgroundPreparation } from "../packages/compact/src/app/background-preparation.ts";
+import { createHostCacheLedger, formatCacheLedgerSummary } from "../packages/compact/src/app/host-cache-ledger.ts";
+import { injectVisualArchive } from "../packages/compact/src/app/visual-archive.ts";
 import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
-import { compactionUsage } from "./domain/compaction-usage.ts";
-import { registerArtifactOffload } from "./app/tool-artifacts.ts";
+import { compactionUsage } from "../packages/compact/src/domain/compaction-usage.ts";
+import { registerArtifactOffload } from "../packages/compact/src/app/tool-artifacts.ts";
 import { handoffRecall, registerMemory } from "../packages/memory/src/index.ts";
-import { resolveModels } from "./app/model-routing.ts";
-import { registerSmartCompactTool } from "./app/register-smart-compact-tool.ts";
-import { registerSmartContextTool } from "./app/register-smart-context-tool.ts";
-import { registerSmartCompactCommand } from "./app/register-smart-compact-command.ts";
-import { createSmartCompactPolicy } from "./app/smart-compact-policy.ts";
-import { createContextToolExposure, registerContextToolLoader } from "./app/lazy-tools.ts";
+import { resolveModels } from "../packages/compact/src/app/model-routing.ts";
+import { registerSmartCompactTool } from "../packages/compact/src/app/register-smart-compact-tool.ts";
+import { registerSmartContextTool } from "../packages/compact/src/app/register-smart-context-tool.ts";
+import { registerSmartCompactCommand } from "../packages/compact/src/app/register-smart-compact-command.ts";
+import { createSmartCompactPolicy } from "../packages/compact/src/app/smart-compact-policy.ts";
+import { createContextToolExposure, registerContextToolLoader } from "../packages/compact/src/app/lazy-tools.ts";
 import { registerAnchorCache, registerSession, type NavigationController } from "../packages/session/src/index.ts";
-import { registerProviderContextEditing } from "./app/provider-context-editing.ts";
-import { applyCacheRoutingKey } from "./app/cache-routing.ts";
-import { buildSummaryAnchor } from "./app/summary-anchor.ts";
-export { findModelById, resolveModels } from "./app/model-routing.ts";
+import { registerProviderContextEditing } from "../packages/compact/src/app/provider-context-editing.ts";
+import { applyCacheRoutingKey } from "../packages/compact/src/app/cache-routing.ts";
+import { buildSummaryAnchor } from "../packages/compact/src/app/summary-anchor.ts";
+export { findModelById, resolveModels } from "../packages/compact/src/app/model-routing.ts";
 
 /** Provider-reported usage of the staged run for Pi's session totals; never a local estimate. */
 function usageFor(pending: PendingCompaction, ctx: ExtensionContext) {
@@ -492,7 +492,7 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
     // shared flag drive the bailout.
     const cancellationOut: {
      value:
-     | import("./app/run-smart-compact.ts").ExternalCancellation
+     | import("../packages/compact/src/app/run-smart-compact.ts").ExternalCancellation
      | null;
     } = { value: null };
     const timeoutId = setTimeout(() => {

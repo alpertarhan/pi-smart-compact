@@ -12,7 +12,7 @@ import type { CompactionState } from "../../shared/src/types.ts";
 import { resetConfigCache } from "../../shared/src/utils/config.ts";
 import { resetIssuesForTests } from "../../shared/src/utils/issues.ts";
 import { deriveProjectIdFromCwd } from "../../shared/src/utils/fingerprint.ts";
-import { isCompactionStateRecord, loadScopedCompactionState, renderContinuityCapsule, saveCompactionState } from "../../../src/utils/state.ts";
+import { isCompactionStateRecord, loadScopedCompactionState, renderContinuityCapsule, saveCompactionState } from "../../compact/src/utils/state.ts";
 
 const reader: CompactStateReader = { loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord };
 const previousHome = process.env.HOME;

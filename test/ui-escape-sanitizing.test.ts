@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { initTheme, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
 import { getKeybindings, type TUI } from "@earendil-works/pi-tui";
-import { createServices } from "../src/infra/services.ts";
-import { showBackupViewer } from "../src/ui/backup-overlays.ts";
+import { createServices } from "../packages/compact/src/infra/services.ts";
+import { showBackupViewer } from "../packages/compact/src/ui/backup-overlays.ts";
 import { createNavigationPanel } from "../packages/session/src/ui/navigation-overlay.ts";
-import { showResultScreen } from "../src/ui/overlays.ts";
+import { showResultScreen } from "../packages/compact/src/ui/overlays.ts";
 import type { SmartCompactDetails, StructuredExtraction } from "../packages/shared/src/types.ts";
 
 beforeAll(() => initTheme("dark", false));

@@ -3,9 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
-import { createSmartCompactPolicy } from "../src/app/smart-compact-policy.ts";
+import { createSmartCompactPolicy } from "../packages/compact/src/app/smart-compact-policy.ts";
 import { loadConfig, resetConfigCache } from "../packages/shared/src/utils/config.ts";
-import { createContextToolExposure } from "../src/app/lazy-tools.ts";
+import { createContextToolExposure } from "../packages/compact/src/app/lazy-tools.ts";
 
 const originalHome = process.env.HOME;
 let home = "";
