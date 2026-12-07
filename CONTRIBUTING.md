@@ -75,7 +75,7 @@ src/
   index.ts            extension entry point (commands, hooks, tools)
   rtk.ts              optional RTK companion entry point
   app/                orchestration: pipeline, context control, memory, policy
-    steps/            ten typed pipeline stages (prepare … metrics) + visual
+    steps/            ten typed pipeline stages (prepare … metrics)
   domain/             pure semantics, no I/O
   phases/             algorithms (explore / synthesize / verify)
   infra/              external-world adapters (fs, llm, sqlite, hindsight, …)
@@ -88,7 +88,6 @@ packages/shared/src/  source shared with src/, bundled into dist
                       config, scrubbing, paths, tokens, navigation data, …
 
 assets/               shipped runtime files (packed)
-  DejaVuSansMono.ttf  font for the optional visual renderer, with its license
   skills/context-management/SKILL.md
                       agent context guide, read only on request via smart_tools
 scripts/              build, audit, compatibility, evaluation and pilot CLIs
@@ -102,8 +101,7 @@ docs/                 guide, configuration, evaluation, release, migration
 dist/                 build output (generated; not committed)
 ```
 
-The npm package contains `dist/`, `assets/skills/`,
-`assets/DejaVuSansMono.ttf` and `assets/DejaVu-LICENSE.txt` (not
+The npm package contains `dist/`, `assets/skills/` (not
 `assets/README.md`), plus the root README.md, LICENSE, CHANGELOG.md,
 SECURITY.md and SUPPORT.md (`package.json#files`, enforced by
 `bun run release:audit`).

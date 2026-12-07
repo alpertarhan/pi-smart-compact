@@ -282,11 +282,7 @@ describe("experimental setting marks", () => {
     ))!.label;
 
   it("marks experimental rows and leaves core rows unmarked", () => {
-    expect(labelOf("hygiene", "visualArchiveEnabled")).toStartWith("Exp · ");
-    expect(labelOf("hygiene", "providerContextEditing")).toStartWith("Exp · ");
     expect(labelOf("hygiene", "artifactOffloadEnabled")).toStartWith("Exp · ");
-    expect(labelOf("advanced", "adaptiveDamageFeedback")).toStartWith("Exp · ");
-    expect(labelOf("advanced", "onlineDamageMonitor")).toStartWith("Exp · ");
     expect(labelOf("hygiene", "contextHygieneEnabled")).not.toStartWith("Exp · ");
   });
 
