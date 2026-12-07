@@ -119,7 +119,7 @@ async function packageAudit(): Promise<void> {
     throw new Error(spec.name + " version " + sourceManifest.version + " is not semver");
   }
   for (const peer of ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-tui", "typebox"]) {
-    const required = peer === "typebox" ? "*" : ">=0.87.1";
+    const required = peer === "typebox" ? "*" : ">=1.6.1";
     if (sourceManifest.peerDependencies[peer] !== required) throw new Error(peer + " must remain a host peer with range " + required);
   }
   // Opt-in components are optional peers pinned to the audited versions, never

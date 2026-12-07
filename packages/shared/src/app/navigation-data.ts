@@ -240,7 +240,7 @@ async function listSessionFiles(sessionsDir: string, signal: AbortSignal | undef
   for (const name of names) {
    if (!name.endsWith(".jsonl")) continue;
    const file = path.join(dirPath, name);
-   const stat = await fs.promises.stat(file).catch(() => null);
+   const stat = await fs.promises.lstat(file).catch(() => null);
    if (stat?.isFile()) files.push({ file, mtime: stat.mtimeMs, size: stat.size });
   }
  }

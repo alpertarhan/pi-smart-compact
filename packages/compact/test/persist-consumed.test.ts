@@ -189,6 +189,33 @@ describe("persistAppliedState", () => {
     ).toBe("complete");
   });
 
+  it("writes the backup before the continuity state", async () => {
+    const projectId = "test-project-backup-order";
+    let stateExistedAtBackup: boolean | undefined;
+    await commitAppliedCompaction({
+      runId: "run-backup-order",
+      sessionId: "s-backup-order",
+      summary: "summary",
+      firstKeptEntryId: "e1",
+      originBranchHeadId: "e1",
+      tokensBefore: 10,
+      details: {} as never,
+      projectId,
+      compactionState: { goal: "ordered", decisions: [], constraints: [], modifiedFiles: [], readFiles: [], deletedFiles: [], unresolvedErrors: [], resolvedErrors: [], openLoops: [], topics: [], nextActions: [], criticalContext: [], sessionType: "implementation", compactionVersion: VERSION, updatedAt: Date.now() } as never,
+      preparedBackup: {
+        path: path.join(home, "order-backup.md"),
+        sessionId: "s-backup-order",
+        createdAt: new Date().toISOString(),
+        materialize: () => {
+          stateExistedAtBackup = loadCompactionState(projectId) !== null;
+          return "exact";
+        },
+      },
+    } as never);
+    expect(stateExistedAtBackup).toBe(false);
+    expect(loadCompactionState(projectId)?.goal).toBe("ordered");
+  });
+
   it("surfaces backup persistence failure in return value and telemetry", async () => {
     const blocker = path.join(home, "not-a-directory");
     fs.writeFileSync(blocker, "x");

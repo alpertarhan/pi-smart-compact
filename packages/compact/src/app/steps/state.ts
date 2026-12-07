@@ -24,6 +24,7 @@ import { TRUNC, VERSION } from "../../../../shared/src/constants.ts";
 import {
   verifySummary, repairSummaryDeterministically,
 } from "../../phases/verify.ts";
+import { verificationEvidence } from "./verify.ts";
 import { formatVerificationGap, verificationFailureMessage, VerificationGateError } from "../../domain/error-classes.ts";
 import { verifyCompactionYield } from "../../domain/yield-gate.ts";
 import { findSection, summaryEvidenceLine } from "../../domain/summary-parse.ts";
@@ -147,18 +148,10 @@ export function buildState(rc: VerifiedRc): StatedRc {
   // The continuity ledger is injected after the LLM verification stage. Run a
   // final deterministic verification against the merged state so its score
   // reflects cross-generation fidelity, not only the current extraction.
-  const verificationEvidence = {
-    sourceMessages: rc.llmMessages,
-    steering: { focus: rc.focus, note: rc.userNote },
-    summaryBudgetTokens: rc.profileCfg?.summaryBudgetTokens ?? 6_000,
-    factOverrides: rc.factOverrides,
-    goalEvidence: rc.goalEvidence
-      ? { ...rc.goalEvidence, ownedFallback: ownedDeterministic }
-      : undefined,
-  };
-  let postVerification = verifySummary(summary, extraction, compactionState, verificationEvidence);
+  const evidence = verificationEvidence(rc, ownedDeterministic);
+  let postVerification = verifySummary(summary, extraction, compactionState, evidence);
   const postInitialScore = postVerification.score;
-  const postRepair = repairSummaryDeterministically(summary, postVerification, extraction, compactionState, verificationEvidence);
+  const postRepair = repairSummaryDeterministically(summary, postVerification, extraction, compactionState, evidence);
   summary = postRepair.summary;
   postVerification = postRepair.result;
   rc.verified = postVerification.ok;
