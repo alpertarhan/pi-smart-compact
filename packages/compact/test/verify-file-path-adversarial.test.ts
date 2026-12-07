@@ -10,7 +10,6 @@ import {
 import { extractStructured } from "../src/utils/extraction.ts";
 import { estimateTokens } from "../../shared/src/utils/tokens.ts";
 import type {
-	CompactionState,
 	LlmMessage,
 	StructuredExtraction,
 } from "../../shared/src/types.ts";

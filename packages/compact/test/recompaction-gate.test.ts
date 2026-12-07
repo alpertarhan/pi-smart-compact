@@ -20,7 +20,6 @@ import type {
 	CompactionState,
 	ContinuityOverride,
 	LlmMessage,
-	StructuredExtraction,
 } from "../../shared/src/types.ts";
 
 function user(text: string): LlmMessage {

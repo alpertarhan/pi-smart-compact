@@ -13,7 +13,6 @@ import {
   loadProjectFingerprint,
   saveProjectFingerprint,
 } from "../../shared/src/utils/fingerprint.ts";
-import type { StructuredExtraction } from "../../shared/src/types.ts";
 
 const TEST_CWD = ""; // empty cwd forces path-based derivation in tests
 

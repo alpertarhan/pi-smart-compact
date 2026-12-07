@@ -28,7 +28,6 @@ import { PROFILES } from "../../shared/src/constants.ts";
 import type {
   LlmMessage,
   OpenLoop,
-  StructuredExtraction,
 } from "../../shared/src/types.ts";
 
 describe("adversarial summary shapes", () => {

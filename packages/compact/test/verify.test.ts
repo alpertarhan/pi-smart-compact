@@ -17,7 +17,7 @@ import { formatVerificationGap } from "../src/domain/error-classes.ts";
 import { normalizeFactKey } from "../../shared/src/utils/text.ts";
 import { previewMergedContinuity, renderContinuityCapsule, retireSupersededConstraints } from "../src/utils/state.ts";
 import { verifyAndPatch as runVerificationStep } from "../src/app/steps/verify.ts";
-import type { CompactionState, LlmMessage, ProfileConfig, StructuredExtraction } from "../../shared/src/types.ts";
+import type { LlmMessage, ProfileConfig } from "../../shared/src/types.ts";
 import { createServices } from "../src/infra/services.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
 import { extractStructured } from "../src/utils/extraction.ts";

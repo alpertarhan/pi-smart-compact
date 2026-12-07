@@ -6,7 +6,6 @@ import {
 	fallbackChunkSummary,
 } from "../src/phases/synthesize.ts";
 import type {
-	StructuredExtraction,
 	ChunkSummary,
 	LlmChunk,
 	LlmMessage,
