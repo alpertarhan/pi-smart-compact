@@ -174,13 +174,9 @@ export const DEFAULT_CONFIG = {
  mnemopiDataDir: null as string | null,
  artifactOffloadEnabled: false,
  contextHygieneEnabled: true,
- providerContextEditing: "off" as const,
  contextNavigationEnabled: true,
  contextRecallEnabled: true,
  contextPivotEnabled: true,
- promptCacheRoutingEnabled: false,
- adaptiveDamageFeedback: false,
- onlineDamageMonitor: true,
  pinPaths: [] as string[],
 };
 

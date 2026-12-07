@@ -410,16 +410,6 @@ const CATEGORIES: ReadonlyArray<{
         {
           kind: "choice",
           setting: {
-            id: "providerContextEditing",
-            label: "Exp · Anthropic server cleanup",
-            description: "Direct Anthropic sessions only. From the cleanup band, the API clears old shell/research tool results (keeping the last 8 tool uses; reads, writes and user answers stay) before the model sees them; your session history is unchanged. With thinking, old turns' thinking is cleared too (last 4 turns kept). Works with signed thinking, where local cleanup cannot. Clearing rebuilds the prompt cache from the cleared point.",
-            values: ["off", "tool-results", "tool-results-and-thinking"],
-            labels: { off: "Off", "tool-results": "Tool results", "tool-results-and-thinking": "Tool results + thinking" },
-          },
-        },
-        {
-          kind: "choice",
-          setting: {
             id: "artifactOffloadEnabled",
             label: "Exp · Offload huge outputs",
             description: "Stores very large tool outputs outside the context and keeps a searchable preview.",
@@ -484,24 +474,6 @@ const CATEGORIES: ReadonlyArray<{
             id: "zeroCallEnabled",
             label: "Local summaries",
             description: "For simple conversations, builds the summary locally: faster and free, no model call.",
-            values: BOOLEAN_VALUES,
-          },
-        },
-        {
-          kind: "choice",
-          setting: {
-            id: "adaptiveDamageFeedback",
-            label: "Exp · Learn from lost details",
-            description: "If earlier summaries dropped details you needed later, keeps more detail next time.",
-            values: BOOLEAN_VALUES,
-          },
-        },
-        {
-          kind: "choice",
-          setting: {
-            id: "onlineDamageMonitor",
-            label: "Exp · Watch for lost details",
-            description: "After a compaction, notices when you ask about something the summary dropped and records it.",
             values: BOOLEAN_VALUES,
           },
         },

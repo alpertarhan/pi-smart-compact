@@ -206,11 +206,15 @@ function tryAcquireLock(target: string): (() => void) | null {
   };
 }
 
-/** Immediate lock attempt for synchronous best-effort paths; never parks JS. */
-export function acquireLockSync(target: string): () => void {
-  const release = tryAcquireLock(target);
-  if (!release) throw new Error("Lock busy for " + target);
-  return release;
+/** Immediate lock attempt for synchronous best-effort paths; never parks JS unless waitMs is set (it then parks the thread for at most that long, on contention only). */
+export function acquireLockSync(target: string, waitMs = 0): () => void {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const release = tryAcquireLock(target);
+    if (release) return release;
+    if (Date.now() >= deadline) throw new Error("Lock busy for " + target);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+  }
 }
 
 /** Cooperative multi-process lock for durable read-modify-write operations. */

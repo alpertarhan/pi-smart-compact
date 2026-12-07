@@ -63,6 +63,39 @@ describe("atomicWriteFileSync", () => {
   });
 });
 
+describe("SIGKILL during a locked atomic write", () => {
+  // Backs saveCompactionState and upsertReceipt: both are acquireLockSync + writeJsonSync -> atomicWriteFileSync.
+  it("leaves a complete previous or new file and a reclaimable lock", async () => {
+    const target = path.join(tmp, "ledger.json");
+    const fsUrl = new URL("../../shared/src/infra/fs.ts", import.meta.url).href;
+    const script = `const fs = await import(${JSON.stringify(fsUrl)});
+      const pad = "x".repeat(1 << 20);
+      for (let v = 1; ; v++) {
+        const release = fs.acquireLockSync(${JSON.stringify(target)});
+        if (v === 1) process.stdout.write("ready\\n");
+        fs.writeJsonSync(${JSON.stringify(target)}, { v, pad });
+        release();
+      }`;
+    let saved = 0;
+    for (let i = 0; i < 20; i++) {
+      const child = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "inherit" });
+      await child.stdout.getReader().read();
+      await Bun.sleep(Math.random() * 5);
+      child.kill("SIGKILL");
+      await child.exited;
+      if (fs.existsSync(target)) {
+        const file = JSON.parse(fs.readFileSync(target, "utf8")) as { v: number; pad: string };
+        expect(file.pad.length).toBe(1 << 20);
+        saved = file.v;
+      }
+      // An owner-less lock is a kill inside acquisition itself; only its age frees it.
+      if (fs.existsSync(target + ".lock") && !fs.existsSync(path.join(target + ".lock", "owner"))) continue;
+      acquireLockSync(target)();
+    }
+    expect(saved).toBeGreaterThan(0);
+  }, 20_000);
+});
+
 describe("appendLineLockedAsync", () => {
   it("appends without corruption when fired sequentially", async () => {
     const target = path.join(tmp, "log.jsonl");
