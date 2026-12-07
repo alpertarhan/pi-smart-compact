@@ -242,7 +242,8 @@ export function parseSmartCompactTool(
       mode,
       verbose: params.verbose === true,
       dryRun: params.dry_run === true,
-      action: params.report === true ? "metrics" : undefined,
+      // shortcut: stale callers of the dropped dashboard flag get the read-only report, not a compaction; drop in 12.0.
+      action: params.report === true || params.dashboard === true ? "metrics" : undefined,
       focus:
         typeof params.focus === "string"
           ? params.focus.trim() || undefined
