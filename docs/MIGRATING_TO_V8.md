@@ -106,7 +106,7 @@ marker-owned backups.
 1. Back up `~/.pi/agent/settings.json` and the Smart Compact cache directory.
 2. Install the exact stable version: `pi install npm:pi-smart-compact@8.0.8`.
 3. Leave all model routes null initially.
-4. Monitor `bun run telemetry-report` or the local dashboard and use the
+4. Monitor the local dashboard and use the
    rollback procedure below if failures rise.
 
 ## Rollback

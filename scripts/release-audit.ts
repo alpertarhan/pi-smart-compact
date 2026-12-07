@@ -483,7 +483,6 @@ console.log("installed extension smoke passed");
     }
     rmSync(settingsPath);
   }
-  if (spec.mode === "root") run(["bun", "run", join(root, "scripts", "telemetry-report.ts")]);
 
   if (spec.mode !== "root") {
     console.log("Release artifact audit passed: " + sourceManifest.name + "@" + sourceManifest.version + " (" + files.length + " packed files, exact allowed list; frozen install registers exactly " + spec.tools.join(", ") + "; dist registrations equal source and sit inside the root fixture" +

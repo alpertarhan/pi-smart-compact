@@ -60,21 +60,6 @@ export function formatSummarySplit(split: SummarySourceSplit): string | undefine
  return counts && "LLM summaries " + counts;
 }
 
-interface PrivacySafeTelemetryAggregate {
- version: string;
- provider: string;
- model: string;
- runs: number;
- /** Host-confirmed applies only. */
- successes: number;
- avgQuality: number | null;
- avgLatencyMs: number;
- inputTokens: number;
- cacheReadTokens: number;
- cacheWriteTokens: number;
- outputTokens: number;
-}
-
 /** Content-free policy measurements for speculative preparation. */
 export interface PreparationPolicyStats {
  preparedRuns: number;
@@ -105,16 +90,6 @@ export interface QualityProvenanceStats {
  deterministicPatchRuns: number;
  llmPatchRuns: number;
  qualityFloorRuns: number;
-}
-
-interface PrivacySafeTelemetry {
- generatedAt: string;
- totalRuns: number;
- aggregates: PrivacySafeTelemetryAggregate[];
- failures: Partial<Record<TelemetryFailureKind, number>>;
- preparation: PreparationPolicyStats;
- qualityProvenance: QualityProvenanceStats;
- privacy: "aggregate-only; no session ids, project ids, prompts, summaries, paths, or error text";
 }
 
 function errorFields(error: unknown, seen = new Set<object>()): { name: string; message: string; status: number | null; code: string } {
@@ -171,11 +146,6 @@ export function median(values: number[]): number | null {
 function neutralRun(entry: CompactMetricsEntry): boolean {
  return entry.status === "dry-run" || entry.status === "cancelled" || entry.status === "discarded"
   || (entry.status === "error" && entry.failureKind === "cancelled");
-}
-
-function safeMetricLabel(value: unknown, fallback: string): string {
- if (typeof value !== "string" || !/^[\w./:@+-]{1,160}$/.test(value)) return fallback;
- return value;
 }
 
 export const TELEMETRY_FAILURE_KINDS: ReadonlySet<TelemetryFailureKind> = new Set([
@@ -257,104 +227,3 @@ export function buildQualityProvenanceStats(
  };
 }
 
-export function buildPrivacySafeTelemetry(
- entries: readonly CompactMetricsEntry[],
-): PrivacySafeTelemetry {
- const groups = new Map<string, {
-  version: string; provider: string; model: string;
-  runs: number; successes: number; quality: number; qualityRuns: number;
-  latency: number; input: number; cacheRead: number; cacheWrite: number; output: number;
- }>();
- for (const entry of entries) {
-  const version = safeMetricLabel(entry.version, "legacy");
-  const provider = safeMetricLabel(entry.provider, "unknown");
-  const rawModel = safeMetricLabel(entry.model, "unknown");
-  const model = rawModel.startsWith(provider + "/") ? rawModel.slice(provider.length + 1) : rawModel;
-  const key = [version, provider, model].join("\u0000");
-  const group = groups.get(key) ?? {
-   version, provider, model, runs: 0, successes: 0,
-   quality: 0, qualityRuns: 0, latency: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0,
-  };
-  group.runs++;
-  if (entry.status === "success") group.successes++;
-  if (entry.metricsSchemaVersion === 2 && typeof entry.verificationScore === "number") {
-   group.quality += entry.verificationScore;
-   group.qualityRuns++;
-  }
-  group.latency += entry.avgLatency;
-  group.input += entry.totalInput;
-  group.cacheRead += entry.totalCacheHit;
-  group.cacheWrite += entry.totalCacheWrite ?? 0;
-  group.output += entry.totalOutput;
-  groups.set(key, group);
- }
- const aggregates = [...groups.values()].map(group => ({
-  version: group.version,
-  provider: group.provider,
-  model: group.model,
-  runs: group.runs,
-  successes: group.successes,
-  avgQuality: group.qualityRuns ? Math.round(group.quality / group.qualityRuns * 10) / 10 : null,
-  avgLatencyMs: group.runs ? Math.round(group.latency / group.runs) : 0,
-  inputTokens: group.input,
-  cacheReadTokens: group.cacheRead,
-  cacheWriteTokens: group.cacheWrite,
-  outputTokens: group.output,
- })).sort((a, b) => b.runs - a.runs || a.version.localeCompare(b.version));
- return {
-  generatedAt: new Date().toISOString(),
-  totalRuns: entries.length,
-  aggregates,
-  failures: countFailures(entries),
-  preparation: buildPreparationStats(entries),
-  qualityProvenance: buildQualityProvenanceStats(entries),
-  privacy: "aggregate-only; no session ids, project ids, prompts, summaries, paths, or error text",
- };
-}
-
-export function formatPrivacySafeTelemetry(report: PrivacySafeTelemetry): string {
- const lines = [
-  "# Smart Compact Telemetry", "",
-  "Privacy: " + report.privacy + ".", "",
-  "| Version | Provider/model | Runs | Applied | Quality | Latency | Input | Cache R/W | Output |",
-  "|---|---|---:|---:|---:|---:|---:|---:|---:|",
- ];
- for (const item of report.aggregates) {
-  lines.push("| " + item.version + " | " + item.provider + "/" + item.model +
-   " | " + item.runs + " | " + item.successes + "/" + item.runs + " | " +
-   (item.avgQuality == null ? "n/a" : item.avgQuality.toFixed(1)) + " | " + item.avgLatencyMs +
-   "ms | " + item.inputTokens + " | " + item.cacheReadTokens + "/" + item.cacheWriteTokens +
-   " | " + item.outputTokens + " |");
- }
- const failureText = Object.entries(report.failures).map(([kind, count]) => kind + "=" + count).join(", ");
- lines.push("", "Failures: " + (failureText || "none classified"));
- const prep = report.preparation;
- if (prep.preparedRuns > 0) {
-  const reasons = Object.entries(prep.discardReasons).map(([kind, count]) => kind + "=" + count).join(", ");
-  lines.push(
-   "",
-   "## Preparation policy",
-   "",
-   "Prepared " + prep.preparedRuns + " | used " + prep.usedRuns + " | discarded " + prep.discardedRuns
-   + (prep.otherOutcomes ? " | failed " + prep.otherOutcomes : ""),
-   "Reuse rate: " + (prep.reuseRate == null ? "n/a" : Math.round(prep.reuseRate * 100) + "%")
-   + " | median ready " + (prep.medianReadyMs ?? "n/a") + "ms"
-   + " | median wait " + (prep.medianWaitMs ?? "n/a") + "ms",
-   "Discard reasons: " + (reasons || "none"),
-   "Discarded spend (counted once, never applied evidence): " + prep.discardedCost.calls + " calls, "
-   + prep.discardedCost.inputTokens + "t in, " + prep.discardedCost.cacheReadTokens + "t cache read, "
-   + prep.discardedCost.cacheWriteTokens + "t cache write, " + prep.discardedCost.outputTokens + "t out",
-  );
- }
- const provenance = report.qualityProvenance;
- lines.push(
-  "",
-  "Quality provenance: measured " + provenance.measuredRuns
-  + " | initial avg " + (provenance.avgInitialQuality == null ? "n/a" : provenance.avgInitialQuality.toFixed(1))
-  + " | repair gain " + (provenance.avgRepairGain == null ? "n/a" : provenance.avgRepairGain.toFixed(1))
-  + " | deterministic " + provenance.deterministicPatchRuns
-  + " | LLM " + provenance.llmPatchRuns
-  + " | quality-floor " + provenance.qualityFloorRuns,
- );
- return lines.join("\n");
-}
