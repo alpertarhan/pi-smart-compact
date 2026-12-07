@@ -62,6 +62,17 @@ function tempPath(target: string): string {
   return target + ".tmp." + process.pid + "." + crypto.randomBytes(4).toString("hex");
 }
 
+/** Remove `*.tmp.<pid>.<hex>` files (see tempPath) older than graceMs: orphans of a killed writer. Best effort. */
+export function sweepTempFiles(dir: string, graceMs = 60 * 60_000, now = Date.now()): void {
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      if (!/\.tmp\.\d+\.[0-9a-f]+$/i.test(name)) continue;
+      const full = path.join(dir, name);
+      try { if (now - fs.lstatSync(full).mtimeMs > graceMs) fs.unlinkSync(full); } catch { /* gone or another process won */ }
+    }
+  } catch { /* unreadable dir: nothing to sweep */ }
+}
+
 /**
  * Atomically write a file: write to a sibling temp file, then rename. This
  * prevents partial readers and preserves the previous file on process failure;
