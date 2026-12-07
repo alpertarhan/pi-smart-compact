@@ -134,8 +134,6 @@ export interface CompactConfig {
  contextNavigationEnabled: boolean;
  contextRecallEnabled: boolean;
  contextPivotEnabled: boolean;
- adaptiveDamageFeedback: boolean;
- onlineDamageMonitor: boolean;
  /** File paths that must always survive compaction, regardless of what the
   *  LLM summary chooses to include. Surfaced in the summary's Files Read. */
  pinPaths: string[];
@@ -341,7 +339,6 @@ export interface CompactMetricsEntry {
  phaseTimings?: PipelinePhaseTiming[];
  durationMs?: number;
  redactions?: number;
- adapted?: boolean;
  providerRoutes?: ProviderRouteMetric[];
  /** Durable post-apply side effects; compaction itself may still have succeeded. */
  persistenceStatus?: "complete" | "partial";

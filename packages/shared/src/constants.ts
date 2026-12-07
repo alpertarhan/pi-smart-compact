@@ -177,8 +177,6 @@ export const DEFAULT_CONFIG = {
  contextNavigationEnabled: true,
  contextRecallEnabled: true,
  contextPivotEnabled: true,
- adaptiveDamageFeedback: false,
- onlineDamageMonitor: true,
  pinPaths: [] as string[],
 };
 
