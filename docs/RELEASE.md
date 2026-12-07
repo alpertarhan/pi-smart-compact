@@ -47,8 +47,8 @@ package installation.
       and [cache-stable docs, upstream PR #11](https://github.com/minzique/pi-claude-oauth-adapter/pull/11).
       Keep those build identifiers with their original evidence.
 - [ ] Confirm Pi remains a host peer (`">=0.87.1"`) and TypeBox a wildcard peer (`"*"`); neither is bundled.
-- [ ] Confirm the visual renderer remains optional/external and the font plus its license ship in `assets/`, together with the on-demand context guide `assets/skills/context-management/SKILL.md`. Verify default Node loading without the optional addon and a real PNG render where supported.
-- [ ] Confirm Mnemopi stays an optional external engine with TypeBox external in its worker, and that `bun`, `@oh-my-pi/pi-mnemopi` and `@resvg/resvg-js` remain optional peers pinned to `OPTIONAL_COMPONENTS` (never `optionalDependencies`). Verify a plain install pulls none of them in, the failure names the install command for the install root, the installed Node-host worker runs on the user-installed `bun` component under a Pi-style npm root with no Bun on `PATH`, and the fail-closed missing-engine and missing-Bun failures submit no memory request and create no store.
+- [ ] Confirm the on-demand context guide `assets/skills/context-management/SKILL.md` ships in `assets/`.
+- [ ] Confirm Mnemopi stays an optional external engine with TypeBox external in its worker, and that `bun` and `@oh-my-pi/pi-mnemopi` remain optional peers pinned to `OPTIONAL_COMPONENTS` (never `optionalDependencies`). Verify a plain install pulls neither in, the failure names the install command for the install root, the installed Node-host worker runs on the user-installed `bun` component under a Pi-style npm root with no Bun on `PATH`, and the fail-closed missing-engine and missing-Bun failures submit no memory request and create no store.
 - [ ] Confirm no secrets, local JSONL, SQLite data, backups, or generated
       credentials are tracked or packed.
 
@@ -102,8 +102,7 @@ bun run task-eval --out=/tmp/psc-task-eval-new
 
 Check that:
 
-- [ ] packed files are limited to `dist`, `assets/skills/`, the DejaVu font
-      and its license, README, LICENSE, CHANGELOG, SECURITY, SUPPORT and
+- [ ] packed files are limited to `dist`, `assets/skills/`, README, LICENSE, CHANGELOG, SECURITY, SUPPORT and
       package metadata; `release:audit` requires those files and rejects
       `docs/`, `ARCHITECTURE.md`, sources, tests and local data files;
 - [ ] `dist` holds only `index.js`, `rtk.js`, `mnemopi-worker.js`, and

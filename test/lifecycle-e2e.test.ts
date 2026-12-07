@@ -104,14 +104,7 @@ async function dispatch(handlers: Map<string, Array<(event: any, ctx: any) => un
 }
 
 describe("extension lifecycle end to end", () => {
-  it.each([false, true])("runs correlated host apply once, keeping an unmeasured model text-only (visual requested=%s)", async visual => {
-    if (visual) {
-      const settingsFile = path.join(home, ".pi", "agent", "settings.json");
-      const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
-      settings.smartCompact.visualArchiveEnabled = true;
-      fs.writeFileSync(settingsFile, JSON.stringify(settings));
-      resetConfigCache();
-    }
+  it("runs correlated host apply once", async () => {
     const handlers = new Map<
       string,
       Array<(event: any, ctx: any) => unknown>
@@ -137,13 +130,6 @@ describe("extension lifecycle end to end", () => {
     smartCompactExtension(extensionApi as any);
 
     const branch: any[] = activeBranch();
-    if (visual) {
-      branch[2].message = { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "visual-read", name: "read", arguments: { path: "auth.ts" } }] };
-      branch[3].message = {
-        role: "toolResult", toolCallId: "visual-read", toolName: "read", isError: false,
-        content: [{ type: "text", text: "ARCHIVE_ONLY_LITERAL Türkçe auth evidence and exact source locations.\n".repeat(40) }]
-      };
-    }
     const estimator = makeTokenEstimator(
       "openai",
       "lifecycle",
@@ -232,9 +218,6 @@ describe("extension lifecycle end to end", () => {
     );
     expect(response?.compaction?.details?.runId).toBeString();
     expect(widgets.some((value) => value != null)).toBe(true);
-    // This synthetic OpenAI model has no validated bitmap cost rule. Opt-in is not
-    // permission to attach unprofitable/unmeasured pixels; native text must still commit.
-    expect(response.compaction.details.visualArchive).toBeUndefined();
     expect(readMetricsLog().filter(entry => entry.status === "success")).toHaveLength(0);
 
     const projectId = response.compaction.details.compactionState.scope
@@ -263,12 +246,6 @@ describe("extension lifecycle end to end", () => {
       );
     }
     expect(fingerprint.sessionCount).toBe(1);
-    if (visual) {
-      const metrics = readMetricsLog().find(entry => entry.runId === response.compaction.details.runId)!;
-      expect(metrics.visualTokens ?? 0).toBe(0);
-      expect(metrics.visualFrames ?? 0).toBe(0);
-      expect(JSON.stringify(metrics)).not.toContain("ARCHIVE_ONLY_LITERAL");
-    }
     expect(
       loadScopedCompactionState(
         { projectId, sessionId: "lifecycle-session" },

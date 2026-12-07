@@ -118,5 +118,4 @@ checks cover image dimensions, self-contained SVGs, names and local doc links.
 
 Preserve dated evidence and release history rather than rewriting old claims.
 Runtime assets under [`assets/`](../assets/README.md) serve a different purpose:
-the optional visual archive font and the on-demand agent guide. Do not replace
-that font or rename the guide as part of a visual refresh.
+the on-demand agent guide. Do not rename the guide as part of a visual refresh.
