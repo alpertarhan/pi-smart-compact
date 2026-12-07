@@ -130,18 +130,10 @@ export interface CompactConfig {
  /** Recoverable context hygiene, independent of automatic compaction. */
  contextHygieneEnabled: boolean;
  /** Require pressure for automatic cleanup and agent-requested history reduction; human commands bypass it. */
- /** Anthropic server-side context editing for the session model (default off): clears old shell/research tool results, optionally old thinking. */
- providerContextEditing: "off" | "tool-results" | "tool-results-and-thinking";
  /** Session anchors and context navigation; independent of recoverable cleanup. */
  contextNavigationEnabled: boolean;
  contextRecallEnabled: boolean;
  contextPivotEnabled: boolean;
- /**
-  * Stamp a stable per-session `prompt_cache_key` on OpenAI-shaped payloads so
-  * same-prefix requests route to one inference engine. Off by default: strict
-  * gateways may reject the field; enable for GPT-5.6+ / Azure routes.
-  */
- promptCacheRoutingEnabled: boolean;
  adaptiveDamageFeedback: boolean;
  onlineDamageMonitor: boolean;
  /** File paths that must always survive compaction, regardless of what the
@@ -190,8 +182,6 @@ export interface ProviderCacheCaps {
  writeMultiplier: number;
  /** Typical cache-read multiplier over base input; 1 = no discount. Informational — economics use model cost. */
  readMultiplier: number;
- /** Request field/header documented to improve routing stickiness; null when none is documented. */
- routingKey: { location: "body" | "header"; name: string } | null;
 }
 
 export interface LLMCallMetric {
