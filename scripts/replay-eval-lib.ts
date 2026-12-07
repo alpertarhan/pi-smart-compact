@@ -9,10 +9,10 @@ import {
 import type { AssistantMessage, ModelCost, ModelPromptCache, Usage } from "@earendil-works/pi-ai";
 import {
   CONTEXT_CONTROL_TYPE, inspectContext, missesWholePrompt, planContextTrim, trimBreakEvenRequests, trimEntries, trimTokens, type TrimCause,
-} from "../src/app/context-operations.ts";
-import { cacheLifetimeMs } from "../src/app/host-cache-ledger.ts";
-import { unchangedSince } from "../src/app/register-smart-context-tool.ts";
-import { contextMessageEntries } from "../src/infra/ai-messages.ts";
+} from "../packages/compact/src/app/context-operations.ts";
+import { cacheLifetimeMs } from "../packages/compact/src/app/host-cache-ledger.ts";
+import { unchangedSince } from "../packages/compact/src/app/register-smart-context-tool.ts";
+import { contextMessageEntries } from "../packages/compact/src/infra/ai-messages.ts";
 
 /** Settled pressure gate of the old rule: estimated prompt ≥ 0.8 · contextWindow. */
 export const PRESSURE_RATIO = 0.8;

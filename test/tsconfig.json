@@ -5,6 +5,6 @@
     "rootDir": "..",
     "types": ["bun", "node"]
   },
-  "include": ["**/*.ts", "../packages/session/test/**/*.ts", "../packages/memory/test/**/*.ts"],
+  "include": ["**/*.ts", "../packages/session/test/**/*.ts", "../packages/memory/test/**/*.ts", "../packages/compact/test/**/*.ts"],
   "exclude": ["../node_modules", "../dist"]
 }

@@ -10,12 +10,12 @@ import type {
   AnchorRecord,
   NavigationPanelActions,
 } from "../../shared/src/app/navigation-types.ts";
-import type { SmartCompactPolicy } from "../../../src/app/smart-compact-policy.ts";
-import { createHomeList, type HomeAction, type HomeOptions, showSmartCompactHome } from "../../../src/ui/home-overlay.ts";
-import type { DeferredTrim } from "../../../src/app/register-smart-context-tool.ts";
+import type { SmartCompactPolicy } from "../../compact/src/app/smart-compact-policy.ts";
+import { createHomeList, type HomeAction, type HomeOptions, showSmartCompactHome } from "../../compact/src/ui/home-overlay.ts";
+import type { DeferredTrim } from "../../compact/src/app/register-smart-context-tool.ts";
 import { clip, createNavigationPanel, type DeferredNavigation } from "../src/ui/navigation-overlay.ts";
 import { INACTIVE_PREFIX, type SmartSettingsList } from "../../shared/src/ui/settings-list.ts";
-import { GlobalSettingsCoordinator, settingsCategoryItems } from "../../../src/ui/settings-overlay.ts";
+import { GlobalSettingsCoordinator, settingsCategoryItems } from "../../compact/src/ui/settings-overlay.ts";
 import { readGlobalConfigValue, resetConfigCache, writeGlobalConfigValue } from "../../shared/src/utils/config.ts";
 
 const ENTER = "\r";

@@ -3,25 +3,25 @@ import { PROFILES } from "../packages/shared/src/constants.ts";
 import {
   buildToolCallIndex,
   extractStructured,
-} from "../src/utils/extraction.ts";
-import { pruneRedundant } from "../src/utils/pruning.ts";
-import { parseSummary } from "../src/domain/summary-parse.ts";
+} from "../packages/compact/src/utils/extraction.ts";
+import { pruneRedundant } from "../packages/compact/src/utils/pruning.ts";
+import { parseSummary } from "../packages/compact/src/domain/summary-parse.ts";
 import {
   buildKnownPathReferenceIndex,
   buildPathNeedleOwnershipIndex,
   buildUniquePathNeedles,
-} from "../src/utils/file-needles.ts";
-import { extractFileRefs } from "../src/utils/file-ref-detect.ts";
-import { chunkLlmMessages } from "../src/phases/synthesize.ts";
-import { verifySummary } from "../src/phases/verify.ts";
-import { resolveProviderWatchdogMs } from "../src/infra/llm-client.ts";
+} from "../packages/compact/src/utils/file-needles.ts";
+import { extractFileRefs } from "../packages/compact/src/utils/file-ref-detect.ts";
+import { chunkLlmMessages } from "../packages/compact/src/phases/synthesize.ts";
+import { verifySummary } from "../packages/compact/src/phases/verify.ts";
+import { resolveProviderWatchdogMs } from "../packages/compact/src/infra/llm-client.ts";
 import { makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
 import type { LlmMessage, StructuredExtraction } from "../packages/shared/src/types.ts";
-import { serializeConversationText } from "../src/infra/ai-messages.ts";
+import { serializeConversationText } from "../packages/compact/src/infra/ai-messages.ts";
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { ANCHOR_CUSTOM_TYPE, lastAnchorBoundary } from "../packages/shared/src/app/navigation-data.ts";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { clearInspectContextMemo, inspectContext, planContextTrim, trimTokens } from "../src/app/context-operations.ts";
+import { clearInspectContextMemo, inspectContext, planContextTrim, trimTokens } from "../packages/compact/src/app/context-operations.ts";
 
 const fullConversation: LlmMessage[] = Array.from(
   { length: 2_500 },

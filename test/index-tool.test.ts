@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import smartCompactExtension from "../src/index.ts";
-import { registerSmartCompactTool } from "../src/app/register-smart-compact-tool.ts";
+import { registerSmartCompactTool } from "../packages/compact/src/app/register-smart-compact-tool.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

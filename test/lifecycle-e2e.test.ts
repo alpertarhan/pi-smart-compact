@@ -5,15 +5,15 @@ import os from "node:os";
 import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
 import { branchEntryIds } from "../packages/shared/src/infra/session-identity.ts";
-import { resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
-import { __resetProcessCalibrationForTests } from "../src/infra/services.ts";
+import { resetLlmClient, setLlmClient } from "../packages/compact/src/infra/llm-client.ts";
+import { __resetProcessCalibrationForTests } from "../packages/compact/src/infra/services.ts";
 import { loadProjectFingerprint } from "../packages/shared/src/utils/fingerprint.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
-import { loadScopedCompactionState } from "../src/utils/state.ts";
-import { readMetricsLog } from "../src/utils/cache.ts";
+import { loadScopedCompactionState } from "../packages/compact/src/utils/state.ts";
+import { readMetricsLog } from "../packages/compact/src/utils/cache.ts";
 import { resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
-import { resetSummaryFallbackNoticesForTests } from "../src/ui/overlays.ts";
-import { describeEffectiveState } from "../src/app/effective-state.ts";
+import { resetSummaryFallbackNoticesForTests } from "../packages/compact/src/ui/overlays.ts";
+import { describeEffectiveState } from "../packages/compact/src/app/effective-state.ts";
 import { loadConfig } from "../packages/shared/src/utils/config.ts";
 import {
   makeTokenEstimator,

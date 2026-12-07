@@ -1,0 +1,8 @@
+{
+  "name": "pi-smart-compact-app",
+  "version": "10.9.0",
+  "private": true,
+  "description": "The Smart Compact application: compaction pipeline, context tools and settings (internal package, bundled into pi-smart-compact).",
+  "type": "module",
+  "license": "MIT"
+}

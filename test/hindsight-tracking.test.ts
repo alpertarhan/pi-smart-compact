@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createEventBus, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { registerHindsightTracking } from "../packages/memory/src/app/hindsight-tracking.ts";
-import { registerCompactionDelivery } from "../src/app/compaction-delivery.ts";
+import { registerCompactionDelivery } from "../packages/compact/src/app/compaction-delivery.ts";
 import { registerMemoryTools } from "../packages/memory/src/app/register-memory-tools.ts";
 import { refreshReceipt, saveHindsightMemory } from "../packages/memory/src/app/hindsight-memory.ts";
 import { listReceipts, updateReceiptState } from "../packages/memory/src/infra/hindsight-receipts.ts";

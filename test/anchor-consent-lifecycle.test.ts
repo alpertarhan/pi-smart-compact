@@ -9,11 +9,11 @@ import {
   type AgentSession,
 } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
-import { inspectContext, readContextReference } from "../src/app/context-operations.ts";
+import { inspectContext, readContextReference } from "../packages/compact/src/app/context-operations.ts";
 import { anchorFromEntry } from "../packages/shared/src/app/navigation-data.ts";
-import { contextPressure } from "../src/app/background-preparation.ts";
+import { contextPressure } from "../packages/compact/src/app/background-preparation.ts";
 import { registerNavigation } from "../packages/session/src/app/register-navigation.ts";
-import { registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";
+import { registerSmartContextTool } from "../packages/compact/src/app/register-smart-context-tool.ts";
 
 it.each([
   [true, false],

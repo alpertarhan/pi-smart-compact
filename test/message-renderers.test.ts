@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import smartCompactExtension from "../src/index.ts";
-import { createMessageRenderers } from "../src/ui/message-renderers.ts";
+import { createMessageRenderers } from "../packages/compact/src/ui/message-renderers.ts";
 import { MEMORY_STATUS_TYPE } from "../packages/shared/src/constants.ts";
 import { ANCHOR_CUSTOM_TYPE } from "../packages/shared/src/app/navigation-data.ts";
 
