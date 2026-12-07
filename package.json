@@ -75,6 +75,10 @@
 		"replay-eval": "bun run scripts/replay-eval.ts",
 		"compat:pi": "bun run scripts/check-pi-compat.ts",
 		"release:audit": "bun run scripts/release-audit.ts",
+		"release:audit:session": "bun run scripts/release-audit.ts session",
+		"release:audit:memory": "bun run scripts/release-audit.ts memory",
+		"release:audit:co-install": "bun run scripts/release-audit.ts co-install",
+		"audit:all": "bun run release:audit && bun run release:audit:session && bun run release:audit:memory && bun run release:audit:co-install",
 		"release:check": "bun run typecheck && bun test && bun run gate && bun run bench && bun run build && bun run release:audit && bun run compat:pi latest",
 		"typecheck": "bun x tsc --noEmit && bun x tsc -p packages/session/tsconfig.json && bun x tsc -p packages/memory/tsconfig.json && bun x tsc -p packages/compact/tsconfig.json && bun x tsc -p tsconfig.scripts.json && bun x tsc -p tsconfig.test.json && bun x tsc -p bench/tsconfig.json",
 		"prepublishOnly": "bun run release:check"
