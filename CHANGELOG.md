@@ -6,6 +6,28 @@
 
 ## [11.0.0] - 2026-12-07
 
+### Breaking
+
+- Pi 1.6.1 or newer is required. Peer ranges, the docs and the publish compatibility check use it.
+- Removed settings. A stored value is ignored. Smart Compact shows a one-time "was removed and is ignored" notice unless the stored value equals the old default; a stored value that still matches the old default is dropped silently. `docs/configuration.md` lists each key with its old default.
+  - Always fixed at the old default: `autoTrimBreakEvenRequests` (24), `autoTrimMinSavingChars` (16384), `hindsightRecallMaxTokens` (2048), `contextAnchorCacheEnabled`, `contextAnchorStatusEnabled`, `contextGuidanceEnabled` (all `true`).
+  - Behavior now always on: `contextPressureOnly` (cleanup runs only under context pressure, or for free once the prompt cache has expired), `focusWeighting` (a `--focus` topic always steers the summary), `codexMaxCallMs` (the stuck-call timeout is automatic) and `pendingFingerprintTtlMs` (a prepared summary is never served past `pendingTtlMs`). The `smart_context` status result no longer reports `pressureOnly` or `deferredTrim`.
+  - Removed with their feature: `compactionEngines`, `telemetryChannel` (and the release channel in metrics and telemetry; old rows that carry one still load), `contextGraphEnabled`, `providerContextEditing`, `promptCacheRoutingEnabled`, `adaptiveDamageFeedback`, `onlineDamageMonitor`, `visualArchiveEnabled`, and `hindsightLocalFallback` (every stored value is reported).
+  - `profile` is removed. While `mode` is unset a stored `profile` still picks the mode; once `mode` is saved it has no effect. Use `mode`.
+- The `SMART_COMPACT_LOG_CACHE_MAX` environment variable is ignored; the session-log caches keep 8 entries.
+- The local context graph is removed. Compactions no longer index state into it, `smart_recall` and `smart_save_memory` have no local backend, and `/smart-compact forget` and its Home row are gone. A stored `memoryBackend: "local"` is reported and treated as `mnemopi`. Its facts are not migrated and its files stay on disk (`~/.pi/agent/.cache/smart-compact/context-graph.sqlite` with its `-wal` and `-shm` files); delete them yourself when you no longer need them. Old `local:` refs are refused without changing anything.
+- The provider-native compaction engine is removed. Smart Compact's own engine is the only one. Pi's built-in `/compact` lifecycle and the `native-hook` trigger are unchanged.
+- Image snapshots are removed, with the "Summary format" row in Home and the optional `@resvg/resvg-js` component. Summaries are text only; image data in old sessions is left unread.
+- The Anthropic server cleanup option and the prompt cache routing option (a per-session `prompt_cache_key` on OpenAI-shaped requests) are removed.
+- The damage feedback options are removed: Smart Compact no longer keeps extra recent context based on past damage scores and no longer watches the messages after a compaction. It still checks for lost details at the next compaction and warns.
+- The HTML metrics dashboard (`smart-compact-report.html`) and the `dashboard` parameter of the `smart_compact` tool are removed. A call that still passes `dashboard: true` returns the text metrics report. Use `/smart-compact metrics` for the text report and `/smart-compact dashboard` for the TUI dashboard.
+- The agent's anchor recall (`smart_navigation` with `action=recall`) reads only the current project. Searching all projects remains in the navigation panel.
+- Running pi-toolkit's context hook alongside Smart Compact is not supported: recovery of tool output it truncated in place is removed, and the compaction window no longer keeps pi-toolkit's last anchor out of the summarized prefix.
+- Sessions whose latest saved policy is in the version 1 or 2 format (written before 9.6.0) resume with the configured defaults for the agent tool, automatic trigger and footer status. Extraction cache files that hold only full entry-id arrays are no longer read; the next run re-extracts once.
+- `backupDir` must be an absolute path or start with `~/`. A relative path is rejected with a settings issue and the default folder is used.
+
+See [docs/MIGRATING_TO_V11.md](docs/MIGRATING_TO_V11.md).
+
 ### Added
 - Standalone packages `pi-smart-session` (`smart_navigation`) and `pi-smart-memory` (`smart_recall`, `smart_save_memory`) can be installed without the rest of Smart Compact. Existing `pi-smart-compact` installs keep every feature without them.
 - Installing the root package together with a standalone is safe: the extension loaded first provides the surface and the other registers nothing. It is not a supported combination; install the root or the standalones. Update pi-smart-compact before adding a standalone: an older root next to a standalone registers the same tools twice.
@@ -14,12 +36,13 @@
 - Issues from the standalone packages are reported through one host event and shown once by the package that owns the display, so co-installed packages do not duplicate them.
 
 ### Changed
+- Synthesis of a single batch uses the same batch pool as larger runs; its notices and fallback labels read "batch(es)" and "fallback(s)".
+- Trim planning reuses per-entry markers across turns, so repeat plans on large sessions take about 1 ms instead of 6 ms.
 - Extraction cache entries older than one hour are reused when prefix, generation and content-hash still match (the 1-hour TTL was removed; generation, entry-prefix, content-hash and unknown-write guards are unchanged).
 - Settings that may change or be removed are marked with an `Exp ·` label prefix in the
   settings overlay and listed in `docs/configuration.md`.
 - Memory backends are Mnemopi (local, now the default) and Hindsight
-  (remote). A stored `memoryBackend: "local"` now means Mnemopi and is
-  reported as a settings issue. Mnemopi needs its optional component and
+  (remote). Mnemopi needs its optional component and
   Bun; until they are installed, Readiness & details shows the install command.
 - Mnemopi recall output goes through the same control-character stripping and
   evidence wrapper as Hindsight recall.
@@ -34,8 +57,6 @@
 - Mnemopi recall marks excerpts and omitted results, and prints a ref only for
   an id that can be resolved. The Mnemopi resolve dialog closes its kind bracket.
 - The Mnemopi and Bun install hint is one command.
-- `backupDir` must be an absolute path or start with `~/`, which is expanded.
-  A relative path is rejected with a settings issue and the default folder is used.
 - Balanced mode batches up to 40,000 tokens per synthesis request, which needs
   fewer synthesis calls on long histories.
 - Anchor text in the navigation overlay is clipped by display width, so wide characters no longer overrun a row.
@@ -85,55 +106,29 @@
   are counted at commit, not at staging; a log cut keeps the first line when it
   lands on a line start; recovery reads only the entries it needs to restore.
 - Cancelling a repair stops before hints are written.
+- The conversation backup is written before the continuity state, so a crash no longer leaves a state without its restore point.
+- A manually approved summary that is rejected at apply time cancels the compaction instead of being replaced by a fresh automatic summary or Pi's own compaction. A summary whose apply failed because Pi's compact call threw is no longer left staged.
+- The verifier no longer skips the open-loops check because of an unrelated "unresolved" word, repairs of long summaries are no longer truncated at 8,192 tokens, and the merged state no longer records "Previous goal: undefined".
+- The continuity capsule after Pi's own compaction is no longer lost when another entry is appended before the next prompt.
+- Background preparation no longer takes the last free compaction slot, automatic compaction no longer stands back while this session's preparation is still running, and the notice when no slot is free no longer says the session is already running.
+- The `smart_compact` tool refuses calls when tool loading is off, rate-limits dry runs, checks for a staged summary first and caps `focus` at 500 characters.
+- A long run of blank lines in an error message no longer hangs the session, `constructor` and similar words are no longer parsed as modes or actions, and a compaction entry from another extension with malformed topics no longer crashes the continuity context.
+- Smart Compact honours `PI_CODING_AGENT_DIR` for settings, state, caches, backups and anchor recall. Anchor recall skips symlinked session files.
+- The scrubber keeps `constructor` and `__proto__` keys intact.
+- Recalled memory cannot close its evidence wrapper with a tag split by a control character.
+- Handoff memory recall stops after one Hindsight timeout instead of waiting up to four. A Hindsight save no longer reports an unknown result when the server confirmed completion but the local receipt ledger could not be updated. Saving while another Pi session writes the receipt ledger waits up to one second for the lock instead of failing with "nothing was sent", and ledger temp files left by a killed save are removed by the next save.
+- The "Smart compact applied" notice reads the same for automatic and manual runs. Settings, Home, navigation and backup-restore errors show one scrubbed line instead of the raw message. The model picker in Settings follows remapped select keys and can be cancelled with Ctrl+C.
+- Secret scrubbing redacts more credential forms and the phone-number rule is narrower.
 
 ### Removed
 
-- BREAKING CHANGE: the local context graph. Compactions no longer index
-  state into it, `smart_recall` and `smart_save_memory` no longer have a
-  local backend, and `/smart-compact forget` and the Home row for it are
-  gone. Its facts are not migrated, and its files are left in place on disk:
-  `~/.pi/agent/.cache/smart-compact/context-graph.sqlite` with its `-wal`
-  and `-shm` files. Delete them yourself when you no longer need them. Old
-  `local:` refs are refused without changing anything.
-- BREAKING CHANGE: the `contextGraphEnabled` setting. Settings files that
-  still hold it load normally; the key is ignored. Memory tools now follow the
-  selected backend only.
-- BREAKING CHANGE: the `profile` setting. A stored `profile` still picks the
-  mode while `mode` is unset; otherwise it is ignored, and a non-default value
-  is reported as a settings issue. Use `mode`.
-- BREAKING CHANGE: the `autoTrimBreakEvenRequests` and
-  `autoTrimMinSavingChars` settings. Automatic trim keeps its defaults (24
-  requests, 16384 characters); a stored value is ignored and, when it differs
-  from the default, reported as a settings issue.
-- BREAKING CHANGE: the `hindsightRecallMaxTokens` setting. Hindsight recall
-  always asks for 2048 tokens; a stored value is ignored, so a non-default
-  value no longer changes the request, and it is reported as a settings issue.
-- BREAKING CHANGE: the `contextAnchorCacheEnabled` setting. The anchor prompt-cache
-  marker is always on; a stored value is ignored and, when it differs from the
-  default, reported as a settings issue.
-- BREAKING CHANGE: the `contextAnchorStatusEnabled` setting. The footer anchor
-  status is always on; a stored value is ignored and, when it differs from the
-  default, reported as a settings issue.
-- BREAKING CHANGE: the `contextGuidanceEnabled` setting. The navigation guide is
-  always available on request; a stored value is ignored and, when it differs
-  from the default, reported as a settings issue.
-- BREAKING CHANGE: the `SMART_COMPACT_LOG_CACHE_MAX` environment variable.
-  It is ignored; the session-log caches keep 8 entries.
-- BREAKING CHANGE: the provider-native compaction engine and the
-  `compactionEngines` setting. Smart Compact's own engine is the only one; a
-  stored `compactionEngines` value is ignored and, when it differs from the
-  old default (`["eesv"]`), reported as a settings issue. Pi's built-in
-  `/compact` lifecycle and the `native-hook` trigger are unchanged.
 - The pilot scripts (context compatibility, native host, RTK and session
   pilots). They are in the repository at tags v10.0.0 through v10.9.0 but were
   never in the npm package, and no release, CI or test step called them.
-- BREAKING CHANGE: the `telemetryChannel` setting and the release channel in
-  metrics and telemetry. A stored value is ignored and, when it differs from the
-  old default (`"stable"`), reported as a settings issue; old rows that carry a
-  channel still load.
 - The provider-eval package script.
 - The package no longer ships `docs/`, `ARCHITECTURE.md` or
   `assets/README.md`; read them on the repository.
+- The live mode of `task-eval` and its Docker sandbox, its cache-warming and background-preparation fixtures and trace output, and the `provider-eval:live` and `telemetry-report` scripts. The offline `task-eval` and `replay-eval` are unchanged.
 
 ## [10.9.0] - 2026-11-26
 
