@@ -30,139 +30,22 @@ function makeExtraction(partial: Partial<StructuredExtraction> = {}): Structured
 // ── Index offset correctness ──
 
 describe("mergeExtractions — index offset", () => {
-  it("offsets error indexes by baseMsgCount", () => {
-    const base = makeExtraction({
-      errors: [
-        { index: 2, tool: "bash", message: "error in base", retryAttempted: false, resolved: false },
-      ],
-      messageCount: 10,
-    });
-    const delta = makeExtraction({
-      errors: [
-        { index: 0, tool: "edit", message: "delta error 0", retryAttempted: false, resolved: false },
-        { index: 3, tool: "bash", message: "delta error 3", retryAttempted: true, resolved: false },
-      ],
-      messageCount: 5,
-    });
-    const merged = mergeExtractions(base, delta, 10);
-
-    expect(merged.errors.length).toBe(3);
-    expect(merged.errors[0].index).toBe(2);  // base, unchanged
-    expect(merged.errors[1].index).toBe(10); // delta[0].index (0) + baseMsgCount (10)
-    expect(merged.errors[2].index).toBe(13); // delta[1].index (3) + baseMsgCount (10)
-  });
-
-  it("offsets decision indexes by baseMsgCount", () => {
-    const base = makeExtraction({
-      decisions: [
-        { index: 1, type: "explicit", summary: "base decision" },
-      ],
-      messageCount: 8,
-    });
-    const delta = makeExtraction({
-      decisions: [
-        { index: 2, type: "implicit", summary: "delta decision", userResponse: "yes" },
-      ],
-      messageCount: 3,
-    });
-    const merged = mergeExtractions(base, delta, 8);
-
-    expect(merged.decisions.length).toBe(2);
-    expect(merged.decisions[0].index).toBe(1);  // base
-    expect(merged.decisions[1].index).toBe(10); // 2 + 8
-  });
-
-  it("offsets constraint indexes by baseMsgCount", () => {
-    const base = makeExtraction({
-      constraints: [
-        { index: 0, text: "Must use TS", category: "requirement", confidence: 0.9 },
-      ],
-      messageCount: 5,
-    });
-    const delta = makeExtraction({
-      constraints: [
-        { index: 1, text: "No any", category: "prohibition", confidence: 0.8 },
-      ],
-      messageCount: 2,
-    });
-    const merged = mergeExtractions(base, delta, 5);
-
-    expect(merged.constraints.length).toBe(2);
-    expect(merged.constraints[0].index).toBe(0); // base
-    expect(merged.constraints[1].index).toBe(6); // 1 + 5
-  });
-
-  it("offsets topic start/end indexes by baseMsgCount", () => {
-    const base = makeExtraction({
-      topics: [
-        { startIndex: 0, endIndex: 4, primaryFile: "a.ts", type: "implementation", errorDensity: 0 },
-      ],
-      messageCount: 5,
-    });
-    const delta = makeExtraction({
-      topics: [
-        { startIndex: 0, endIndex: 2, primaryFile: "b.ts", type: "debugging", errorDensity: 2 },
-      ],
-      messageCount: 3,
-    });
-    const merged = mergeExtractions(base, delta, 5);
-
-    expect(merged.topics.length).toBe(2);
-    expect(merged.topics[0].startIndex).toBe(0); // base
-    expect(merged.topics[0].endIndex).toBe(4);
-    expect(merged.topics[1].startIndex).toBe(5); // 0 + 5
-    expect(merged.topics[1].endIndex).toBe(7);   // 2 + 5
-  });
-
-  it("offsets media attachment indexes by baseMsgCount", () => {
-    const base = makeExtraction({ mediaAttachments: [{ index: 1, kind: "image", name: "before.png" }], messageCount: 4 });
-    const delta = makeExtraction({ mediaAttachments: [{ index: 2, kind: "file", name: "after.pdf" }], messageCount: 3 });
-    const merged = mergeExtractions(base, delta, 4);
-    expect(merged.mediaAttachments).toEqual([
-      { index: 1, kind: "image", name: "before.png" },
-      { index: 6, kind: "file", name: "after.pdf" },
-    ]);
-  });
-
-  it("offsets timeline indexes by baseMsgCount", () => {
-    const base = makeExtraction({
-      timeline: [
-        { index: 0, event: "user_request", summary: "hello" },
-      ],
-      messageCount: 4,
-    });
-    const delta = makeExtraction({
-      timeline: [
-        { index: 1, event: "error", summary: "oops" },
-      ],
-      messageCount: 2,
-    });
-    const merged = mergeExtractions(base, delta, 4);
-
-    expect(merged.timeline.length).toBe(2);
-    expect(merged.timeline[0].index).toBe(0); // base
-    expect(merged.timeline[1].index).toBe(5); // 1 + 4
-  });
-
-  it("offsets modifiedFiles.lastModifiedIndex by baseMsgCount", () => {
-    const base = makeExtraction({
-      modifiedFiles: [
-        { path: "src/a.ts", toolCalls: 1, lastModifiedIndex: 3 },
-      ],
-      messageCount: 5,
-    });
-    const delta = makeExtraction({
-      modifiedFiles: [
-        { path: "src/b.ts", toolCalls: 2, lastModifiedIndex: 1 },
-      ],
-      messageCount: 3,
-    });
-    const merged = mergeExtractions(base, delta, 5);
-
-    // src/a.ts from base, src/b.ts from delta (different paths → both kept)
-    expect(merged.modifiedFiles.length).toBe(2);
-    expect(merged.modifiedFiles.find(f => f.path === "src/a.ts")!.lastModifiedIndex).toBe(3);
-    expect(merged.modifiedFiles.find(f => f.path === "src/b.ts")!.lastModifiedIndex).toBe(6); // 1 + 5
+  const error = (index: number, tool: string, message: string, retryAttempted = false) => ({ index, tool, message, retryAttempted, resolved: false });
+  const file = (path: string, toolCalls: number, lastModifiedIndex: number) => ({ path, toolCalls, lastModifiedIndex });
+  const topic = (startIndex: number, endIndex: number, primaryFile: string, type: "implementation" | "debugging", errorDensity: number) => ({ startIndex, endIndex, primaryFile, type, errorDensity });
+  // Each delta item is shifted by baseMsgCount; shift lists the changed fields per delta item.
+  it.each([
+    ["errors", [error(2, "bash", "error in base")], [error(0, "edit", "delta error 0"), error(3, "bash", "delta error 3", true)], 10, [{ index: 10 }, { index: 13 }]],
+    ["decisions", [{ index: 1, type: "explicit", summary: "base decision" }], [{ index: 2, type: "implicit", summary: "delta decision", userResponse: "yes" }], 8, [{ index: 10 }]],
+    ["constraints", [{ index: 0, text: "Must use TS", category: "requirement", confidence: 0.9 }], [{ index: 1, text: "No any", category: "prohibition", confidence: 0.8 }], 5, [{ index: 6 }]],
+    ["topics", [topic(0, 4, "a.ts", "implementation", 0)], [topic(0, 2, "b.ts", "debugging", 2)], 5, [{ startIndex: 5, endIndex: 7 }]],
+    ["mediaAttachments", [{ index: 1, kind: "image", name: "before.png" }], [{ index: 2, kind: "file", name: "after.pdf" }], 4, [{ index: 6 }]],
+    ["timeline", [{ index: 0, event: "user_request", summary: "hello" }], [{ index: 1, event: "error", summary: "oops" }], 4, [{ index: 5 }]],
+    // different paths: both kept
+    ["modifiedFiles", [file("src/a.ts", 1, 3)], [file("src/b.ts", 2, 1)], 5, [{ lastModifiedIndex: 6 }]],
+  ] as [keyof StructuredExtraction, any[], any[], number, object[]][])("offsets %s indexes by baseMsgCount", (field, baseItems, deltaItems, n, shifts) => {
+    const merged = mergeExtractions(makeExtraction({ [field]: baseItems, messageCount: n }), makeExtraction({ [field]: deltaItems, messageCount: 3 }), n);
+    expect(merged[field]).toEqual([...baseItems, ...deltaItems.map((item, i) => ({ ...item, ...shifts[i] }))]);
   });
 });
 
@@ -181,141 +64,55 @@ describe("mergeExtractions — cached error reconciliation parity (A07)", () => 
       isError,
       content: text,
     }) as unknown as LlmMessage;
+  const sibling = (...ids: string[]) =>
+    ({
+      role: "assistant",
+      content: ids.map((id) => ({ type: "toolCall", id, name: "bash", arguments: { command: "bun test" } })),
+    }) as unknown as LlmMessage;
+  const failure = "Error: assertion failed\nCommand exited with code 1";
+  const grep = "grep -c u2192 notes.md";
 
-  it("incremental reconciliation matches fresh extraction for retry failures and eventual success (A07)", () => {
-    const baseMsgs = [
-      exec("1"),
-      execResult("1", "Error: assertion failed", true),
-      exec("2"),
-      execResult("2", "Error: assertion failed", true),
-    ];
-    const deltaMsgs = [exec("3"), execResult("3", "3 pass\n0 fail")];
-    const base = makeExtraction({
-      errors: catalogErrors(baseMsgs),
-      messageCount: baseMsgs.length,
-    });
-    const delta = makeExtraction({
-      errors: catalogErrors(deltaMsgs),
-      messageCount: deltaMsgs.length,
-    });
-    const merged = mergeExtractions(
-      base,
-      delta,
-      baseMsgs.length,
-      deltaMsgs,
-      buildToolCallIndex(deltaMsgs),
-    );
-    const fresh = catalogErrors([...baseMsgs, ...deltaMsgs]);
-    expect(fresh.map((error) => error.resolved)).toEqual([true, true]);
-    expect(merged.errors.map((error) => error.resolved)).toEqual(
-      fresh.map((error) => error.resolved),
-    );
-    expect(merged.errors.map((error) => error.retryAttempted)).toEqual(
-      fresh.map((error) => error.retryAttempted),
-    );
-  });
-
-  it("reconciles from a successful sibling retry beside a failed one in the same message (A07)", () => {
-    const baseMsgs = [exec("1"), execResult("1", "Error: assertion failed", true)];
-    const deltaMsgs = [
-      {
-        role: "assistant",
-        content: [
-          { type: "toolCall", id: "a", name: "bash", arguments: { command: "bun test" } },
-          { type: "toolCall", id: "b", name: "bash", arguments: { command: "bun test" } },
-        ],
-      },
-      execResult("a", "Error: assertion failed", true),
-      execResult("b", "3 pass\n0 fail"),
-    ] as unknown as LlmMessage[];
-    const base = makeExtraction({
-      errors: catalogErrors(baseMsgs),
-      messageCount: baseMsgs.length,
-    });
-    const delta = makeExtraction({
-      errors: catalogErrors(deltaMsgs),
-      messageCount: deltaMsgs.length,
-    });
-    const merged = mergeExtractions(
-      base,
-      delta,
-      baseMsgs.length,
-      deltaMsgs,
-      buildToolCallIndex(deltaMsgs),
-    );
-    const fresh = catalogErrors([...baseMsgs, ...deltaMsgs]);
-    expect(fresh[0].resolved).toBe(true);
-    expect(merged.errors.map((error) => error.resolved)).toEqual(
-      fresh.map((error) => error.resolved),
-    );
-  });
-
-  it("reconciles a cached error from a matching clean exit-1 isError retry (parity)", () => {
-    const command = "grep -c u2192 notes.md";
-    const baseMsgs = [
-      exec("1", command),
-      execResult("1", "grep: notes.md: No such file or directory\nCommand exited with code 2", true),
-    ];
-    const deltaMsgs = [
-      exec("2", command),
-      execResult("2", "0\n\n\nCommand exited with code 1", true),
-    ];
-    const base = makeExtraction({
-      errors: catalogErrors(baseMsgs),
-      messageCount: baseMsgs.length,
-    });
-    const delta = makeExtraction({
-      errors: catalogErrors(deltaMsgs),
-      messageCount: deltaMsgs.length,
-    });
-    const merged = mergeExtractions(
-      base,
-      delta,
-      baseMsgs.length,
-      deltaMsgs,
-      buildToolCallIndex(deltaMsgs),
-    );
-    const fresh = catalogErrors([...baseMsgs, ...deltaMsgs]);
-    expect(fresh[0].resolved).toBe(true);
-    expect(merged.errors.map((error) => error.resolved)).toEqual(
-      fresh.map((error) => error.resolved),
-    );
-  });
-
-  it("does not reconcile a cached error from a quiet exit-1 retry of an unknown command", () => {
-    // Quiet stdout is not success: the retry's exit 1 has no benign terminal
-    // command, so the original error stays unresolved.
-    const baseMsgs = [exec("1"), execResult("1", "Error: assertion failed", true)];
-    const deltaMsgs = [
-      exec("2", "./deploy --quiet"),
-      execResult("2", "\nCommand exited with code 1", true),
-    ];
+  it.each([
+    [
+      "reconciles retry failures and eventual success (A07)",
+      [exec("1"), execResult("1", "Error: assertion failed", true), exec("2"), execResult("2", "Error: assertion failed", true)],
+      [exec("3"), execResult("3", "3 pass\n0 fail")],
+      [true, true],
+    ],
+    [
+      "reconciles from a successful sibling retry beside a failed one in the same message (A07)",
+      [exec("1"), execResult("1", "Error: assertion failed", true)],
+      [sibling("a", "b"), execResult("a", "Error: assertion failed", true), execResult("b", "3 pass\n0 fail")],
+      [true, false],
+    ],
+    [
+      "reconciles a cached error from a matching clean exit-1 isError retry (parity)",
+      [exec("1", grep), execResult("1", "grep: notes.md: No such file or directory\nCommand exited with code 2", true)],
+      [exec("2", grep), execResult("2", "0\n\n\nCommand exited with code 1", true)],
+      [true],
+    ],
+    [
+      // Quiet stdout is not success: the retry's exit 1 has no benign terminal
+      // command, so the original error stays unresolved.
+      "does not reconcile a cached error from a quiet exit-1 retry of an unknown command",
+      [exec("1"), execResult("1", "Error: assertion failed", true)],
+      [exec("2", "./deploy --quiet"), execResult("2", "\nCommand exited with code 1", true)],
+      [false, false],
+    ],
+    [
+      "does not reconcile a cached error from a retry whose result text still fails (A07)",
+      [exec("1"), execResult("1", failure)],
+      [exec("2"), execResult("2", failure)],
+      [false, false],
+    ],
+  ] as [string, LlmMessage[], LlmMessage[], boolean[]][])("%s", (_name, baseMsgs, deltaMsgs, resolved) => {
     const base = makeExtraction({ errors: catalogErrors(baseMsgs), messageCount: baseMsgs.length });
     const delta = makeExtraction({ errors: catalogErrors(deltaMsgs), messageCount: deltaMsgs.length });
     const merged = mergeExtractions(base, delta, baseMsgs.length, deltaMsgs, buildToolCallIndex(deltaMsgs));
-    expect(merged.errors.map((error) => error.resolved)).toEqual([false, false]);
-  });
-
-  it("does not reconcile a cached error from a retry whose result text still fails (A07)", () => {
-    const failure = "Error: assertion failed\nCommand exited with code 1";
-    const baseMsgs = [exec("1"), execResult("1", failure)];
-    const deltaMsgs = [exec("2"), execResult("2", failure)];
-    const base = makeExtraction({
-      errors: catalogErrors(baseMsgs),
-      messageCount: baseMsgs.length,
-    });
-    const delta = makeExtraction({
-      errors: catalogErrors(deltaMsgs),
-      messageCount: deltaMsgs.length,
-    });
-    const merged = mergeExtractions(
-      base,
-      delta,
-      baseMsgs.length,
-      deltaMsgs,
-      buildToolCallIndex(deltaMsgs),
-    );
-    expect(merged.errors.every((error) => !error.resolved)).toBe(true);
+    const fresh = catalogErrors([...baseMsgs, ...deltaMsgs]);
+    expect(merged.errors.map((error) => error.resolved)).toEqual(resolved);
+    expect(fresh.map((error) => error.resolved)).toEqual(resolved);
+    expect(merged.errors.map((error) => error.retryAttempted)).toEqual(fresh.map((error) => error.retryAttempted));
   });
 });
 

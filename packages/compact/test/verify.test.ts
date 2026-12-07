@@ -961,7 +961,7 @@ Build
 		expect(repaired.summary).toBe(summary);
 	});
 
-	it("does not confuse blocker evidence ending in none with a None blocker", () => {
+	it("does not treat blocker evidence ending in none as a None blocker", () => {
 		const error = "Unknown research subagent. Available: none";
 		const extraction = makeExtraction({
 			errors: [
@@ -974,43 +974,21 @@ Build
 				},
 			],
 		});
-		const summary =
-			"## Goal\nInvestigate\n## Progress\n### Blocked\n- " +
-			error +
-			"\n## Open Loops\n- Retry research\n## Critical Context\n- " +
-			error;
+		// The second body wraps a bare "none" onto its own line.
+		for (const [blocked, rest] of [
+			["- " + error, "\n## Open Loops\n- Retry research\n## Critical Context\n- "],
+			["- Unknown research subagent. Available:\n  none", "\n## Critical Context\n- "],
+		]) {
+			const summary =
+				"## Goal\nInvestigate\n## Progress\n### Blocked\n" + blocked + rest + error;
 
-		expect(
-			verifySummary(summary, extraction).gaps.some(
-				(gap) =>
-					gap.kind === "inconsistency" && gap.detail.startsWith("blocked-none:"),
-			),
-		).toBe(false);
-	});
-
-	it("does not treat a wrapped bare none line as a blocker placeholder", () => {
-		const error = "Unknown research subagent. Available: none";
-		const extraction = makeExtraction({
-			errors: [
-				{
-					index: 1,
-					tool: "research",
-					message: error,
-					retryAttempted: false,
-					resolved: false,
-				},
-			],
-		});
-		const summary =
-			"## Goal\nInvestigate\n## Progress\n### Blocked\n- Unknown research subagent. Available:\n  none\n## Critical Context\n- " +
-			error;
-
-		expect(
-			verifySummary(summary, extraction).gaps.some(
-				(gap) =>
-					gap.kind === "inconsistency" && gap.detail.startsWith("blocked-none:"),
-			),
-		).toBe(false);
+			expect(
+				verifySummary(summary, extraction).gaps.some(
+					(gap) =>
+						gap.kind === "inconsistency" && gap.detail.startsWith("blocked-none:"),
+				),
+			).toBe(false);
+		}
 	});
 
 	it("detects and repairs a sole bare None blocker", () => {
@@ -1026,7 +1004,7 @@ Build
 				},
 			],
 		});
-		for (const placeholder of ["None", "No blockers known"]) {
+		for (const placeholder of ["None", "No blockers known", "- None recorded."]) {
 			const summary =
 				"## Goal\nMigrate\n## Progress\n### Blocked\n" +
 				placeholder +
@@ -1043,35 +1021,6 @@ Build
 			expect(repaired.result.gaps).toEqual([]);
 			expect(repaired.summary).toContain("### Blocked\n- " + error);
 		}
-	});
-
-	it("still detects and repairs an explicit None blocker", () => {
-		const error = "Database migration failed";
-		const extraction = makeExtraction({
-			errors: [
-				{
-					index: 1,
-					tool: "bash",
-					message: error,
-					retryAttempted: false,
-					resolved: false,
-				},
-			],
-		});
-		const summary =
-			"## Goal\nMigrate\n## Progress\n### Blocked\n- None recorded.\n## Open Loops\n- Retry migration\n## Critical Context\n- " +
-			error;
-		const before = verifySummary(summary, extraction);
-		const repaired = repairSummaryDeterministically(summary, before, extraction);
-
-		expect(
-			before.gaps.some(
-				(gap) =>
-					gap.kind === "inconsistency" && gap.detail.startsWith("blocked-none:"),
-			),
-		).toBe(true);
-		expect(repaired.result.gaps).toEqual([]);
-		expect(repaired.summary).toContain("### Blocked\n- " + error);
 	});
 
 	it("preserves canonical evidence for paths longer than the generic message cap", () => {
