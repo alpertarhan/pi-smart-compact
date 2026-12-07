@@ -274,7 +274,7 @@ function normalizeObjectKey(key: string): string {
 
 function isSecretBearingKey(key: string): boolean {
   const normalized = normalizeObjectKey(key);
-  if (SECRET_KEY_NAMES[normalized]) return true;
+  if (Object.hasOwn(SECRET_KEY_NAMES, normalized)) return true;
   return /(?:^|_)(?:api_key|access_token|auth_token|password|passwd|secret_access_key|client_secret|private_key|refresh_token|session_token|one_time_password|passcode)(?:_|$)/.test(
     normalized,
   );
@@ -331,6 +331,10 @@ export class SecretScrubber {
       }
       const output: Record<string, unknown> = {};
       seen.set(value, output);
+      // Plain assignment of "__proto__" would set the prototype and drop the key.
+      const put = (key: string, item: unknown): void => {
+        Object.defineProperty(output, key, { value: item, enumerable: true, writable: true, configurable: true });
+      };
       for (const [key, item] of Object.entries(
         value as Record<string, unknown>,
       )) {
@@ -339,10 +343,10 @@ export class SecretScrubber {
         // redacting those corrupts ground truth and backups irreversibly.
         const carriesSecret = typeof item === "string" && item.length >= 8;
         if (this.secretsEnabled && isSecretBearingKey(key) && carriesSecret) {
-          output[key] = "[REDACTED:credential]";
+          put(key, "[REDACTED:credential]");
           recordCredential();
         } else {
-          output[key] = visit(item);
+          put(key, visit(item));
         }
       }
       return output as Value;

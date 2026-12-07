@@ -105,6 +105,16 @@ describe("SecretScrubber", () => {
     );
   });
 
+  it("keeps keys named like Object.prototype members and a __proto__ key", () => {
+    const scrubber = new SecretScrubber(true, false);
+    const value = scrubber.scrubValue(JSON.parse('{"constructor":"abcdefghijkl","toString":"abcdefghijkl","__proto__":{"a":"b"}}')).value as Record<string, unknown>;
+    expect(Object.entries(value).filter(([key]) => key !== "__proto__")).toEqual([
+      ["constructor", "abcdefghijkl"],
+      ["toString", "abcdefghijkl"],
+    ]);
+    expect(Object.hasOwn(value, "__proto__")).toBe(true);
+  });
+
   it("scrubs nested tool-call arguments without mutating the source", () => {
     const source = {
       messages: [
