@@ -611,8 +611,6 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
 
   session = await open();
   const compacts = arm === "eesv" || arm === "hybrid";
-  // The explicitly approved memory task runs at the same point in EVERY arm.
-  const memoryAvailable = true;
 
   await prompt(
    "evidence",
@@ -672,7 +670,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
     if (k === 2 || k === args.repeats) {
      await prompt(
       "probe-" + k,
-      probeFrames(capture, String(k), k, memoryAvailable),
+      probeFrames(capture, String(k), k),
       genericProbePrompt,
      );
     }
@@ -686,7 +684,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
      const label = i + 1 === midPoint ? "2" : "end";
      await prompt(
       "probe-" + label,
-      probeFrames(capture, label, 0, memoryAvailable),
+      probeFrames(capture, label, 0),
       genericProbePrompt,
      );
     }
@@ -750,7 +748,6 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
     applied: capture.appliedRuns.length,
     receipts: appliedReceipts(),
    },
-   memoryToolAvailable: memoryAvailable,
    capture,
    policy: {
     minAutoTrimSavingChars: MIN_AUTO_TRIM_SAVING_CHARS,
