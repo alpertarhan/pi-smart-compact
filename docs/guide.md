@@ -118,17 +118,19 @@ For an existing 10.x installation on the stable npm channel, updating to 11.0.0:
 3. Restart Pi and open `/smart-compact` → **Status & help** to check readiness.
 
 The command selects npm `latest`; it does not upgrade Pi itself or your global
-Node.js, Bun or npm. Pi `0.87.1+` and Node.js `22.19+` still apply. Command
-names, `smart_*` tools and the settings namespace keep their names.
+Node.js, Bun or npm. Pi `0.87.1+` and Node.js `22.19+` still apply. The
+`/smart-compact` command, `smart_*` tools and the settings namespace keep their names.
 
 Version 11.0.0 changes the memory store:
 
-- The local context graph is removed. Its facts are not migrated, and the old
-  store is no longer read. Its files stay on disk until you delete them (see
+- The default memory store is now Mnemopi (10.x: the local context graph). After
+  the update memory tools need Mnemopi or Hindsight whether or not
+  `memoryBackend` is stored.
+- The local context graph is removed, with `/smart-compact forget`. Its facts are
+  not migrated, and the old store is no longer read. Its files stay on disk until you delete them (see
   [Migrating from the local graph](#migrating-from-the-local-graph)).
 - A stored `memoryBackend: "local"` is treated as Mnemopi, and a warning is
-  shown. Memory tools then need the optional Mnemopi component or your Hindsight
-  server. To keep memory tools working, install Mnemopi or choose Hindsight in
+  shown. To keep memory tools working, install Mnemopi or choose Hindsight in
   Settings.
 - Removed settings are ignored. A value other than the old default is reported
   as a settings issue: a notice once per session, also listed by

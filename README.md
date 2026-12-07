@@ -17,8 +17,8 @@ and keeps evidence, decisions and unfinished work within reach.
 ## Get started
 
 Requires **Pi 0.87.1+** and **Node.js 22.19+**. Compaction, cleanup, navigation and
-handoff need nothing more. Memory tools need Mnemopi (an optional component) or
-your Hindsight server.
+handoff run without extra components. Memory tools and the memory-recall section of
+a handoff need Mnemopi (an optional component) or your Hindsight server.
 
 ```bash
 pi install npm:pi-smart-compact
@@ -61,8 +61,9 @@ Install the root package **or** the standalones. Installing both is safe: the ex
 
 Without the rest of Smart Compact, session has no compaction controller (anchors are recorded, but no cleanup follows them, and no context-pressure badge is shown) and memory has no session handoff recall. Both read the same Smart Compact settings file.
 
-Upgrading from 10.x to 11.0.0: the local context graph is removed and its facts
-are not migrated. Its files (`context-graph.sqlite`, `-wal`, `-shm` in
+Upgrading from 10.x to 11.0.0: the default memory store is now Mnemopi instead of
+the local context graph, so memory tools need Mnemopi or Hindsight whether or not
+`memoryBackend` is set. The graph's facts are not migrated. Its files (`context-graph.sqlite`, `-wal`, `-shm` in
 `~/.pi/agent/.cache/smart-compact/`) stay until you delete them. A stored
 `memoryBackend: "local"` is treated as Mnemopi, with a warning. Removed settings are
 ignored; a non-default value is reported as a settings issue (a notice once per
@@ -107,7 +108,7 @@ conversation context—not files, processes or external side effects.
 
 Use one selected store: the local Mnemopi engine (default; it needs the
 [optional component](#optional-components)) or your existing Hindsight server
-(it needs only the server). Stores are project-scoped and never silently fall back to one
+(no optional component; set its URL and a bank in Settings). Stores are project-scoped and never silently fall back to one
 another. Explicit saves follow your approval policy; nothing is saved
 automatically from compactions.
 
@@ -158,7 +159,8 @@ pressure gates still apply.
 ## Optional components
 
 Compaction, cleanup, navigation and handoff work without these components. Memory
-tools need Mnemopi or your Hindsight server. Nothing installs a memory server, downloads a model or enables an optional engine on your behalf.
+tools and the memory-recall section of a handoff need Mnemopi or your Hindsight
+server. Nothing installs a memory server or downloads a model on your behalf.
 
 | Feature | Install only when needed |
 | --- | --- |
