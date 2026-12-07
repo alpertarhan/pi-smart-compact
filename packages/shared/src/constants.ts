@@ -192,7 +192,6 @@ export const DEFAULT_CONFIG = {
  artifactOffloadEnabled: false,
  contextHygieneEnabled: true,
  contextPressureOnly: true, // false opts into legacy break-even/cold-cache cleanup.
- providerContextEditing: "off" as const,
  contextNavigationEnabled: true,
  contextRecallEnabled: true,
  contextPivotEnabled: true,

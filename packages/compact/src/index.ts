@@ -76,7 +76,6 @@ import { registerSmartCompactCommand } from "./app/register-smart-compact-comman
 import { createSmartCompactPolicy } from "./app/smart-compact-policy.ts";
 import { createContextToolExposure, registerContextToolLoader } from "./app/lazy-tools.ts";
 import type { NavigationController, registerAnchorCache, registerSession } from "../../session/src/index.ts";
-import { registerProviderContextEditing } from "./app/provider-context-editing.ts";
 import { applyCacheRoutingKey } from "./app/cache-routing.ts";
 import { buildSummaryAnchor } from "./app/summary-anchor.ts";
 export { findModelById, resolveModels } from "./app/model-routing.ts";
@@ -215,7 +214,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  // restarts while project/session/branch scope prevents sibling leakage.
  const nativeContinuity = createNativeContinuityBridge();
  deps.registerAnchorCache(pi, { config: loadConfig });
- registerProviderContextEditing(pi, { config: loadConfig });
  // Cache routing stickiness (opt-in): stamp prompt_cache_key on OpenAI-shaped
  // session payloads. In-place and undefined-returning so it cannot fight the
  // replay and anchor hooks over the returned payload.
