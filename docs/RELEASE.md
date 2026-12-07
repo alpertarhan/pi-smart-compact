@@ -46,7 +46,7 @@ package installation.
       [final-payload patch, upstream PR #10](https://github.com/minzique/pi-claude-oauth-adapter/pull/10)
       and [cache-stable docs, upstream PR #11](https://github.com/minzique/pi-claude-oauth-adapter/pull/11).
       Keep those build identifiers with their original evidence.
-- [ ] Confirm Pi remains a host peer (`">=0.87.1"`) and TypeBox a wildcard peer (`"*"`); neither is bundled.
+- [ ] Confirm Pi remains a host peer (`">=1.6.1"`) and TypeBox a wildcard peer (`"*"`); neither is bundled.
 - [ ] Confirm the on-demand context guide `assets/skills/context-management/SKILL.md` ships in `assets/`.
 - [ ] Confirm Mnemopi stays an optional external engine with TypeBox external in its worker, and that `bun` and `@oh-my-pi/pi-mnemopi` remain optional peers pinned to `OPTIONAL_COMPONENTS` (never `optionalDependencies`). Verify a plain install pulls neither in, the failure names the install command for the install root, the installed Node-host worker runs on the user-installed `bun` component under a Pi-style npm root with no Bun on `PATH`, and the fail-closed missing-engine and missing-Bun failures submit no memory request and create no store.
 - [ ] Confirm no secrets, local JSONL, SQLite data, backups, or generated
@@ -85,7 +85,7 @@ schedule or manual dispatch, so a green CI badge does not replace this step.
 Then validate the host boundary in an isolated workspace:
 
 ```bash
-bun run compat:pi 0.87.1
+bun run compat:pi 1.6.1
 bun run compat:pi latest
 bun audit
 ```

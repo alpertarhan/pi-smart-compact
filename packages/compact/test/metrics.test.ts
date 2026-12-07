@@ -126,7 +126,6 @@ describe("metrics reporting", () => {
         tokensSaved: 500,
         chunkCount: 1,
         methodForMetrics: "eesv",
-        adapted: false,
         details: {
           plannedAfterTokens: 600,
           plannedSavedTokens: 400,
@@ -301,20 +300,17 @@ describe("metrics reporting", () => {
 
   it("caps provider cache hit rate when cacheRead exceeds uncached input", () => {
     const svc = services.createServices();
-    cache.recordMetric(
-      {
-        phase: "batch",
-        model: "claude",
-        provider: "anthropic",
-        inputTokens: 21,
-        outputTokens: 100,
-        cacheHitTokens: 120248,
-        cacheWriteTokens: 0,
-        latencyMs: 10,
-        success: true,
-      },
-      svc,
-    );
+    svc.metrics.record({
+      phase: "batch",
+      model: "claude",
+      provider: "anthropic",
+      inputTokens: 21,
+      outputTokens: 100,
+      cacheHitTokens: 120248,
+      cacheWriteTokens: 0,
+      latencyMs: 10,
+      success: true,
+    });
     const summary = cache.getMetricsSummary(svc);
     expect(summary.cacheHitRate).toBeGreaterThan(0.99);
     expect(summary.cacheHitRate).toBeLessThanOrEqual(1);
@@ -329,20 +325,17 @@ describe("metrics reporting", () => {
 
   it("counts cache reads and writes even when uncached input is larger", () => {
     const svc = services.createServices();
-    cache.recordMetric(
-      {
-        phase: "batch",
-        model: "claude",
-        provider: "anthropic",
-        inputTokens: 60_000,
-        outputTokens: 100,
-        cacheHitTokens: 40_000,
-        cacheWriteTokens: 10_000,
-        latencyMs: 10,
-        success: true,
-      },
-      svc,
-    );
+    svc.metrics.record({
+      phase: "batch",
+      model: "claude",
+      provider: "anthropic",
+      inputTokens: 60_000,
+      outputTokens: 100,
+      cacheHitTokens: 40_000,
+      cacheWriteTokens: 10_000,
+      latencyMs: 10,
+      success: true,
+    });
     const summary = cache.getMetricsSummary(svc);
     expect(summary.totalCacheWrite).toBe(10_000);
     expect(

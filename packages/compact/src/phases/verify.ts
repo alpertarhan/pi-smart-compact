@@ -23,7 +23,7 @@ import type {
 } from "../../../shared/src/types.ts";
 import { COMPACT_SYSTEM_PREFIX, LIKELY_ERROR_RE, TRUNC } from "../../../shared/src/constants.ts";
 import { trackedComplete } from "../utils/cache.ts";
-import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
+import { estimateTokens, outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
 import {
  buildToolCallIndex,
@@ -409,30 +409,30 @@ function successfulToolSupportsClaim(
  return false;
 }
 
+function filterSectionLines(
+ summary: CanonicalSummary,
+ keep: (line: string) => boolean,
+): CanonicalSummary {
+ return {
+  sections: summary.sections.map((section) => ({
+   ...section,
+   body: section.body.split("\n").filter(keep).join("\n").trim(),
+  })),
+ };
+}
+
 function removeUnsupportedClaim(
  summary: CanonicalSummary,
  claim: string,
 ): CanonicalSummary {
  const normalized = claim.replace(/\s+/g, " ").trim().toLocaleLowerCase();
- return {
-  sections: summary.sections.map((section) => ({
-   ...section,
-   body: section.body
-    .split("\n")
-    .filter((line) => {
-     const candidate = stripListItem(line)
-      .replace(/\s+/g, " ")
-      .trim()
-      .toLocaleLowerCase();
-     return candidate !== normalized;
-    })
-    .join("\n")
-    .trim(),
-  })),
- };
+ return filterSectionLines(
+  summary,
+  (line) =>
+   stripListItem(line).replace(/\s+/g, " ").trim().toLocaleLowerCase() !==
+   normalized,
+ );
 }
-
-
 
 import { formatVerificationGap } from "../domain/error-classes.ts";
 
@@ -1960,7 +1960,7 @@ function verifyOpenLoopsAndClaims(
   + (continuity?.openLoops.filter((loop) => loop.status !== "resolved").length ?? 0);
  if (unresolvedCount >= 1
   && !findSection(parsed, "open-loops")
-  && !summary.toLowerCase().replace(/\\/g, "/").includes("unresolved")) {
+  && !/^\s*(?:[-*]\s+)?(?:\*\*)?Unresolved error:/im.test(summary)) {
   addGap(accumulator, { kind: "missing-open-loops", unresolvedCount }, 5);
  }
  if (!evidence.sourceMessages) return;
@@ -2240,22 +2240,12 @@ export function patchDeterministic(
    }
    case "fabricated-file": {
     const normalizedRef = gap.ref.replace(/\\/g, "/").toLowerCase();
-    canonical = {
-     sections: canonical.sections.map((section) => ({
-      ...section,
-      body: section.body
-       .split("\n")
-       .filter((line) => {
-        if (!/^\s*[-*]\s+/.test(line)) return true;
-        const matches = extractFileRefs(line).some(
-         (ref) => ref.replace(/\\/g, "/").toLowerCase() === normalizedRef,
-        );
-        return !matches;
-       })
-       .join("\n")
-       .trim(),
-     })),
-    };
+    canonical = filterSectionLines(canonical, (line) => {
+     if (!/^\s*[-*]\s+/.test(line)) return true;
+     return !extractFileRefs(line).some(
+      (ref) => ref.replace(/\\/g, "/").toLowerCase() === normalizedRef,
+     );
+    });
     break;
    }
    case "unsupported-claim":
@@ -2335,7 +2325,7 @@ export function buildPatchRequest(
 
  return {
   context: { systemPrompt: COMPACT_SYSTEM_PREFIX, messages: [{ role: "user", content: [{ type: "text", text: patchPrompt }], timestamp: Date.now() }] },
-  maxTokens: outputCeiling(model, 8192),
+  maxTokens: outputCeiling(model, Math.max(8192, Math.ceil(estimateTokens(summary, model.provider, model.id) * 1.25))),
  };
 }
 
