@@ -151,7 +151,6 @@ export function planCompactionWindow(
 ): CompactionWindowPlan {
  const {
   msgs,
-  branch,
   messageTokens,
   totalTokens,
   modelContextWindow,
@@ -256,10 +255,6 @@ export function planCompactionWindow(
  }
  trySoftBoundary("recent-user-turn", protectedUserIndex);
 
- const anchor = smartKeepBoundaryCandidates(msgs, keepFrom, branch).find(
-  (candidate) => candidate.kind === "anchor",
- );
- trySoftBoundary("anchor", anchor?.keepFrom);
  const topical = smartKeepBoundaryCandidates(msgs, keepFrom).find(
   (candidate) => candidate.kind === "topical",
  );
