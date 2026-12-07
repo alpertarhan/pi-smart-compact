@@ -38,6 +38,7 @@ See [docs/MIGRATING_TO_V11.md](docs/MIGRATING_TO_V11.md).
 ### Changed
 - Synthesis of a single batch uses the same batch pool as larger runs; its notices and fallback labels read "batch(es)" and "fallback(s)".
 - Trim planning reuses per-entry markers across turns, so repeat plans on large sessions take about 1 ms instead of 6 ms.
+- Project anchor search no longer re-reads unchanged sessions of other projects.
 - Extraction cache entries older than one hour are reused when prefix, generation and content-hash still match (the 1-hour TTL was removed; generation, entry-prefix, content-hash and unknown-write guards are unchanged).
 - Settings that may change or be removed are marked with an `Exp ·` label prefix in the
   settings overlay and listed in `docs/configuration.md`.
