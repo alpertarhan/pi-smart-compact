@@ -242,6 +242,27 @@ export class ReceiptLedgerFullError extends Error {
   }
 }
 
+// Same grace as the compaction state store sweep (STATE_SWEEP_GRACE_MS): a live writer's temp file is younger.
+const TEMP_SWEEP_GRACE_MS = 60_000;
+
+/** Remove temp files a killed writer left beside the ledger (atomicWriteFileSync names them `<file>.tmp.<pid>.<hex>`). */
+function sweepLedgerTempFiles(file: string): void {
+  const prefix = path.basename(file) + ".tmp.";
+  try {
+    for (const name of fs.readdirSync(path.dirname(file))) {
+      if (!name.startsWith(prefix)) continue;
+      const full = path.join(path.dirname(file), name);
+      try {
+        if (Date.now() - fs.lstatSync(full).mtimeMs > TEMP_SWEEP_GRACE_MS) fs.unlinkSync(full);
+      } catch {
+        // Gone already or not ours to remove; the next upsert retries.
+      }
+    }
+  } catch {
+    // Best effort; a failed sweep must not fail the save.
+  }
+}
+
 /**
  * Insert or update one receipt. Closed receipts (completed, failed, deleted) are
  * pruned oldest-first when the cap is reached, their deleted/failed counts moving
@@ -254,6 +275,7 @@ export function upsertReceipt(
   ensureDir(path.dirname(file));
   const release = acquireLockSync(file, RECEIPT_LOCK_WAIT_MS);
   try {
+    sweepLedgerTempFiles(file);
     const { receipts, pruned } = readLedger(file);
     const index = receipts.findIndex((item) => item.key === receipt.key);
     if (index >= 0) {
