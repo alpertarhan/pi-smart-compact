@@ -107,7 +107,7 @@ Existing 10.x users: updating `pi-smart-compact` needs no new steps. A standalon
 
 ## Update an existing installation
 
-For an existing 10.x installation on the stable npm channel:
+For an existing 10.x installation on the stable npm channel, updating to 11.0.0:
 
 1. Let the active turn and any compaction finish, and let queued notifications
    arrive before restarting. The notification queue is in memory, not persistent.
@@ -118,15 +118,24 @@ For an existing 10.x installation on the stable npm channel:
 3. Restart Pi and open `/smart-compact` → **Status & help** to check readiness.
 
 The command selects npm `latest`; it does not upgrade Pi itself or your global
-Node.js, Bun or npm. Development SDK and TypeBox pins are not new host
-requirements: Pi `0.87.1+` and Node.js `22.19+` still apply. The 10.7.1
-dependency refresh, 10.7.2 notification hotfix and 10.7.3 synthesis-output hotfix
-change no command names, settings or storage paths and require no application
-data migration. Existing memory stores are not moved or cleared.
+Node.js, Bun or npm. Pi `0.87.1+` and Node.js `22.19+` still apply. Command
+names, `smart_*` tools and the settings namespace keep their names.
 
-The 10.7.3 hotfix keeps summary targets unchanged but allows bounded completion
-headroom and a larger-output batch retry when budget permits. Persistent provider
-failures still use deterministic fallback.
+Version 11.0.0 changes the memory store:
+
+- The local context graph is removed. Its facts are not migrated, and the old
+  store is no longer read. Its files stay on disk until you delete them (see
+  [Migrating from the local graph](#migrating-from-the-local-graph)).
+- A stored `memoryBackend: "local"` is treated as Mnemopi, and a warning is
+  shown. Memory tools then need the optional Mnemopi component or your Hindsight
+  server. To keep memory tools working, install Mnemopi or choose Hindsight in
+  Settings.
+- Removed settings are ignored. A value other than the old default is reported
+  as a settings issue: a notice once per session, also listed by
+  `/smart-compact metrics`. The [removed settings table](./configuration.md#legacy-and-removed-keys)
+  lists each key.
+- Update `pi-smart-compact` before you add a standalone package. An older root
+  next to a standalone registers the same tools twice.
 
 Claude OAuth adapters are installed and updated separately; Smart Compact does
 not bundle or require a specific adapter. If you use `pi-claude-oauth-adapter`,
@@ -137,8 +146,8 @@ not included in the Smart Compact package.
 Optional components need a separate, deliberate update. If you use Mnemopi or
 image snapshots, follow [Optional components](../README.md#optional-components)
 and use **Readiness & details** for the command targeting your Pi package
-directory. Do not install or switch to a memory backend just to update the
-extension.
+directory. If you only use compaction, cleanup and navigation, you need
+none of them.
 
 ## Upgrade from 9.x
 
