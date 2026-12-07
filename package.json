@@ -41,9 +41,10 @@
 		"context-recovery",
 		"smart-compaction",
 		"context-compression",
-		"eesv",
 		"conversation-summarization",
-		"llm-context"
+		"llm-context",
+		"project-memory",
+		"session-navigation"
 	],
 	"files": [
 		"dist",
