@@ -122,7 +122,10 @@ describe("reset key", () => {
     list.handleInput("\x1b"); // close editor
 
     list.handleInput("r");
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    // The reset write is fire-and-forget; poll with a bound instead of a fixed sleep.
+    for (let tries = 0; tries < 100 && readGlobalConfigValue("minContextPercent") !== undefined; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
     expect(readGlobalConfigValue("minContextPercent")).toBeUndefined();
   });
 
