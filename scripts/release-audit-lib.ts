@@ -38,11 +38,10 @@ export const PACKAGE_SPECS: Record<AuditMode, PackageSpec> = {
       "package/README.md", "package/CHANGELOG.md",
       "package/LICENSE", "package/SECURITY.md", "package/SUPPORT.md",
       "package/assets/skills/context-management/SKILL.md",
-      "package/assets/DejaVuSansMono.ttf", "package/assets/DejaVu-LICENSE.txt",
     ],
     runtimeJs: ["package/dist/index.js", "package/dist/mnemopi-worker.js", "package/dist/rtk.js"],
     tools: ["smart_compact", "smart_context", "smart_recall", "smart_save_memory"],
-    optionalPeers: ["mnemopi", "bun", "resvg"],
+    optionalPeers: ["mnemopi", "bun"],
     mnemopi: true,
   },
   session: {
