@@ -518,8 +518,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `hindsightTimeoutMs` | integer 1,000–60,000 | `12000` | `Request timeout (ms)` |
 | `mnemopiDataDir` | absolute or `~/` path \| `null` | `null` | `Mnemopi data folder` |
 | `zeroCallEnabled` | boolean | `true` | `Local summaries` |
-| `onlineDamageMonitor` | boolean | `true` | `Watch for lost details` |
-| `adaptiveDamageFeedback` | boolean | `false` | `Learn from lost details` |
 
 Notes on specific keys:
 
@@ -568,8 +566,6 @@ with the prefix `Exp ·`; settings without a row are listed here only.
 | Key | Purpose |
 | --- | --- |
 | `artifactOffloadEnabled` | Stores very large tool outputs outside the context |
-| `adaptiveDamageFeedback` | Keeps more detail after earlier summaries dropped needed details |
-| `onlineDamageMonitor` | Records when you ask about something a summary dropped |
 
 Each release reviews these settings. A setting graduates to a normal setting
 on eval or issue evidence, or is removed in the next major release.
@@ -591,6 +587,8 @@ on eval or issue evidence, or is removed in the next major release.
 | `contextAnchorStatusEnabled` | Removed; the footer status is always on while session navigation is on. Ignored, with a notice unless the value is `true` |
 | `contextGuidanceEnabled` | Removed; the navigation guide is always available on request while session navigation is on. Ignored, with a notice unless the value is `true` |
 | `hindsightRecallMaxTokens` | Removed; fixed at 2048 tokens per recall (rendered output is also capped locally at about 3000 characters). Ignored, with a notice unless the value is `2048` |
+| `adaptiveDamageFeedback` | Removed; compaction no longer widens its retention after earlier damage reports. Ignored, with a notice unless the value is `false` |
+| `onlineDamageMonitor` | Removed; compaction no longer watches the next messages for lost details. Damage is still checked at the next compaction. Ignored, with a notice unless the value is `true` |
 | `profile` | Removed. While `mode` is absent from `settings.json`, a stored `light`, `balanced` or `aggressive` still selects `thorough`, `balanced` or `fast`; the `Mode` row notes this. Once `mode` is saved, `profile` has no effect. Ignored with a notice unless the value is the old default (`"balanced"`) |
 | `pendingFingerprintTtlMs` | Removed; a prepared summary is never served past `pendingTtlMs`. Ignored, with a notice unless the value is `0` |
 | `codexMaxCallMs` | Removed; the stuck-call watchdog is always automatic (15–90 s). Ignored, with a notice unless the value is `0` |
