@@ -454,7 +454,7 @@ console.log("installed extension smoke passed");
   }
 
   if (spec.mode !== "root") {
-    console.log("Release artifact audit passed: " + sourceManifest.name + "@" + sourceManifest.version + " (" + files.length + " packed files, exact allowed list; frozen install registers exactly " + spec.tools.join(", ") + "; dist registrations equal source and sit inside the root fixture" +
+    console.log("Release artifact audit passed: " + sourceManifest.name + "@" + sourceManifest.version + " (" + files.length + " packed files, exact allowed list; frozen install registers exactly " + spec.tools.join(", ") + (spec.mode === "session" ? " and /smart-session" : "") + "; dist registrations equal source and sit inside the root fixture" +
       (spec.mnemopi ? "; Node Mnemopi worker on the user-installed bun " + OPTIONAL_COMPONENTS.bun.version + " component with no Bun on PATH, install-command, missing-engine and missing-Bun negatives verified" : "") + ")");
     return;
   }
@@ -475,9 +475,15 @@ async function standaloneProofs(): Promise<void> {
   const [installed] = JSON.parse(run(["bun", "run", "reg.ts", spec.name])) as string[][];
   const source = await registrations((await import(resolve(root, spec.dir, "src/extension.ts"))).default);
   if (JSON.stringify(installed) !== JSON.stringify(source)) throw new Error("installed registrations differ from source:\n" + installed.join("\n") + "\n---\n" + source.join("\n"));
+  if (spec.mode === "session") {
+    const surface = installed.filter(call => /^pi\.register(Tool|Command)\(/.test(call));
+    const expected = ["pi.registerTool(smart_navigation)", "pi.registerCommand(smart-session,object)"];
+    if (JSON.stringify(surface) !== JSON.stringify(expected)) throw new Error("pi-smart-session must register exactly smart_navigation then /smart-session, got: " + surface.join(", "));
+  }
   const rest = readFileSync(join(root, "test/fixtures/root-registration.txt"), "utf8").trimEnd().split("\n");
   for (const call of installed) {
-    if (call === "pi.registerCommand(smart-session,object)") continue; // standalone-only: the root applies pivots in /smart-compact
+    // Checked above; the root applies pivots through /smart-compact instead.
+    if (spec.mode === "session" && call === "pi.registerCommand(smart-session,object)") continue;
     const at = rest.indexOf(call);
     if (at < 0) throw new Error("not in the root registration fixture: " + call);
     rest.splice(at, 1);
