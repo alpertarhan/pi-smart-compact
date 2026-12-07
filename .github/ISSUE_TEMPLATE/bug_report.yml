@@ -26,7 +26,7 @@ body:
     id: pi-version
     attributes:
       label: Pi Coding Agent version
-      placeholder: "0.87.1"
+      placeholder: "1.6.1"
     validations:
       required: false
   - type: dropdown

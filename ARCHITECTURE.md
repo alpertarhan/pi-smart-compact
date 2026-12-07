@@ -172,7 +172,7 @@ informational: an unready optional backend warns but never blocks compaction.
 planned stage requests; it never refreshes credentials.
 
 Preflight and result overlays size their own viewports from terminal rows,
-because Pi 0.87.1 renders overlays with `render(width)` and no height. Actions
+because Pi renders overlays with `render(width)` and no height. Actions
 stay outside scrolling content. Result approval is explicit (`A` only);
 technical details are opt-in, while verification and fallback warnings stay
 visible.
@@ -1215,9 +1215,9 @@ only each other and external packages.
 
 ## Host dependency boundary
 
-Pi core modules are host-supplied peers requiring 0.87.1+; `typebox` is a
+Pi core modules are host-supplied peers requiring 1.6.1+; `typebox` is a
 wildcard peer. Neither is bundled. Development dependencies pin Pi 1.6.1;
-`bun run compat:pi latest` and `bun run compat:pi 0.87.1` check the current
+`bun run compat:pi latest` and `bun run compat:pi 1.6.1` check the current
 release and the minimum supported API in isolated workspaces. The optional Mnemopi engine stays external to
 the bundles.
 
