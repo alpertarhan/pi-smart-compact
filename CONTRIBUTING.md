@@ -52,7 +52,7 @@ gate runs on pull requests and pushes. A separate scheduled or manually
 dispatched CI job runs `bun run compat:pi` against the latest Pi in an isolated
 workspace. The full local `bun run release:check` includes that compatibility
 check as well; the locked minimum host is checked with
-`bun run compat:pi 0.87.1`.
+`bun run compat:pi 1.6.1`.
 
 The development install overrides `undici` to `8.12.3`, `cross-spawn` to
 `7.1.2`, `minimatch` to `11.0.10` and `ws` to `8.23.1` because the supported Pi
@@ -75,7 +75,7 @@ src/
   index.ts            extension entry point (commands, hooks, tools)
   rtk.ts              optional RTK companion entry point
   app/                orchestration: pipeline, context control, memory, policy
-    steps/            ten typed pipeline stages (prepare … metrics) + visual
+    steps/            ten typed pipeline stages (prepare … metrics)
   domain/             pure semantics, no I/O
   phases/             algorithms (explore / synthesize / verify)
   infra/              external-world adapters (fs, llm, sqlite, hindsight, …)
@@ -88,7 +88,6 @@ packages/shared/src/  source shared with src/, bundled into dist
                       config, scrubbing, paths, tokens, navigation data, …
 
 assets/               shipped runtime files (packed)
-  DejaVuSansMono.ttf  font for the optional visual renderer, with its license
   skills/context-management/SKILL.md
                       agent context guide, read only on request via smart_tools
 scripts/              build, audit, compatibility, evaluation and pilot CLIs
@@ -102,8 +101,7 @@ docs/                 guide, configuration, evaluation, release, migration
 dist/                 build output (generated; not committed)
 ```
 
-The npm package contains `dist/`, `assets/skills/`,
-`assets/DejaVuSansMono.ttf` and `assets/DejaVu-LICENSE.txt` (not
+The npm package contains `dist/`, `assets/skills/` (not
 `assets/README.md`), plus the root README.md, LICENSE, CHANGELOG.md,
 SECURITY.md and SUPPORT.md (`package.json#files`, enforced by
 `bun run release:audit`).
@@ -156,7 +154,7 @@ The tracked `docs/MIGRATING_TO_V8.md` remains a historical migration guide.
 
 ```bash
 bun run release:check      # typecheck, test, gate, bench, build, release:audit, compat:pi latest
-bun run compat:pi 0.87.1
+bun run compat:pi 1.6.1
 bun audit
 ```
 

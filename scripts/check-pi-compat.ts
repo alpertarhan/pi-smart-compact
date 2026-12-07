@@ -10,7 +10,7 @@ const piPackages = [
 ];
 
 if (!/^(?:latest|next|\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.test(version)) {
-  throw new Error("Expected a Pi version or tag, for example: latest, next, 0.80.6");
+  throw new Error("Expected a Pi version or tag, for example: latest, next, 1.6.1");
 }
 
 const root = resolve(import.meta.dir, "..");

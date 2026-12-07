@@ -27,6 +27,30 @@ describe("SessionRunLock", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   }));
 
+  it("keeps one slot free from background runs, across lock instances", () => withLeaseDir(dir => {
+    const a = createSessionRunLock(2, { leaseDir: dir });
+    const b = createSessionRunLock(2, { leaseDir: dir });
+    expect(a.acquire("fg")).toBe(true);
+    expect(b.acquire("bg", true)).toBe(false);
+    expect(b.acquire("fg2")).toBe(true);
+    a.value = false;
+    b.value = false;
+    expect(b.acquire("bg", true)).toBe(true);
+    expect(fs.readdirSync(dir).filter(name => name.startsWith("slot-"))).toHaveLength(1);
+    expect(a.acquire("bg2", true)).toBe(false);
+    expect(a.acquire("fg3")).toBe(true);
+    a.value = false;
+    b.value = false;
+    expect(fs.readdirSync(dir)).toEqual([]);
+  }));
+
+  it("applies the background rule to a lock without a lease directory", () => {
+    const lock = createSessionRunLock(2, { leaseDir: null });
+    expect(lock.acquire("bg", true)).toBe(true);
+    expect(lock.acquire("bg2", true)).toBe(false);
+    expect(createSessionRunLock(1, { leaseDir: null }).acquire("bg", true)).toBe(false);
+  });
+
   it("keeps a live owner's lease through a long suspend, but not past a day", () => withLeaseDir(dir => {
     const owner = createSessionRunLock(2, { leaseDir: dir });
     const other = createSessionRunLock(2, { leaseDir: dir });

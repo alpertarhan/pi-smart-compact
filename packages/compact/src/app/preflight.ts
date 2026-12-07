@@ -9,9 +9,7 @@ import type {
   ProviderCapabilities,
   SessionMessageEntry,
 } from "../../../shared/src/types.ts";
-import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
 import { computeToolCharPercentage } from "../utils/helpers.ts";
-import { readRecentDamageScores } from "../utils/damage.ts";
 import {
   getProviderCaps,
   makeReaderTokenEstimator,
@@ -28,55 +26,25 @@ import {
   planCompactionWindow,
 } from "./steps/window.ts";
 
-export function preflightDamageMedian(
-  cwd: string,
-  config: CompactConfig,
-): number {
-  if (!config.adaptiveDamageFeedback) return 0;
-  const projectId = deriveProjectIdFromCwd(cwd);
-  if (!projectId) return 0;
-  const recent = readRecentDamageScores(projectId, 5)
-    .slice(-3)
-    .sort((a, b) => a - b);
-  return recent.length ? recent[Math.floor(recent.length / 2)] : 0;
-}
-
 interface PreparedPreflightProfile {
   profileCfg: ProfileConfig;
   estimator: TokenEstimator;
   providerCaps: ProviderCapabilities;
-  adapted: boolean;
-  damageMedian: number;
 }
 
 /** Shared deterministic preparation used by both the preview and the real run. */
 export function preparePreflightProfile(input: {
-  cwd: string;
   summaryModel: Model<Api>;
   mode: EffectiveCompactionMode;
   tokenCalibration: TokenCalibrationStore;
   config: CompactConfig;
-  damageMedian?: number;
 }): PreparedPreflightProfile {
   const config = input.config;
   const profile = MODE_POLICIES[input.mode].profile;
-  let profileCfg = {
+  const profileCfg = {
     ...PROFILES[profile],
     ...(config.profiles?.[profile] ?? {}),
   };
-  const damageMedian =
-    input.damageMedian ?? preflightDamageMedian(input.cwd, config);
-  if (damageMedian >= 25) {
-    profileCfg = {
-      ...profileCfg,
-      keepRecentTokens: Math.round(
-        profileCfg.keepRecentTokens * (damageMedian >= 50 ? 1.5 : 1.25),
-      ),
-      summaryBudgetTokens: Math.round(
-        profileCfg.summaryBudgetTokens * (damageMedian >= 50 ? 1.3 : 1.2),
-      ),
-    };
-  }
   return {
     profileCfg,
     estimator: makeTokenEstimator(
@@ -85,8 +53,6 @@ export function preparePreflightProfile(input: {
       input.tokenCalibration,
     ),
     providerCaps: getProviderCaps(input.summaryModel.provider),
-    adapted: damageMedian >= 25,
-    damageMedian,
   };
 }
 
@@ -98,8 +64,6 @@ export interface ManualPreflight {
   totalTokens: number;
   rawEstimatedMessageTokens: number;
   estimatorScale: number;
-  adapted: boolean;
-  damageMedian: number;
   contextWindowTokens: number;
   contextPercent: number;
   toolPercent: number;
@@ -184,7 +148,6 @@ export function planManualPreflight(
   mode: EffectiveCompactionMode,
   tokenCalibration: TokenCalibrationStore,
   config: CompactConfig,
-  damageMedian?: number,
   shared: ManualPreflightContext = prepareManualPreflightContext(
     ctx,
     summaryModel,
@@ -192,12 +155,10 @@ export function planManualPreflight(
   ),
 ): ManualPreflight {
   const prepared = preparePreflightProfile({
-    cwd: ctx.cwd,
     summaryModel,
     mode,
     tokenCalibration,
     config,
-    damageMedian,
   });
   const {
     branch,
@@ -220,8 +181,6 @@ export function planManualPreflight(
       totalTokens,
       rawEstimatedMessageTokens,
       estimatorScale: 1,
-      adapted: prepared.adapted,
-      damageMedian: prepared.damageMedian,
       contextWindowTokens,
       contextPercent,
       toolPercent,
@@ -255,8 +214,6 @@ export function planManualPreflight(
       rawEstimatedMessageTokens > 0
         ? normalizedMessages / rawEstimatedMessageTokens
         : 1,
-    adapted: prepared.adapted,
-    damageMedian: prepared.damageMedian,
     contextWindowTokens,
     contextPercent,
     toolPercent,
