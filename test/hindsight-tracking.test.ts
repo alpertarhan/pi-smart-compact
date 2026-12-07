@@ -394,4 +394,28 @@ describe("background Hindsight tracking", () => {
     expect((await refreshReceipt(f.target, receipt)).state).toBe("deleted");
     expect(listReceipts(f.scope)[0].state).toBe("deleted");
   });
+
+  it("gives one notice, not one per poll, while the server stays down", async () => {
+    const f = fixture(120);
+    await f.emit("session_start");
+    const outcome = await f.save();
+    fake.stop();
+    f.tracker.observe(outcome, f.ctx);
+    await f.delivered.promise;
+    await Bun.sleep(80);
+    expect(f.messages).toHaveLength(1);
+    expect(f.messages[0].message.content).toContain("Last status check failed");
+  });
+
+  it("session_start does not wait for a status check stuck on a slow server", async () => {
+    const f = fixture(60_000);
+    await f.save();
+    const checking = Promise.withResolvers<void>();
+    fake.beforeNext.set("GET operations/:id", () => { fake.failNext.set("GET operations/:id", -2); checking.resolve(); });
+    await f.emit("session_start");
+    await checking.promise;
+    const started = Date.now();
+    await f.emit("session_start");
+    expect(Date.now() - started).toBeLessThan(250);
+  });
 });
