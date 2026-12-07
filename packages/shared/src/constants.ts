@@ -11,6 +11,9 @@ import type { CompressionProfile, ProfileConfig } from "./types.ts";
  * package.json and run `bun run sync-version`.
  */
 export const VERSION = "10.9.0";
+
+export const MEMORY_STATUS_TYPE = "smart-compact-memory-status";
+
 /**
  * Opt-in components that are not installed with the extension: optional peer
  * dependencies in package.json, pinned to the versions the release audit

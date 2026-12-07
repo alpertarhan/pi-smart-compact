@@ -5,7 +5,7 @@ import { loadConfig } from "../../packages/shared/src/utils/config.ts";
 import { deriveProjectIdFromCwd } from "../../packages/shared/src/utils/fingerprint.ts";
 import { errorDetail, reportIssue } from "../../packages/shared/src/utils/issues.ts";
 import { describeRemoteSave, refreshReceipt, resolveHindsightTarget, type RemoteSaveOutcome } from "./hindsight-memory.ts";
-import { MEMORY_STATUS_TYPE } from "../ui/message-renderers.ts";
+import { MEMORY_STATUS_TYPE } from "../../packages/shared/src/constants.ts";
 
 const MAX_TRACKED = 32;
 interface TrackedReceipt {

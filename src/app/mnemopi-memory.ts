@@ -8,7 +8,7 @@ import { home, piAgentDir } from "../../packages/shared/src/infra/paths.ts";
 import { acquireLock, ensureDir } from "../../packages/shared/src/infra/fs.ts";
 import { mnemopiTargetDigest, parseMemoryRef } from "../infra/memory-ref.ts";
 import { attr, clean } from "./recall-format.ts";
-import { installCommand } from "../infra/optional-components.ts";
+import { installCommand } from "../../packages/shared/src/infra/optional-components.ts";
 import {
   type BunExecutable,
   resolveBunExecutable,

@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type { CompactConfig, MemoryBackend } from "../../packages/shared/src/types.ts";
 import type { MemoryRef } from "../infra/memory-ref.ts";
-import { componentInstalled, installCommand } from "../infra/optional-components.ts";
+import { componentInstalled, installCommand } from "../../packages/shared/src/infra/optional-components.ts";
 import { resolveHindsightTarget } from "./hindsight-memory.ts";
 
 export interface MemoryBackendReadiness {

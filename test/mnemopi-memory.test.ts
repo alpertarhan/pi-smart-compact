@@ -8,7 +8,7 @@ import smartCompactExtension from "../src/index.ts";
 import { formatMnemopiOutcome, mnemopiTarget, runMnemopi } from "../src/app/mnemopi-memory.ts";
 import { resolveBunExecutable } from "../src/app/memory-backend.ts";
 import { OPTIONAL_COMPONENTS } from "../packages/shared/src/constants.ts";
-import { installRoot } from "../src/infra/optional-components.ts";
+import { installRoot } from "../packages/shared/src/infra/optional-components.ts";
 import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 
