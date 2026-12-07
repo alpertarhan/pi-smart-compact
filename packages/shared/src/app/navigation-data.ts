@@ -74,7 +74,7 @@ function matchesKeyword(anchor: AnchorState, keyword: string | undefined): boole
  return `${anchor.name}\n${anchor.summary}`.toLowerCase().includes(keyword.toLowerCase());
 }
 
-function page<T>(items: T[], query: AnchorQuery, defaultLimit: number): { anchors: T[]; total: number; nextOffset: number | null } {
+function page<T>(items: T[], query: AnchorQuery, defaultLimit: number): AnchorPage<T> {
  const whole = (value: number | undefined, fallback: number) =>
   value !== undefined && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : fallback;
  const limit = Math.min(MAX_PAGE_LIMIT, whole(query.limit, defaultLimit));

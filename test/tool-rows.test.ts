@@ -186,8 +186,11 @@ describe("tool row rendering (all six tools, native hooks)", () => {
     const expanded = renderResult(save, errored, { isError: true, expanded: true }).join("\n");
     expect(expanded).toContain("first failure detail");
     expect(expanded).toContain("second failure detail with ref tail");
-    for (const name of ["smart_recall", "smart_context", "smart_navigation", "smart_compact", "smart_tools"]) {
+    expect(expanded).toContain("save failed:");
+    const labels = { smart_recall: "recall failed:", smart_context: "smart_context failed:", smart_navigation: "navigation failed:", smart_compact: "smart_compact failed:", smart_tools: "smart_tools failed:" };
+    for (const [name, label] of Object.entries(labels)) {
       const row = renderResult(tools.get(name), errored, { isError: true, expanded: true }).join("\n");
+      expect(row).toContain(label);
       expect(row).toContain("second failure detail with ref tail");
       expect(row).not.toContain("undefined");
       expect(row).not.toContain("NaN");
