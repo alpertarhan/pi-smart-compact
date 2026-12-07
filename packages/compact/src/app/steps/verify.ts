@@ -23,23 +23,30 @@ import { assembleFallback } from "../../phases/synthesize.ts";
 import { resolveStageAuth } from "../stage-auth.ts";
 import { summarySourceOf } from "../../domain/telemetry.ts";
 
+type Evidence = NonNullable<Parameters<typeof verifySummary>[3]>;
+
+export function verificationEvidence(rc: SynthesizedRc | VerifiedRc, ownedFallback: boolean): Evidence {
+	return {
+		sourceMessages: rc.llmMessages,
+		steering: { focus: rc.focus, note: rc.userNote },
+		summaryBudgetTokens: rc.profileCfg?.summaryBudgetTokens ?? 6_000,
+		factOverrides: rc.factOverrides,
+		goalEvidence: rc.goalEvidence ? { ...rc.goalEvidence, ownedFallback } : undefined,
+	};
+}
+
+function verifyAndRepair(summary: string, rc: SynthesizedRc, evidence: Evidence, continuity = rc.verificationContinuity) {
+	return repairSummaryDeterministically(summary, verifySummary(summary, rc.extraction, continuity, evidence), rc.extraction, continuity, evidence);
+}
+
 export async function verifyAndPatch(rc: SynthesizedRc): Promise<VerifiedRc> {
 	const extraction = rc.extraction;
 	let summary = rc.finalSummary;
-	const summaryBudgetTokens = rc.profileCfg?.summaryBudgetTokens ?? 6_000;
 	// Owned-deterministic detection uses the sanctioned summary-source helper
 	// (exact "fallback"/"zero-call" only — undefined/native never qualifies).
 	const synthesisSource = summarySourceOf({ method: rc.methodForMetrics });
 	const synthesisOwned = synthesisSource === "fallback" || synthesisSource === "zero-call";
-	const evidence = {
-		sourceMessages: rc.llmMessages,
-		steering: { focus: rc.focus, note: rc.userNote },
-		summaryBudgetTokens,
-		factOverrides: rc.factOverrides,
-		goalEvidence: rc.goalEvidence
-			? { ...rc.goalEvidence, ownedFallback: synthesisOwned }
-			: undefined,
-	};
+	const evidence = verificationEvidence(rc, synthesisOwned);
 
 	showProgressOverlay(rc.ctx, {
 		phase: 4,
@@ -146,19 +153,7 @@ export async function verifyAndPatch(rc: SynthesizedRc): Promise<VerifiedRc> {
 		rc.cancellation.signal.throwIfAborted();
 		if (summary !== beforePatch) {
 			llmPatched = true;
-			verification = verifySummary(
-				summary,
-				extraction,
-				rc.verificationContinuity,
-				evidence,
-			);
-			const repaired = repairSummaryDeterministically(
-				summary,
-				verification,
-				extraction,
-				rc.verificationContinuity,
-				evidence,
-			);
+			const repaired = verifyAndRepair(summary, rc, evidence);
 			summary = repaired.summary;
 			verification = repaired.result;
 			deterministicPatched.push(...repaired.patched);
@@ -176,34 +171,16 @@ export async function verifyAndPatch(rc: SynthesizedRc): Promise<VerifiedRc> {
 			[],
 			extraction,
 			evidence.steering,
-			summaryBudgetTokens,
+			evidence.summaryBudgetTokens,
 			rc.verificationContinuity,
 			rc.factOverrides,
 			rc.goalEvidence,
 		);
 		// This exact string was assembled by our own renderer, so the goal pair
 		// checks may trust the owned metadata regardless of how synthesis went.
-		const floorEvidence = {
-			...evidence,
-			goalEvidence: rc.goalEvidence
-				? { ...rc.goalEvidence, ownedFallback: true }
-				: undefined,
-		};
-		let deterministicVerification = verifySummary(
-			deterministic,
-			extraction,
-			rc.verificationContinuity,
-			floorEvidence,
-		);
-		const repaired = repairSummaryDeterministically(
-			deterministic,
-			deterministicVerification,
-			extraction,
-			rc.verificationContinuity,
-			floorEvidence,
-		);
+		const repaired = verifyAndRepair(deterministic, rc, verificationEvidence(rc, true));
 		deterministic = repaired.summary;
-		deterministicVerification = repaired.result;
+		const deterministicVerification = repaired.result;
 		// The quality floor is built only from deterministic extraction,
 		// continuity, and explicit steering. Untrusted chunk prose is excluded.
 		if (deterministicVerification.ok) {
