@@ -603,11 +603,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
    try {
     const persistenceFailures = await commitAppliedCompaction(candidate);
     clearCompactProgress(ctx);
-    notifyAppliedCompaction(
-     ctx,
-     candidate.details,
-     candidate.metricsSnapshot?.runType !== "manual",
-    );
+    notifyAppliedCompaction(ctx, candidate.details);
     // Every committed summary reports its source: an LLM summary ends the fallback streak.
     notifySummaryFallback(ctx, sessionId, candidate.details, candidate.details.summarySource === "fallback"
      ? readMetricsLog(200).filter(entry => entry.sessionId === sessionId && entry.runId !== candidate.runId)
