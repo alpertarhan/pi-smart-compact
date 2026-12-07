@@ -20,7 +20,6 @@ import { effectiveContextWindow, getProviderCaps, safeContextPercent } from "../
 import { appendMetricsSnapshot, readMetricsLog } from "./utils/cache.ts";
 import { runSmartCompact } from "./app/run-smart-compact.ts";
 import { registerCompactionDelivery } from "./app/compaction-delivery.ts";
-import { applyGlobalSettingsRuntime } from "./app/global-settings-runtime.ts";
 import {
  clearCompactProgress,
  notifyAppliedCompaction,
@@ -350,7 +349,8 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   onGlobalSettingsApplied(paths, ctx) {
    invalidatePreparation(ctx, "config");
    try {
-    applyGlobalSettingsRuntime(paths, ctx, policy, toolExposure);
+    if (paths.some(path => ["agentToolAccess", "autoTrigger", "showStatus", "toolLoading"].includes(path))) policy.restore(ctx);
+    else toolExposure.apply();
     navigation?.refresh(ctx);
    } catch (error) {
     reportIssue({
