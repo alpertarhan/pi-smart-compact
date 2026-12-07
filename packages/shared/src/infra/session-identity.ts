@@ -95,12 +95,6 @@ export function resolveSessionScope(ctx: ExtensionContext): SessionScope | null 
   const projectId = deriveProjectIdFromCwd(ctx.cwd);
   const sessionId = resolveSessionId(ctx);
   if (!projectId || isUnresolvedSessionId(sessionId)) return null;
-  const lineage = boundedBranchLineageIds(
-    ctx.sessionManager.getBranch() as Array<{
-      id?: string;
-      parentId?: string | null;
-      type?: string;
-    }>,
-  );
+  const lineage = boundedBranchLineageIds(ctx.sessionManager.getBranch());
   return { projectId, sessionId, branchHeadId: lineage.at(-1) };
 }

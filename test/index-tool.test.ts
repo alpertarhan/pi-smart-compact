@@ -87,6 +87,28 @@ describe("smart_compact tool cancellation", () => {
       fs.rmSync(home, { recursive: true, force: true });
     }
   });
+  it("refuses a stale call when tool loading is off", async () => {
+    const originalHome = process.env.HOME;
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "smart-compact-tool-off-"));
+    fs.mkdirSync(path.join(home, ".pi", "agent"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".pi", "agent", "settings.json"), JSON.stringify({ smartCompact: { toolLoading: "off" } }));
+    process.env.HOME = home;
+    resetConfigCache();
+    try {
+      let tool: any;
+      registerSmartCompactTool({ registerTool: (definition: any) => { tool = definition; } } as any, {
+        pendingRef: { peek: () => undefined } as any, runLock: {} as any,
+        onNativeApplyError: () => false, policy: { isAgentToolEnabled: () => true } as any,
+      });
+      await expect(tool.execute("off", {}, undefined, () => {}, {})).rejects.toThrow("disabled in Pi settings");
+    } finally {
+      if (originalHome === undefined) delete process.env.HOME;
+      else process.env.HOME = originalHome;
+      resetConfigCache();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it("keeps manual settings explicit when TUI is unavailable", async () => {
     let command: any;
     const notifications: Array<{ message: string; level: string }> = [];

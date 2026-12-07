@@ -23,6 +23,7 @@ import type {
  ChunkSummary,
  EffectiveCompactionMode,
  LlmChunk,
+ ProgressState,
  StructuredExtraction,
  TopicBoundary,
 } from "../../../../shared/src/types.ts";
@@ -179,7 +180,7 @@ export async function summarizeConversation(
    "auto",
    rc.contextPercent,
    extraction,
-   continuityRisk(rc.previousState) + (rc.adapted ? 12 : 0),
+   continuityRisk(rc.previousState),
   );
   if (refined !== rc.mode) {
    rc.mode = refined;
@@ -201,6 +202,8 @@ export async function summarizeConversation(
  const pc = rc.profileCfg;
  const deterministicSummary = (summaries: Parameters<typeof assembleFallback>[0] = []) =>
   assembleFallback(summaries, extraction, { focus: rc.focus, note: rc.userNote }, pc.summaryBudgetTokens, rc.verificationContinuity, rc.factOverrides, rc.goalEvidence);
+ const overlay = (detail: string, extra: Partial<ProgressState> = {}) =>
+  showProgressOverlay(rc.ctx, { phase: 3, phaseName: "Synthesize", detail, ...extra });
  const finishWithoutCalls = (fields: object): SynthesizedRc => {
   Object.assign(rc, { generationFallbacks: [], llmCalls: 0, ...fields });
   const done = advance<ExtractedRc, SynthesizedRc>(rc, "_synthesized");
@@ -212,11 +215,7 @@ export async function summarizeConversation(
  const cached = getCachedSynthesis(cacheKey);
  if (cached) {
   rc.notify("Synthesis cache hit — no LLM calls", "info");
-  showProgressOverlay(rc.ctx, {
-   phase: 3,
-   phaseName: "Synthesize",
-   detail: "Reusing the cached continuation summary · no LLM call",
-  });
+  overlay("Reusing the cached continuation summary · no LLM call");
   return finishWithoutCalls({
    finalSummary: cached.finalSummary,
    method: cached.method,
@@ -237,11 +236,7 @@ export async function summarizeConversation(
    toolPercent: rc.toolPercent,
   }) >= 0.85;
  if (zeroCall) {
-  showProgressOverlay(rc.ctx, {
-   phase: 3,
-   phaseName: "Synthesize",
-   detail: "Building a deterministic continuation summary · no LLM call",
-  });
+  overlay("Building a deterministic continuation summary · no LLM call");
   const finalSummary = deterministicSummary();
   setCachedSynthesis(cacheKey, {
    finalSummary,
@@ -316,25 +311,11 @@ export async function summarizeConversation(
 
  rc.cancellation.signal.throwIfAborted();
  if (!summaryAuth) {
-  showProgressOverlay(rc.ctx, {
-   phase: 3,
-   phaseName: "Synthesize",
-   detail: "Summary route unavailable · building a deterministic summary",
-  });
+  overlay("Summary route unavailable · building a deterministic summary");
   finalSummary = deterministicSummary();
   method = "heuristic";
  } else if (singleRequest) {
-  showProgressOverlay(rc.ctx, {
-   phase: 3,
-   phaseName: "Synthesize",
-   detail:
-    "Writing one continuation summary from " +
-    rc.convTokens.toLocaleString() +
-    " tokens",
-   model: rc.modelLabel,
-   profile: rc.profile,
-   extraction,
-  });
+  overlay("Writing one continuation summary from " + rc.convTokens.toLocaleString() + " tokens", { model: rc.modelLabel, profile: rc.profile, extraction });
   try {
    const r = await singlePassCompact(
     singleRequest, rc.summaryModel, summaryAuth, rc.cancellation.signal, rc.services,
@@ -529,16 +510,7 @@ export async function summarizeConversation(
    );
   }
   const totalBatches = plan.length;
-  showProgressOverlay(rc.ctx, {
-   phase: 3,
-   phaseName: "Synthesize",
-   detail: "Compressing older history · batch 0/" + totalBatches,
-   model: rc.modelLabel,
-   profile: rc.profile,
-   extraction,
-   explorationRounds,
-   totalBatches,
-  });
+  overlay("Compressing older history · batch 0/" + totalBatches, { model: rc.modelLabel, profile: rc.profile, extraction, explorationRounds, totalBatches });
 
   const concurrency = rc.providerCaps.concurrencyLimit;
 
@@ -619,21 +591,7 @@ export async function summarizeConversation(
      }
     }
     completed++;
-    showProgressOverlay(rc.ctx, {
-     phase: 3,
-     phaseName: "Synthesize",
-     detail:
-      "Compressing older history · batch " +
-      completed +
-      "/" +
-      totalBatches,
-     model: rc.modelLabel,
-     profile: rc.profile,
-     extraction,
-     explorationRounds,
-     totalBatches,
-     currentBatch: completed,
-    });
+    overlay("Compressing older history · batch " + completed + "/" + totalBatches, { model: rc.modelLabel, profile: rc.profile, extraction, explorationRounds, totalBatches, currentBatch: completed });
    }
   };
   const workerCount = Math.max(1, Math.min(concurrency, batchCallLimit));
@@ -662,27 +620,11 @@ export async function summarizeConversation(
     " synthesis batch(es) stopped · deterministic evidence fallback preserved coverage [" + formatGenerationFailureForUi(failedBatches[0]) + "]",
     "info",
    );
-   showProgressOverlay(rc.ctx, {
-    phase: 3,
-    phaseName: "Synthesize",
-    detail:
-     failedBatches.length +
-     " batch fallback(s) · preserving coverage from deterministic evidence",
-    explorationRounds,
-   });
+   overlay(failedBatches.length + " batch fallback(s) · preserving coverage from deterministic evidence", { explorationRounds });
   }
 
   rc.cancellation.signal.throwIfAborted();
-  showProgressOverlay(rc.ctx, {
-   phase: 3,
-   phaseName: "Synthesize",
-   detail: "Merging summaries with project continuity",
-   model: rc.modelLabel,
-   profile: rc.profile,
-   extraction,
-   explorationRounds,
-   totalBatches: plan.length,
-  });
+  overlay("Merging summaries with project continuity", { model: rc.modelLabel, profile: rc.profile, extraction, explorationRounds, totalBatches: plan.length });
   method = "eesv";
   try {
    const r = await assembleLLM(

@@ -45,8 +45,6 @@ const BOOLEAN_KEYS = [
  "contextNavigationEnabled",
  "contextRecallEnabled",
  "contextPivotEnabled",
- "adaptiveDamageFeedback",
- "onlineDamageMonitor",
 ] as const;
 const NULLABLE_MODEL_KEYS = [
  "summaryModel",
@@ -227,7 +225,7 @@ function configIssue(key: string, message: string): void {
   message:
    "settings.json: " +
    message.replace(/^smart-compact config: /, "") +
-   " Fix it in ~/.pi/agent/settings.json or /smart-compact settings.",
+   " Fix it in " + settingsFile() + " or /smart-compact settings.",
  });
 }
 
@@ -716,6 +714,8 @@ const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, h
  ["visualArchiveEnabled", false],
  ["providerContextEditing", "off"],
  ["promptCacheRoutingEnabled", false],
+ ["adaptiveDamageFeedback", false],
+ ["onlineDamageMonitor", true],
 ];
 
 /** Silent for the old default; a different value is user intent that is now lost, so say so. */
@@ -884,7 +884,7 @@ export function loadConfig(): CompactConfig {
     message:
      "settings.json could not be read (" +
      errorDetail(error) +
-     "). Smart Compact uses defaults. Fix the JSON in ~/.pi/agent/settings.json.",
+     "). Smart Compact uses defaults. Fix the JSON in " + settingsFile() + ".",
     error,
    });
   }

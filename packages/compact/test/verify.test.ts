@@ -289,6 +289,15 @@ Something
 		expect(patched).toContain('## Files Deleted\n- "src/legacy-auth.ts"');
 	});
 
+	it("still flags missing open loops when the word unresolved appears elsewhere in the summary", () => {
+		const extraction = makeExtraction({
+			errors: [{ index: 3, tool: "bash", message: "Syntax error at line 42", retryAttempted: false, resolved: false }],
+		});
+		const summary = "## Goal\nFix the unresolved import\n## Progress\n### Done\n- [x] all good\n## Critical Context\n- none\n";
+		const result = verifySummary(summary, extraction);
+		expect(result.gaps.some((gap) => gap.kind === "missing-open-loops")).toBe(true);
+	});
+
 	it("detects missing unresolved errors", () => {
 		const extraction = makeExtraction({
 			errors: [
@@ -1621,6 +1630,22 @@ describe("patchSummary", () => {
 			services,
 		);
 		expect(patched).toBe(original);
+	});
+
+	it("sizes the repair request for a summary longer than the default cap", async () => {
+		const limits: number[] = [];
+		const services = createServices({
+			llm: {
+				complete: async (_model, _body, options) => {
+					limits.push(options.maxTokens!);
+					return { role: "assistant", content: [{ type: "text", text: "## Goal\nBuild auth" }], usage: { input: 1, output: 1 }, stopReason: "stop" } as unknown as AssistantMessage;
+				},
+			},
+		});
+		const model = { provider: "minimax", id: "verifier", contextWindow: 1_000_000, maxTokens: 131_072 } as unknown as Model<Api>;
+		const long = "## Goal\nBuild auth\n## Progress\n" + "- finished a long step with many details\n".repeat(2_500);
+		await patchSummary(long, [{ kind: "missing-section", section: "files-modified" }], model, { apiKey: "test" }, undefined, services);
+		expect(limits[0]).toBeGreaterThan(8_192);
 	});
 
 	it.each([false, true])("adds thinking headroom to the repair request only for reasoning models (reasoning: %p)", async (reasoning) => {
