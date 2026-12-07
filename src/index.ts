@@ -15,7 +15,6 @@ import {
  MIN_TOKEN_THRESHOLD,
  CACHE_INACTIVE_ROUTE_MIN_REQUESTS,
  AUTO_TRIGGER_TIMEOUT_CAP_MS,
- HANDOFF_RECALL_LIMIT,
 } from "../packages/shared/src/constants.ts";
 import { loadConfig } from "../packages/shared/src/utils/config.ts";
 import { effectiveContextWindow, getProviderCaps, safeContextPercent } from "../packages/shared/src/utils/tokens.ts";
@@ -69,7 +68,7 @@ import { injectVisualArchive } from "./app/visual-archive.ts";
 import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
 import { compactionUsage } from "./domain/compaction-usage.ts";
 import { registerArtifactOffload } from "./app/tool-artifacts.ts";
-import { executeRecall, registerMemoryTools } from "./app/register-memory-tools.ts";
+import { handoffRecall, registerMemory } from "../packages/memory/src/index.ts";
 import { resolveModels } from "./app/model-routing.ts";
 import { registerSmartCompactTool } from "./app/register-smart-compact-tool.ts";
 import { registerSmartContextTool } from "./app/register-smart-context-tool.ts";
@@ -329,7 +328,7 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
    }, ctx);
   }
  });
- registerMemoryTools(pi);
+ registerMemory(pi);
  registerContextToolLoader(pi, toolExposure);
  navigation = registerSession(pi, {
   config: automaticConfig,
@@ -370,7 +369,7 @@ export default function smartCompactExtension(pi: ExtensionAPI) {
   requestManualTrim: ctx => smartContext.requestManualTrim(ctx),
   deferredTrim: ctx => smartContext.deferredTrim(resolveSessionId(ctx)),
   navigation,
-  recall: ctx => async query => (await executeRecall({ query, limit: HANDOFF_RECALL_LIMIT }, undefined, ctx)).content.map(part => part.text).join("\n"),
+  recall: handoffRecall,
   compactState: { loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord },
   toolSummary: () => toolExposure.summary(),
   getRuntimeState: ctx => ({

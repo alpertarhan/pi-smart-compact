@@ -36,3 +36,7 @@ export function boundText(text: string, maxChars: number): string {
   if (tailStart < text.length && surrogate(tailStart, true)) tailStart++;
   return text.slice(0, head) + marker(tailStart - head) + text.slice(tailStart);
 }
+
+export function normalizeFactKey(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, " ").trim();
+}

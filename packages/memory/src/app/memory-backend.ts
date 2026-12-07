@@ -11,9 +11,9 @@ import { execFile } from "node:child_process";
 import { existsSync, accessSync, constants as fsConstants, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import type { CompactConfig, MemoryBackend } from "../../packages/shared/src/types.ts";
+import type { CompactConfig, MemoryBackend } from "../../../shared/src/types.ts";
 import type { MemoryRef } from "../infra/memory-ref.ts";
-import { componentInstalled, installCommand } from "../infra/optional-components.ts";
+import { componentInstalled, installCommand } from "../../../shared/src/infra/optional-components.ts";
 import { resolveHindsightTarget } from "./hindsight-memory.ts";
 
 export interface MemoryBackendReadiness {

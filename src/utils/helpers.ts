@@ -15,6 +15,7 @@ import { flattenToolCallBlock } from "./extraction.ts";
 import { extractToolPath } from "../domain/tool-semantics.ts";
 import { isRecord } from "../../packages/shared/src/utils/type-guards.ts";
 import { reportIssue } from "../../packages/shared/src/utils/issues.ts";
+import { normalizeFactKey } from "../../packages/shared/src/utils/text.ts";
 
 export function getPreviousCompactionContext(branch: unknown[]): string {
   interface BranchEntry {
@@ -392,10 +393,6 @@ export function preProcessSummaries(
       })
       .join("\n---\n"),
   };
-}
-
-export function normalizeFactKey(text: string): string {
-  return text.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 function renderDeduped<T>(

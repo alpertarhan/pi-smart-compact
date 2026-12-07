@@ -6,7 +6,7 @@ import { Check } from "typebox/value";
 import { readStoredCredential } from "@earendil-works/pi-coding-agent";
 import type { BudgetedFetch, BudgetRequestRecord, Capture } from "./task-eval-case.ts";
 import { FACTS } from "./task-eval-case.ts";
-import { parseMemoryRef } from "../src/infra/memory-ref.ts";
+import { parseMemoryRef } from "../packages/memory/src/infra/memory-ref.ts";
 
 const HeadersSchema = Type.Record(Type.String(), Type.String());
 const ModelSchema = Type.Object({ id: Type.String(), headers: Type.Optional(HeadersSchema) });

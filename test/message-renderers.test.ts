@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import smartCompactExtension from "../src/index.ts";
-import { createMessageRenderers, MEMORY_STATUS_TYPE } from "../src/ui/message-renderers.ts";
+import { createMessageRenderers } from "../src/ui/message-renderers.ts";
+import { MEMORY_STATUS_TYPE } from "../packages/shared/src/constants.ts";
 import { ANCHOR_CUSTOM_TYPE } from "../packages/shared/src/app/navigation-data.ts";
 
 /** Wraps text in visible tags so tests assert the SEMANTIC color consulted. */

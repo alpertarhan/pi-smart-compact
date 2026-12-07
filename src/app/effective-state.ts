@@ -3,7 +3,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { AUTO_TRIGGER_TIMEOUT_CAP_MS, LARGE_CONTEXT_WINDOW_TOKENS, MIN_TOKEN_THRESHOLD, SETTLED_TRIGGER_COOLDOWN_MS } from "../../packages/shared/src/constants.ts";
 import { isChatGptCodex } from "../infra/llm-client.ts";
-import { componentInstalled, installCommand } from "../infra/optional-components.ts";
+import { componentInstalled, installCommand } from "../../packages/shared/src/infra/optional-components.ts";
 import { home } from "../../packages/shared/src/infra/paths.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../packages/shared/src/infra/session-identity.ts";
 import type { CompactConfig } from "../../packages/shared/src/types.ts";
@@ -12,11 +12,9 @@ import { formatSummarySplit, summarySourceSplit } from "../domain/telemetry.ts";
 import { deriveProjectIdFromCwd } from "../../packages/shared/src/utils/fingerprint.ts";
 import { effectiveContextWindow } from "../../packages/shared/src/utils/tokens.ts";
 import { contextPressure } from "./background-preparation.ts";
-import { resolveHindsightTarget } from "./hindsight-memory.ts";
-import { mnemopiTarget } from "./mnemopi-memory.ts";
+import { describeMemoryBackendReadiness, mnemopiTarget, resolveHindsightTarget, type MemoryBackendReadiness } from "../../packages/memory/src/index.ts";
 import { resolveModels } from "./model-routing.ts";
 import type { SmartCompactPolicySnapshot } from "./smart-compact-policy.ts";
-import { describeMemoryBackendReadiness, type MemoryBackendReadiness } from "./memory-backend.ts";
 import type { ModelFeasibility } from "./model-feasibility.ts";
 
 export interface EffectiveRuntimeState {

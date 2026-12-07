@@ -1,0 +1,8 @@
+{
+  "name": "pi-smart-memory",
+  "version": "10.9.0",
+  "private": true,
+  "description": "Memory backends and tools for Smart Compact (internal package, bundled into pi-smart-compact).",
+  "type": "module",
+  "license": "MIT"
+}

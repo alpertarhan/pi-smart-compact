@@ -61,7 +61,7 @@
 		"sync-version": "bun run scripts/sync-version.ts",
 		"brand": "bun run scripts/render-brand.ts",
 		"prebuild": "bun run sync-version",
-		"build": "rm -rf dist && mkdir dist && bun build ./src/index.ts ./src/rtk.ts --outdir ./dist --target bun --minify --external '@earendil-works/*' --external 'typebox' --external '@resvg/resvg-js' && bun build ./src/app/mnemopi-worker.ts --outfile ./dist/mnemopi-worker.js --target bun --minify --external '@oh-my-pi/pi-mnemopi' --external 'typebox' && bun x tsc --emitDeclarationOnly --outDir dist --declarationMap false && bun run scripts/rewrite-dts-specifiers.ts dist",
+		"build": "rm -rf dist && mkdir dist && bun build ./src/index.ts ./src/rtk.ts --outdir ./dist --target bun --minify --external '@earendil-works/*' --external 'typebox' --external '@resvg/resvg-js' && bun build ./packages/memory/src/app/mnemopi-worker.ts --outfile ./dist/mnemopi-worker.js --target bun --minify --external '@oh-my-pi/pi-mnemopi' --external 'typebox' && bun x tsc --emitDeclarationOnly --outDir dist --declarationMap false && bun run scripts/rewrite-dts-specifiers.ts dist",
 		"test": "bun test",
 		"bench": "bun bench/hot-paths.bench.ts",
 		"gate": "bun run scripts/eval-gate.ts",
@@ -72,7 +72,7 @@
 		"compat:pi": "bun run scripts/check-pi-compat.ts",
 		"release:audit": "bun run scripts/release-audit.ts",
 		"release:check": "bun run typecheck && bun test && bun run gate && bun run bench && bun run build && bun run release:audit && bun run compat:pi latest",
-		"typecheck": "bun x tsc --noEmit && bun x tsc -p packages/session/tsconfig.json && bun x tsc -p tsconfig.scripts.json && bun x tsc -p tsconfig.test.json && bun x tsc -p bench/tsconfig.json",
+		"typecheck": "bun x tsc --noEmit && bun x tsc -p packages/session/tsconfig.json && bun x tsc -p packages/memory/tsconfig.json && bun x tsc -p tsconfig.scripts.json && bun x tsc -p tsconfig.test.json && bun x tsc -p bench/tsconfig.json",
 		"prepublishOnly": "bun run release:check"
 	},
 	"pi": {

@@ -47,7 +47,7 @@ flowchart LR
 | [1. Context hygiene](#1-context-hygiene) | How do we keep noise out of the working set? | `rtk.ts`, `app/tool-artifacts.ts`, `app/context-operations.ts` | Preserve protected content and retain retrieval paths for eligible offloaded output |
 | [2. Recoverable continuity](#2-recoverable-continuity) | How does removed or old evidence stay reachable on the same branch? | `app/register-smart-context-tool.ts`, `app/context-evidence.ts`, `app/artifact-storage.ts` | Access follows active-branch provenance; the host session log stays authoritative |
 | [3. Verified compaction](#3-verified-compaction) | How do we replace history when pressure demands it? | `app/run-smart-compact.ts`, `app/steps/*`, `phases/*` | Facts first, synthesis second, verification before apply; rejected custom summaries are not staged or applied |
-| [4. Cross-session memory](#4-optional-cross-session-memory) | What should a later session know? | `app/memory-backend.ts`, Hindsight and Mnemopi modules | One selected backend; explicit saves follow `requireApproval` |
+| [4. Cross-session memory](#4-optional-cross-session-memory) | What should a later session know? | `packages/memory/src/app/memory-backend.ts`, Hindsight and Mnemopi modules | One selected backend; explicit saves follow `requireApproval` |
 
 Quality means retained constraints, trustworthy failure evidence and low
 retrieval churn, not merely fewer tokens. There are no recurring
@@ -872,7 +872,7 @@ samples, not production or cross-model accuracy evidence.
 
 ## 4. Optional cross-session memory
 
-Memory is exactly one selected backend at a time (`app/memory-backend.ts`):
+Memory is exactly one selected backend at a time (`packages/memory/src/app/memory-backend.ts`):
 `mnemopi` (default) or `hindsight`. The selected backend is the only store read
 or written; no local copy exists and inactive stores are preserved untouched. Hindsight means the user's existing
 configured server; nothing installs or starts one. Continuity state, backups and artifact
@@ -882,17 +882,17 @@ backend receives facts automatically from compactions. A ref with the old `local
 prefix is refused. The former local context graph was removed; its files are not
 read, migrated or deleted.
 
-- **Hindsight** (`app/hindsight-memory.ts`, `infra/hindsight-client.ts`,
-  `infra/hindsight-receipts.ts`): four fixed routes (retain, status, recall,
+- **Hindsight** (`packages/memory/src/app/hindsight-memory.ts`, `packages/memory/src/infra/hindsight-client.ts`,
+  `packages/memory/src/infra/hindsight-receipts.ts`): four fixed routes (retain, status, recall,
   delete one document), no generic request, origin/bank/project-scoped receipts
-  that never evict unconfirmed operations. `app/hindsight-tracking.ts` performs
+  that never evict unconfirmed operations. `packages/memory/src/app/hindsight-tracking.ts` performs
   bounded background status reads for accepted/unknown receipts and resumes them
   for the same configured project at session start. Completion messages do not
   wake the agent, respect the compaction delivery gate, and are excluded from
   fact extraction. Tracking never resubmits a retain. Data flow, consent and
   receipt states are in [Hindsight memory backend](./docs/hindsight-memory.md).
 - **Mnemopi** is an optional Bun-only dependency, never imported by the Node
-  host. `app/mnemopi-memory.ts` starts a bounded worker and waits for a
+  host. `packages/memory/src/app/mnemopi-memory.ts` starts a bounded worker and waits for a
   readiness line after its imports before sending any content over stdin.
   `resolveBunExecutable()` resolves the worker runtime read-only: the
   optional `bun` component installed beside the extension first (manifest bin
@@ -908,7 +908,7 @@ read, migrated or deleted.
   No shared default bank, embeddings, LLM extraction, consolidation, runtime
   model download or silent backend fallback is enabled.
 
-`infra/memory-ref.ts` supplies opaque backend/id refs with mandatory 96-bit
+`packages/memory/src/infra/memory-ref.ts` supplies opaque backend/id refs with mandatory 96-bit
 target digests. Mnemopi refs bind their store path; Hindsight also
 binds server, bank, project and document. Resolution compares current target
 configuration rather than reading a destination from untrusted input. These are
@@ -1107,7 +1107,7 @@ stores by default.
 | `app/register-smart-compact-command.ts` | manual command adapter: Home, preflight args, trim/storage/restore/loops actions |
 | `app/register-smart-compact-tool.ts` | bounded agent-tool adapter |
 | `app/smart-compact-input.ts` | command and tool argument parsing |
-| `app/register-memory-tools.ts` | project-scoped recall/save-memory adapters |
+| `packages/memory/src/app/register-memory-tools.ts` | project-scoped recall/save-memory adapters |
 | `app/register-smart-context-tool.ts` | session-control tool and native turn-boundary lifecycle |
 | `app/context-operations.ts` | pure checkpoint validation, pair-safe edit planning, branch-scoped archived-output access |
 | `app/tool-artifacts.ts` | safe early tool-output spill, private storage quotas/integrity, branch-owned references |
@@ -1117,10 +1117,10 @@ stores by default.
 | `app/artifact-storage.ts` | read-only storage inventory and lineage classification |
 | `app/visual-archive.ts` | bounded evidence selection, persisted archive validation, request-local image rehydration |
 | `app/native-continuity-bridge.ts` | one-shot continuity handoff keyed by project, session and branch head |
-| `app/memory-backend.ts` | exclusive memory-backend policy, read-only readiness, Mnemopi runtime evidence and Bun resolution |
-| `app/hindsight-memory.ts` | confirmed Hindsight save/resolve/recall flow and honest outcome reporting |
-| `app/hindsight-tracking.ts` | bounded, scoped background receipt refresh and non-waking completion updates |
-| `app/mnemopi-memory.ts` / `mnemopi-worker.ts` / `mnemopi-protocol.ts` | Node-safe optional Bun engine, project-isolated confirmed memory and validated bounded IPC |
+| `packages/memory/src/app/memory-backend.ts` | exclusive memory-backend policy, read-only readiness, Mnemopi runtime evidence and Bun resolution |
+| `packages/memory/src/app/hindsight-memory.ts` | confirmed Hindsight save/resolve/recall flow and honest outcome reporting |
+| `packages/memory/src/app/hindsight-tracking.ts` | bounded, scoped background receipt refresh and non-waking completion updates |
+| `packages/memory/src/app/mnemopi-memory.ts` / `packages/memory/src/app/mnemopi-worker.ts` / `mnemopi-protocol.ts` | Node-safe optional Bun engine, project-isolated confirmed memory and validated bounded IPC |
 | `app/effective-state.ts` | shared local-only readiness, effective policy and runtime-state view |
 | `app/model-feasibility.ts` | lazy local estimate of planned stage requests for model rows |
 | `app/lazy-tools.ts` | tool exposure: on-demand groups, eager and off modes, user `/tools` precedence, reachability for offload |
@@ -1184,10 +1184,10 @@ All external-world interaction.
 | `infra/services.ts` | per-run services container |
 | `infra/ai-messages.ts` | validated message upcasts and recursive pre-serialization redaction |
 | `infra/synthesis-cache.ts` | behavior-keyed synthesis cache |
-| `infra/hindsight-client.ts` | four fixed Hindsight routes; no generic request |
-| `infra/hindsight-receipts.ts` | origin/bank/project-scoped submission receipts; never evicts unconfirmed ones |
-| `infra/optional-components.ts` | read-only presence checks and exact install commands for optional peers (Mnemopi, Bun, resvg); no shell or network |
-| `infra/memory-ref.ts` | opaque backend/id refs and target-binding checks |
+| `packages/memory/src/infra/hindsight-client.ts` | four fixed Hindsight routes; no generic request |
+| `packages/memory/src/infra/hindsight-receipts.ts` | origin/bank/project-scoped submission receipts; never evicts unconfirmed ones |
+| `packages/shared/src/infra/optional-components.ts` | read-only presence checks and exact install commands for optional peers (Mnemopi, Bun, resvg); no shell or network |
+| `packages/memory/src/infra/memory-ref.ts` | opaque backend/id refs and target-binding checks |
 | `infra/visual-renderer.ts` | lazy optional resvg renderer using `assets/DejaVuSansMono.ttf` |
 
 ### Utility layer (`src/utils/`)

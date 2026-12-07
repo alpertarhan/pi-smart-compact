@@ -25,7 +25,7 @@ import {
 import { estimateTokens } from "../../packages/shared/src/utils/tokens.ts";
 import { isToolCallBlock, isTextBlock } from "../../packages/shared/src/utils/type-guards.ts";
 import { buildPathNeedles, GENERIC_BASENAMES } from "./file-needles.ts";
-import { normalizeFactKey } from "./helpers.ts";
+import { normalizeFactKey } from "../../packages/shared/src/utils/text.ts";
 import {
   classifyToolOperation,
   extractShellFileOperations,

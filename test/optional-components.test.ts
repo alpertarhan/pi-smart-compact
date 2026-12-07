@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { OPTIONAL_COMPONENTS } from "../packages/shared/src/constants.ts";
-import { componentInstalled, installCommand, installRoot } from "../src/infra/optional-components.ts";
+import { componentInstalled, installCommand, installRoot } from "../packages/shared/src/infra/optional-components.ts";
 
 let dir: string;
 

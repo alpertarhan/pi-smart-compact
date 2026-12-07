@@ -28,7 +28,7 @@ import { formatVerificationGap, verificationFailureMessage, VerificationGateErro
 import { verifyCompactionYield } from "../../domain/yield-gate.ts";
 import { findSection, summaryEvidenceLine } from "../../domain/summary-parse.ts";
 import { summarySourceOf } from "../../domain/telemetry.ts";
-import { normalizeFactKey } from "../../utils/helpers.ts";
+import { normalizeFactKey } from "../../../packages/shared/src/utils/text.ts";
 
 export function buildState(rc: VerifiedRc): StatedRc {
   const extraction = rc.extraction;

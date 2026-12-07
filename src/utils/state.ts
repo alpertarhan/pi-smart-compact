@@ -25,7 +25,8 @@ import {
  ID_PREFIX,
  MAX_STATE_OPEN_LOOPS,
 } from "../../packages/shared/src/constants.ts";
-import { inferSessionType, normalizeFactKey } from "./helpers.ts";
+import { inferSessionType } from "./helpers.ts";
+import { normalizeFactKey } from "../../packages/shared/src/utils/text.ts";
 import {
  isCompactionStatusText,
  isNonLiveConstraintText,
