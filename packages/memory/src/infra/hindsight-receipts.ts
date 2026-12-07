@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { errorDetail, reportIssue } from "../../../shared/src/utils/issues.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
-import { acquireLockSync, ensureDir, writeJsonSync } from "../../../shared/src/infra/fs.ts";
+import { acquireLockSync, ensureDir, sweepTempFiles, writeJsonSync } from "../../../shared/src/infra/fs.ts";
 import { smartCompactCacheDir } from "../../../shared/src/infra/paths.ts";
 
 export type HindsightReceiptState =
@@ -104,18 +104,7 @@ export function operationIdFor(
 ): string {
   const hex = hash(["op", scope.baseUrl, scope.bankId, scope.projectId, documentId, revision]);
   const variant = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
-  return (
-    hex.slice(0, 8) +
-    "-" +
-    hex.slice(8, 12) +
-    "-5" +
-    hex.slice(13, 16) +
-    "-" +
-    variant +
-    hex.slice(17, 20) +
-    "-" +
-    hex.slice(20, 32)
-  );
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 /**
@@ -254,6 +243,7 @@ export function upsertReceipt(
   ensureDir(path.dirname(file));
   const release = acquireLockSync(file, RECEIPT_LOCK_WAIT_MS);
   try {
+    sweepTempFiles(path.dirname(file));
     const { receipts, pruned } = readLedger(file);
     const index = receipts.findIndex((item) => item.key === receipt.key);
     if (index >= 0) {

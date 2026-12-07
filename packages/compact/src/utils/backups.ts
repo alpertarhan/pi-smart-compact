@@ -8,7 +8,7 @@ import {
   RESTORE_CUSTOM_TYPE,
   TRUNC,
 } from "../../../shared/src/constants.ts";
-import { atomicWriteFile } from "../../../shared/src/infra/fs.ts";
+import { atomicWriteFile, sweepTempFiles } from "../../../shared/src/infra/fs.ts";
 import type { PreparedConversationBackup } from "../../../shared/src/types.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
 import { errorDetail, recordIssue, reportIssue } from "../../../shared/src/utils/issues.ts";
@@ -63,16 +63,7 @@ function readOwnedBackupHeader(full: string): string | null {
 function prunePass(dir: string): void {
   try {
     const names = fs.readdirSync(dir);
-    for (const name of names) {
-      if (!/\.tmp\.\d+\.[0-9a-f]+$/i.test(name)) continue;
-      const full = path.join(dir, name);
-      try {
-        if (Date.now() - fs.statSync(full).mtimeMs > ONE_HOUR_MS)
-          fs.unlinkSync(full);
-      } catch {
-        /* best effort */
-      }
-    }
+    sweepTempFiles(dir);
     const entries = names
       .filter((name) => name.endsWith(".md"))
       .map((name) => {

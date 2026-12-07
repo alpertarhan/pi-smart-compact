@@ -1,7 +1,6 @@
 /**
- * Orchestrator: threads the typed run context through every stage (see run-context.ts), owns the
- * try/finally that maintains isRunning, the timeout handle, the auto-trigger hard-timeout bail-out
- * and the post-success result screen + apply-compaction trigger.
+ * Orchestrator: threads the typed run context (run-context.ts) through every stage; owns the run lock, the timeout,
+ * the auto-trigger hard-timeout bail-out, the result screen with the apply trigger, and cleanup.
  */
 
 import { readerUsage } from "./context-usage.ts";
@@ -76,6 +75,8 @@ export interface SmartCompactOptions {
  pendingRef: PendingSlot;
  isRunning: Cell<boolean> | SessionRunLock;
  autoTriggered?: boolean;
+ /** Speculative preparation: it starts only when two slots are free, so it never takes the last one. */
+ background?: boolean;
  userNote?: string;
  focus?: string;
  maxLlmCalls?: number;
@@ -189,8 +190,13 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
  };
  // Built first: a throw here must not leave the lock held.
  const base = makeBase(opts);
- if (!acquireRunLock(opts.isRunning, runSessionId)) {
-  if (!opts.autoTriggered) notifyUser(opts.ctx, "Smart compact is already running for this session.", "warning");
+ if (!acquireRunLock(opts.isRunning, runSessionId, opts.background)) {
+  if (!opts.autoTriggered) {
+   const sessionBusy = "isSessionActive" in opts.isRunning ? opts.isRunning.isSessionActive(runSessionId) : true;
+   notifyUser(opts.ctx, sessionBusy
+    ? "Smart compact is already running for this session."
+    : "No compaction slot is free: other sessions hold them. Try again shortly.", "warning");
+  }
   return { kind: "skipped", reason: "already-running" };
  }
 
@@ -212,10 +218,6 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   totalTokens?: number; methodForMetrics?: string; profile: string; mode?: CompactionMode;
  } = { sessionId: runSessionId, profile: base.profile, mode: base.mode };
 
- // Expose this run's cancellation knobs to the caller (the extension entry
- // point uses them to fire an outer Promise.race timeout if a provider
- // ignores the inner AbortSignal). The shared ref pattern keeps callers from
- // having to await any handshake before they can cancel.
  if (opts.cancellationOut) {
   opts.cancellationOut.value = {
    get timedOut() { return base.cancellation.timedOut; },
@@ -254,9 +256,6 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   if (base.cancellation.signal.aborted) err = base.cancellation.signal.reason;
   runFailed = true;
   runError = err;
-  // The failure path may run before any step has populated stage data, so
-  // we collect the few fields we need into a small bag. recordFailureMetrics
-  // takes either a StatedRc (best case) or the partial bag.
   await recordFailureMetrics(finalRc ?? base, err, failureSummaryFields);
   if (base.cancellation.signal.aborted) {
    return { kind: "cancelled", source: externallyAborted ? "host" : "timeout" };
@@ -299,8 +298,6 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   }
  }
 
- // No clever control flow: every cross-step dependency is data on the stage type; the closure
- // variables above only feed failure reporting and the finally block.
  async function runEesvEngine(
   windowed: WindowedRc,
  ): Promise<CompactOutcome> {
@@ -360,8 +357,6 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
    base.cancellation.timeoutId = null;
   }
 
-  // Damage detection runs in best-effort mode against the existing branch's
-  // previous compaction. Cheap to run, useful for the metrics dashboard.
   runDamageDetection(stated);
   markPhase(stated, "damage");
 
@@ -369,7 +364,6 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   if (!stated.flags.autoTriggered && willApply && stated.config.requireApproval) {
    let decision: "apply" | "cancel" | "closed" = "cancel";
    try {
-    // Approval is fail-closed and never races an auto-apply timer.
     decision = stated.ctx.hasUI
      ? await showResultScreen(stated.ctx, stated.details, stated.extraction, stated.services, { approval: true, summary: stated.finalSummary })
      : "cancel";
@@ -386,7 +380,6 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
    }
   }
 
-  // One last cancellation gate before staging anything the host could use.
   stated.cancellation.signal.throwIfAborted();
 
   // Snapshot telemetry now, but append it only after session_compact proves
