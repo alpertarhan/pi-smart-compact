@@ -289,6 +289,15 @@ Something
 		expect(patched).toContain('## Files Deleted\n- "src/legacy-auth.ts"');
 	});
 
+	it("still flags missing open loops when the word unresolved appears elsewhere in the summary", () => {
+		const extraction = makeExtraction({
+			errors: [{ index: 3, tool: "bash", message: "Syntax error at line 42", retryAttempted: false, resolved: false }],
+		});
+		const summary = "## Goal\nFix the unresolved import\n## Progress\n### Done\n- [x] all good\n## Critical Context\n- none\n";
+		const result = verifySummary(summary, extraction);
+		expect(result.gaps.some((gap) => gap.kind === "missing-open-loops")).toBe(true);
+	});
+
 	it("detects missing unresolved errors", () => {
 		const extraction = makeExtraction({
 			errors: [

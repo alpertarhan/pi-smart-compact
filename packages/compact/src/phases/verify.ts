@@ -1960,7 +1960,7 @@ function verifyOpenLoopsAndClaims(
   + (continuity?.openLoops.filter((loop) => loop.status !== "resolved").length ?? 0);
  if (unresolvedCount >= 1
   && !findSection(parsed, "open-loops")
-  && !summary.toLowerCase().replace(/\\/g, "/").includes("unresolved")) {
+  && !/^\s*(?:[-*]\s+)?(?:\*\*)?Unresolved error:/im.test(summary)) {
   addGap(accumulator, { kind: "missing-open-loops", unresolvedCount }, 5);
  }
  if (!evidence.sourceMessages) return;
