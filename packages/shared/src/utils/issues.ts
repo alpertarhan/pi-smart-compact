@@ -127,11 +127,62 @@ export function recordIssue(input: IssueInput): void {
   remember(input);
 }
 
+/** Host event channel carrying every reported issue to the one owner of dedupe and display. */
+export const ISSUE_EVENT = "smart-compact.issue";
+
+/** Event payload: the reportIssue arguments flattened, plus the claim flag the first owner sets. */
+export interface IssuePayload extends IssueInput {
+  /** Session id of the reporting context, when it has one. */
+  session?: string;
+  /** Context for the toast; stays in-process, never serialized. */
+  sink?: IssueSink;
+  handled?: boolean;
+}
+
+/** The slice of the host event bus (pi.events) this module uses. */
+export interface IssueHost {
+  emit(channel: string, data: unknown): void;
+  on(channel: string, handler: (data: unknown) => void): () => void;
+}
+
+let host: IssueHost | undefined;
+
+/** Emit reported issues through the host; without an owner listening they are handled locally. */
+export function bindIssueHost(events: IssueHost | undefined): void {
+  host = typeof events?.emit === "function" ? events : undefined;
+}
+
+/**
+ * Become the issue owner on this host. Several owners may listen (co-installed
+ * packages); the first to see an issue claims it and the rest skip it.
+ * Owners must claim synchronously during emit: reportIssue reads the claim right after emit returns.
+ */
+export function ownIssues(events: IssueHost | undefined): () => void {
+  if (typeof events?.on !== "function") return () => {};
+  return events.on(ISSUE_EVENT, data => {
+    const payload = data as IssuePayload | null;
+    if (!payload || payload.handled) return;
+    payload.handled = true;
+    handleIssue(payload);
+  });
+}
+
 /**
  * Report a user-visible problem. With a context it is shown now (once per
  * session per key); without one it is queued until `flushIssues(ctx)`.
  */
 export function reportIssue(input: IssueInput, sink?: IssueSink): void {
+  const payload: IssuePayload = { ...input, session: sessionOf(sink), sink, handled: false };
+  try {
+    host?.emit(ISSUE_EVENT, payload);
+  } catch {
+    // a host whose emit throws must not lose the issue; pi.events already isolates listener errors
+  }
+  if (!payload.handled) handleIssue(payload);
+}
+
+function handleIssue(input: IssuePayload): void {
+  const sink = input.sink;
   if (input.error !== undefined) log.debugError(input.key, input.error);
   const record = remember(input);
   if (sink && !sink.silentBackground) {
@@ -206,4 +257,5 @@ export function resetIssuesForTests(): void {
   shownThisSession.clear();
   queue.length = 0;
   currentSessionId = undefined;
+  host = undefined;
 }
