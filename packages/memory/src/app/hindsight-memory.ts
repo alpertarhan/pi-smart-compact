@@ -237,7 +237,9 @@ export async function refreshReceipt(
   if (next === receipt.state && receipt.detail === detail) return receipt;
  }
  // A resolve or another completed refresh can win while the status request is in flight.
- return updateReceiptState(receipt.key, next, detail, { onlyIfOpen: true }) ?? { ...receipt, state: next, detail };
+ const stamped = tryUpdateReceipt(receipt.key, next, detail, { onlyIfOpen: true });
+ // A ledger failure must not discard the state the server just reported.
+ return ("receipt" in stamped ? stamped.receipt : null) ?? { ...receipt, state: next, detail };
 }
 
 /** Submit one confirmed memory. Never retried automatically beyond one request. */
