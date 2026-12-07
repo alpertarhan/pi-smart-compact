@@ -31,12 +31,10 @@ import {
  isUnresolvedSessionId,
  resolveSessionId,
 } from "../../../shared/src/infra/session-identity.ts";
-import { metricsDashboardFile } from "../../../shared/src/infra/paths.ts";
 import type { CompactConfig } from "../../../shared/src/types.ts";
 import {
  buildLocalDashboardInsights,
  buildMetricsReport,
- writeMetricsDashboard,
 } from "../ui/metrics-report.ts";
 import { showMetricsDashboardUI } from "../ui/metrics-dashboard-overlay.ts";
 import {
@@ -107,7 +105,7 @@ async function showMetrics(
 ): Promise<void> {
  if (action === "dashboard" && (ctx.mode !== "tui" || !ctx.hasUI)) {
   notifyUser(ctx,
-   "The metrics dashboard needs TUI mode. Use /smart-compact metrics for the text report; the HTML dashboard, written from the TUI dashboard, is " + metricsDashboardFile() + ".",
+   "The metrics dashboard needs TUI mode. Use /smart-compact metrics for the text report.",
    "warning",
   );
   return;
@@ -121,18 +119,12 @@ async function showMetrics(
  const resolved = resolveSessionId(ctx);
  const sessionId = isUnresolvedSessionId(resolved) ? "(no session)" : resolved;
  const insights = buildLocalDashboardInsights(entries);
- const selected = await showMetricsDashboardUI(ctx, {
+ await showMetricsDashboardUI(ctx, {
   entries,
   currentSessionId: sessionId,
   report: state + "\n\n" + formatRecentIssues() + "\n\n" + buildMetricsReport(entries, insights),
   insights,
  });
- if (selected !== "html") return;
- const file = writeMetricsDashboard(entries);
- notifyUser(ctx,
-  file ? "Dashboard written: " + file : "Dashboard could not be written; see /smart-compact metrics for the reason",
-  file ? "info" : "error",
- );
 }
 
 async function restoreBackup(ctx: ExtensionCommandContext): Promise<void> {
