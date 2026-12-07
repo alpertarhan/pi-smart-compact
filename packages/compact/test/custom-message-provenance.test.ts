@@ -70,7 +70,7 @@ function sessionWithInjectedMessages(): SessionManager {
 }
 
 async function recovered(session: SessionManager): Promise<LlmMessage[]> {
-  const { messages } = await recoverSourceMessages(session.getSessionId(), contextMessageEntries(session.getBranch()), "/tmp");
+  const messages = recoverSourceMessages(contextMessageEntries(session.getBranch()));
   return messages.map(item => item.message);
 }
 

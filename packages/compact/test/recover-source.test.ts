@@ -11,7 +11,7 @@ describe("recoverSourceMessages", () => {
     const user = session.appendMessage({ role: "user", content: "Ship the parser fix", timestamp: 1 });
     session.appendCustomMessageEntry(ATTENTION_CUSTOM_TYPE, "Context attention: 72% of the policy window (cleanup band).", true);
     const note = session.appendCustomMessageEntry("other-extension", "Unrelated extension note", true);
-    const { messages } = await recoverSourceMessages(session.getSessionId(), contextMessageEntries(session.getBranch()), "/tmp");
+    const messages = recoverSourceMessages(contextMessageEntries(session.getBranch()));
     expect(messages.map(item => item.entryId)).toEqual([user, note]);
     expect(JSON.stringify(messages)).not.toContain("Context attention");
     expect(messages.map(item => [item.message.role, item.message.customType])).toEqual([["user", undefined], ["user", "other-extension"]]);

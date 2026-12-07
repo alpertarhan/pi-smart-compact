@@ -8,7 +8,7 @@ import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai"
 import { DEFAULT_CONFIG } from "../../shared/src/constants.ts";
 import { toolArtifactsDir } from "../../shared/src/infra/paths.ts";
 import { contextMessageEntries } from "../src/infra/ai-messages.ts";
-import { resolveCompactionMessages } from "../src/utils/session-log.ts";
+import { recoverSourceMessages } from "../src/app/steps/recover.ts";
 import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
 import { registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";
 import { contextEvidence, evidencePage } from "../src/app/context-evidence.ts";
@@ -266,13 +266,8 @@ describe("automatic tool artifacts", () => {
     });
     const captured = await h.capture();
     const id = artifactId(captured.artifact);
-    const logDir = path.join(home, ".pi", "agent", "sessions", "artifact-test");
-    fs.mkdirSync(logDir, { recursive: true });
-    fs.writeFileSync(path.join(logDir, h.session.getSessionId() + ".jsonl"),
-      [h.session.getHeader(), ...h.session.getBranch()].map(entry => JSON.stringify(entry)).join("\n"));
-    const recover = await resolveCompactionMessages(h.session.getSessionId(), contextMessageEntries(h.session.getBranch()));
-    expect(recover).not.toBeNull();
-    expect(recover?.some(item => item.entryId === captured.entryId)).toBe(true);
+    const recover = recoverSourceMessages(contextMessageEntries(h.session.getBranch()));
+    expect(recover.some(item => item.entryId === captured.entryId)).toBe(true);
     expect(JSON.stringify(recover)).not.toContain("RARE_MIDDLE_MARKER");
     apply(h.session, planContextRewind(h.session.getBranch(), h.session.getSessionId(), "cp", "Use the archived auth evidence.").entries);
     expect((await h.run({ action: "read", id, offset: 10500, limit: 1000 })).content[0].text).toContain("RARE_MIDDLE_MARKER");
