@@ -447,7 +447,6 @@ interface BranchEntryLike {
 
 /**
  * Compute tool-output character percentage from branch entries.
- * Mirrors pi-toolkit's context hook logic for consistent tier decisions.
  */
 export function computeToolCharPercentage(
   branchEntries: readonly unknown[],
