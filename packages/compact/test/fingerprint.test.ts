@@ -1,4 +1,5 @@
 import { describe, it, expect } from "bun:test";
+import { makeExtraction } from "./fixtures.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,26 +16,6 @@ import {
 import type { StructuredExtraction } from "../../shared/src/types.ts";
 
 const TEST_CWD = ""; // empty cwd forces path-based derivation in tests
-
-function makeExtraction(
-  partial: Partial<StructuredExtraction> = {},
-): StructuredExtraction {
-  return {
-    modifiedFiles: [],
-    readFiles: [],
-    deletedFiles: [],
-    errors: [],
-    decisions: [],
-    constraints: [],
-    topics: [],
-    timeline: [],
-    mainGoal: null,
-    lastUserMessages: [],
-    lastErrors: [],
-    messageCount: 0,
-    ...partial,
-  };
-}
 
 function posixJoin(...parts: string[]): string {
   return parts.join("/").replace(/\/+/g, "/");

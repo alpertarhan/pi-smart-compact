@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { makeExtraction as extraction } from "./fixtures.ts";
 import { parseSummary, renderSummary } from "../src/domain/summary-parse.ts";
 import { verifySummary, patchDeterministic } from "../src/phases/verify.ts";
 import {
@@ -29,24 +30,6 @@ import type {
   OpenLoop,
   StructuredExtraction,
 } from "../../shared/src/types.ts";
-
-const extraction = (
-  extra: Partial<StructuredExtraction> = {},
-): StructuredExtraction => ({
-  modifiedFiles: [],
-  readFiles: [],
-  deletedFiles: [],
-  errors: [],
-  decisions: [],
-  constraints: [],
-  topics: [],
-  timeline: [],
-  mainGoal: null,
-  lastUserMessages: [],
-  lastErrors: [],
-  messageCount: 0,
-  ...extra,
-});
 
 describe("adversarial summary shapes", () => {
   it("preserves an H3-only summary through state injection", () => {

@@ -1,5 +1,6 @@
 // pi-lens-ignore: ts:2307
 import { describe, it, expect } from "bun:test";
+import { makeExtraction, makeState } from "./fixtures.ts";
 import { readVerificationGapHints } from "../src/utils/damage.ts";
 import {
 	verifySummary,
@@ -22,46 +23,6 @@ import { assembleFallback } from "../src/phases/synthesize.ts";
 import { extractStructured } from "../src/utils/extraction.ts";
 import { REASONING_OUTPUT_HEADROOM_TOKENS } from "../../shared/src/constants.ts";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
-
-function makeExtraction(
-	partial: Partial<StructuredExtraction> = {},
-): StructuredExtraction {
-	return {
-		modifiedFiles: [],
-		readFiles: [],
-		deletedFiles: [],
-		errors: [],
-		decisions: [],
-		constraints: [],
-		topics: [],
-		timeline: [],
-		mainGoal: null,
-		lastUserMessages: [],
-		lastErrors: [],
-		messageCount: 0,
-		...partial,
-	};
-}
-
-function makeState(partial: Partial<CompactionState> = {}): CompactionState {
-	return {
-		goal: null,
-		decisions: [],
-		constraints: [],
-		modifiedFiles: [],
-		readFiles: [],
-		deletedFiles: [],
-		unresolvedErrors: [],
-		resolvedErrors: [],
-		openLoops: [],
-		topics: [],
-		nextActions: [],
-		criticalContext: [],
-		sessionType: "implementation",
-		compactionVersion: "test",
-		...partial,
-	};
-}
 
 /**
  * Direct step fixtures bypass upstream work but must carry its stage proof and

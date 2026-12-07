@@ -1,5 +1,6 @@
 // pi-lens-ignore: ts:2307
 import { describe, it, expect } from "bun:test";
+import { makeExtraction, makeState as baseState } from "./fixtures.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
 import { verifySummary, repairSummaryDeterministically } from "../src/phases/verify.ts";
 import { buildState } from "../src/app/steps/state.ts";
@@ -27,46 +28,8 @@ import type {
 	StructuredExtraction,
 } from "../../shared/src/types.ts";
 
-function makeExtraction(
-	partial: Partial<StructuredExtraction> = {},
-): StructuredExtraction {
-	return {
-		modifiedFiles: [],
-		readFiles: [],
-		deletedFiles: [],
-		errors: [],
-		decisions: [],
-		constraints: [],
-		topics: [],
-		timeline: [],
-		mainGoal: null,
-		lastUserMessages: [],
-		lastErrors: [],
-		messageCount: 0,
-		...partial,
-	};
-}
-
-function makeState(partial: Partial<CompactionState> = {}): CompactionState {
-	return {
-		goal: null,
-		decisions: [],
-		constraints: [],
-		modifiedFiles: [],
-		readFiles: [],
-		deletedFiles: [],
-		unresolvedErrors: [],
-		resolvedErrors: [],
-		openLoops: [],
-		topics: [],
-		nextActions: [],
-		criticalContext: [],
-		sessionType: "implementation",
-		compactionVersion: "10.8.0",
-		updatedAt: 1_000,
-		...partial,
-	};
-}
+const makeState = (partial: Partial<CompactionState> = {}) =>
+	baseState({ compactionVersion: "10.8.0", updatedAt: 1_000, ...partial });
 
 const user = (text: string): LlmMessage => ({ role: "user", content: text });
 const hostSummary = (goalBody: string): LlmMessage =>

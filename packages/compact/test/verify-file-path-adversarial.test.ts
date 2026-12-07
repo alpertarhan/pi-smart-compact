@@ -1,5 +1,6 @@
 // pi-lens-ignore: ts:2307
 import { describe, expect, it } from "bun:test";
+import { makeExtraction, makeState as state } from "./fixtures.ts";
 import { PROFILES } from "../../shared/src/constants.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
 import {
@@ -14,46 +15,8 @@ import type {
 	StructuredExtraction,
 } from "../../shared/src/types.ts";
 
-function extraction(
-	partial: Partial<StructuredExtraction> = {},
-): StructuredExtraction {
-	return {
-		modifiedFiles: [],
-		readFiles: [],
-		deletedFiles: [],
-		errors: [],
-		decisions: [],
-		constraints: [],
-		topics: [],
-		timeline: [],
-		mainGoal: null,
-		lastUserMessages: [],
-		lastErrors: [],
-		messageCount: 5_000,
-		referencedFiles: [],
-		...partial,
-	};
-}
-
-function state(partial: Partial<CompactionState> = {}): CompactionState {
-	return {
-		goal: null,
-		decisions: [],
-		constraints: [],
-		modifiedFiles: [],
-		readFiles: [],
-		deletedFiles: [],
-		unresolvedErrors: [],
-		resolvedErrors: [],
-		openLoops: [],
-		topics: [],
-		nextActions: [],
-		criticalContext: [],
-		sessionType: "implementation",
-		compactionVersion: "test",
-		...partial,
-	};
-}
+const extraction = (partial: Partial<StructuredExtraction> = {}) =>
+	makeExtraction({ messageCount: 5_000, referencedFiles: [], ...partial });
 
 const pathMatrix = [
 	"/repo/src/Foo.Application/Implementations",
