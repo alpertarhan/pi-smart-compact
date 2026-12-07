@@ -50,7 +50,7 @@ function anchor(index: number): AnchorRecord {
   };
 }
 
-function harness(overrides: { mutationBlocked?: string; pivot?: boolean; enabled?: boolean } = {}, count = 3, failCreates = 0) {
+function harness(overrides: { mutationBlocked?: string; pivot?: boolean; enabled?: boolean } = {}, count = 3, failCreates = 0, guideError?: Error) {
   const anchors = Array.from({ length: count }, (_, index) => anchor(index));
   const calls = {
     list: [] as AnchorQuery[],
@@ -83,6 +83,7 @@ function harness(overrides: { mutationBlocked?: string; pivot?: boolean; enabled
     },
     guide: async () => {
       calls.guide++;
+      if (guideError) throw guideError;
       return "guide text";
     },
   };
@@ -264,6 +265,16 @@ describe("session navigation panel", () => {
     h.panel.handleInput(ENTER);
     await Promise.resolve();
     expect(h.calls.guide).toBe(1);
+  });
+
+  it("shows a failed guide as one scrubbed line", async () => {
+    const h = harness({}, 3, 0, new Error("guide missing\n    at read (file.ts:1)"));
+    for (let row = 0; row < 3; row++) h.panel.handleInput(DOWN);
+    h.panel.handleInput(ENTER);
+    await Bun.sleep(0);
+    const shown = h.panel.render(80).join("\n");
+    expect(shown).toContain("The guide could not be read: guide missing");
+    expect(shown).not.toContain("file.ts");
   });
 });
 
