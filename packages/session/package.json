@@ -1,7 +1,6 @@
 {
   "name": "pi-smart-session",
   "version": "0.1.0",
-  "private": true,
   "description": "Session navigation and anchors for Pi Coding Agent: smart_navigation, anchored pivots and handoff, standalone from Smart Compact.",
   "type": "module",
   "license": "MIT",
