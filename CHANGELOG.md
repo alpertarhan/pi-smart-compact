@@ -4,10 +4,14 @@
 
 ## [Unreleased]
 
+## [11.0.0] - 2026-12-07
+
 ### Added
 - Standalone packages `pi-smart-session` (`smart_navigation`) and `pi-smart-memory` (`smart_recall`, `smart_save_memory`) can be installed without the rest of Smart Compact. Existing `pi-smart-compact` installs need no new steps.
 - Installing the root package together with a standalone is safe: the extension loaded first provides the surface and the other registers nothing. It is not a supported combination; install the root or the standalones. Update pi-smart-compact before adding a standalone: an older root next to a standalone registers the same tools twice.
 - Each package is audited from its own tarball, including every co-install order.
+- The settings screen is one tabbed screen, one tab per group, switched with ←/→ or Tab. A `•` after a tab name marks a tab that holds a changed setting, and Esc closes the screen.
+- Issues from the standalone packages are reported through one host event and shown once by the package that owns the display, so co-installed packages do not duplicate them.
 
 ### Changed
 - Extraction cache entries older than one hour are reused when prefix, generation and content-hash still match (the 1-hour TTL was removed; generation, entry-prefix, content-hash and unknown-write guards are unchanged).
@@ -34,6 +38,7 @@
   A relative path is rejected with a settings issue and the default folder is used.
 - Balanced mode batches up to 40,000 tokens per synthesis request, which needs
   fewer synthesis calls on long histories.
+- Anchor text in the navigation overlay is clipped by display width, so wide characters no longer overrun a row.
 
 ### Fixed
 
