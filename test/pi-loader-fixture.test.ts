@@ -152,4 +152,21 @@ describe("real Pi loader over the built extensions", () => {
       }
     });
   }
+
+  it("a reload on one bus registers the root again: invalidating the old runtime drops its claim", async () => {
+    const bus = createEventBus();
+    const loadRoot = async () => {
+      const result = await discoverAndLoadExtensions([ENTRIES.root], cwd, agentDir, bus);
+      expect(result.errors).toEqual([]);
+      const [extension] = result.extensions;
+      return { runtime: result.runtime, tools: [...extension!.tools.keys()].sort(), handlers: Object.fromEntries([...extension!.handlers].map(([event, list]) => [event, list.length])) };
+    };
+    const first = await loadRoot();
+    expect(first.tools).toEqual(fixtureNames("registerTool").sort());
+    // Pi's /reload calls oldRunner.invalidate(), which runs this runtime's tracked bus unsubscribers.
+    first.runtime.invalidate();
+    const second = await loadRoot();
+    expect(second.tools).toEqual(first.tools);
+    expect(second.handlers).toEqual(fixtureHandlers());
+  });
 });
