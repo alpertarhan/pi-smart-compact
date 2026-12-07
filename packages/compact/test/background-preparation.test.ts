@@ -181,6 +181,31 @@ describe("background preparation", () => {
     expect(worker.take(f.ctx, currentConfig)).toBeNull();
   });
 
+  it("yieldSlot stops unfinished work and waits for its run, but keeps a ready candidate", async () => {
+    const f = fixture();
+    let signal!: AbortSignal;
+    let finished = false;
+    const worker = createBackgroundPreparation({
+      prepare: async (_ctx, _config, abort) => {
+        signal = abort;
+        await new Promise<void>(done => abort.addEventListener("abort", () => done()));
+        finished = true;
+        return null;
+      }
+    });
+    worker.observe(f.ctx, config);
+    await flush();
+    await worker.yieldSlot();
+    expect(signal.aborted).toBe(true);
+    expect(finished).toBe(true);
+    expect(worker.hasWork()).toBe(false);
+    const keeper = createBackgroundPreparation({ prepare: async () => f.pending });
+    keeper.observe(f.ctx, config);
+    await flush();
+    await keeper.yieldSlot();
+    expect(keeper.status(f.ctx.sessionManager.getSessionId())).toBe("ready");
+  });
+
   it("aborts unfinished work at native apply and ignores a provider's late completion", async () => {
     const f = fixture();
     let resolve!: (pending: PendingCompaction) => void;

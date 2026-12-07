@@ -303,6 +303,12 @@ export function createBackgroundPreparation(options: {
    while (settling.size) await Promise.allSettled([...settling]);
   },
   hasWork: () => current !== null,
+  /** Stops an unfinished preparation and waits until its run has released its lock slot. */
+  async yieldSlot(): Promise<void> {
+   if (!current || current.pending) return;
+   cancel("superseded");
+   while (settling.size) await Promise.allSettled([...settling]);
+  },
   /** Read-only preparation state for the host; no TTL or metrics effects. */
   status(sessionId: string): "idle" | "preparing" | "ready" {
    const task = current;

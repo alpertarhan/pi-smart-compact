@@ -11,6 +11,8 @@ export interface SessionRunLock extends Cell<boolean> {
   release(sessionId: string): void;
   isSessionActive(sessionId: string): boolean;
   size(): number;
+  /** Frees a slot held by speculative work; a foreground run awaits it before giving up on a full lock. */
+  yieldSlot?: () => Promise<void>;
 }
 
 interface FileLease { file: string; token: string; heartbeat?: NodeJS.Timeout; }

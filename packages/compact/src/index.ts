@@ -184,13 +184,14 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
    const localPending = createPendingSlot({ ttlMs: config.pendingTtlMs });
    const outcome = await runSmartCompact({
     ctx, config, summaryModel: sumModel, segModel, verifyModel,
-    mode: config.mode, autoTriggered: true,
+    mode: config.mode, autoTriggered: true, background: true,
     pendingRef: localPending, isRunning, abortSignal: signal,
     timeoutMs: Math.min(config.autoTriggerTimeoutMs, AUTO_TRIGGER_TIMEOUT_CAP_MS),
    });
    return outcome.kind === "staged" ? outcome.pending : null;
   },
  });
+ isRunning.yieldSlot = () => background.yieldSlot();
  const observeBackground = (ctx: ExtensionContext): void => {
   try {
    if (pivotQueued(ctx)) { background.cancel("session"); return; }

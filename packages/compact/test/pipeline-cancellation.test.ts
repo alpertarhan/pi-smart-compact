@@ -6,6 +6,7 @@ import { SessionManager, type ExtensionContext } from "@earendil-works/pi-coding
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { runSmartCompact, type ExternalCancellation } from "../src/app/run-smart-compact.ts";
 import { createPendingSlot } from "../src/app/pending-slot.ts";
+import { createSessionRunLock } from "../../shared/src/app/session-run-lock.ts";
 import { DEFAULT_CONFIG } from "../../shared/src/constants.ts";
 import { resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
 import { readMetricsLog } from "../src/utils/cache.ts";
@@ -298,5 +299,52 @@ describe("cancellation during semantic repair", () => {
     expect((error as Error | undefined)?.name).toBe("AbortError");
     expect(controller.signal.aborted).toBe(true);
     expect(fs.readFileSync(file).equals(seeded)).toBe(true);
+  });
+});
+
+describe("run slot contention", () => {
+  const start = (lock: ReturnType<typeof createSessionRunLock>, notices: string[]) => {
+    const manager = SessionManager.inMemory(home);
+    for (let i = 0; i < 12; i++) {
+      manager.appendMessage({ role: "user", content: "Preserve slot evidence. " + "Detail about this task. ".repeat(600), timestamp: i * 2 });
+      manager.appendMessage({
+        role: "assistant", content: [{ type: "text", text: "Recorded evidence. ".repeat(600) }], api: model.api, provider: model.provider, model: model.id, stopReason: "stop", timestamp: i * 2 + 1,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
+      });
+    }
+    const host = new AbortController();
+    let authCalls = 0;
+    const ctx = {
+      cwd: home, hasUI: true, model, sessionManager: manager,
+      ui: { notify: (message: string) => { notices.push(message); }, setWidget() { }, setStatus() { } },
+      modelRegistry: { getApiKeyAndHeaders: async () => { authCalls++; host.abort(); return { ok: true, apiKey: "offline" }; } },
+      getContextUsage: () => ({ tokens: 75_000, contextWindow: 100_000, percent: 75 }),
+      compact: () => { },
+    } as unknown as ExtensionContext;
+    const run = runSmartCompact({
+      ctx, summaryModel: model, segModel: model, mode: "fast", dryRun: true,
+      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
+      pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: lock, abortSignal: host.signal,
+    });
+    return { run, authCalls: () => authCalls };
+  };
+
+  it("lets a foreground run take the slot from background preparation", async () => {
+    const lock = createSessionRunLock(1, { leaseDir: null });
+    expect(lock.acquire("background")).toBe(true);
+    lock.yieldSlot = async () => { lock.release("background"); };
+    const foreground = start(lock, []);
+    expect((await foreground.run).kind).toBe("cancelled");
+    expect(foreground.authCalls()).toBe(1);
+  });
+
+  it("names a full machine, not the session, when no slot is free", async () => {
+    const lock = createSessionRunLock(1, { leaseDir: null });
+    expect(lock.acquire("other")).toBe(true);
+    const notices: string[] = [];
+    const foreground = start(lock, notices);
+    expect(await foreground.run).toEqual({ kind: "skipped", reason: "already-running" });
+    expect(notices.join(" ")).toContain("other sessions");
+    expect(foreground.authCalls()).toBe(0);
   });
 });
