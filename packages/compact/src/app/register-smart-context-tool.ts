@@ -19,12 +19,13 @@ import { cacheLifetimeMs, cacheWriteTierMs } from "./host-cache-ledger.ts";
 import type { ContextEditKind } from "../../../shared/src/types.ts";
 import {
  expandedRow,
- firstTextContent,
+ failedRow,
  metaLine,
  rawFallbackRow,
  safeArg,
  statusLabel,
  summarizeLine,
+ type ToolRowResult,
  tryRow,
 } from "../../../shared/src/ui/tool-rows.ts";
 import {
@@ -519,31 +520,16 @@ function cancelled(event: TurnEndEvent, reason: string) {
   };
 }
 
-interface RenderableResult {
-  content?: ReadonlyArray<{ type: string; text?: string }>;
-  details?: unknown;
-}
-
-interface RenderContext<TArgs> {
-  args: TArgs;
-  isError: boolean;
-}
-
 /** Readable summaries for status/plan/queued; raw evidence (read/search),
  * errors, and unknown shapes degrade to the visible raw fallback with the
  * model content intact. */
 function renderSmartContextRow(
-  result: RenderableResult,
+  result: ToolRowResult,
   expanded: boolean,
   theme: Theme,
-  context: RenderContext<{ action: string }>,
+  context: { isError: boolean },
 ): Text {
-  if (context.isError) {
-    const head = theme.fg("error", "smart_context failed:");
-    return expanded
-      ? expandedRow(theme, result, [head])
-      : new Text(head + " " + summarizeLine(firstTextContent(result.content), 140), 0, 0);
-  }
+  if (context.isError) return failedRow(theme, result, expanded, "smart_context failed:");
   const display = (result.details as { display?: Record<string, unknown> } | undefined)?.display;
   if (!display) return rawFallbackRow(theme, result, expanded);
   const lines: string[] = [];
