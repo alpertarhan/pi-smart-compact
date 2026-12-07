@@ -36,7 +36,7 @@ import { clampCompletionMaxTokens } from "../domain/model-capacity.ts";
 import { collectVerificationEvidence, patchResponseIsTruncated, pathSets } from "./verify.ts";
 import * as log from "../../../shared/src/utils/logger.ts";
 import { extractText, ACK_ONLY_RE, textBlocks } from "../utils/extraction.ts";
-import type { JsonCompatibleValue } from "../domain/tool-semantics.ts";
+import { boundedJsonPreview } from "../domain/tool-semantics.ts";
 import { filterToolCalls } from "../../../shared/src/utils/type-guards.ts";
 import {
  buildExtractionContext,
@@ -148,27 +148,7 @@ function assertCompleteBatchResponse(
  }
 }
 
-function boundedToolArgs(value: unknown, depth = 0): JsonCompatibleValue {
- if (typeof value === "string")
-  return value.length > TRUNC.DETAIL
-   ? value.slice(0, TRUNC.DETAIL) + "…"
-   : value;
- if (
-  value == null ||
-  typeof value === "number" ||
-  typeof value === "boolean"
- ) return value;
- if (typeof value === "bigint") return value.toString();
- if (typeof value !== "object") return undefined;
- if (depth >= 2) return "[bounded]";
- if (Array.isArray(value))
-  return value.slice(0, 8).map((item) => boundedToolArgs(item, depth + 1));
- return Object.fromEntries(
-  Object.entries(value as Record<string, unknown>)
-   .slice(0, 12)
-   .map(([key, item]) => [key, boundedToolArgs(item, depth + 1)]),
- );
-}
+const TOOL_ARGS_LIMITS = { string: TRUNC.DETAIL, array: 8, keys: 12, depth: 2 };
 
 /** The exact per-message representation used by batch prompts and planning. */
 function renderBatchMessage(message: LlmMessage): string {
@@ -178,7 +158,7 @@ function renderBatchMessage(message: LlmMessage): string {
    (call) =>
     call.name +
     " " +
-    JSON.stringify(boundedToolArgs(call.arguments)).slice(0, TRUNC.DETAIL),
+    JSON.stringify(boundedJsonPreview(call.arguments, TOOL_ARGS_LIMITS)).slice(0, TRUNC.DETAIL),
   )
   .join("; ")
   .slice(0, TRUNC.PREVIEW_XL);
