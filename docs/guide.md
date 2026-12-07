@@ -278,11 +278,13 @@ the source instead of the copy.
 
 Superseded output goes first, except one under 2,048 characters, which goes after everything else so it never takes one of the 32 slots from a large output. A read-only result whose path a later call
 writes, edits or deletes (`write`, `edit`, path-carrying mutating tools, or a
-literal `bash` target such as `sed -i`, `>` or `rm`; a git command that rewrites the working tree, such as `checkout <branch>`, `pull`, `merge`, `reset --hard`, `stash` or `clean -f`, supersedes every earlier read), or reads again in full
+literal `bash` target such as `sed -i`, `>` or `rm`), or reads again in full
 (a plain `read` without `offset`/`limit`; searches, listings, symbol reads and
 ranged reads never count), is archived before other outputs, edited ones
 before re-read ones, each in session order; the 32-output cap then keeps
-them. The marker's subject line says why, e.g.
+them. A git command that rewrites the working tree, such as `checkout <branch>`,
+`pull`, `merge`, `reset --hard`, `stash` or `clean -f`, also supersedes every
+earlier read. The marker's subject line says why, e.g.
 `path: src/a.ts (superseded: edited later)` or
 `(superseded: read again in full later)`. Paths match only as written after
 normalization (`./src/a.ts` = `src/a.ts`, but not `/repo/src/a.ts`). This
@@ -676,7 +678,7 @@ earlier request bytes disappear.
 | `smart_save_memory` | `memory` | Saves or resolves one durable fact | Host confirmation by default; no dialog when `requireApproval: false` |
 | `smart_compact` | `compaction` | Prepares a verified summary and stages it | Never mid-turn. Staged for `pendingTtlMs` (default 5 minutes); applied by the next `/compact` or a compaction Pi starts. |
 
-**Tool rows.** In the root package, every Smart Compact tool renders a native, compact status row:
+**Tool rows.** Every Smart Compact tool renders a native, compact status row:
 queued, staged, dry-run, skipped, pending, failed and cancelled states are
 labeled as such and never displayed as done, applied or saved. Collapsed rows
 show bounded previews and hide long identifiers behind the native expansion
@@ -700,15 +702,14 @@ These lines are for you; the agent gets its own short form.
 
 `smart_context status` returns the cleanup state, the checkpoint, the pending change
 and the archived output IDs. `plan` returns the output count, the superseded count,
-batch readiness and the cooldown. Context percentage, trim estimates and the
+batch readiness, the cooldown, and why it is blocked. Context percentage, trim estimates and the
 break-even figures are not part of the result text; the tool row shows
 them to you when you expand it.
 
 Approval and gates:
 
 - `smart_compact` refuses below `Start at context %` (default 80%) or below
-  5,000 tokens. `tool=XX%` in Pi's footer is the tool-output share, not
-  context fullness. If a summary is already staged, it reports that and makes
+  5,000 tokens. If a summary is already staged, it reports that and makes
   no calls. With automatic compaction off, nothing consumes the staged summary
   unless you run `/compact`.
 - With `requireApproval: true` (default), `smart_save_memory` shows the scrubbed
@@ -727,8 +728,7 @@ Limits you may hit when asking the agent to use these tools:
 - `smart_save_memory`: `kind` is `decision`, `constraint`, `preference`, `warning`,
   `procedure` or `context`; `title` up to 200 characters, `content` up to 2,000, up to 20
   `related_paths`.
-- `smart_recall`: `limit` 1–10 (default 5), an optional `kinds` filter, `scope` `project`
-  (default) or `session` (see the store table below).
+- `smart_recall`: `limit` 1–10 (default 5) and an optional `kinds` filter; it searches this project only.
 - `smart_navigation`: an anchor name is 1–120 characters and must be unique; `view` and
   `recall` list 10 anchors per page by default (maximum 100). Anchor summaries are kept to
   12,000 characters and pivot carryover or next message to 16,000, with the omission marked.
@@ -756,10 +756,10 @@ Exactly one store is active. It is the only store read or written. There is
 other store is used. Stores you switch away from are left untouched, not
 migrated or cleared.
 
-| `Memory store` | Where facts go | Recall | `scope: "session"` |
-| --- | --- | --- | --- |
-| `Mnemopi (local SQLite)` (default) | A separate SQLite database per project; confirmed saves only | Bounded full-text search, no embeddings | **Not supported**: skipped, nothing else is read |
-| `Hindsight server` | Your existing Hindsight server and bank only; confirmed saves only, never transcripts | Strict project-tag-scoped section of that bank | **Not supported**: reads nothing |
+| `Memory store` | Where facts go | Recall |
+| --- | --- | --- |
+| `Mnemopi (local SQLite)` (default) | A separate SQLite database per project; confirmed saves only | Bounded full-text search, no embeddings |
+| `Hindsight server` | Your existing Hindsight server and bank only; confirmed saves only, never transcripts | Strict project-tag-scoped section of that bank |
 
 A stored `memoryBackend: "local"` now means Mnemopi (a warning is shown). The
 old local context graph was removed; its facts are not migrated and its files
@@ -1019,7 +1019,6 @@ What is not covered:
 | Agent says a summary is staged, but context did not shrink | Run `/compact` within 5 minutes. With automatic compaction off, nothing else consumes it. |
 | `smart_context`, `smart_recall`, `smart_save_memory` or `smart_navigation` missing | With **On demand**, the agent loads a group through `smart_tools`; with **Off**, no context tool is shown; see [agent tools](#agent-tools). Check `/tools`. |
 | Memory tools say they "must run from a project directory" | Start Pi from inside a project, not from your home directory or `/`. |
-| Recall with `scope: "session"` returns nothing | Not supported on Hindsight or Mnemopi; use project scope. |
 | Compaction inbox stays paused | After cancellation, continue the conversation or retry compaction. Do not reload a nonempty queue: it is not durable. Only participating senders can defer messages. |
 | Hindsight remains accepted | Watch for a separate background status update. Tracking stops after two minutes; `smart_recall` can refresh the receipt again. Acceptance is not completion. |
 | Hindsight save refused, `FAILED` or "outcome unknown" | See [Hindsight troubleshooting](./hindsight-memory.md#troubleshooting). No other store is used as a fallback. |
