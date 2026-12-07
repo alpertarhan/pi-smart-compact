@@ -148,7 +148,6 @@ export const CONFIG_NUMERIC_LIMITS = {
   zeroOrRange: true,
  },
  pendingTtlMs: { min: 1_000, max: 3_600_000, integer: true },
- pendingFingerprintTtlMs: { min: 60_000, max: 3_600_000, integer: true, zeroOrRange: true },
  hindsightTimeoutMs: { min: 1_000, max: 60_000, integer: true },
 } as const;
 
@@ -179,7 +178,6 @@ export const DEFAULT_CONFIG = {
  codexMaxCallMs: 0,
  maxLatencyMs: 0,
  pendingTtlMs: 300000,
- pendingFingerprintTtlMs: 0,
  focusWeighting: true,
  zeroCallEnabled: true,
  memoryBackend: "mnemopi" as const,

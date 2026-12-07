@@ -193,7 +193,7 @@ hides latency, not cost: an unused summary still spends its model budget.
 | `prepareContextPercent: null` (Auto) | Starts 12.5% of the apply-token threshold earlier, bounded to 8,192–32,000 tokens |
 | Concurrency | One speculative task per extension |
 | Retry cooldown | 10 minutes |
-| Ready result lifetime | `pendingTtlMs` (default 5 minutes); `pendingFingerprintTtlMs` extends it while the live branch still matches the captured prefix (off by default) |
+| Ready result lifetime | `pendingTtlMs` (default 5 minutes) |
 | Context hygiene | Pressure-gated trims run even if `contextHygieneEnabled` is off, below the compaction gate and only with break-even; at the gate the due compaction replaces the context instead. Below-early-gate economical timing additionally requires hygiene enabled and `contextPressureOnly: false`; a batch planned when the prompt cache has already expired commits cold with hygiene enabled in either timing mode. |
 
 Example: with `prepareContextPercent: 60` and `minContextPercent: 70` in a 200k
@@ -535,7 +535,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `maxLatencyMs` | `0` or integer 5,000–7,200,000 | `0` (no limit) | `Run time limit (ms)` |
 | `codexMaxCallMs` | `0` or integer 5,000–3,600,000 | `0` (auto 15–90 s) | `Stuck-call timeout (ms)` |
 | `pendingTtlMs` | integer 1,000–3,600,000 | `300000` | `Prepared summary lifetime (ms)` |
-| `pendingFingerprintTtlMs` | `0` or integer 60,000–3,600,000 | `0` | `Extend pending lifetime while the context fingerprint matches` |
 | `promptCacheRoutingEnabled` | boolean | `false` | `Stamp per-session prompt_cache_key on OpenAI-shaped requests` |
 | `contextHygieneEnabled` | boolean | `true` | `Automatic cleanup` |
 | `contextPressureOnly` | boolean | `true` | `Cleanup timing` |
@@ -614,7 +613,6 @@ with the prefix `Exp ·`; settings without a row are listed here only.
 | `contextPressureOnly` | `false` opts into the legacy economic cleanup timing |
 | `adaptiveDamageFeedback` | Keeps more detail after earlier summaries dropped needed details |
 | `onlineDamageMonitor` | Records when you ask about something a summary dropped |
-| `pendingFingerprintTtlMs` | Extends a prepared summary's lifetime while the context fingerprint matches (no overlay row) |
 | `focusWeighting` | Gives the summary more room for the current task |
 | `codexMaxCallMs` | Cancels a single model call that stops responding |
 
@@ -639,6 +637,7 @@ on eval or issue evidence, or is removed in the next major release.
 | `contextGuidanceEnabled` | Removed; the navigation guide is always available on request while session navigation is on. Ignored, with a notice unless the value is `true` |
 | `hindsightRecallMaxTokens` | Removed; fixed at 2048 tokens per recall (rendered output is also capped locally at about 3000 characters). Ignored, with a notice unless the value is `2048` |
 | `profile` | Removed. While `mode` is absent from `settings.json`, a stored `light`, `balanced` or `aggressive` still selects `thorough`, `balanced` or `fast`; the `Mode` row notes this. Once `mode` is saved, `profile` has no effect. Ignored with a notice unless the value is the old default (`"balanced"`) |
+| `pendingFingerprintTtlMs` | Removed; a prepared summary is never served past `pendingTtlMs`. Ignored, with a notice unless the value is `0` |
 | `contextGraphEnabled` | Removed; ignored, with a notice unless the value is the old default (`true`) |
 
 ## Examples

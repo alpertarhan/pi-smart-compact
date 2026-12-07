@@ -518,12 +518,6 @@ const NUMERIC_RULES: readonly NumericRule[] = [
    "smart-compact config: pendingTtlMs must be 1000–3600000 (staged summary TTL).",
  },
  {
-  key: "pendingFingerprintTtlMs",
-  valid: (value) => validNumericLimit("pendingFingerprintTtlMs", value),
-  message: () =>
-   "smart-compact config: pendingFingerprintTtlMs must be 0 or 60000–3600000; 0 keeps the plain TTL.",
- },
- {
   key: "hindsightTimeoutMs",
   valid: (value) => validNumericLimit("hindsightTimeoutMs", value),
   message: () =>
@@ -743,6 +737,7 @@ const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, h
  ["contextAnchorCacheEnabled", true],
  ["contextAnchorStatusEnabled", true],
  ["contextGuidanceEnabled", true],
+ ["pendingFingerprintTtlMs", 0],
 ];
 
 /** Silent for the old default; a different value is user intent that is now lost, so say so. */
