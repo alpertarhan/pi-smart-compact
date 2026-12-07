@@ -22,8 +22,8 @@ export interface AnchorQuery {
   offset?: number;
 }
 
-export interface AnchorPage {
-  anchors: AnchorRecord[];
+export interface AnchorPage<T = AnchorRecord> {
+  anchors: T[];
   total: number;
   nextOffset: number | null;
 }
@@ -34,11 +34,7 @@ export interface AnchorRecallHit extends AnchorRecord {
   cwd: string;
 }
 
-export interface AnchorRecallPage {
-  anchors: AnchorRecallHit[];
-  total: number;
-  nextOffset: number | null;
-}
+export type AnchorRecallPage = AnchorPage<AnchorRecallHit>;
 
 export interface AnchorRecallQuery extends AnchorQuery {
   scope?: "cwd" | "all";
