@@ -175,6 +175,7 @@ export function stagePendingCompaction(
     throw new Error("Pending compaction requires an identifiable branch head");
   const pending: PendingCompaction = {
     runId: rc.runId,
+    applyRequested: !rc.flags.skipCompact && !rc.flags.autoTriggered,
     summary: rc.finalSummary,
     firstKeptEntryId: rc.firstKeptId,
     originBranchHeadId,

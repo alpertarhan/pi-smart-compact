@@ -179,7 +179,7 @@ export async function summarizeConversation(
    "auto",
    rc.contextPercent,
    extraction,
-   continuityRisk(rc.previousState) + (rc.adapted ? 12 : 0),
+   continuityRisk(rc.previousState),
   );
   if (refined !== rc.mode) {
    rc.mode = refined;

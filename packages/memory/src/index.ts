@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { HANDOFF_RECALL_LIMIT } from "../../shared/src/constants.ts";
+import { loadConfig } from "../../shared/src/utils/config.ts";
 import { bindIssueHost } from "../../shared/src/utils/issues.ts";
 import type { HandoffRecall } from "../../session/src/index.ts";
 import { executeRecall, registerMemoryTools } from "./app/register-memory-tools.ts";
@@ -17,5 +18,6 @@ export function registerMemory(pi: ExtensionAPI): void {
 
 /** Project-memory recall for a session handoff, bounded like a smart_recall call. */
 export function handoffRecall(ctx: ExtensionContext): HandoffRecall {
-  return async query => (await executeRecall({ query, limit: HANDOFF_RECALL_LIMIT }, undefined, ctx)).content.map(part => part.text).join("\n");
+  // One deadline for the whole recall: the receipt refreshes and the query each get a full request timeout otherwise.
+  return async query => (await executeRecall({ query, limit: HANDOFF_RECALL_LIMIT }, AbortSignal.timeout(loadConfig().hindsightTimeoutMs), ctx)).content.map(part => part.text).join("\n");
 }
