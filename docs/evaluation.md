@@ -19,7 +19,7 @@ Related pages: [user guide](./guide.md) · [configuration](./configuration.md) �
 [paired task evaluation](#paired-continuation-and-memory-evaluation) ·
 [telemetry report](#telemetry-report) ·
 [replay estimates](#replay-estimates) ·
-[pilots and dated reports](#pilots-and-dated-reports)
+[live canary and dated reports](#live-canary-and-dated-reports)
 
 Prerequisites for a source checkout: Bun 1.4.5 (the `packageManager` pin),
 Node >=22.19 with npm on `PATH` for the Node-host smokes in `release:audit`,
@@ -54,7 +54,7 @@ Rules that apply everywhere:
   claims. It is a regression signal, not proof of semantic truth or of
   lossless preservation.
 - Dated reports are historical snapshots. Their measurements are not re-run
-  when the code changes; see [dated reports](#pilots-and-dated-reports).
+  when the code changes; see [dated reports](#live-canary-and-dated-reports).
 
 ## Deterministic release gates
 
@@ -69,9 +69,9 @@ bun run compat:pi latest   # latest Pi host, isolated workspace
 
 `release:audit` packs the tarball, installs it in an isolated frozen
 workspace, checks the manifest, peers and packed file list, registers the
-extension and its tools under stock Node, exercises Node SQLite and the
-optional Mnemopi worker on the user-installed `bun` component with no Bun on
-`PATH`, and
+extension and its tools under stock Node, exercises the optional Mnemopi
+worker (checking that its store is a real SQLite file) on the user-installed
+`bun` component with no Bun on `PATH`, and
 runs the offline source CLI (all four
 offline `task-eval` arms) under a temporary `HOME`. Apart from package
 installation and a local loopback tripwire, it makes no network or model
@@ -81,8 +81,9 @@ request. The exact release procedure is in
 A previous green run does not carry over: rerun the full `release:check` after
 any change to the candidate.
 
-Pull-request CI runs frozen install, `typecheck`, `bun test`, `gate`, `bench`,
-`build` and `release:audit`. The latest-Pi compatibility job runs only on a
+Pull-request CI runs frozen install, `bun audit`, `typecheck`, `build:all`,
+`bun test`, `gate`, `bench` and `audit:all` (`release:audit` plus the session,
+memory and co-install audits). The latest-Pi compatibility job runs only on a
 schedule or manual dispatch. A green CI badge therefore does not replace a
 full local `release:check` on the exact candidate.
 
@@ -240,19 +241,14 @@ Anthropic/openai-codex session, `none` estimated $576.21 against $577.18
 recorded and 214 rebuilds against 207 observed misses (before: $3,276 and
 2,701). Per route the cost stayed within 15%. Policy deltas remain estimates.
 
-## Pilots and dated reports
+## Live canary and dated reports
 
-Pilot scripts are development tools with narrow purposes. Offline defaults make
+The live canary is a development tool with a narrow purpose. Offline defaults make
 no provider request.
 
 | Command | Default | Purpose |
 | --- | --- | --- |
 | `PSC_HINDSIGHT_LIVE=1 … bun run test/hindsight-live.canary.ts` | Not run by `bun test` | Live Hindsight contract with a hard call budget; see [Hindsight memory](./hindsight-memory.md#tests) |
-
-For `PSC_CLAUDE_OAUTH_EXTENSION`, use the adapter's actual extension entrypoint
-from its `package.json` `pi.extensions` manifest; no package name or directory
-layout is hard-coded. Record the adapter build with each pilot result; evidence
-for one adapter does not validate another.
 
 Dated reports record what was measured on their date, with the code and host
 versions stated inside. Preserve their provenance; add dated addenda rather
