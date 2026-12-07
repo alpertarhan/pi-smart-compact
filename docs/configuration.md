@@ -301,8 +301,8 @@ timeout does not start Pi's compactor.
   model's window. Models that cannot fit are unavailable with a reason. Sizes
   known only after generation are rechecked before each request.
 - ChatGPT/Codex subscription endpoints reject output-limit fields. Smart
-  Compact uses a client-side per-call watchdog (`codexMaxCallMs`; `0` derives
-  15–90 s) and a streamed-output ceiling instead. This is not a hard provider
+  Compact uses a client-side per-call watchdog (derived from the
+  output limit, 15–90 s) and a streamed-output ceiling instead. This is not a hard provider
   limit.
 - Missing or partial provider usage is estimated conservatively.
 - With `promptCacheRoutingEnabled`, OpenAI-shaped session requests carry a
@@ -533,7 +533,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `maxLlmCalls` | integer 0–100 | `8` | `Max model calls per run` |
 | `maxLlmInputTokens` | integer 0–1,000,000 | `0` (mode limit) | `Max input tokens per run` |
 | `maxLatencyMs` | `0` or integer 5,000–7,200,000 | `0` (no limit) | `Run time limit (ms)` |
-| `codexMaxCallMs` | `0` or integer 5,000–3,600,000 | `0` (auto 15–90 s) | `Stuck-call timeout (ms)` |
 | `pendingTtlMs` | integer 1,000–3,600,000 | `300000` | `Prepared summary lifetime (ms)` |
 | `promptCacheRoutingEnabled` | boolean | `false` | `Stamp per-session prompt_cache_key on OpenAI-shaped requests` |
 | `contextHygieneEnabled` | boolean | `true` | `Automatic cleanup` |
@@ -614,7 +613,6 @@ with the prefix `Exp ·`; settings without a row are listed here only.
 | `adaptiveDamageFeedback` | Keeps more detail after earlier summaries dropped needed details |
 | `onlineDamageMonitor` | Records when you ask about something a summary dropped |
 | `focusWeighting` | Gives the summary more room for the current task |
-| `codexMaxCallMs` | Cancels a single model call that stops responding |
 
 Each release reviews these settings. A setting graduates to a normal setting
 on eval or issue evidence, or is removed in the next major release.
@@ -638,6 +636,7 @@ on eval or issue evidence, or is removed in the next major release.
 | `hindsightRecallMaxTokens` | Removed; fixed at 2048 tokens per recall (rendered output is also capped locally at about 3000 characters). Ignored, with a notice unless the value is `2048` |
 | `profile` | Removed. While `mode` is absent from `settings.json`, a stored `light`, `balanced` or `aggressive` still selects `thorough`, `balanced` or `fast`; the `Mode` row notes this. Once `mode` is saved, `profile` has no effect. Ignored with a notice unless the value is the old default (`"balanced"`) |
 | `pendingFingerprintTtlMs` | Removed; a prepared summary is never served past `pendingTtlMs`. Ignored, with a notice unless the value is `0` |
+| `codexMaxCallMs` | Removed; the stuck-call watchdog is always automatic (15–90 s). Ignored, with a notice unless the value is `0` |
 | `contextGraphEnabled` | Removed; ignored, with a notice unless the value is the old default (`true`) |
 
 ## Examples

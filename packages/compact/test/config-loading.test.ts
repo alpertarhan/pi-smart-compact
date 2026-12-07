@@ -50,6 +50,7 @@ describe("loadConfig", () => {
     ["contextAnchorStatusEnabled", false, true],
     ["contextGuidanceEnabled", false, true],
     ["pendingFingerprintTtlMs", 120_000, 0],
+    ["codexMaxCallMs", 25_000, 0],
   ];
 
   for (const [key, changed, original] of REMOVED_KEYS) {

@@ -500,12 +500,6 @@ const NUMERIC_RULES: readonly NumericRule[] = [
    "smart-compact config: maxContextTokens must be 0 or 16384–2000000; using 0 (off).",
  },
  {
-  key: "codexMaxCallMs",
-  valid: (value) => validNumericLimit("codexMaxCallMs", value),
-  message: () =>
-   "smart-compact config: codexMaxCallMs must be 0 or 5000–3600000; 0 derives a cap from maxTokens.",
- },
- {
   key: "maxLatencyMs",
   valid: (value) => validNumericLimit("maxLatencyMs", value),
   message: () =>
@@ -738,6 +732,7 @@ const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, h
  ["contextAnchorStatusEnabled", true],
  ["contextGuidanceEnabled", true],
  ["pendingFingerprintTtlMs", 0],
+ ["codexMaxCallMs", 0],
 ];
 
 /** Silent for the old default; a different value is user intent that is now lost, so say so. */

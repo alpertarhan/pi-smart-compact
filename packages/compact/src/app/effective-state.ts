@@ -107,7 +107,7 @@ export async function describeEffectiveState(
     route("Verification", verifyModel, config.verificationModel));
   const codex = [sumModel, segModel, verifyModel].some(model => model && isChatGptCodex(model));
   lines.push(codex
-    ? "EESV output: ChatGPT/Codex has no provider hard cap; watchdog " + (config.codexMaxCallMs ? config.codexMaxCallMs + " ms" : "auto (15–90 s)") + " is client-side only"
+    ? "EESV output: ChatGPT/Codex has no provider hard cap; watchdog auto (15–90 s) is client-side only"
     : "EESV output: maxTokens requested; wire/provider enforcement is not verified here");
   const reasons: string[] = [];
   if (!policy.autoTrigger) reasons.push(config.autoTrigger ? "disabled by branch policy" : "disabled in configuration");

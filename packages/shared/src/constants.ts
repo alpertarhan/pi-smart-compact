@@ -135,12 +135,6 @@ export const CONFIG_NUMERIC_LIMITS = {
  maxLlmCalls: { min: 0, max: 100, integer: true },
  maxLlmInputTokens: { min: 0, max: 1_000_000, integer: true },
  maxContextTokens: { min: 16_384, max: 2_000_000, integer: true, zeroOrRange: true },
- codexMaxCallMs: {
-  min: 5_000,
-  max: 3_600_000,
-  integer: true,
-  zeroOrRange: true,
- },
  maxLatencyMs: {
   min: 5_000,
   max: 7_200_000,
@@ -175,7 +169,6 @@ export const DEFAULT_CONFIG = {
  scrubPii: false,
  maxLlmCalls: 8,
  maxLlmInputTokens: 0,
- codexMaxCallMs: 0,
  maxLatencyMs: 0,
  pendingTtlMs: 300000,
  focusWeighting: true,

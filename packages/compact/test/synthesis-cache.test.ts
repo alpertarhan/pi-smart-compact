@@ -15,7 +15,7 @@ const rc = (sessionId: string, entries = ["a"], mode = "balanced") => ({
   config: {
     focusWeighting: true, zeroCallEnabled: true,
     summaryThinkingLevel: "minimal", segmentationThinkingLevel: "minimal",
-    maxLlmCalls: 0, maxLlmInputTokens: 0, codexMaxCallMs: 0, maxLatencyMs: 0,
+    maxLlmCalls: 0, maxLlmInputTokens: 0, maxLatencyMs: 0,
   },
   focus: "auth", userNote: undefined,
 }) as any;
