@@ -18,5 +18,13 @@ import { registerAnchorCache, registerSession } from "./index.ts";
 export default function smartSessionExtension(pi: ExtensionAPI): void {
   if (!claimSurface(pi, "session")) return;
   registerAnchorCache(pi, { config: loadConfig });
-  registerSession(pi, { config: loadConfig });
+  // Without the root's /smart-compact, a queued pivot needs its own command to apply.
+  const navigation = registerSession(pi, { config: loadConfig, applyCommand: "smart-session" });
+  pi.registerCommand("smart-session", {
+    description: "Smart Session: applies a context pivot queued by smart_navigation.",
+    handler: async (args, ctx) => {
+      await ctx.waitForIdle();
+      await navigation.handleCommand(args.trim(), ctx);
+    },
+  });
 }

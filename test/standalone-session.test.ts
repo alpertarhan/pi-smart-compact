@@ -25,11 +25,13 @@ function without(all: string[], taken: string[]): string[] {
 
 describe("pi-smart-session standalone entry", () => {
   it("registers the session subset of the root registration and nothing else", () => {
-    const [session, rootAfter] = load(sessionExtension as (pi: any) => void, smartCompactExtension as (pi: any) => void);
+    const [sessionCalls, rootAfter] = load(sessionExtension as (pi: any) => void, smartCompactExtension as (pi: any) => void);
+    // The standalone owns exactly one command the root registers differently.
+    const session = sessionCalls.filter(call => call !== "pi.registerCommand(smart-session,object)");
     // Order within the root is not asserted: identical handler lines cannot be told apart.
     expect([...rootAfter].sort()).toEqual(without(rootBaseline, session).sort());
     expect(session).toContain("pi.registerTool(smart_navigation)");
-    expect(session.some(call => call.startsWith("pi.registerCommand"))).toBe(false);
+    expect(sessionCalls.filter(call => call.startsWith("pi.registerCommand"))).toEqual(["pi.registerCommand(smart-session,object)"]);
     expect(session.some(call => /registerTool\((?!smart_navigation)/.test(call))).toBe(false);
   });
 
