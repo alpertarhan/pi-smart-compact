@@ -1,5 +1,9 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { expect, it } from "bun:test";
 import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
+import { ANCHOR_CUSTOM_TYPE } from "../packages/shared/src/app/navigation-data.ts";
 import { registerNavigation } from "../packages/session/src/app/register-navigation.ts";
 
 function harness(provider?: (ctx: any) => any, extra = {}) {
@@ -42,4 +46,28 @@ it("treats absent pressure as unavailable: a headless early anchor still needs h
   const h = harness();
   const run = h.tool().execute("c1", { action: "anchor", name: "x", summary: "y" }, undefined, undefined, { ...h.ctx, hasUI: false });
   await expect(run).rejects.toThrow("No context pressure (or usage is unavailable)");
+});
+
+it("keeps the agent's recall inside the current project even when it asks for scope all", async () => {
+  const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "nav-agent-"));
+  const saved = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  try {
+    for (const [dir, cwd, name] of [["here", "/work/here", "mine"], ["other", "/work/other", "secret"]]) {
+      const file = path.join(agentDir, "sessions", "--" + dir + "--", dir + ".jsonl");
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const header = { type: "session", version: 3, id: dir, timestamp: "2026-01-01T00:00:00.000Z", cwd };
+      const anchor = { type: "custom_message", id: dir + "-a", parentId: null, timestamp: "2026-01-01T00:00:01.000Z", customType: ANCHOR_CUSTOM_TYPE, content: name, display: false, details: { anchor: { name, targetId: "t", summary: name } } };
+      fs.writeFileSync(file, [header, anchor].map(line => JSON.stringify(line)).join("\n") + "\n");
+    }
+    const h = harness(undefined, { contextRecallEnabled: true });
+    const result = await h.tool().execute("c1", { action: "recall", scope: "all" }, undefined, undefined, { ...h.ctx, cwd: "/work/here" });
+    const text = result.content[0].text as string;
+    expect(text).toContain("mine");
+    expect(text).not.toContain("secret");
+  } finally {
+    if (saved === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = saved;
+    fs.rmSync(agentDir, { recursive: true, force: true });
+  }
 });
