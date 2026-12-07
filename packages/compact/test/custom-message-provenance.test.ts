@@ -168,9 +168,9 @@ describe("custom-message provenance", () => {
         estimator: makeTokenEstimator("openai", "gpt-5", services.tokenCalibration),
         readerEstimator: makeReaderTokenEstimator({ provider: "openai", id: "gpt-5", api: "openai-responses" }, services.tokenCalibration),
         providerCaps: {
-          maxOutputTokens: 8192, supportsTools: true, jsonReliability: "high", instructionFollowing: "high",
+          maxOutputTokens: 8192, supportsTools: true,
           tokenRatioEstimate: 4, concurrencyLimit: 5, cacheStrategy: "none", timeoutMultiplier: 1,
-          singlePassTokenMultiplier: 1, multimodal: "metadata-only",
+          singlePassTokenMultiplier: 1,
         },
         compactionPlan: { summaryBudgetTokens: 6_000, retainedTokens: 1_000, fixedContextTokens: 0, targetAfterTokens: 45_000, projectedAfterTokens: 10_000 },
         _prepared: true, _windowed: true, _recovered: true, _tiered: true,

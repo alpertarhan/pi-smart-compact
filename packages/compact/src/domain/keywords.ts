@@ -1,9 +1,7 @@
 /**
  * Salient-keyword extraction for fuzzy "is this concept covered?" checks.
  *
- * Pure (no I/O) — lives in the domain layer so both the verify phase and the
- * damage detector share one implementation instead of each re-deriving a
- * "first N long words" heuristic.
+ * Pure (no I/O). Its only caller is the damage detector (utils/damage.ts).
  *
  * ponytail ceiling: this is still keyword/substring matching. A paraphrase
  * ("TS" vs "TypeScript") can't be recognized — an inherent limit of the cheap
