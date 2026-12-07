@@ -419,7 +419,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
         })];
       } else if (request?.action === "rewind") {
         entries = planContextRewind(branch, sessionId, request.checkpointId, request.text, ctx.model?.api).entries;
-            } else {
+      } else {
         // A cold prefix makes the rewrite free, so the frontier need not pay it back.
         const plan = planContextTrim(branch, state.checkpoint?.originId, { anchorBoundary: request?.anchorBoundary, readerApi: ctx.model?.api, economy: coldCache ? undefined : { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
         if (plan.blockedReason) return request ? cancelled(event, plan.blockedReason) : undefined;

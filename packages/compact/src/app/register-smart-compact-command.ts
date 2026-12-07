@@ -64,7 +64,6 @@ interface SmartCompactCommandDependencies {
  getRuntimeState?: (ctx: ExtensionContext) => EffectiveRuntimeState;
  /** Queue a zero-LLM local cleanup at the next natural turn boundary (smart_context controller). */
  requestManualTrim?: (ctx: ExtensionContext) => ManualTrimRequest;
- /** Automatic trim held for a cold prompt cache in this session, if any. */
  navigation?: NavigationController;
  /** Memory search for /smart-compact handoff; absent when no memory provider is wired. */
  recall?: (ctx: ExtensionContext) => HandoffRecall;
