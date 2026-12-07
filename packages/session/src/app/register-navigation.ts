@@ -295,7 +295,7 @@ export function registerNavigation(pi: ExtensionAPI, options: {
     });
    }
    if (params.action === "anchor") {
-    const early = config().contextPressureOnly && !options.contextPressure?.(ctx)?.cleanup;
+    const early = !options.contextPressure?.(ctx)?.cleanup;
     if (early && !ctx.hasUI && config().requireApproval) throw new Error("No context pressure (or usage is unavailable); early anchor requires host confirmation. No anchor or cleanup requested. A human can use /smart-compact.");
     const first = anchor(ctx, params.name ?? "", params.summary ?? "");
     let data = first.state;

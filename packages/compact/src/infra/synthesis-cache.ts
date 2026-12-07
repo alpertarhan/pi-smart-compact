@@ -63,7 +63,6 @@ export function synthesisCacheKey(rc: ExtractedRc): string {
     profileCfg: rc.profileCfg,
     summaryThinkingLevel: rc.config.summaryThinkingLevel,
     segmentationThinkingLevel: rc.config.segmentationThinkingLevel,
-    focusWeighting: rc.config.focusWeighting !== false,
     summaryModel: {
       route: rc.modelLabel,
       api: rc.summaryModel.api,

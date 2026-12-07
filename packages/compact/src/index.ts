@@ -148,13 +148,8 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  ownIssues(pi.events);
  registerMessageRenderers(pi);
  const delivery = registerCompactionDelivery(pi);
- // Opt-in `pendingFingerprintTtlMs` lets a prepared summary serve past its
- // wall-clock TTL while the live branch still matches its captured prefix;
- // revalidatePending runs at every consume site regardless.
  const pendingRef: PendingSlot = createPendingSlot({
   ttlMs: () => loadConfig().pendingTtlMs,
-  maxAgeMs: () => loadConfig().pendingFingerprintTtlMs,
-  stillFresh: (pending, ctx) => pendingMatchesBranch(pending, ctx.sessionManager.getBranch()),
  });
  const isRunning = createSessionRunLock();
  let navigation: NavigationController | undefined;
@@ -373,7 +368,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   onNativeApplyError,
   policy,
   requestManualTrim: ctx => smartContext.requestManualTrim(ctx),
-  deferredTrim: ctx => smartContext.deferredTrim(resolveSessionId(ctx)),
   navigation,
   recall: deps.handoffRecall,
   compactState: { loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord },

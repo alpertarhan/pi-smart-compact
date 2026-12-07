@@ -63,11 +63,6 @@ export const LONG_CONTEXT_PRICING_THRESHOLD_TOKENS = 200_000;
 export const AUTO_TRIM_BREAK_EVEN_REQUESTS = 24;
 /** Server-side budget for one Hindsight recall; rendered output is also capped locally. */
 export const HINDSIGHT_RECALL_MAX_TOKENS = 2048;
-/**
- * Expected savings (USD) a prompt-cache refresh must reach to be worth sending;
- * Pi warms when `continuationProbability * missCost - warmCost >= 0.05` (Pi docs/settings.md).
- */
-export const CACHE_WARMING_MIN_SAVINGS_USD = 0.05;
 
 /** Positive per-run bounds shared by CLI and tool arguments; config separately allows 0 as a mode-derived sentinel. */
 export const BUDGET_LIMITS = {
@@ -135,12 +130,6 @@ export const CONFIG_NUMERIC_LIMITS = {
  maxLlmCalls: { min: 0, max: 100, integer: true },
  maxLlmInputTokens: { min: 0, max: 1_000_000, integer: true },
  maxContextTokens: { min: 16_384, max: 2_000_000, integer: true, zeroOrRange: true },
- codexMaxCallMs: {
-  min: 5_000,
-  max: 3_600_000,
-  integer: true,
-  zeroOrRange: true,
- },
  maxLatencyMs: {
   min: 5_000,
   max: 7_200_000,
@@ -148,7 +137,6 @@ export const CONFIG_NUMERIC_LIMITS = {
   zeroOrRange: true,
  },
  pendingTtlMs: { min: 1_000, max: 3_600_000, integer: true },
- pendingFingerprintTtlMs: { min: 60_000, max: 3_600_000, integer: true, zeroOrRange: true },
  hindsightTimeoutMs: { min: 1_000, max: 60_000, integer: true },
 } as const;
 
@@ -176,11 +164,8 @@ export const DEFAULT_CONFIG = {
  scrubPii: false,
  maxLlmCalls: 8,
  maxLlmInputTokens: 0,
- codexMaxCallMs: 0,
  maxLatencyMs: 0,
  pendingTtlMs: 300000,
- pendingFingerprintTtlMs: 0,
- focusWeighting: true,
  zeroCallEnabled: true,
  memoryBackend: "mnemopi" as const,
  hindsightBaseUrl: null as string | null,
@@ -191,7 +176,6 @@ export const DEFAULT_CONFIG = {
  visualArchiveEnabled: false,
  artifactOffloadEnabled: false,
  contextHygieneEnabled: true,
- contextPressureOnly: true, // false opts into legacy break-even/cold-cache cleanup.
  contextNavigationEnabled: true,
  contextRecallEnabled: true,
  contextPivotEnabled: true,

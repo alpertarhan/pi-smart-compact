@@ -11,7 +11,7 @@ function harness(provider?: (ctx: any) => any, extra = {}) {
     getActiveTools: () => ["smart_navigation"],
     on: (name: string, handler: any) => handlers.set(name, handler),
   } as any;
-  const cfg = { ...DEFAULT_CONFIG, contextNavigationEnabled: true, toolLoading: "on", requireApproval: true, contextPressureOnly: true, ...extra } as any;
+  const cfg = { ...DEFAULT_CONFIG, contextNavigationEnabled: true, toolLoading: "on", requireApproval: true, ...extra } as any;
   registerNavigation(pi, { config: () => cfg, contextPressure: provider });
   const ctx = {
     hasUI: true, ui: { setStatus: (_k: string, text?: string) => status.push(text) },
