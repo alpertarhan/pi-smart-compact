@@ -947,6 +947,9 @@ with the first generation fallback and the summary route: info once per session
 and route, a warning on every consecutive repeat (counted from the session's
 metrics records).
 `packages/shared/src/utils/issues.ts` deduplicates user-facing problems once per session.
+`reportIssue` emits each problem on the host event bus (`pi.events`) as `smart-compact.issue`; the compact
+composition owns dedupe, history and display, and the first owner to see an issue claims it. A package
+that runs without an owner on the bus handles its issues through the same module locally.
 
 | Concern | Where | Notes |
 | --- | --- | --- |
