@@ -110,8 +110,11 @@ export function registerNavigation(pi: ExtensionAPI, options: {
  onContextChange?: (ctx: ExtensionContext) => void;
  /** Commit-time signal: fires only after Pi applied a pivot's tree navigation. */
  onContextEdit?: (ctx: ExtensionContext, kind: ContextEditKind) => void;
+ /** Slash command (without the slash) whose handler calls handleCommand; the owner of navigation must register it. */
+ applyCommand?: string;
 } = {}): NavigationController {
  const config = options.config ?? loadConfig;
+ const applyCommand = "/" + (options.applyCommand ?? "smart-compact");
  let queued: Pivot | undefined;
  let applying: Pivot | undefined;
  let timer: ReturnType<typeof setTimeout> | undefined;
@@ -350,7 +353,7 @@ export function registerNavigation(pi: ExtensionAPI, options: {
    if (queued !== operation) return;
    if (!ctx.isIdle() || !valid(operation, ctx)) { cancel(ctx, "new activity superseded it"); return; }
    operation.dispatched = true;
-   try { pi.sendUserMessage(`/smart-compact ${APPLY_PREFIX}${operation.nonce}`, { expandPromptTemplates: true }); }
+   try { pi.sendUserMessage(`${applyCommand} ${APPLY_PREFIX}${operation.nonce}`, { expandPromptTemplates: true }); }
    catch (error) { cancel(ctx, error instanceof Error ? error.message : "command dispatch failed"); }
   }, 0);
  });
@@ -361,7 +364,7 @@ export function registerNavigation(pi: ExtensionAPI, options: {
   return { summary: { summary: `Context pivot from entry ${operation.readyLeaf ?? operation.originId}. Current user instructions take precedence.\n\n${operation.carryover}` } };
  });
  pi.on("input", (event, ctx) => {
-  if (queued && event.text.trim() !== `/smart-compact ${APPLY_PREFIX}${queued.nonce}`) cancel(ctx, "new input took priority");
+  if (queued && event.text.trim() !== `${applyCommand} ${APPLY_PREFIX}${queued.nonce}`) cancel(ctx, "new input took priority");
  });
  pi.on("context", (_event, ctx) => { footer(ctx); });
  const reset = (_event: unknown, ctx: ExtensionContext) => { epoch++; cancel(); applying = undefined; footer(ctx); };

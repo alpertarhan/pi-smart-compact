@@ -203,7 +203,7 @@ export function createHomeList(
 
   const settings: SettingItem = {
     id: "settings", label: "Settings", currentValue: "",
-    description: "Choose how it runs, summary format, models and optional memory. Changes save when applied; Esc goes back.",
+    description: "Choose how it runs, models and optional memory. Changes save when applied; Esc goes back.",
   };
   const refresh = (config: CompactConfig = loadConfig()) => {
     const state = options.compactNow();

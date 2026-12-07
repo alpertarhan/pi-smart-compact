@@ -49,7 +49,7 @@ export function registerSmartCompactTool(
     name: "smart_compact",
     label: "Smart Compact",
     description:
-      "Prepares and stages a verified summary for the next /compact (configured staging TTL; never applies mid-turn). Call only when actual context usage is high; tool=XX% is tool-output share, not fullness.",
+      "Prepares and stages a verified summary for the next /compact (configured staging TTL; never applies mid-turn). Call only when context usage is actually high.",
     parameters: {
       type: "object",
       properties: {
