@@ -63,15 +63,14 @@ describe("workspace package boundaries", () => {
     expect(deepImports(["packages/session/src", "packages/memory/src", "packages/shared/src", "packages/compact/src"])).toEqual([]);
   });
 
-  // Exempts compact until the root entry composes it through registerCompact (next commit makes this strict).
   it("the root src tree reaches a package with an index only through that index", () => {
-    expect(deepImports(["src"], ["compact"])).toEqual([]);
+    expect(deepImports(["src"])).toEqual([]);
   });
 
-  it("the root src tree imports only shared and package indexes", () => {
+  it("the root src tree imports only itself, shared and the three package indexes", () => {
     const outside = relativeImports(["src"])
-      .filter(({ target }) => !target.startsWith("packages/shared/") && !target.startsWith("packages/compact/")
-        && !isIndex("session", target) && !isIndex("memory", target))
+      .filter(({ target }) => !target.startsWith("src/") && !target.startsWith("packages/shared/")
+        && !isIndex("session", target) && !isIndex("memory", target) && !isIndex("compact", target))
       .map(({ file, spec }) => file + " -> " + spec);
     expect(outside).toEqual([]);
   });
