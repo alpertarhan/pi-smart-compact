@@ -39,8 +39,6 @@ import {
  loadCachedExtraction,
  saveCachedExtraction,
  mergeExtractions,
- recordExtractionCacheHit,
- recordExtractionCacheMiss,
 } from "../../utils/cache.ts";
 import {
  deriveProjectId,
@@ -306,10 +304,10 @@ export function extractWithCache(rc: TieredRc): ExtractedRc {
  let extraction = selection.extraction;
  const missReason = selection.missReason;
  if (selection.cache === "miss") {
-  recordExtractionCacheMiss(rc.services);
+  rc.services.extractionCacheStats.recordMiss();
   rc.notify("Phase 1 Full: " + extraction.modifiedFiles.length + " files, " + extraction.errors.length + " errors", "info");
  } else {
-  recordExtractionCacheHit(rc.services);
+  rc.services.extractionCacheStats.recordHit();
   rc.notify(selection.cache === "exact" ? "Phase 1 Cached: exact pruned conversation reused"
    : "Phase 1 Incremental: " + cachedExt!.messageCount + " cached + " + (rc.llmMessages.length - cachedExt!.messageCount) + " new pruned messages", "info");
  }

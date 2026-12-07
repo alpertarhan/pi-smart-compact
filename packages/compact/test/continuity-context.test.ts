@@ -13,6 +13,13 @@ describe("previous compaction continuity context", () => {
     expect(context).not.toContain("old summary");
   });
 
+  it("ignores malformed details from another extension's compaction entry", () => {
+    for (const details of [{ topics: "a, b" }, { topics: { length: 1 } }, "text", null, 5])
+      expect(() =>
+        getPreviousCompactionContext([{ type: "compaction", timestamp: "2026-08-01T00:00:00Z", summary: "s", details }]),
+      ).not.toThrow();
+  });
+
   it("bounds previous narrative while retaining its prefix", () => {
     const context = getPreviousCompactionContext([
       { type: "compaction", timestamp: "2026-08-01T00:00:00Z", summary: "x".repeat(TRUNC.PREVIOUS_SUMMARY * 2), details: { method: "eesv", topics: [] } },

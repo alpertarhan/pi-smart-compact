@@ -172,22 +172,7 @@ export function planManualPreflight(
     toolPercent,
     overflowedContext,
   } = shared;
-  if (msgs.length < 3) {
-    return {
-      mode,
-      plan: null,
-      reason: "not-enough-messages",
-      profileCfg: prepared.profileCfg,
-      totalTokens,
-      rawEstimatedMessageTokens,
-      estimatorScale: 1,
-      contextWindowTokens,
-      contextPercent,
-      toolPercent,
-      overflowedContext,
-    };
-  }
-  const plan = planCompactionWindow({
+  const plan = msgs.length < 3 ? null : planCompactionWindow({
     msgs,
     branch: branch as unknown[],
     messageTokens,
@@ -202,17 +187,16 @@ export function planManualPreflight(
       prepared.providerCaps,
     ),
   });
-  const normalizedMessages = plan.compactTokens + plan.retainedTokens;
   return {
     mode,
     plan,
-    reason: plan.reason,
+    reason: plan ? plan.reason : "not-enough-messages",
     profileCfg: prepared.profileCfg,
     totalTokens,
     rawEstimatedMessageTokens,
     estimatorScale:
-      rawEstimatedMessageTokens > 0
-        ? normalizedMessages / rawEstimatedMessageTokens
+      plan && rawEstimatedMessageTokens > 0
+        ? (plan.compactTokens + plan.retainedTokens) / rawEstimatedMessageTokens
         : 1,
     contextWindowTokens,
     contextPercent,

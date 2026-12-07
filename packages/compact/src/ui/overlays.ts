@@ -41,7 +41,6 @@ import {
 } from "../infra/services.ts";
 import {
  effectivePromptInputTokens,
- getExtractionCacheStats,
  getMetricsSummary,
 } from "../utils/cache.ts";
 import { getProviderCaps } from "../../../shared/src/utils/tokens.ts";
@@ -541,7 +540,7 @@ export async function showResultScreen(
  const gaps = details.gaps;
  const provenance = details.provenance;
  const metrics = getMetricsSummary(services);
- const extractionCache = getExtractionCacheStats(services);
+ const extractionCache = services.extractionCacheStats.snapshot();
  return ctx.ui.custom<"apply" | "cancel" | "closed">(
   (tui, theme, keybindings, done) => {
    let showDetails = false;
