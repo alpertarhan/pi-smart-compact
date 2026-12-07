@@ -8,7 +8,7 @@ Project memory for [Pi](https://github.com/earendil-works/pi): the `smart_recall
 pi install npm:pi-smart-memory
 ```
 
-Install the root package `pi-smart-compact` **or** the standalone packages. Installing both is safe (the extension loaded first provides the memory surface and the other registers nothing) but not a supported combination.
+Install the root package `pi-smart-compact` **or** the standalone packages. Installing both is safe (the extension loaded first provides the memory surface and the other registers nothing) but not a supported combination. A pre-guard root (10.9 and older) next to this package registers the tools twice: update the root first.
 
 ## Mnemopi
 

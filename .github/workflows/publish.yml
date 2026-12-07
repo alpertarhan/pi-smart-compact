@@ -31,7 +31,7 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
-      - name: Validate release and select npm tag
+      - name: Validate release and select package and npm tag
         id: release
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
@@ -40,15 +40,37 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
           node --input-type=module <<'NODE'
           import { appendFileSync, readFileSync } from "node:fs";
-          const { version } = JSON.parse(readFileSync("package.json", "utf8"));
-          if (process.env.RELEASE_TAG !== `v${version}`) {
-            throw new Error("Release tag must match package.json version");
+          import { execFileSync } from "node:child_process";
+          // Tag shape per package: vX.Y.Z (root), pi-smart-session-vX.Y.Z, pi-smart-memory-vX.Y.Z.
+          const targets = [
+            { prefix: "v", dir: ".", name: "pi-smart-compact" },
+            { prefix: "pi-smart-session-v", dir: "packages/session", name: "pi-smart-session" },
+            { prefix: "pi-smart-memory-v", dir: "packages/memory", name: "pi-smart-memory" },
+          ];
+          const tag = process.env.RELEASE_TAG;
+          const target = targets.find((t) => tag.startsWith(t.prefix) && /^\d/.test(tag.slice(t.prefix.length)));
+          if (!target) throw new Error(`Unrecognised release tag ${tag}`);
+          const read = (dir) => JSON.parse(readFileSync(`${dir}/package.json`, "utf8"));
+          const pkg = read(target.dir);
+          if (pkg.name !== target.name || pkg.private) throw new Error(`${target.dir} is not a publishable ${target.name}`);
+          if (tag !== `${target.prefix}${pkg.version}`) {
+            throw new Error("Release tag must match the package.json version of the tagged package");
           }
-          const prerelease = version.split("+")[0].includes("-");
+          const prerelease = pkg.version.split("+")[0].includes("-");
           if (String(prerelease) !== process.env.RELEASE_PRERELEASE) {
             throw new Error("GitHub prerelease flag must match the package version");
           }
-          appendFileSync(process.env.GITHUB_OUTPUT, `npm-tag=${prerelease ? "next" : "latest"}\n`);
+          if (target.dir !== ".") {
+            // Publish order is root first: only the root carries the co-install claim, so a
+            // standalone must not reach npm before the root version it ships with.
+            const root = read(".");
+            try {
+              execFileSync("npm", ["view", `pi-smart-compact@${root.version}`, "version"], { stdio: "pipe" });
+            } catch {
+              throw new Error(`Publish pi-smart-compact@${root.version} before ${target.name}`);
+            }
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, `package-dir=${target.dir}\nnpm-tag=${prerelease ? "next" : "latest"}\n`);
           NODE
 
       - name: Setup Bun
@@ -71,9 +93,19 @@ jobs:
       - name: Audit dependencies
         run: bun audit
 
+      - name: Build all packages
+        # packages/session/assets is a gitignored build copy; the build creates it
+        # and the session prepack check fails the pack if it is missing.
+        run: bun run build:all
+
+      - name: Audit every package and co-install order
+        run: bun run audit:all
+
       - name: Publish with npm Trusted Publishing
-        # prepublishOnly runs release:check (including latest-Pi compatibility).
+        # The root's prepublishOnly runs release:check (including latest-Pi compatibility).
         # npm obtains OIDC credentials and provenance; no npm token is stored here.
+        # Each package needs its own Trusted Publisher entry on npmjs for this workflow.
+        working-directory: ${{ steps.release.outputs.package-dir }}
         env:
           NPM_DIST_TAG: ${{ steps.release.outputs.npm-tag }}
         run: npm publish --tag "$NPM_DIST_TAG"

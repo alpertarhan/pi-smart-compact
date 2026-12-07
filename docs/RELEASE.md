@@ -168,12 +168,24 @@ the Bun version pinned in `package.json`. npm obtains short-lived OIDC
 credentials and automatically attaches provenance for this public repository.
 Keep these versions and the workflow filename aligned when changing tooling.
 
+### Packages and tags
+
+One repository publishes three npm packages; compact (`packages/compact`) is private and never published. Each release is one package, selected by its tag, and the workflow publishes from that package's directory:
+
+| Package | Tag | Directory |
+| --- | --- | --- |
+| `pi-smart-compact` | `v<version>` | repo root |
+| `pi-smart-session` | `pi-smart-session-v<version>` | `packages/session` |
+| `pi-smart-memory` | `pi-smart-memory-v<version>` | `packages/memory` |
+
+Publish the root first: only it carries the co-install guard, and the workflow refuses a standalone release until the root version in `package.json` is on npm. Then session, then memory. Add a trusted publisher (same values as above, same `publish.yml`) to each standalone package on npm. The workflow builds all packages and runs `audit:all` (per-package pack audits and every co-install order) before `npm publish`; `npm pack` in session or memory fails if its build output is missing.
+
 ### Release an approved version
 
 1. Merge the version, generated `VERSION`, changelog and release documentation
    through a PR into `main`, with required CI passing. Complete the checks above.
-2. Create a GitHub release at that exact `main` commit with tag `v<version>`,
-   matching `package.json`. Include upgrade notes and the actual validation
+2. Create a GitHub release at that exact `main` commit with the tag from the table above,
+   matching that package's `package.json`. Include upgrade notes and the actual validation
    evidence; document any explicitly approved exception.
 3. For a SemVer prerelease, mark the GitHub release **pre-release**. For a stable
    version, leave that flag off. Publish the release, not just its tag.
@@ -182,7 +194,7 @@ Keep these versions and the workflow filename aligned when changing tooling.
    `main`. Prereleases publish to npm `next`; stable versions publish to `latest`.
 
 The workflow checks minimum-Pi compatibility and dependency advisories, then
-calls `npm publish`. Its existing `prepublishOnly` hook runs the full
+calls `npm publish`. The root's existing `prepublishOnly` hook runs the full
 `release:check`, including the packed install audit and latest-Pi compatibility,
 before uploading. It never uses `--ignore-scripts` to bypass these gates.
 

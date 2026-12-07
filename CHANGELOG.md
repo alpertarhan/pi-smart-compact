@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Added
+- Standalone packages `pi-smart-session` (`smart_navigation`) and `pi-smart-memory` (`smart_recall`, `smart_save_memory`) can be installed without the rest of Smart Compact. Existing `pi-smart-compact` installs need no new steps.
+- Installing the root package together with a standalone is safe: the extension loaded first provides the surface and the other registers nothing. It is not a supported combination; install the root or the standalones. Update pi-smart-compact before adding a standalone: an older root next to a standalone registers the same tools twice.
+- Each package is audited from its own tarball, including every co-install order.
+
 ### Changed
 - Extraction cache entries older than one hour are reused when prefix, generation and content-hash still match (the 1-hour TTL was removed; generation, entry-prefix, content-hash and unknown-write guards are unchanged).
 - Settings that may change or be removed are marked with an `Exp ·` label prefix in the
