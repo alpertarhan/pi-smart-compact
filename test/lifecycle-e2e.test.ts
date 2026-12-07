@@ -489,7 +489,7 @@ describe("extension lifecycle end to end", () => {
   it.each([
     ["settled", "unchanged"], ["background", "unchanged"], ["background", "stale-tail"],
     ["settled", "instructions"], ["settled", "model-event"], ["settled", "model-silent"], ["settled", "grown-tail"],
-    ["settled", "pivot-cancelled"], ["settled", "pivot-finished"], ["settled", "native-reserve"],
+    ["settled", "pivot-cancelled"], ["settled", "pivot-finished"], ["settled", "native-reserve"], ["settled", "manual-model"],
   ])("requests %s compaction through the correlated host lifecycle (%s)", async (strategy, change) => {
     const settingsFile = path.join(home, ".pi", "agent", "settings.json");
     const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
@@ -616,6 +616,7 @@ describe("extension lifecycle end to end", () => {
       },
       compact: (options: any) => {
         compactRequests++;
+        if (change === "manual-model" && compactRequests > 1) model.id = "changed-reader";
         void (async () => {
           try {
             const response = (await dispatch(handlers, "session_before_compact",
@@ -766,6 +767,16 @@ describe("extension lifecycle end to end", () => {
 
     session = SessionManager.inMemory(cwd, undefined, [header("settled-tool-session"), ...session.getBranch()] as FileEntry[]);
     await dispatch(handlers, "session_start", { type: "session_start", reason: "resume" }, ctx);
+    if (change === "manual-model") {
+      // The reader changes after the manual run stages its summary, before the host applies it.
+      const applied = appliedRunIds.length;
+      await commands.get("smart-compact")!.handler("fast", ctx);
+      await new Promise(resolve => setTimeout(resolve, 50));
+      expect(compactRequests).toBe(2);
+      expect(appliedRunIds).toHaveLength(applied);
+      await dispatch(handlers, "session_shutdown", {}, ctx);
+      return;
+    }
     await loadTools("compaction"); // lazy: the agent loads smart_compact before calling it
     const callsBeforeTool = llmCalls;
     const toolResult = await tools
