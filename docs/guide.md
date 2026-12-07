@@ -79,6 +79,10 @@ Requirements: Pi Coding Agent 1.6.1 or newer, Node.js 22.19 or newer.
 pi install npm:pi-smart-compact
 ```
 
+The command installs npm `latest`. A release candidate is installed explicitly
+with `pi install npm:pi-smart-compact@next`; the [changelog](../CHANGELOG.md)
+states the scope of each version.
+
 Then, inside Pi:
 
 ```text
@@ -145,7 +149,7 @@ its cache-prefix fix is tracked in
 [adapter PR #11](https://github.com/minzique/pi-claude-oauth-adapter/pull/11),
 not included in the Smart Compact package.
 
-Optional components need a separate, deliberate update. If you use Mnemopi, follow [Optional components](../README.md#optional-components)
+Optional components need a separate, deliberate update. If you use Mnemopi, follow [Install the Mnemopi components](#install-the-mnemopi-components)
 and use **Readiness & details** for the command targeting your Pi package
 directory. If you only use compaction, cleanup and navigation, you need
 none of them.
@@ -168,7 +172,7 @@ and stored paths keep their names; do not rename existing data directories.
 4. Review **Memory store** if you use project memory. Exactly one backend is
    used, with no silent fallback. The local graph store (`local`) is gone and
    `local` now means Mnemopi; Mnemopi requires
-   [a separately installed optional component](../README.md#optional-components).
+   [a separately installed optional component](#install-the-mnemopi-components).
 
 By default, cleanup is pressure-gated and enabled. Early
 offload, background preparation remain opt-in. Existing compaction permissions
@@ -729,13 +733,15 @@ old local context graph was removed; its facts are not migrated and its files
 are left on disk (see [Migrating from the local graph](#migrating-from-the-local-graph)).
 
 - Hindsight: Smart Compact never installs, starts or configures a server. See
-  [Hindsight memory backend](./hindsight-memory.md).
+  [Hindsight memory backend](./hindsight-memory.md). Saves are tracked in the
+  background for up to two minutes and the later status message does not wake
+  the agent; see [receipt tracking](./hindsight-memory.md#identity-refs-and-lifecycle).
 - Mnemopi runs in a bounded `bun --no-install` worker. The engine
   (`@oh-my-pi/pi-mnemopi` 19.2.0) is an optional component you install into
   Pi's package directory; the worker runs on a Bun 1.3.14 or newer from `PATH`,
   or on the optional `bun` (1.4.5) component installed the same way. Nothing is
   downloaded with the extension; **Readiness & details** shows the install
-  command (see [Optional components](../README.md#optional-components)).
+  command for your Pi package directory (see [Install the Mnemopi components](#install-the-mnemopi-components)).
   Missing pieces fail before any request is sent. Embeddings, model calls,
   automatic consolidation and model downloads are off. It never opens the
   shared OMP/Mnemopi default bank. The worker starts with only `PATH`, `HOME`
@@ -747,6 +753,21 @@ are left on disk (see [Migrating from the local graph](#migrating-from-the-local
   are not changed.
 - Each project can hold at most 500 active manually saved facts in the local
   store.
+
+### Install the Mnemopi components
+
+**Readiness & details** gives the exact command for your Pi package directory.
+For a standard npm-managed installation it is:
+
+```bash
+npm install @oh-my-pi/pi-mnemopi@19.2.0 bun@1.4.5 --prefix ~/.pi/agent/npm --legacy-peer-deps
+```
+
+Pi's `--legacy-peer-deps` installation does not pull optional peers in by
+itself. Components you add explicitly survive `pi update` but are not
+synchronized with these versions: rerun the command to refresh them. They live
+in Pi's package directory, not in a global npm install. `bun@1.4.5` is needed
+only when no Bun 1.3.14 or newer is on `PATH`.
 
 ### Refs and resolving facts
 
