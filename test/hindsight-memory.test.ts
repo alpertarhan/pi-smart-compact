@@ -11,6 +11,7 @@ import {
 } from "../packages/memory/src/infra/hindsight-receipts.ts";
 import { resolveHindsightTarget } from "../packages/memory/src/app/hindsight-memory.ts";
 import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
+import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 import { startHindsightFake, type HindsightFake } from "../packages/memory/test/hindsight-fake.ts";
 
@@ -422,6 +423,18 @@ describe("hindsight memory backend", () => {
     expect(fake.requests.some((request) => request.path.endsWith("/memories"))).toBe(false);
     const after = JSON.parse(fs.readFileSync(hindsightReceiptsFile(), "utf8")).receipts;
     expect(after).toHaveLength(MAX_HINDSIGHT_RECEIPTS);
+  });
+
+  it("keeps the remote completion when the receipt ledger cannot be updated during a status check", async () => {
+    const harness = setup(hindsightSettings({ requireApproval: false }));
+    fake.retainStatus = "pending";
+    const first = await harness.save({ content: FACT });
+    expect(first.details.remote.state).toBe("accepted");
+    fake.operations.set(first.details.remote.operationId, "completed");
+    fs.mkdirSync(hindsightReceiptsFile() + ".lock");
+    fs.writeFileSync(path.join(hindsightReceiptsFile() + ".lock", "owner"), process.pid + ":busy");
+    const again = await harness.save({ content: FACT });
+    expect(again.details.remote.state).toBe("completed");
   });
 
   describe("receipt pruning and save generation", () => {
