@@ -187,7 +187,7 @@ Keep nearby tests telling a coherent story:
 - memory backends → `packages/memory/test/memory-backend.test.ts` and the Hindsight/Mnemopi tests
 
 Change summary structure, verification rules or state persistence only with
-tests that would catch a consumer-visible regression. Evaluation and pilot
+tests that would catch a consumer-visible regression. Evaluation
 tooling, and what their results can claim, are described in
 [`docs/evaluation.md`](./docs/evaluation.md). Never run live provider or memory
 server evaluations without explicit approval of their cost and data exposure.

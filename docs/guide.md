@@ -890,7 +890,7 @@ No specific adapter package is required. The adapter must normalize the final
 payload inside its provider and preserve caller `onPayload` and `fetch` hooks;
 Pi does not run `before_provider_request` for these nested requests.
 Adapter-specific results remain scoped to the builds used in the
-[recorded pilots](./evaluation.md#pilots-and-dated-reports).
+[recorded results](./evaluation.md#live-canary-and-dated-reports).
 
 ## Recovery
 

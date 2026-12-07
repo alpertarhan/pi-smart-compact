@@ -19,7 +19,7 @@ Related pages: [user guide](./guide.md) · [configuration](./configuration.md) �
 [paired task evaluation](#paired-continuation-and-memory-evaluation) ·
 [telemetry report](#telemetry-report) ·
 [replay estimates](#replay-estimates) ·
-[pilots and dated reports](#pilots-and-dated-reports)
+[live canary and dated reports](#live-canary-and-dated-reports)
 
 Prerequisites for a source checkout: Bun 1.4.5 (the `packageManager` pin),
 Node >=22.19 with npm on `PATH` for the Node-host smokes in `release:audit`,
@@ -54,7 +54,7 @@ Rules that apply everywhere:
   claims. It is a regression signal, not proof of semantic truth or of
   lossless preservation.
 - Dated reports are historical snapshots. Their measurements are not re-run
-  when the code changes; see [dated reports](#pilots-and-dated-reports).
+  when the code changes; see [dated reports](#live-canary-and-dated-reports).
 
 ## Deterministic release gates
 
@@ -241,9 +241,9 @@ Anthropic/openai-codex session, `none` estimated $576.21 against $577.18
 recorded and 214 rebuilds against 207 observed misses (before: $3,276 and
 2,701). Per route the cost stayed within 15%. Policy deltas remain estimates.
 
-## Pilots and dated reports
+## Live canary and dated reports
 
-Pilot scripts are development tools with narrow purposes. Offline defaults make
+The live canary is a development tool with a narrow purpose. Offline defaults make
 no provider request.
 
 | Command | Default | Purpose |

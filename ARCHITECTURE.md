@@ -84,17 +84,14 @@ session and memory register functions, so every surface below registers in one f
 `packages/memory` and `packages/shared`.
 
 **Co-install claims.** Each surface (`compact`, `session`, `memory`) is registered by exactly one
-extension. During its factory, every entry (the root and the standalone `pi-smart-session` and
-`pi-smart-memory`) calls `claimSurface` (`packages/shared/src/infra/co-install.ts`), which emits
-`smart-compact.claim` on `pi.events`. Pi runs factories in load order and delivers the event
-synchronously, so the first loader wins; a later entry registers nothing for a surface that is
-already claimed. The root claims `compact` first and registers nothing when another extension owns it,
-then claims `session` and `memory` separately. `bun run release:audit:co-install` loads the
-extensions in every order and checks that each tool, command and renderer is registered once.
+extension: every entry claims surfaces via `smart-compact.claim` on `pi.events`
+(`packages/shared/src/infra/co-install.ts`), and the first loader wins. The root claims `compact`
+before `session` and `memory`. `bun run release:audit:co-install` loads the extensions in every
+order and checks each surface is registered once.
 
 | Surface | Lifecycle |
 | --- | --- |
-| `/smart-compact` | Manual command. A bare TUI invocation opens the keyboard Home (`packages/compact/src/ui/home-overlay.ts`); `Compact now` opens the target-first preflight. Direct arguments bypass Home: a mode (`fast`, `balanced`, `thorough`, `auto`), a model, `--focus`, `--note` or `-- text`, and the budget flags `--max-calls`, `--max-input-tokens` and `--max-latency`. Subcommands are `settings`, `metrics`, `dashboard`, `restore`, `loops`, `storage`, `trim`, `handoff [dry-run]` and `context`. `trim` and `storage` expose the shared cleanup controller and the read-only storage inventory; `context` opens the session-navigation panel (`packages/session/src/ui/navigation-overlay.ts`). Bypasses the adaptive pressure gate, not yield or verification gates. |
+| `/smart-compact` | Manual command: opens Home in the TUI, or runs a mode or subcommand directly; see the [command reference](docs/guide.md#command-reference). Bypasses the adaptive pressure gate, not yield or verification gates. |
 | `session_before_compact` | Auto hook. Returns or stages a pending summary, or runs under pressure; the durable commit waits for the matching `session_compact`. |
 | `session_compact_failed` | Clears extension-owned staged state and records one error or cancellation outcome. |
 | `turn_end` | Commits queued local context edits first; background mode tries bounded trimming before non-blocking speculative preparation. |
@@ -398,7 +395,7 @@ type `smart-context-anchor`, plus `smart_navigation` tool results) and legacy
 
 Every applied compaction also posts a synthetic anchor named `compaction: <first line of the summary>`
 (`packages/compact/src/app/summary-anchor.ts`, posted after the commit when `contextNavigationEnabled`
-is on). It is hidden from the model's context (the summary is already there), serves as a recall surface
+is on). It is not shown in the transcript and carries only a one-line pointer, because the summary is already in context; it serves as a recall surface
 and pivot target for the post-compaction branch, and only the newest two are listed in views.
 
 Autonomous agent anchors require the shared early pressure gate by default.
@@ -681,7 +678,7 @@ inside an attributed Smart Compact warning.
 mode or when `auto` selects it from deterministic risk. The model inspects the
 conversation through a small toolset: message ranges, conversation search,
 recent user messages, local context around an index, file-change lookups and
-error chains. Tool support is probed once per model route and cached for the process (only an explicit provider
+error chains. Tool support is probed once per model route and cached per route for one hour (shared across runs) (only an explicit provider
 rejection marks a route unsupported; rate limits and outages do not); without function
 calling the system falls back to a direct structured analysis. The tool
 conversation is capped at three rounds, each response is capped where the

@@ -46,7 +46,7 @@ Operational guidance:
   compaction; summaries are produced by the configured model provider.
 - Memory uses exactly one selected backend. The default backend,
   Mnemopi, stores confirmed facts in a local SQLite database per project
-  (`<agent dir>/smart-compact-memory/mnemopi/<project>/memory.sqlite`, or under
+  (`~/.pi/agent/smart-compact-memory/mnemopi/<project>/memory.sqlite` (or `$PI_CODING_AGENT_DIR` when set), or under
   `mnemopiDataDir`); manual saves require confirmation by default
   (`requireApproval: true`). Resolving a fact by ref permanently deletes it. Nothing is
   derived from compactions automatically. Remote memory is opt-in: with the Hindsight
