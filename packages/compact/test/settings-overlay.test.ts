@@ -239,7 +239,7 @@ describe("global boolean and enum settings", () => {
     const notifications: string[] = [];
     let renders = 0;
     const coordinator = new GlobalSettingsCoordinator(async () => {
-      throw new Error("settings are read-only");
+      throw new Error("settings are read-only\n    at write (settings.ts:1)");
     });
     const failingCtx = {
       ui: { notify: (message: string) => notifications.push(message) },
