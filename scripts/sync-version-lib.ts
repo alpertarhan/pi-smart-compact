@@ -1,24 +1,12 @@
 /**
- * Pure functions used by `sync-version.ts`. Separated from the CLI
- * orchestration so they can be unit-tested without touching the filesystem
- * or shelling out to bun.
- *
- * The two responsibilities:
- *
- *   1. `isValidSemver` — strict SemVer 2.0 validator. We refuse to embed
- *      anything that doesn't pass so a corrupted/attacker-controlled
- *      package.json cannot inject arbitrary TypeScript via the generated
- *      `export const VERSION = "...";` line.
- *
- *   2. `rewriteVersionLiteral` — surgical regex replacement of the version
- *      line in `packages/shared/src/constants.ts`. Returns `{ found, changed, result }` so
- *      the CLI wrapper can report idempotent vs updated states without
- *      reading the file twice.
+ * Pure helpers for `sync-version.ts`, kept apart so they can be tested without the filesystem.
+ * The semver check keeps a corrupted package.json from injecting TypeScript through the
+ * generated `export const VERSION = "...";` line.
  */
 
 /**
  * Permissive subset of SemVer 2.0 with optional pre-release / build
- * metadata. We deliberately do NOT accept a leading `v` here \u2014 npm
+ * metadata. We deliberately do NOT accept a leading `v` here — npm
  * package.json versions are always bare.
  */
 export const SEMVER_RE =
