@@ -242,12 +242,7 @@ export function parseSmartCompactTool(
       mode,
       verbose: params.verbose === true,
       dryRun: params.dry_run === true,
-      action:
-        params.dashboard === true
-          ? "dashboard"
-          : params.report === true
-            ? "metrics"
-            : undefined,
+      action: params.report === true ? "metrics" : undefined,
       focus:
         typeof params.focus === "string"
           ? params.focus.trim() || undefined
