@@ -453,6 +453,8 @@ export interface PreparedConversationBackup {
 export interface PendingCompaction {
  /** Unique lifecycle correlation id persisted in compaction details. */
  runId: string;
+ /** Set when the run itself asked Pi to apply it (manual run); a rejected candidate then cancels instead of falling back. */
+ applyRequested?: boolean;
  /**
   * Runtime-only immutable pricing carried from the prepared run. PendingCompaction
   * lives in the in-memory pending slot (with its callbacks) and is never serialized;

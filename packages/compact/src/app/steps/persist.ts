@@ -88,12 +88,12 @@ export async function commitAppliedCompaction(
   pending: PendingCompaction,
 ): Promise<string[]> {
   const startedAt = Date.now();
-  const failures = await persistAppliedState(pending);
-  if (
+  // The backup is the restore point for the state, so it lands first.
+  const backupFailed =
     pending.preparedBackup &&
-    !(await commitPreparedConversationBackup(pending.preparedBackup))
-  )
-    failures.push("conversation backup");
+    !(await commitPreparedConversationBackup(pending.preparedBackup));
+  const failures = await persistAppliedState(pending);
+  if (backupFailed) failures.push("conversation backup");
   if (!pending.metricsSnapshot) return failures;
   const metricsWritten = await appendMetricsSnapshot(pending.sessionId, {
     ...pending.metricsSnapshot,
@@ -175,6 +175,7 @@ export function stagePendingCompaction(
     throw new Error("Pending compaction requires an identifiable branch head");
   const pending: PendingCompaction = {
     runId: rc.runId,
+    applyRequested: !rc.flags.skipCompact && !rc.flags.autoTriggered,
     summary: rc.finalSummary,
     firstKeptEntryId: rc.firstKeptId,
     originBranchHeadId,
