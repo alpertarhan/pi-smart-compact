@@ -2,7 +2,7 @@ import { beforeEach, afterEach, describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import smartCompactExtension from "../src/index.ts";
+import { hostContext, registerHost } from "./helpers/memory-host.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 
 const originalHome = process.env.HOME;
@@ -43,18 +43,7 @@ const ALL_TOOLS = [
   "smart_compact",
 ];
 
-function registeredTools() {
-  const tools = new Map<string, any>();
-  const active = new Set<string>(ALL_TOOLS);
-  smartCompactExtension({
-    registerCommand: () => { },
-    registerTool: (definition: any) => tools.set(definition.name, definition),
-    on: () => { },
-    getActiveTools: () => [...active],
-    setActiveTools: () => { },
-  } as any);
-  return tools;
-}
+const registeredTools = () => registerHost({ active: ALL_TOOLS }).tools;
 
 /** Fake theme that wraps text in visible color tags so tests can assert the
  * SEMANTIC color consulted, not the color alone. */
@@ -96,21 +85,7 @@ function renderCall(tool: any, args: unknown, useTheme = theme): string[] {
 const text = (value: string) => [{ type: "text", text: value }];
 
 describe("tool row rendering through real execution", () => {
-  function executeContext(approved = true) {
-    return {
-      cwd: process.cwd(),
-      hasUI: true,
-      getContextUsage: () => undefined,
-      ui: {
-        confirm: async () => approved,
-        setStatus: () => { },
-      },
-      sessionManager: {
-        getSessionId: () => "session-a",
-        getBranch: () => [{ id: "branch-root" }, { id: "branch-head" }],
-      },
-    };
-  }
+  const executeContext = (approved = true) => hostContext({ approve: () => approved });
 
   it("a refused resolve (local ref while Hindsight selected) renders the refusal, never green (real execute)", async () => {
     fs.writeFileSync(

@@ -1,8 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Build one publishable package: `bun run scripts/build-package.ts <root|session|memory> [--dry-run]`.
- * root keeps the exact output of the former one-line build; session and memory write
- * to packages/<name>/dist. --dry-run prints the commands without running them.
+ * Build one publishable package: `bun run scripts/build-package.ts <root|session|memory>`.
+ * root writes to ./dist; session and memory write to packages/<name>/dist.
  */
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -47,10 +46,9 @@ const TARGETS: Record<string, Target> = {
 };
 
 const name = process.argv[2] ?? "";
-const dryRun = process.argv.includes("--dry-run");
 const target = TARGETS[name];
 if (!target) {
-  console.error("usage: build-package.ts <" + Object.keys(TARGETS).join("|") + "> [--dry-run]");
+  console.error("usage: build-package.ts <" + Object.keys(TARGETS).join("|") + ">");
   process.exit(2);
 }
 const root = resolve(import.meta.dir, "..");
@@ -71,10 +69,6 @@ steps.push(
   ["bun", "run", "scripts/rewrite-dts-specifiers.ts", dist],
 );
 
-if (dryRun) {
-  for (const step of steps) console.log(step.join(" "));
-  process.exit(0);
-}
 for (const entry of target.entries) {
   if (!existsSync(resolve(root, entry))) {
     console.error("build-package: missing entry " + entry);

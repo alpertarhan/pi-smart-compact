@@ -60,6 +60,38 @@ function bunPlatformPackage(): string {
 }
 
 
+// Shared prelude of the embedded Node smokes: loads the extension and builds a host context
+// whose confirm dialog records the last message it was asked.
+const hostStub = (sessionId: string) => `
+  const tools = new Map();
+  extension({ registerTool: (tool) => tools.set(tool.name, tool), registerCommand() {}, on() {}, getActiveTools: () => [...tools.keys()], setActiveTools() {} });
+  let confirmation = "";
+  const ctx = {
+    cwd: process.cwd(),
+    hasUI: true,
+    ui: { confirm: async (_title, message) => { confirmation = message; return true; } },
+    sessionManager: {
+      getSessionId: () => "${sessionId}",
+      getSessionFile: () => process.cwd() + "/${sessionId}.jsonl",
+      getBranch: () => [{ id: "branch-head" }],
+    },
+  };`;
+
+// Installs the dependencies plus the host peers into the workspace, then repeats the install frozen.
+function frozenInstall(name: string, dependencies: Record<string, string>, peers: string[]): void {
+  for (const peer of peers) {
+    // Bun >=1.4 refuses file: folder deps whose serialized path escapes the
+    // workspace, so expose each peer as an in-workspace symlink (issue #52).
+    const link = join(workspace, "vendor", peer);
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(join(root, "node_modules", peer), link, "dir");
+    dependencies[peer] = "file:" + join("vendor", peer);
+  }
+  writeFileSync(join(workspace, "package.json"), JSON.stringify({ name, private: true, dependencies }, null, 2) + "\n");
+  run(["bun", "install", "--ignore-scripts"]);
+  run(["bun", "install", "--frozen-lockfile", "--ignore-scripts"]);
+}
+
 async function packageAudit(): Promise<void> {
   const sourceManifest = JSON.parse(readFileSync(join(root, spec.dir, "package.json"), "utf8")) as {
     name: string; version: string; type?: string; peerDependencies: Record<string, string>;
@@ -87,7 +119,7 @@ async function packageAudit(): Promise<void> {
     throw new Error(spec.name + " version " + sourceManifest.version + " is not semver");
   }
   for (const peer of ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-tui", "typebox"]) {
-    const required = peer === "typebox" ? "*" : ">=0.87.1";
+    const required = peer === "typebox" ? "*" : ">=1.6.1";
     if (sourceManifest.peerDependencies[peer] !== required) throw new Error(peer + " must remain a host peer with range " + required);
   }
   // Opt-in components are optional peers pinned to the audited versions, never
@@ -124,25 +156,7 @@ async function packageAudit(): Promise<void> {
     throw new Error("packed manifest lost type=module");
   }
 
-  const peerPaths: Record<string, string> = {};
-  for (const peer of hostPeers) {
-    // Bun >=1.4 refuses file: folder deps whose serialized path escapes the
-    // workspace, so expose each peer as an in-workspace symlink (issue #52).
-    const link = join(workspace, "vendor", peer);
-    mkdirSync(dirname(link), { recursive: true });
-    symlinkSync(join(root, "node_modules", peer), link, "dir");
-    peerPaths[peer] = "file:" + join("vendor", peer);
-  }
-  writeFileSync(join(workspace, "package.json"), JSON.stringify({
-    name: "pi-smart-compact-frozen-smoke",
-    private: true,
-    dependencies: {
-      [spec.name]: "file:" + tarball,
-      ...peerPaths,
-    },
-  }, null, 2) + "\n");
-  run(["bun", "install", "--ignore-scripts"]);
-  run(["bun", "install", "--frozen-lockfile", "--ignore-scripts"]);
+  frozenInstall("pi-smart-compact-frozen-smoke", { [spec.name]: "file:" + tarball }, hostPeers);
 
   // A plain install must not pull in any optional component.
   const componentDir = (base: string, name: string) => join(base, "node_modules", ...name.split("/"));
@@ -226,18 +240,7 @@ console.log("installed extension smoke passed");
     const expectedInstallCommand = "npm install " + OPTIONAL_COMPONENTS.mnemopi.name + "@" + mnemopiPin + " bun@" + bunPin + " --prefix " + piRoot + " --legacy-peer-deps";
     writeFileSync(join(piRoot, "smoke-mnemopi-command.mjs"), `
   import extension from ${JSON.stringify(extensionEntry)};
-  const tools = new Map();
-  extension({ registerTool: (tool) => tools.set(tool.name, tool), registerCommand() {}, on() {}, getActiveTools: () => [...tools.keys()], setActiveTools() {} });
-  const ctx = {
-    cwd: process.cwd(),
-    hasUI: true,
-    ui: { confirm: async () => true },
-    sessionManager: {
-      getSessionId: () => "node-mnemopi-command",
-      getSessionFile: () => process.cwd() + "/node-mnemopi-command.jsonl",
-      getBranch: () => [{ id: "branch-head" }],
-    },
-  };
+  ${hostStub("node-mnemopi-command")}
   const outcome = await tools.get("smart_save_memory").execute("save", {
     kind: "decision", title: "Missing components", content: "Violet quartz missing-components fact",
   }, new AbortController().signal, undefined, ctx);
@@ -324,20 +327,8 @@ console.log("installed extension smoke passed");
   process.env.MNEMOPI_LLM_BASE_URL = base;
   process.env.MNEMOPI_LLM_API_KEY = "synthetic-unused-key";
   process.env.MNEMOPI_LLM_MODEL = "synthetic-unused-model";
-  const tools = new Map();
-  extension({ registerTool: (tool) => tools.set(tool.name, tool), registerCommand() {}, on() {}, getActiveTools: () => [...tools.keys()], setActiveTools() {} });
+  ${hostStub("node-mnemopi-smoke")}
   const FACT = "Violet quartz boundaries guard the packed-artifact mnemopi smoke";
-  let confirmation = "";
-  const ctx = {
-    cwd: process.cwd(),
-    hasUI: true,
-    ui: { confirm: async (_title, message) => { confirmation = message; return true; } },
-    sessionManager: {
-      getSessionId: () => "node-mnemopi-smoke",
-      getSessionFile: () => process.cwd() + "/node-mnemopi-smoke.jsonl",
-      getBranch: () => [{ id: "branch-head" }],
-    },
-  };
   const signal = new AbortController().signal;
   const saveTool = tools.get("smart_save_memory");
   const recallTool = tools.get("smart_recall");
@@ -411,20 +402,9 @@ console.log("installed extension smoke passed");
   import assert from "node:assert/strict";
   import { readdirSync } from "node:fs";
   import extension from "./package/${spec.entry}";
-  const tools = new Map();
-  extension({ registerTool: (tool) => tools.set(tool.name, tool), registerCommand() {}, on() {}, getActiveTools: () => [...tools.keys()], setActiveTools() {} });
+  ${hostStub("node-mnemopi-missing")}
   const storeRoot = ${JSON.stringify(memoryRoot)};
   const before = readdirSync(storeRoot, { recursive: true }).sort();
-  const ctx = {
-    cwd: process.cwd(),
-    hasUI: true,
-    ui: { confirm: async () => true },
-    sessionManager: {
-      getSessionId: () => "node-mnemopi-missing",
-      getSessionFile: () => process.cwd() + "/node-mnemopi-missing.jsonl",
-      getBranch: () => [{ id: "branch-head" }],
-    },
-  };
   const outcome = await tools.get("smart_save_memory").execute("save", {
     kind: "decision", title: "Missing engine", content: "Violet quartz missing-engine fact",
   }, new AbortController().signal, undefined, ctx);
@@ -450,20 +430,9 @@ console.log("installed extension smoke passed");
   if (!(strayBun.error && strayBun.error.code === "ENOENT")) {
     throw new Error("missing-Bun negative must run without any Bun on PATH");
   }
-  const tools = new Map();
-  extension({ registerTool: (tool) => tools.set(tool.name, tool), registerCommand() {}, on() {}, getActiveTools: () => [...tools.keys()], setActiveTools() {} });
+  ${hostStub("node-mnemopi-no-bun")}
   const storeRoot = ${JSON.stringify(memoryRoot)};
   const before = readdirSync(storeRoot, { recursive: true }).sort();
-  const ctx = {
-    cwd: process.cwd(),
-    hasUI: true,
-    ui: { confirm: async () => true },
-    sessionManager: {
-      getSessionId: () => "node-mnemopi-no-bun",
-      getSessionFile: () => process.cwd() + "/node-mnemopi-no-bun.jsonl",
-      getBranch: () => [{ id: "branch-head" }],
-    },
-  };
   const outcome = await tools.get("smart_save_memory").execute("save", {
     kind: "decision", title: "Missing Bun", content: "Violet quartz missing-bun fact",
   }, new AbortController().signal, undefined, ctx);
@@ -534,15 +503,11 @@ async function coInstallAudit(): Promise<void> {
     if (!filename) throw new Error("npm pack --json returned no filename for " + item.name);
     dependencies[item.name] = "file:" + join(workspace, filename);
   }
-  for (const peer of Object.keys(rootManifest.peerDependencies).filter(name => !rootManifest.peerDependenciesMeta?.[name]?.optional)) {
-    const link = join(workspace, "vendor", peer);
-    mkdirSync(dirname(link), { recursive: true });
-    symlinkSync(join(root, "node_modules", peer), link, "dir");
-    dependencies[peer] = "file:" + join("vendor", peer);
-  }
-  writeFileSync(join(workspace, "package.json"), JSON.stringify({ name: "pi-smart-compact-co-install", private: true, dependencies }, null, 2) + "\n");
-  run(["bun", "install", "--ignore-scripts"]);
-  run(["bun", "install", "--frozen-lockfile", "--ignore-scripts"]);
+  frozenInstall(
+    "pi-smart-compact-co-install",
+    dependencies,
+    Object.keys(rootManifest.peerDependencies).filter(name => !rootManifest.peerDependenciesMeta?.[name]?.optional),
+  );
   writeRegistrationScript();
   const load = (names: string[]) => JSON.parse(run(["bun", "run", "reg.ts", ...names])) as string[][];
   const names = specs.map(item => item.name);

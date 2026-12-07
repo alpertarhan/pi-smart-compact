@@ -1265,6 +1265,16 @@ describe("superseded outputs", () => {
     expect(JSON.stringify(planContextTrim(session.getBranch()))).toBe(JSON.stringify(plan));
   });
 
+  it("rebuilds a cached marker when a later edit supersedes its read", () => {
+    const session = manager();
+    toolBatch(session, "read", "x".repeat(5_000), false, { path: "src/late.ts" });
+    tail(session);
+    expect(markerOf(planContextTrim(session.getBranch()), 0)).not.toContain("superseded");
+    edit(session, "src/late.ts");
+    tail(session);
+    expect(markerOf(planContextTrim(session.getBranch()), 0)).toContain("superseded: edited later");
+  });
+
   it("trims a small superseded read below the general floor, but keeps a small fresh one", () => {
     const session = manager();
     const stale = toolBatch(session, "read", "s".repeat(600), false, { path: "src/stale.ts" });

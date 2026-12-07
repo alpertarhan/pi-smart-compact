@@ -646,6 +646,8 @@ export async function exploreConversation(
  const cachedSupport = toolSupport.get(cacheKey, now);
 
  let supportsTools = cachedSupport === true;
+ const direct = () =>
+  directExploration(llmMessages, extraction, model, auth, prevSummary, userNote, signal, svc, synthesisCallReserve);
  if (svc.budget.remainingCalls() <= synthesisCallReserve) {
   notify?.("Explore skipped · remaining calls reserved for synthesis", "info");
   return { report: fallbackExplorationReport(llmMessages), rounds: 0, toolSupported: supportsTools };
@@ -653,176 +655,129 @@ export async function exploreConversation(
  try {
   if (cachedSupport === false) {
    // Provider known to not support tools — skip probe
-   if (notify)
-    notify("Tool support cached: unsupported (" + cacheLabel + ")", "info");
-   const report = await directExploration(
-    llmMessages,
-    extraction,
-    model,
-    auth,
-    prevSummary,
-    userNote,
-    signal,
-    svc,
-    synthesisCallReserve,
-   );
-   if (!report.boundaries.length) {
-    const retried = await explorationRetry(
-     model,
-     auth,
-     llmMessages,
-     extraction,
-     userNote,
-     signal,
-     svc,
-     synthesisCallReserve,
-    );
-    if (retried.boundaries.length)
-     return { report: retried, rounds: 1, toolSupported: false };
-   }
-   return { report, rounds: 1, toolSupported: false };
-  }
-
-  const probeResp = await trackedComplete(
-   "explore",
-   model,
-   request.context,
-   {
-    apiKey: auth.apiKey,
-    headers: auth.headers,
-    signal,
-    maxTokens: request.maxTokens,
-   },
-   svc,
-  );
-
-  const toolCalls = probeResp.content.filter(
-   (c): c is ToolCall => c.type === "toolCall",
-  );
-
-  if (toolCalls.length > 0) {
-   supportsTools = true;
-   toolSupport.set(cacheKey, true, svc.clock.now());
-   // Conversation buffer for the explore-tool feedback loop, kept in
-   // pi-ai's native `Message[]` shape so it can be fed straight to
-   // `complete()` with no cast. The assistant turn is the *whole*
-   // `AssistantMessage` returned by `trackedComplete`, keeping
-   // `usage`/`api`/`provider`/`model`/`stopReason` and avoiding casts.
-   const messages: Message[] = [
-    {
-     role: "user",
-     content: [{ type: "text", text: userContent }],
-     timestamp: Date.now(),
-    },
-    probeResp,
-   ];
-   const answerToolCalls = (calls: ToolCall[]): void => {
-    for (const tc of calls) {
-     const result = executeExplorationTool(
-      { name: tc.name, arguments: tc.arguments },
-      llmMessages,
-      svc.scrubber,
-     );
-     messages.push({
-      role: "toolResult",
-      toolCallId: tc.id,
-      toolName: tc.name,
-      content: [{ type: "text", text: result }],
-      isError: false,
-      timestamp: Date.now(),
-     });
-    }
-   };
-   answerToolCalls(toolCalls);
-
-   let rounds = 1;
-   while (rounds < maxRounds && svc.budget.remainingCalls() > synthesisCallReserve) {
-    rounds++;
-    let response: Awaited<ReturnType<typeof trackedComplete>>;
-    try {
-     response = await trackedComplete(
-      "explore-loop",
-      model,
-      { ...request.context, messages },
-      {
-       apiKey: auth.apiKey,
-       headers: auth.headers,
-       signal,
-       maxTokens: request.maxTokens,
-      },
-      svc,
-     );
-    } catch (err) {
-     recordIssue({ key: "explore.loop", message: "Exploration stopped early (" + errorDetail(err) + "); the summary uses what was gathered.", error: err });
-     break;
-    }
-
-    const nextToolCalls = response.content.filter(
-     (c): c is ToolCall => c.type === "toolCall",
-    );
-    if (nextToolCalls.length === 0) {
-     const text = textBlocks(response.content).trim();
-     let report = parseExplorationReport(text, llmMessages);
-     if (!report.boundaries.length) {
-      report = await directExploration(
-       llmMessages,
-       extraction,
-       model,
-       auth,
-       prevSummary,
-       userNote,
-       signal,
-       svc,
-       synthesisCallReserve,
-      );
-      if (report.boundaries.length) rounds++;
-     }
-     return { report, rounds, toolSupported: true };
-    }
-
-    messages.push(response);
-    answerToolCalls(nextToolCalls);
-   }
-
-   // Tool-call loop hit its round/call allowance without a parseable report.
-   // Try the last assistant message anyway; otherwise fall through to the
-   // direct-exploration fallback below. Provider IS tool-capable here
-   // (we did see toolCalls in the probe), so `supportsTools` stays true.
-   const lastAssistant = [...messages]
-    .reverse()
-    .find((m) => m.role === "assistant");
-   if (lastAssistant?.content) {
-    const text = textBlocks(lastAssistant.content as readonly { type: string; text?: string }[]).trim();
-    const report = parseExplorationReport(text, llmMessages);
-    if (report.boundaries.length)
-     return { report, rounds, toolSupported: true };
-   }
+   notify?.("Tool support cached: unsupported (" + cacheLabel + ")", "info");
   } else {
-   // Probe responded without any toolCall blocks. Two cases:
-   //   1. Provider doesn't support function calling and just answered
-   //      with text.
-   //   2. Provider supports tools but chose not to call any (rare).
-   // If the text already parses into a usable boundary report we treat
-   // the provider as tool-capable for this session; otherwise we leave
-   // `supportsTools` false so the next session reprobes.
-   const text = textBlocks(probeResp.content).trim();
-   let report = parseExplorationReport(text, llmMessages);
-   const parsedOk = report.boundaries.length > 0;
-   if (!parsedOk) {
-    report = await directExploration(
-     llmMessages,
-     extraction,
-     model,
-     auth,
-     prevSummary,
-     userNote,
+   const probeResp = await trackedComplete(
+    "explore",
+    model,
+    request.context,
+    {
+     apiKey: auth.apiKey,
+     headers: auth.headers,
      signal,
-     svc,
-     synthesisCallReserve,
-    );
+     maxTokens: request.maxTokens,
+    },
+    svc,
+   );
+
+   const toolCalls = probeResp.content.filter(
+    (c): c is ToolCall => c.type === "toolCall",
+   );
+
+   if (toolCalls.length > 0) {
+    supportsTools = true;
+    toolSupport.set(cacheKey, true, svc.clock.now());
+    // Conversation buffer for the explore-tool feedback loop, kept in
+    // pi-ai's native `Message[]` shape so it can be fed straight to
+    // `complete()` with no cast. The assistant turn is the *whole*
+    // `AssistantMessage` returned by `trackedComplete`, keeping
+    // `usage`/`api`/`provider`/`model`/`stopReason` and avoiding casts.
+    const messages: Message[] = [
+     {
+      role: "user",
+      content: [{ type: "text", text: userContent }],
+      timestamp: Date.now(),
+     },
+     probeResp,
+    ];
+    const answerToolCalls = (calls: ToolCall[]): void => {
+     for (const tc of calls) {
+      const result = executeExplorationTool(
+       { name: tc.name, arguments: tc.arguments },
+       llmMessages,
+       svc.scrubber,
+      );
+      messages.push({
+       role: "toolResult",
+       toolCallId: tc.id,
+       toolName: tc.name,
+       content: [{ type: "text", text: result }],
+       isError: false,
+       timestamp: Date.now(),
+      });
+     }
+    };
+    answerToolCalls(toolCalls);
+
+    let rounds = 1;
+    while (rounds < maxRounds && svc.budget.remainingCalls() > synthesisCallReserve) {
+     rounds++;
+     let response: Awaited<ReturnType<typeof trackedComplete>>;
+     try {
+      response = await trackedComplete(
+       "explore-loop",
+       model,
+       { ...request.context, messages },
+       {
+        apiKey: auth.apiKey,
+        headers: auth.headers,
+        signal,
+        maxTokens: request.maxTokens,
+       },
+       svc,
+      );
+     } catch (err) {
+      recordIssue({ key: "explore.loop", message: "Exploration stopped early (" + errorDetail(err) + "); the summary uses what was gathered.", error: err });
+      break;
+     }
+
+     const nextToolCalls = response.content.filter(
+      (c): c is ToolCall => c.type === "toolCall",
+     );
+     if (nextToolCalls.length === 0) {
+      const text = textBlocks(response.content).trim();
+      let report = parseExplorationReport(text, llmMessages);
+      if (!report.boundaries.length) {
+       report = await direct();
+       if (report.boundaries.length) rounds++;
+      }
+      return { report, rounds, toolSupported: true };
+     }
+
+     messages.push(response);
+     answerToolCalls(nextToolCalls);
+    }
+
+    // Tool-call loop hit its round/call allowance without a parseable report.
+    // Try the last assistant message anyway; otherwise fall through to the
+    // direct-exploration fallback below. Provider IS tool-capable here
+    // (we did see toolCalls in the probe), so `supportsTools` stays true.
+    const lastAssistant = [...messages]
+     .reverse()
+     .find((m) => m.role === "assistant");
+    if (lastAssistant?.content) {
+     const text = textBlocks(lastAssistant.content as readonly { type: string; text?: string }[]).trim();
+     const report = parseExplorationReport(text, llmMessages);
+     if (report.boundaries.length)
+      return { report, rounds, toolSupported: true };
+    }
+   } else {
+    // Probe responded without any toolCall blocks. Two cases:
+    //   1. Provider doesn't support function calling and just answered
+    //      with text.
+    //   2. Provider supports tools but chose not to call any (rare).
+    // If the text already parses into a usable boundary report we treat
+    // the provider as tool-capable for this session; otherwise we leave
+    // `supportsTools` false so the next session reprobes.
+    const text = textBlocks(probeResp.content).trim();
+    let report = parseExplorationReport(text, llmMessages);
+    const parsedOk = report.boundaries.length > 0;
+    if (!parsedOk) {
+     report = await direct();
+    }
+    if (parsedOk) toolSupport.set(cacheKey, true, svc.clock.now());
+    return { report, rounds: 1, toolSupported: parsedOk };
    }
-   if (parsedOk) toolSupport.set(cacheKey, true, svc.clock.now());
-   return { report, rounds: 1, toolSupported: parsedOk };
   }
  } catch (e) {
   // Cache only a definitive capability rejection. Transient/auth failures
@@ -847,17 +802,7 @@ export async function exploreConversation(
   if (!rejected) supportsTools = false;
  }
 
- const report = await directExploration(
-  llmMessages,
-  extraction,
-  model,
-  auth,
-  prevSummary,
-  userNote,
-  signal,
-  svc,
-  synthesisCallReserve,
- );
+ const report = await direct();
  if (!report.boundaries.length) {
   const retried = await explorationRetry(
    model,

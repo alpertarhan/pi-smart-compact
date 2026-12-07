@@ -62,7 +62,7 @@ describe("summary fallback in metrics and telemetry", () => {
       verificationScore: 100, verificationGaps: [], phaseTimings: [], pipelineStart: Date.now(),
       summaryModel: { provider: "minimax", id: "M3" }, modelLabel: "minimax/M3", profile: "balanced", mode: "thorough",
       tier: "full", contextPercent: 80, toolPercent: 60, totalTokens: 1_000, tokensSaved: 500, chunkCount: 2,
-      methodForMetrics: "heuristic", generationFallbacks: ["assembly generation failed"], adapted: false, details: {},
+      methodForMetrics: "heuristic", generationFallbacks: ["assembly generation failed"], details: {},
     } as any;
     expect(buildSuccessMetrics(rc, "success")).toMatchObject({
       method: "heuristic", summarySource: "fallback", generationFallbacks: ["assembly generation failed"], verificationScore: 100,
