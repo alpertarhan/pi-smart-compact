@@ -46,6 +46,21 @@ Without a UI, the bare command runs compaction rather than opening Home.
 > candidate is installed explicitly with `pi install npm:pi-smart-compact@next`.
 > Check the [changelog](./CHANGELOG.md) for the scope of each version.
 
+### Install only part of it
+
+`pi-smart-compact` includes everything. Two standalone packages carry one feature each:
+
+```bash
+pi install npm:pi-smart-session   # smart_navigation: anchors, views, pivots
+pi install npm:pi-smart-memory    # smart_recall and smart_save_memory
+```
+
+Install the root package **or** the standalones. Installing both is safe: the extension Pi loads first provides the surface and the other registers nothing. It is not a supported combination.
+
+Without the rest of Smart Compact, session has no compaction controller (anchors are recorded, but no cleanup follows them, and no context-pressure badge is shown) and memory has no session handoff recall. Both read the same Smart Compact settings file.
+
+Existing 10.x users: updating `pi-smart-compact` needs no new steps. A standalone next to an older 10.9 root registers its tools twice, so update the root first.
+
 Already installed? Follow [Update an existing installation](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#update-an-existing-installation).
 
 ## What it does

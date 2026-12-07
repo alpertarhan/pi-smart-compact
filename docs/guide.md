@@ -90,6 +90,21 @@ under early pressure and compaction starts at an idle 80% boundary. A 400k
 policy window means 288k cleanup / 320k compaction. Offload and speculative
 background preparation remain optional; no extra model calls run while roomy.
 
+### Install only part of it
+
+`pi-smart-compact` includes everything. Two standalone packages carry one feature each:
+
+```bash
+pi install npm:pi-smart-session   # smart_navigation: anchors, views, pivots
+pi install npm:pi-smart-memory    # smart_recall and smart_save_memory
+```
+
+Install the root package **or** the standalones. Installing both is safe: the extension Pi loads first provides the surface and the other registers nothing. It is not a supported combination.
+
+Without the rest of Smart Compact, session has no compaction controller (anchors are recorded, but no cleanup follows them, and no context-pressure badge is shown) and memory has no session handoff recall. Both read the same Smart Compact settings file.
+
+Existing 10.x users: updating `pi-smart-compact` needs no new steps. A standalone next to an older 10.9 root registers its tools twice, so update the root first.
+
 ## Update an existing installation
 
 For an existing 10.x installation on the stable npm channel:
