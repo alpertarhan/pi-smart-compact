@@ -174,7 +174,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
    const localPending = createPendingSlot({ ttlMs: config.pendingTtlMs });
    const outcome = await runSmartCompact({
     ctx, config, summaryModel: sumModel, segModel, verifyModel,
-    mode: config.mode, autoTriggered: true,
+    mode: config.mode, autoTriggered: true, background: true,
     pendingRef: localPending, isRunning, abortSignal: signal,
     timeoutMs: Math.min(config.autoTriggerTimeoutMs, AUTO_TRIGGER_TIMEOUT_CAP_MS),
    });
@@ -449,6 +449,8 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
     config,
    );
    if (!sumModel) return;
+   // This session's own preparation gives way to Pi's compaction request.
+   await background.yieldSlot();
    if (!isRunning.isSessionActive(resolveSessionId(ctx))) {
     const caps = getProviderCaps(sumModel.provider);
     const effectiveTimeoutMs = Math.min(
