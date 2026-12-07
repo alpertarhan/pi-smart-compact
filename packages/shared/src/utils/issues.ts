@@ -175,7 +175,7 @@ export function reportIssue(input: IssueInput, sink?: IssueSink): void {
   try {
     host?.emit(ISSUE_EVENT, payload);
   } catch {
-    // an owner that throws must not lose the issue
+    // a host whose emit throws must not lose the issue; pi.events already isolates listener errors
   }
   if (!payload.handled) handleIssue(payload);
 }
