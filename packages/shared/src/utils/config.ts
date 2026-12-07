@@ -655,13 +655,6 @@ function validateMemoryBackend(sc: Record<string, unknown>): void {
    "smart-compact config: memoryBackend must be mnemopi|hindsight; using 'mnemopi'.",
   );
  }
- if ("hindsightLocalFallback" in sc) {
-  configIssue(
-   "hindsightLocalFallback",
-   "hindsightLocalFallback is removed: the selected memory backend is the only store and no local copy is kept. The stale setting was ignored.",
-  );
-  delete sc.hindsightLocalFallback;
- }
  const stringRules: Array<[string, (value: string) => boolean, string]> = [
   [
    "hindsightBaseUrl",
@@ -743,6 +736,8 @@ const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, h
  ["contextAnchorCacheEnabled", true],
  ["contextAnchorStatusEnabled", true],
  ["contextGuidanceEnabled", true],
+ // No default ever shipped in this tree (it arrived already removed), so every stored value is reported.
+ ["hindsightLocalFallback", undefined],
 ];
 
 /** Silent for the old default; a different value is user intent that is now lost, so say so. */
