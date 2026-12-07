@@ -458,8 +458,6 @@ Selection rules:
 
 - The selected store is the only store read or written. There is no fallback
   to another store and no local copy; `hindsightLocalFallback` is gone.
-- `scope: "session"` recall is not supported by either store. It is skipped
-  with a notice and nothing is read from any store.
 - Switching stores leaves the others untouched. Refs stay bound to the store
   and target where they were created.
 - Continuity state, backups and artifacts do not depend on the memory store.
