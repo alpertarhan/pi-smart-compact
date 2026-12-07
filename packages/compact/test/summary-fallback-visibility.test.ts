@@ -126,7 +126,7 @@ describe("summary fallback notices", () => {
 
   it("labels a committed fallback in the applied notice", () => {
     const { ctx, calls } = ui();
-    notifyAppliedCompaction(ctx, fallbackDetails, true);
+    notifyAppliedCompaction(ctx, fallbackDetails);
     expect(calls[0][1]).toContain("deterministic fallback summary, not LLM (1 synthesis batch budget fallback(s), assembly generation failed)");
   });
 });

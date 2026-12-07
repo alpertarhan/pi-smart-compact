@@ -192,6 +192,15 @@ describe("model settings", () => {
     await settleActive(selector);
     expect(readGlobalConfigValue("summaryModel")).toBeUndefined();
   });
+
+  it("cancels the model picker with the default cancel keys, Esc and Ctrl+C", () => {
+    for (const key of ["\x1b", "\x03"]) {
+      let closed = false;
+      const selector = modelSettingsItems(context(), () => {})[0].submenu?.("", () => { closed = true; });
+      selector?.handleInput?.(key);
+      expect(closed).toBe(true);
+    }
+  });
 });
 
 const branchPolicy = {
@@ -294,7 +303,7 @@ describe("validated input settings", () => {
     expect(modes.render(100).join("\n")).toMatch(/Thorough.*1 changed/);
 
     const failing = profileBudgetsList(() => {}, () => {}, async () => {
-      throw new Error("settings.json is read-only");
+      throw new Error("settings.json is read-only\n    at write (settings.ts:1)");
     }, (message) => errors.push(message));
     failing.selectItem("thorough");
     failing.handleInput("\r");
