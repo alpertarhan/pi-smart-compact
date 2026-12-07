@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { writeRemediationHints, readRemediationHints, writeVerificationGapHints, readVerificationGapHints, logDamageReport, readRecentDamageScores } from "../src/utils/damage.ts";
+import { writeRemediationHints, readRemediationHints, writeVerificationGapHints, readVerificationGapHints, logDamageReport } from "../src/utils/damage.ts";
 import { damageReportsFile, remediationHintsFile } from "../../shared/src/infra/paths.ts";
 
 // Per-test HOME swap so remediation hint files never touch the user's real
@@ -40,11 +40,12 @@ describe("damage log at a directory with no project id", () => {
   });
 });
 
-describe("damage log rows from before the release channel was dropped", () => {
-  it("still reads their score", () => {
-    fs.mkdirSync(path.dirname(damageReportsFile()), { recursive: true });
-    fs.writeFileSync(damageReportsFile(), JSON.stringify({ projectId: PID, damageScore: 7, releaseChannel: "canary" }) + "\n");
-    expect(readRecentDamageScores(PID)).toEqual([7]);
+describe("damage log with a project id", () => {
+  it("appends one report row to damage-reports.jsonl", async () => {
+    logDamageReport("s", { damageScore: 5, signals: [], summary: "x", reReadFiles: [] } as never, { runId: "r" } as never, PID);
+    for (let i = 0; i < 50 && !fs.existsSync(damageReportsFile()); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    const row = JSON.parse(fs.readFileSync(damageReportsFile(), "utf8").trim());
+    expect(row).toMatchObject({ runId: "r", sessionId: "s", projectId: PID, damageScore: 5, summary: "x" });
   });
 });
 

@@ -126,7 +126,6 @@ describe("metrics reporting", () => {
         tokensSaved: 500,
         chunkCount: 1,
         methodForMetrics: "eesv",
-        adapted: false,
         details: {
           plannedAfterTokens: 600,
           plannedSavedTokens: 400,

@@ -119,7 +119,7 @@ session switch/fork/tree and `model_select` cancel speculative
 preparation and queued edits; `session_start` initializes replay, cache,
 tool exposure, policy and navigation state;
 `before_agent_start` injects the one-shot native continuity bridge;
-`message_end` feeds damage monitoring and the host prompt-cache ledger;
+`message_end` feeds the host prompt-cache ledger;
 `cache_warming_decision` records Pi's cache-warming refreshes for the cold-cache check
 (see [recoverable trimming](#recoverable-trimming)); the RTK companion uses
 `tool_call`.
@@ -803,7 +803,7 @@ verification and damage detection.
   scrub plus hard-cap exploration tool feedback. PII scrubbing is opt-in.
   Backups stay unmaterialized until confirmed apply.
 - **Policy controls** include focus weighting, exact call/latency budgets,
-  default fail-closed manual approval, online damage monitoring and persisted
+  default fail-closed manual approval and persisted
   open-loop overrides. Interactive review time is outside the pipeline
   deadline.
 - **Release gates** (`bun run gate`, `bun run bench`) cover adversarial parser,
