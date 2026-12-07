@@ -100,15 +100,11 @@ export interface CompactConfig {
  maxLlmCalls: number; // 0 = selected mode cap
  /** Explicit aggregate prompt-token cap; 0 uses the selected mode's safe cap. */
  maxLlmInputTokens: number;
- /** ChatGPT Codex per-call watchdog; 0 derives 15–90s from the requested output cap. */
- maxLatencyMs: number; // 0 = unlimited soft budget; hard timeout stays separate
+ /** Whole-run time limit in ms; 0 = no limit. */
+ maxLatencyMs: number;
  /** Staged-summary retention before commit; default 5 minutes. */
  pendingTtlMs: number;
  zeroCallEnabled: boolean;
- /**
-  * Ordered, unique, non-empty engine priority; the first success applies.
-  * Independent of mode (fast/balanced/thorough).
-  */
  /** Memory destination for confirmed save/recall tools. `local` never contacts a server. */
  memoryBackend: MemoryBackend;
  /** Hindsight API base URL (https; plain http only for loopback). */
@@ -124,12 +120,10 @@ export interface CompactConfig {
   * Smart Compact-owned directory under Pi's agent directory.
   */
  mnemopiDataDir: string | null;
- /** Experimental: add bounded bitmap evidence beside the verified text summary. */
  /** Spill oversized safe tool results before they enter model context. */
  artifactOffloadEnabled: boolean;
  /** Recoverable context hygiene, independent of automatic compaction. */
  contextHygieneEnabled: boolean;
- /** Require pressure for automatic cleanup and agent-requested history reduction; human commands bypass it. */
  /** Session anchors and context navigation; independent of recoverable cleanup. */
  contextNavigationEnabled: boolean;
  contextRecallEnabled: boolean;

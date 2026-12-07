@@ -438,7 +438,7 @@ export function registerSmartCompactCommand(
  const settingsCoordinator = new GlobalSettingsCoordinator();
  pi.registerCommand("smart-compact", {
   description:
-   "EESV smart compaction v" +
+   "Smart compaction v" +
    VERSION +
    ". Usage: /smart-compact [model|settings|handoff [dry-run] [-- note]] [mode] [flags] [--focus=topic] [--max-calls=N] [--max-input-tokens=N] [--note=text | -- text]",
   getArgumentCompletions(prefix: string) {

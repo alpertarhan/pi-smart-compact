@@ -337,7 +337,7 @@ const CATEGORIES: ReadonlyArray<{
           kind: "submenu",
           id: "hindsight",
           label: "› Hindsight server",
-          description: "Server URL, memory bank, API key variable, timeout, and recall size.",
+          description: "Server URL, memory bank, API key variable, and timeout.",
           paths: () => HINDSIGHT_SETTINGS.map((setting) => setting.id),
           inactive: needsHindsight,
           open: (env, done) =>

@@ -544,10 +544,8 @@ describe("hindsight memory backend", () => {
     expect((await harness.save({ status: "resolved", ref: saved.details.ref })).details.remote.state).toBe("deleted");
   });
 
-  it("skips remote recall for session scope and surfaces remote recall failures", async () => {
+  it("surfaces remote recall failures", async () => {
     const harness = setup(hindsightSettings());
-    const session = await harness.recall({ query: "tags", scope: "session" });
-    expect(session.details.remote.state).toBe("skipped");
     fake.failNext.set("POST memories/recall", 500);
     const failed = await harness.recall({ query: "tags" });
     expect(failed.content[0].text).toContain("Hindsight recall FAILED");

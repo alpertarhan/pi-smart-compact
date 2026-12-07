@@ -82,11 +82,6 @@ export function registerMemoryTools(pi: ExtensionAPI): void {
     maxLength: 500,
     description: "What to recall.",
    }),
-   scope: Type.Optional(
-    StringEnum(["project", "session"] as const, {
-     description: "Default project.",
-    }),
-   ),
    kinds: Type.Optional(
     Type.Array(StringEnum(RECALL_KINDS), {
      maxItems: RECALL_KINDS.length,
@@ -107,9 +102,8 @@ export function registerMemoryTools(pi: ExtensionAPI): void {
   },
   renderCall(args, theme) {
    const label = theme.fg("toolTitle", "smart_recall ");
-   const scope = args.scope ? theme.fg("dim", " [" + safeArg(args.scope, 20) + "]") : "";
    const query = safeArg(args.query, 100);
-   return new Text(label + theme.fg("muted", query) + scope, 0, 0);
+   return new Text(label + theme.fg("muted", query), 0, 0);
   },
   renderResult(result, { expanded }, theme, context) {
    return tryRow(theme, () => renderRecallRow(result, expanded, theme, context), result, expanded);
@@ -120,11 +114,7 @@ export function registerMemoryTools(pi: ExtensionAPI): void {
   name: "smart_save_memory",
   label: "Save Project Memory",
   description:
-   "Save or resolve one durable project fact by ref; the host " +
-   (loadConfig().requireApproval
-    ? "independently asks the user for approval, never claim it"
-    : "applies saves and resolves without a dialog (requireApproval is off); never tell the user to approve anything") +
-   ". Only durable decisions with rationale, conventions, root causes, gotchas, preferences; never guesses, secrets, logs, TODOs or plans. Report remote state literally (accepted/unknown is not searchable). Hindsight pending saves are tracked in the background; updates do not start a turn. Resolve only via the ref from a save result or a recall Ref: line; previews are truncated, so retyped content never matches.",
+   "Save or resolve one durable project fact by ref. When approval is required, Pi asks the user in a dialog before this tool returns; never ask the user to approve in your reply. Only durable decisions with rationale, conventions, root causes, gotchas, preferences; never guesses, secrets, logs, TODOs or plans. Report remote state literally (accepted/unknown is not searchable). Hindsight pending saves are tracked in the background; updates do not start a turn. Resolve only via the ref from a save result or a recall Ref: line; previews are truncated, so retyped content never matches.",
   parameters: Type.Object({
    kind: Type.Optional(
     StringEnum([
@@ -369,7 +359,6 @@ function textResult(text: string, details: unknown = undefined): ToolResult {
 
 interface RecallParams {
  query: string;
- scope?: "project" | "session";
  kinds?: string[];
  limit?: number;
 }
@@ -387,12 +376,6 @@ export async function executeRecall(
  if (config.memoryBackend === "mnemopi") {
   if (!projectId) {
    return textResult("Smart Recall must run from a project directory.");
-  }
-  if (params.scope === "session") {
-   return textResult(
-    "Mnemopi recall skipped: scope=session is not supported by the Mnemopi backend; no other store is read.",
-    { mnemopi: { state: "skipped", reason: "session scope is not available for the selected backend" } },
-   );
   }
   const outcome = await runMnemopi({
    ...mnemopiTarget(config, projectId), operation: "recall",
@@ -424,12 +407,6 @@ export async function executeRecall(
   return textResult("Hindsight recall skipped: must run from a project directory.", {
    remote: { state: "skipped", reason: "no project directory" },
   });
- }
- if (params.scope === "session") {
-  return textResult(
-   "Hindsight recall skipped: scope=session is not supported by the Hindsight backend; no other store is read.",
-   { remote: { state: "skipped", reason: "session scope is not available for the selected backend" } },
-  );
  }
  const query = scrubber.scrubText(params.query).value;
  const refreshed = await refreshPendingReceipts(hindsight.target, projectId, signal);
