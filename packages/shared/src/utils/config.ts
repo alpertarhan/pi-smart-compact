@@ -40,7 +40,6 @@ const BOOLEAN_KEYS = [
  "requireApproval",
  "scrubSecrets",
  "scrubPii",
- "focusWeighting",
  "zeroCallEnabled",
  "visualArchiveEnabled",
  "artifactOffloadEnabled",
@@ -733,6 +732,7 @@ const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, h
  ["contextGuidanceEnabled", true],
  ["pendingFingerprintTtlMs", 0],
  ["codexMaxCallMs", 0],
+ ["focusWeighting", true],
 ];
 
 /** Silent for the old default; a different value is user intent that is now lost, so say so. */

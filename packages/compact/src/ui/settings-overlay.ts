@@ -500,15 +500,6 @@ const CATEGORIES: ReadonlyArray<{
         {
           kind: "choice",
           setting: {
-            id: "focusWeighting",
-            label: "Exp · Prioritize current task",
-            description: "Gives the summary more room for what you are working on right now.",
-            values: BOOLEAN_VALUES,
-          },
-        },
-        {
-          kind: "choice",
-          setting: {
             id: "zeroCallEnabled",
             label: "Local summaries",
             description: "For simple conversations, builds the summary locally: faster and free, no model call.",

@@ -58,7 +58,6 @@ describe("validateSmartCompactConfig", () => {
       requireApproval: "yes",
       scrubSecrets: true,
       scrubPii: false,
-      focusWeighting: true,
       zeroCallEnabled: true,
           adaptiveDamageFeedback: false,
       onlineDamageMonitor: true,

@@ -171,7 +171,6 @@ export const DEFAULT_CONFIG = {
  maxLlmInputTokens: 0,
  maxLatencyMs: 0,
  pendingTtlMs: 300000,
- focusWeighting: true,
  zeroCallEnabled: true,
  memoryBackend: "mnemopi" as const,
  hindsightBaseUrl: null as string | null,

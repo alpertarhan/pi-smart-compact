@@ -104,7 +104,6 @@ export interface CompactConfig {
  maxLatencyMs: number; // 0 = unlimited soft budget; hard timeout stays separate
  /** Staged-summary retention before commit; default 5 minutes. */
  pendingTtlMs: number;
- focusWeighting: boolean;
  zeroCallEnabled: boolean;
  /**
   * Ordered, unique, non-empty engine priority; the first success applies.

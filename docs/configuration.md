@@ -554,7 +554,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `hindsightApiKeyEnv` | env var name \| `null` | `null` | `API key variable` |
 | `hindsightTimeoutMs` | integer 1,000–60,000 | `12000` | `Request timeout (ms)` |
 | `mnemopiDataDir` | absolute or `~/` path \| `null` | `null` | `Mnemopi data folder` |
-| `focusWeighting` | boolean | `true` | `Prioritize current task` |
 | `zeroCallEnabled` | boolean | `true` | `Local summaries` |
 | `onlineDamageMonitor` | boolean | `true` | `Watch for lost details` |
 | `adaptiveDamageFeedback` | boolean | `false` | `Learn from lost details` |
@@ -612,7 +611,6 @@ with the prefix `Exp ·`; settings without a row are listed here only.
 | `contextPressureOnly` | `false` opts into the legacy economic cleanup timing |
 | `adaptiveDamageFeedback` | Keeps more detail after earlier summaries dropped needed details |
 | `onlineDamageMonitor` | Records when you ask about something a summary dropped |
-| `focusWeighting` | Gives the summary more room for the current task |
 
 Each release reviews these settings. A setting graduates to a normal setting
 on eval or issue evidence, or is removed in the next major release.
@@ -637,6 +635,7 @@ on eval or issue evidence, or is removed in the next major release.
 | `profile` | Removed. While `mode` is absent from `settings.json`, a stored `light`, `balanced` or `aggressive` still selects `thorough`, `balanced` or `fast`; the `Mode` row notes this. Once `mode` is saved, `profile` has no effect. Ignored with a notice unless the value is the old default (`"balanced"`) |
 | `pendingFingerprintTtlMs` | Removed; a prepared summary is never served past `pendingTtlMs`. Ignored, with a notice unless the value is `0` |
 | `codexMaxCallMs` | Removed; the stuck-call watchdog is always automatic (15–90 s). Ignored, with a notice unless the value is `0` |
+| `focusWeighting` | Removed; a `--focus` topic always gets more room in the summary. Ignored, with a notice unless the value is `true` |
 | `contextGraphEnabled` | Removed; ignored, with a notice unless the value is the old default (`true`) |
 
 ## Examples
