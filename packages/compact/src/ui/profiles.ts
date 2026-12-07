@@ -21,7 +21,7 @@ export interface ProfileOption<Id extends string> {
   patch: ConfigPatch;
 }
 
-export interface DerivedProfile<Id extends string> {
+interface DerivedProfile<Id extends string> {
   /** The matching profile, or "custom" when the flags match none. */
   id: Id | "custom";
   /** Short name that fits a narrow value column. */
@@ -41,7 +41,7 @@ function derive<Id extends string>(
 
 // ── Behavior ──────────────────────────────────────────────────────────────
 
-export type BehaviorProfileId = "manual" | "agent" | "cleanup" | "automatic";
+type BehaviorProfileId = "manual" | "agent" | "cleanup" | "automatic";
 
 export const BEHAVIOR_PROFILES: readonly ProfileOption<BehaviorProfileId>[] = [
   {
@@ -159,7 +159,7 @@ export function outputProfileLimit(
 
 // ── Models ────────────────────────────────────────────────────────────────
 
-export type ModelProfileId = "chat" | "summary";
+type ModelProfileId = "chat" | "summary";
 
 type ModelFlags = Pick<CompactConfig, "summaryModel" | "segmentationModel" | "verificationModel">;
 

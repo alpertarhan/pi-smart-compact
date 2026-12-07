@@ -1162,7 +1162,7 @@ export function injectOpenLoopsSection(
 /**
  * Compute delta between previous and current compaction state.
  */
-export interface CompactionDelta {
+interface CompactionDelta {
  /** Decisions added since last compaction */
  newDecisions: string[];
  /** Decisions that appear to have been superseded or removed */

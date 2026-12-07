@@ -21,7 +21,7 @@ const GROUPS = {
  memory: ["smart_recall", "smart_save_memory"],
  compaction: ["smart_compact"],
 } as const;
-export type ContextToolGroup = keyof typeof GROUPS;
+type ContextToolGroup = keyof typeof GROUPS;
 const GROUP_NAMES = Object.keys(GROUPS) as ContextToolGroup[];
 const LOADER = "smart_tools";
 const OWN_TOOLS: readonly string[] = [LOADER, ...Object.values(GROUPS).flat()];

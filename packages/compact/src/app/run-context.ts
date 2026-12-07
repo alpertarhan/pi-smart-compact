@@ -25,7 +25,7 @@ import type { SessionRunLock } from "../../../shared/src/app/session-run-lock.ts
 
 export type Notifier = (msg: string, type?: "info" | "success" | "warning" | "error") => void;
 
-export interface CancellationToken {
+interface CancellationToken {
   controller: AbortController;
   signal: AbortSignal;
   /** Set when the auto-trigger hard timeout fires. */
@@ -34,7 +34,7 @@ export interface CancellationToken {
   timeoutId: ReturnType<typeof setTimeout> | null;
 }
 
-export interface RunFlags {
+interface RunFlags {
   verbose: boolean;
   dryRun: boolean;
   autoTriggered: boolean;
@@ -92,7 +92,7 @@ export interface RcBase {
 
 // ── Stage 1: Prepared ────────────────────────────────────────────────────────
 
-export interface PreparedExt {
+interface PreparedExt {
   /** Stage marker: set by advance(), which checks it before any later stage. */
   readonly _prepared: true;
   config: CompactConfig;
@@ -146,7 +146,7 @@ export interface CompactionWindowPlan {
   relaxedSoftBoundaries: RelaxedSoftBoundary[];
 }
 
-export interface WindowedExt extends PreparedExt {
+interface WindowedExt extends PreparedExt {
   readonly _windowed: true;
   sessionId: string;
   branch: unknown[];
@@ -168,7 +168,7 @@ export type WindowedRc = RcBase & WindowedExt;
 
 // ── Stage 3: Recovered ───────────────────────────────────────────────────────
 
-export interface RecoveredExt extends WindowedExt {
+interface RecoveredExt extends WindowedExt {
   readonly _recovered: true;
   llmMessages: LlmMessage[];
   /** Entry id aligned 1:1 with `llmMessages` after convertToLlm filtering. */
@@ -184,7 +184,7 @@ export type RecoveredRc = RcBase & RecoveredExt;
 
 export type ActiveTier = Exclude<CompactionTier, "none">;
 
-export interface TieredExt extends RecoveredExt {
+interface TieredExt extends RecoveredExt {
   readonly _tiered: true;
   tier: ActiveTier;
 }
@@ -192,7 +192,7 @@ export type TieredRc = RcBase & TieredExt;
 
 // ── Stage 5: Extracted ───────────────────────────────────────────────────────
 
-export interface ExtractedExt extends TieredExt {
+interface ExtractedExt extends TieredExt {
   readonly _extracted: true;
   pruning: PruningResult;
   currentEntryIds: string[];
@@ -232,7 +232,7 @@ export type ExtractedRc = RcBase & ExtractedExt;
 
 // ── Stage 6: Synthesized ─────────────────────────────────────────────────────
 
-export interface SynthesizedExt extends ExtractedExt {
+interface SynthesizedExt extends ExtractedExt {
   readonly _synthesized: true;
   finalSummary: string;
   method: "eesv" | "single-pass" | "heuristic";
@@ -248,7 +248,7 @@ export type SynthesizedRc = RcBase & SynthesizedExt;
 
 // ── Stage 7: Verified ────────────────────────────────────────────────────────
 
-export interface VerifiedExt extends SynthesizedExt {
+interface VerifiedExt extends SynthesizedExt {
   readonly _verified: true;
   verificationScore: number;
   verificationGaps: string[];
@@ -262,7 +262,7 @@ export type VerifiedRc = RcBase & VerifiedExt;
 // After `buildState`: `applyCompaction`, `runDamageDetection` and
 // `recordSuccessMetrics` rely on these fields.
 
-export interface StatedExt extends VerifiedExt {
+interface StatedExt extends VerifiedExt {
   readonly _stated: true;
   openLoops: OpenLoop[];
   compactionState: CompactionState;

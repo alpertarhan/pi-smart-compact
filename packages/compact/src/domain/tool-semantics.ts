@@ -132,7 +132,7 @@ export function toolCallSubject(toolName: string, args: unknown): string | undef
   return key ? `${key}: ${a[key]}` : path ? "path: " + path : undefined;
 }
 
-export interface ShellFileOperations {
+interface ShellFileOperations {
   modified: string[];
   deleted: string[];
   /** The command changes working-tree contents without naming a file (checkout of a branch, reset --hard, pull ...). */
@@ -876,7 +876,7 @@ export function fileOperationPaths(name: string, args: unknown): { reads: string
   };
 }
 
-export type ToolClass = "mutates" | "accesses" | "executes" | "other";
+type ToolClass = "mutates" | "accesses" | "executes" | "other";
 export type ToolOperation = "read" | "search" | "list" | "mutate" | "delete" | "execute" | "unknown";
 
 /** Normalize provider wrappers and spelling differences without merging namespaces. */

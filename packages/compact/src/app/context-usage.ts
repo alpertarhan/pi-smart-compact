@@ -112,7 +112,7 @@ export function createUsagePricing(reader: ReaderIdentity, calibration: TokenCal
 }
 
 /** Provenance of the returned token figure: what was measured, estimated, or provably missing. */
-export interface ContextUsageBasis {
+interface ContextUsageBasis {
   basis: "measured" | "anchored" | "reprojected" | "uncertain" | "unavailable";
   /** True when the last measured usage provably came from a different model than the active reader. */
   staleProducer?: boolean;

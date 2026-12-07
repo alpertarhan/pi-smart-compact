@@ -165,7 +165,7 @@ const THINKING_VALUES = [
   "max",
 ] as const;
 
-export type SettingsCategoryId =
+type SettingsCategoryId =
   | "compaction"
   | "models"
   | "memory"

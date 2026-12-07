@@ -25,13 +25,13 @@ import {
 import { RUNTIME_LOG_MAX_BYTES, SEVEN_DAYS_MS, TRUNC } from "../../../shared/src/constants.ts";
 import { extractCheckKeywords } from "../domain/keywords.ts";
 
-export interface RegressionSignal {
+interface RegressionSignal {
   type: "re-read" | "re-question" | "contradiction" | "user-complaint";
   severity: "low" | "medium" | "high";
   detail: string;
 }
 
-export interface DamageReport {
+interface DamageReport {
   signals: RegressionSignal[];
   damageScore: number; // 0 = no damage, 100 = severe damage
   summary: string;
@@ -222,7 +222,7 @@ export function logDamageReport(
   });
 }
 
-export interface OnlineDamageObservation {
+interface OnlineDamageObservation {
   projectId: string;
   details: SmartCompactDetails;
   report: DamageReport;

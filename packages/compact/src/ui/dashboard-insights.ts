@@ -5,7 +5,7 @@ import {
 import type { CompactMetricsEntry, ProviderRouteMetric, ProviderRouteStage, TelemetryFailureKind } from "../../../shared/src/types.ts";
 import { metricDuration } from "./dashboard-format.ts";
 
-export interface DashboardDataConfidence {
+interface DashboardDataConfidence {
   score: number;
   label: "high" | "medium" | "low";
   targetMet: boolean;
@@ -17,7 +17,7 @@ export interface DashboardDataConfidence {
   guidance: string[];
 }
 
-export interface DashboardQualityInsight {
+interface DashboardQualityInsight {
   /** Actual outcome health; separate from telemetry completeness confidence. */
   healthScore: number;
   healthLabel: "healthy" | "degraded" | "critical";
@@ -38,7 +38,7 @@ export interface DashboardQualityInsight {
   remainingGaps: number;
 }
 
-export interface DashboardProviderInsight {
+interface DashboardProviderInsight {
   stage: ProviderRouteStage;
   provider: string;
   model: string;

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import os from "node:os";
 import { join, resolve, sep } from "node:path";
 import { createEventBus, discoverAndLoadExtensions, getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -29,11 +29,9 @@ let agentDir = "";
 let cwd = "";
 
 beforeAll(() => {
-  for (const [name, entry] of Object.entries(ENTRIES)) {
-    if (existsSync(entry)) continue;
-    const built = Bun.spawnSync(["bun", "run", "scripts/build-package.ts", name], { cwd: repo, stdout: "pipe", stderr: "pipe" });
-    if (built.exitCode !== 0) throw new Error("build of " + name + " failed: " + built.stderr.toString());
-  }
+  // Always rebuild (about 2 s): a dist left over from older source would let a broken registration pass.
+  const built = Bun.spawnSync(["bun", "run", "build:all"], { cwd: repo, stdout: "pipe", stderr: "pipe" });
+  if (built.exitCode !== 0) throw new Error("build:all failed: " + built.stderr.toString());
   tmp = realpathSync(mkdtempSync(join(os.tmpdir(), "psc-loader-")));
   home = join(tmp, "home");
   agentDir = join(home, ".pi", "agent");

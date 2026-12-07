@@ -131,7 +131,7 @@ export function recordIssue(input: IssueInput): void {
 export const ISSUE_EVENT = "smart-compact.issue";
 
 /** Event payload: the reportIssue arguments flattened, plus the claim flag the first owner sets. */
-export interface IssuePayload extends IssueInput {
+interface IssuePayload extends IssueInput {
   /** Session id of the reporting context, when it has one. */
   session?: string;
   /** Context for the toast; stays in-process, never serialized. */

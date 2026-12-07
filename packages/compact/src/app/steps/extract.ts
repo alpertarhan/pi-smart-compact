@@ -223,7 +223,7 @@ function dropInjectedConstraints(extraction: StructuredExtraction, llmMessages: 
  * redactions are surfaced because a restore brings back the redacted text.
  * `scrubbedText` reuses an already scrubbed serialization of `messages`.
  */
-export function prepareScrubbedBackup(
+function prepareScrubbedBackup(
  rc: Pick<WindowedRc, "config" | "services" | "notify" | "sessionId" | "branch" | "totalTokens">,
  messages: LlmMessage[],
  scrubbedText?: string,

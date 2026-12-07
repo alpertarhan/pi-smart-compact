@@ -307,7 +307,7 @@ async function readOriginalMessageMap(
   }
 }
 
-export interface ResolvedCompactionMessage {
+interface ResolvedCompactionMessage {
   entryId: string;
   message: LlmMessage;
 }

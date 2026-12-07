@@ -11,7 +11,7 @@ interface Entry {
  */
 export type CommitDiscardReason = "expired" | "evicted" | "aborted" | "shutdown" | "apply-error" | "foreign" | "session-mismatch";
 
-export interface CompactionCommitStore {
+interface CompactionCommitStore {
   stage(pending: PendingCompaction): void;
   take(runId: string, sessionId: string): PendingCompaction | null;
   discard(runId: string, reason: CommitDiscardReason): PendingCompaction | null;

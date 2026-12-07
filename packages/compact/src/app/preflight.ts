@@ -41,7 +41,7 @@ export function preflightDamageMedian(
   return recent.length ? recent[Math.floor(recent.length / 2)] : 0;
 }
 
-export interface PreparedPreflightProfile {
+interface PreparedPreflightProfile {
   profileCfg: ProfileConfig;
   estimator: TokenEstimator;
   providerCaps: ProviderCapabilities;
@@ -106,7 +106,7 @@ export interface ManualPreflight {
   overflowedContext: boolean;
 }
 
-export interface ManualPreflightContext {
+interface ManualPreflightContext {
   branch: unknown[];
   msgs: SessionMessageEntry[];
   messageTokens: number[];

@@ -7,7 +7,7 @@ import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/inf
 import { contextPressure } from "./background-preparation.ts";
 import { errorDetail, reportIssue } from "../../../shared/src/utils/issues.ts";
 
-export interface SettledAutoTrigger {
+interface SettledAutoTrigger {
   request(ctx: ExtensionContext, config: CompactConfig): Promise<void>;
   noteCompaction(sessionId: string): void;
   /** A finished unit of work (anchor recorded, checkpoint rewound) is the
@@ -17,7 +17,7 @@ export interface SettledAutoTrigger {
   clear(sessionId: string): void;
 }
 
-export interface SettledAutoTriggerOptions {
+interface SettledAutoTriggerOptions {
   /** A guarded request may return an idle-checked delivery recovery action for its watchdog. */
   compact?: (ctx: ExtensionContext, options: CompactOptions) => (() => void) | void;
   now?: () => number;

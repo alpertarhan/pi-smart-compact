@@ -383,7 +383,7 @@ export function thinkingEditReason(branch: SessionEntry[], entries: SessionBound
 interface TrimCandidate { id: string; text: string; marker: string; savedChars: number }
 
 /** Warm-cache inputs for frontier scoring; absent cost keeps the full plan. */
-export interface TrimEconomy {
+interface TrimEconomy {
   provider?: string;
   model?: string;
   /** Active model's API; cache-miss pricing is keyed on this, not the provider name. */

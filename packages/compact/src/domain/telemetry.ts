@@ -22,7 +22,7 @@ export function summarySourceOf(
  }
 }
 
-export interface SummarySourceSplit {
+interface SummarySourceSplit {
  llm: number;
  fallback: number;
  zeroCall: number;
@@ -60,7 +60,7 @@ export function formatSummarySplit(split: SummarySourceSplit): string | undefine
  return counts && "LLM summaries " + counts;
 }
 
-export interface PrivacySafeTelemetryAggregate {
+interface PrivacySafeTelemetryAggregate {
  version: string;
  provider: string;
  model: string;
@@ -107,7 +107,7 @@ export interface QualityProvenanceStats {
  qualityFloorRuns: number;
 }
 
-export interface PrivacySafeTelemetry {
+interface PrivacySafeTelemetry {
  generatedAt: string;
  totalRuns: number;
  aggregates: PrivacySafeTelemetryAggregate[];
@@ -193,7 +193,7 @@ export function countFailures(entries: readonly CompactMetricsEntry[]): Partial<
  return failures;
 }
 
-export function isTelemetryFailureKind(value: unknown): value is TelemetryFailureKind {
+function isTelemetryFailureKind(value: unknown): value is TelemetryFailureKind {
  return typeof value === "string" && TELEMETRY_FAILURE_KINDS.has(value as TelemetryFailureKind);
 }
 

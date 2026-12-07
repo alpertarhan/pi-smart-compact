@@ -62,7 +62,7 @@ import {
 } from "../domain/tool-semantics.ts";
 import { lruGet, lruSet } from "../../../shared/src/utils/lru.ts";
 import type { SmartCompactServices } from "../infra/services.ts";
-export interface VerificationEvidence {
+interface VerificationEvidence {
  sourceMessages?: readonly LlmMessage[];
  steering?: { focus?: string; note?: string };
  summaryBudgetTokens?: number;
@@ -1170,7 +1170,7 @@ interface VerificationAccumulator {
  score: number;
 }
 
-export interface CollectedVerificationEvidence {
+interface CollectedVerificationEvidence {
  unresolved: Array<{ message: string }>;
  resolved: Array<{ message: string }>;
  /** `topic` marks the steering focus: a subject pointer, not a rule with polarity. */

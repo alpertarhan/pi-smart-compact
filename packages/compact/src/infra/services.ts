@@ -248,7 +248,7 @@ export function makeCompactSessionId(): string {
 }
 
 /** Construction inputs: service overrides plus the session model runtime requests go through. */
-export type ServiceOverrides = Partial<SmartCompactServices> & { modelRuntime?: LlmModelRuntime };
+type ServiceOverrides = Partial<SmartCompactServices> & { modelRuntime?: LlmModelRuntime };
 
 const noRuntimeClient: LlmClient = {
   complete: async () => {

@@ -2,7 +2,7 @@
 export type Surface = "compact" | "session" | "memory";
 
 /** Host event channel carrying surface claims between co-installed extensions. */
-export const CLAIM_EVENT = "smart-compact.claim";
+const CLAIM_EVENT = "smart-compact.claim";
 
 interface ClaimPayload {
   surface: Surface;

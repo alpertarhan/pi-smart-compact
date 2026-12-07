@@ -9,7 +9,7 @@ import type { LLMCallMetric, VerificationGap, VerificationGateStage, Verificatio
 import { TRUNC } from "../../../shared/src/constants.ts";
 import { canonicalHeading } from "../../../shared/src/domain/summary-schema.ts";
 
-export type RelaxedSoftBoundary = "recent-user-turn" | "anchor" | "topical";
+type RelaxedSoftBoundary = "recent-user-turn" | "anchor" | "topical";
 
 export interface CompactionYieldEstimate {
   plannedAfterTokens: number;

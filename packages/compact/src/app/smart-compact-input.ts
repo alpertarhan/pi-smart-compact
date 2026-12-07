@@ -2,7 +2,7 @@ import type { CompactionMode } from "../../../shared/src/types.ts";
 import { BUDGET_LIMITS } from "../../../shared/src/constants.ts";
 import { modeFromLegacyProfile } from "./mode-policy.ts";
 
-export interface SmartCompactInput {
+interface SmartCompactInput {
   modelArg?: string;
   mode?: CompactionMode;
   verbose: boolean;
@@ -23,7 +23,7 @@ export interface SmartCompactInput {
   timeoutMs?: number;
 }
 
-export type SmartCompactInputResult =
+type SmartCompactInputResult =
   | { ok: true; value: SmartCompactInput }
   | { ok: false; error: string };
 
