@@ -49,6 +49,15 @@ function session(rounds: Array<{ id: string; chars: number; filler: number }>): 
   return sm;
 }
 
+/** Two low-value early rounds, the second followed by a huge filler, then two big rounds and a short tail. */
+const stragglers = () => session([
+  { id: "call-0", chars: 5_000, filler: 0 },
+  { id: "call-1", chars: 5_000, filler: 150_000 },
+  { id: "call-2", chars: 30_000, filler: 0 },
+  { id: "call-3", chars: 30_000, filler: 0 },
+  ...Array.from({ length: 4 }, (_, i) => ({ id: `tail-${i}`, chars: 500, filler: 0 })),
+]);
+
 function economicsOf(sm: SessionManager, plan: ReturnType<typeof planContextTrim>) {
   const economics = trimTokens(sm.getBranch(), plan.entries, "test", "m");
   return { ...economics, breakEven: trimBreakEvenRequests(PRICY, economics.savedTokens, economics.tailTokens) };
@@ -80,13 +89,7 @@ describe("tail-aware trim plan selection", () => {
     // a huge filler: the full plan's rewritten suffix is enormous
     // (N* ≈ 43 > 24). The frontier drops both, the first edit lands past the
     // filler, and the remaining batch pays for itself (N* ≈ 2 ≤ 24).
-    const sm = session([
-      { id: "call-0", chars: 5_000, filler: 0 },
-      { id: "call-1", chars: 5_000, filler: 150_000 },
-      { id: "call-2", chars: 30_000, filler: 0 },
-      { id: "call-3", chars: 30_000, filler: 0 },
-      ...Array.from({ length: 4 }, (_, i) => ({ id: `tail-${i}`, chars: 500, filler: 0 })),
-    ]);
+    const sm = stragglers();
     const plan = planContextTrim(sm.getBranch(), undefined, { minSavingChars: 1_000, economy: { provider: "test", model: "m", cost: PRICY } });
     expect(plan.references).not.toContain(idOf(sm, "call-0"));
     expect(plan.references).not.toContain(idOf(sm, "call-1"));
@@ -95,34 +98,16 @@ describe("tail-aware trim plan selection", () => {
     expect(idOf(sm, "call-3")).toBeTruthy();
     expect(plan.references).toContain(idOf(sm, "call-3")!);
     expect(economicsOf(sm, plan).breakEven).toBeLessThanOrEqual(AUTO_TRIM_BREAK_EVEN_REQUESTS);
-  });
-
-  it("selected plan starts after the dropped prefix and matches trimTokens", () => {
-    const sm = session([
-      { id: "call-0", chars: 5_000, filler: 0 },
-      { id: "call-1", chars: 5_000, filler: 150_000 },
-      { id: "call-2", chars: 30_000, filler: 0 },
-      { id: "call-3", chars: 30_000, filler: 0 },
-      ...Array.from({ length: 4 }, (_, i) => ({ id: `tail-${i}`, chars: 500, filler: 0 })),
-    ]);
-    const plan = planContextTrim(sm.getBranch(), undefined, { minSavingChars: 1_000, economy: { provider: "test", model: "m", cost: PRICY } });
-    const economics = trimTokens(sm.getBranch(), plan.entries, "test", "m");
-    expect(economics.savedTokens).toBeGreaterThan(0);
-    const first = plan.entries.find(entry => entry.type === "context_edit")?.targetId;
-    expect(first).toBe(idOf(sm, "call-2"));
+    // The selected plan starts after the dropped prefix and its economics match trimTokens.
+    expect(trimTokens(sm.getBranch(), plan.entries, "test", "m").savedTokens).toBeGreaterThan(0);
+    expect(plan.entries.find(entry => entry.type === "context_edit")?.targetId).toBe(idOf(sm, "call-2"));
   });
 
   it("prices openai-codex candidates as whole-prompt misses, so dropping stragglers never pays", () => {
     // The same session where tail pricing drops call-0/call-1 (previous test). A whole-prompt
     // miss re-sends the filler either way, so no subset pays and the full set comes back for
     // the caller to hold.
-    const sm = session([
-      { id: "call-0", chars: 5_000, filler: 0 },
-      { id: "call-1", chars: 5_000, filler: 150_000 },
-      { id: "call-2", chars: 30_000, filler: 0 },
-      { id: "call-3", chars: 30_000, filler: 0 },
-      ...Array.from({ length: 4 }, (_, i) => ({ id: `tail-${i}`, chars: 500, filler: 0 })),
-    ]);
+    const sm = stragglers();
     const plan = planContextTrim(sm.getBranch(), undefined, { minSavingChars: 1_000, economy: { provider: "custom-alias", model: "m", api: "openai-codex-responses", cost: PRICY } });
     expect(plan.references).toEqual(["call-0", "call-1", "call-2", "call-3"].map(id => idOf(sm, id)!));
     const codex = trimTokens(sm.getBranch(), plan.entries, "openai-codex", "m");
@@ -130,13 +115,7 @@ describe("tail-aware trim plan selection", () => {
   });
 
   it("keys whole-prompt pricing on the API, not the provider name", () => {
-    const sm = session([
-      { id: "call-0", chars: 5_000, filler: 0 },
-      { id: "call-1", chars: 5_000, filler: 150_000 },
-      { id: "call-2", chars: 30_000, filler: 0 },
-      { id: "call-3", chars: 30_000, filler: 0 },
-      ...Array.from({ length: 4 }, (_, i) => ({ id: `tail-${i}`, chars: 500, filler: 0 })),
-    ]);
+    const sm = stragglers();
     // Same provider name, no codex API: tail pricing applies and the frontier
     // drops the low-value stragglers exactly like the neutral-provider case.
     const tail = planContextTrim(sm.getBranch(), undefined, { minSavingChars: 1_000, economy: { provider: "openai-codex", model: "m", api: "openai-responses", cost: PRICY } });
