@@ -16,7 +16,9 @@ and keeps evidence, decisions and unfinished work within reach.
 
 ## Get started
 
-Requires **Pi 0.87.1+** and **Node.js 22.19+**. No memory server is required.
+Requires **Pi 0.87.1+** and **Node.js 22.19+**. Compaction, cleanup, navigation and
+handoff need nothing more. Memory tools need Mnemopi (an optional component) or
+your Hindsight server.
 
 ```bash
 pi install npm:pi-smart-compact
@@ -52,14 +54,20 @@ Without a UI, the bare command runs compaction rather than opening Home.
 
 ```bash
 pi install npm:pi-smart-session   # smart_navigation: anchors, views, pivots
-pi install npm:pi-smart-memory    # smart_recall and smart_save_memory
+pi install npm:pi-smart-memory    # smart_recall and smart_save_memory (needs a store)
 ```
 
 Install the root package **or** the standalones. Installing both is safe: the extension Pi loads first provides the surface and the other registers nothing. It is not a supported combination.
 
 Without the rest of Smart Compact, session has no compaction controller (anchors are recorded, but no cleanup follows them, and no context-pressure badge is shown) and memory has no session handoff recall. Both read the same Smart Compact settings file.
 
-Existing 10.x users: updating `pi-smart-compact` needs no new steps. A standalone next to an older 10.9 root registers its tools twice, so update the root first.
+Upgrading from 10.x to 11.0.0: the local context graph is removed and its facts
+are not migrated. Its files (`context-graph.sqlite`, `-wal`, `-shm` in
+`~/.pi/agent/.cache/smart-compact/`) stay until you delete them. A stored
+`memoryBackend: "local"` is treated as Mnemopi, with a warning. Removed settings are
+ignored; a non-default value is reported as a settings issue (a notice once per
+session, listed by `/smart-compact metrics`). Update the root before adding a
+standalone. See the [changelog](./CHANGELOG.md).
 
 Already installed? Follow [Update an existing installation](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#update-an-existing-installation).
 
@@ -97,8 +105,9 @@ conversation context—not files, processes or external side effects.
 
 ### Remember project facts deliberately
 
-Use one selected store: the local Mnemopi engine (default) or your existing
-Hindsight server. Stores are project-scoped and never silently fall back to one
+Use one selected store: the local Mnemopi engine (default; it needs the
+[optional component](#optional-components)) or your existing Hindsight server
+(it needs only the server). Stores are project-scoped and never silently fall back to one
 another. Explicit saves follow your approval policy; nothing is saved
 automatically from compactions.
 
@@ -148,12 +157,12 @@ pressure gates still apply.
 
 ## Optional components
 
-The default installation works without these components. Nothing installs a
-memory server, downloads a model or enables an optional engine on your behalf.
+Compaction, cleanup, navigation and handoff work without these components. Memory
+tools need Mnemopi or your Hindsight server. Nothing installs a memory server, downloads a model or enables an optional engine on your behalf.
 
 | Feature | Install only when needed |
 | --- | --- |
-| Separate local Mnemopi store | `@oh-my-pi/pi-mnemopi@19.2.0` |
+| Default memory store (Mnemopi) | `@oh-my-pi/pi-mnemopi@19.2.0` |
 | Mnemopi without Bun 1.3.14+ on `PATH` | `bun@1.4.5` |
 | Experimental image snapshots of old output | `@resvg/resvg-js@2.6.2` |
 
@@ -198,6 +207,7 @@ not in a global npm install.
 | Help, naming and visual assets | [Support](./SUPPORT.md) · [Identity](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/identity.md) · [All docs](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/README.md) |
 
 **One name throughout:** Smart Compact. Package `pi-smart-compact`, command
-`/smart-compact`, tools `smart_*`, settings `smartCompact`. No data migration.
+`/smart-compact`, tools `smart_*`, settings `smartCompact`. The standalone packages
+are `pi-smart-session` and `pi-smart-memory`.
 
 [MIT](./LICENSE) © [Alper Tarhan](https://github.com/alpertarhan).
