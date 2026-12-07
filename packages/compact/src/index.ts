@@ -140,7 +140,8 @@ function unwrapConsumed(
 export interface CompactDeps {
  registerAnchorCache: typeof registerAnchorCache;
  registerMemory: typeof registerMemory;
- registerSession: typeof registerSession;
+ /** Absent controller: the session surface lives in another extension, so compact runs without navigation. */
+ registerSession: (...args: Parameters<typeof registerSession>) => NavigationController | undefined;
  handoffRecall: typeof handoffRecall;
 }
 
@@ -158,7 +159,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   stillFresh: (pending, ctx) => pendingMatchesBranch(pending, ctx.sessionManager.getBranch()),
  });
  const isRunning = createSessionRunLock();
- let navigation: NavigationController;
+ let navigation: NavigationController | undefined;
  const pivotQueued = (ctx: ExtensionContext) => navigation?.isPending(ctx) ?? false;
  let preparationGeneration = 0;
  const damageMonitor = new OnlineDamageMonitor();
@@ -396,7 +397,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
    invalidatePreparation(ctx, "config");
    try {
     applyGlobalSettingsRuntime(paths, ctx, policy, toolExposure);
-    navigation.refresh(ctx);
+    navigation?.refresh(ctx);
    } catch (error) {
     reportIssue({
      key: "settings.apply:" + paths.join(","),
@@ -413,14 +414,14 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   hostCache.reset(resolveSessionId(ctx));
   toolExposure.atBoundary();
   policy.restore(ctx);
-  navigation.refresh(ctx);
+  navigation?.refresh(ctx);
  });
 
  pi.on("session_tree", (_event, ctx) => {
   invalidatePreparation(ctx);
   toolExposure.atBoundary();
   policy.restore(ctx);
-  navigation.refresh(ctx);
+  navigation?.refresh(ctx);
  });
  pi.on("session_before_switch", (_event, ctx) => { invalidatePreparation(ctx); });
  pi.on("session_before_tree", (_event, ctx) => { invalidatePreparation(ctx); });
@@ -794,6 +795,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  // can still bind the original system/tools, even after the messages were compacted.
  pi.on("session_compact", (_event, ctx) => {
   policy.restore(ctx);
-  navigation.refresh(ctx);
+  navigation?.refresh(ctx);
  });
 }
