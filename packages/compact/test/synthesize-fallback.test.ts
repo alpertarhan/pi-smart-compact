@@ -1,35 +1,15 @@
 // pi-lens-ignore: ts:2307
 import { describe, it, expect } from "bun:test";
+import { makeExtraction } from "./fixtures.ts";
 import {
 	assembleFallback,
 	fallbackChunkSummary,
 } from "../src/phases/synthesize.ts";
 import type {
-	StructuredExtraction,
 	ChunkSummary,
 	LlmChunk,
 	LlmMessage,
 } from "../../shared/src/types.ts";
-
-function makeExtraction(
-	partial: Partial<StructuredExtraction> = {},
-): StructuredExtraction {
-	return {
-		modifiedFiles: [],
-		readFiles: [],
-		deletedFiles: [],
-		errors: [],
-		decisions: [],
-		constraints: [],
-		topics: [],
-		timeline: [],
-		mainGoal: null,
-		lastUserMessages: [],
-		lastErrors: [],
-		messageCount: 0,
-		...partial,
-	};
-}
 
 const SECTIONS = [
 	"## Goal",

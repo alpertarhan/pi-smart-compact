@@ -1,12 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { makeExtraction } from "./fixtures.ts";
 import { batchOutputLimit, deterministicExtractionConfidence, modeFromLegacyProfile, MODE_POLICIES, resolveMode, resolveCallBudget, resolveOutputBudget, effectiveBudget } from "../src/app/mode-policy.ts";
 import { REASONING_OUTPUT_HEADROOM_TOKENS } from "../../shared/src/constants.ts";
 import type { StructuredExtraction } from "../../shared/src/types.ts";
 
-const extraction = (partial: Partial<StructuredExtraction> = {}): StructuredExtraction => ({
-  modifiedFiles: [], readFiles: [], deletedFiles: [], errors: [], decisions: [], constraints: [], topics: [], timeline: [],
-  mainGoal: "goal", lastUserMessages: [], lastErrors: [], messageCount: 10, ...partial,
-});
+const extraction = (partial: Partial<StructuredExtraction> = {}) =>
+  makeExtraction({ mainGoal: "goal", messageCount: 10, ...partial });
 
 describe("compaction mode policy", () => {
   it("adds thinking headroom per allowed call to the run output budget only for reasoning models", () => {
