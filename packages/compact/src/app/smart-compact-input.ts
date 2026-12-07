@@ -17,6 +17,7 @@ interface SmartCompactInput {
     | "trim"
     | "handoff";
   focus?: string;
+  focusNote?: string;
   note?: string;
   maxLlmCalls?: number;
   maxLlmInputTokens?: number;
@@ -127,6 +128,9 @@ function validateBudgets(
   return { maxLlmCalls, maxLlmInputTokens, timeoutMs };
 }
 
+const MAX_TOOL_FOCUS_CHARS = 500;
+const TOOL_FOCUS_CUT_NOTE = "Focus was cut to the first 500 characters.";
+
 const ACTIONS: Record<string, SmartCompactInput["action"]> = {
   metrics: "metrics",
   dashboard: "dashboard",
@@ -205,9 +209,9 @@ export function parseSmartCompactCommand(
     const lower = token.toLowerCase();
     if (lower === "verbose" || lower === "debug") verbose = true;
     else if (lower === "dry-run") dryRun = true;
-    else if (!action && ACTIONS[lower]) action = ACTIONS[lower];
+    else if (!action && Object.hasOwn(ACTIONS, lower)) action = ACTIONS[lower];
     else if (!modelArg && isModelToken(token)) modelArg = token;
-    else if (!mode && MODES[lower]) {
+    else if (!mode && Object.hasOwn(MODES, lower)) {
       const parsed = MODES[lower];
       mode = parsed === "light" ? modeFromLegacyProfile("light") : parsed;
     } else break;
@@ -228,7 +232,7 @@ export function parseSmartCompactTool(
   let mode: CompactionMode | undefined;
   if (params.mode != null) {
     const raw = String(params.mode).toLowerCase();
-    const parsed = MODES[raw];
+    const parsed = Object.hasOwn(MODES, raw) ? MODES[raw] : undefined;
     if (!parsed || parsed === "light")
       return {
         ok: false,
@@ -246,7 +250,11 @@ export function parseSmartCompactTool(
       action: params.report === true || params.dashboard === true ? "metrics" : undefined,
       focus:
         typeof params.focus === "string"
-          ? params.focus.trim() || undefined
+          ? params.focus.trim().slice(0, MAX_TOOL_FOCUS_CHARS) || undefined
+          : undefined,
+      focusNote:
+        typeof params.focus === "string" && params.focus.trim().length > MAX_TOOL_FOCUS_CHARS
+          ? TOOL_FOCUS_CUT_NOTE
           : undefined,
     },
   };

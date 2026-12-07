@@ -15,40 +15,15 @@ import { rule } from "../../../shared/src/ui/rule.ts";
 import { sanitizeVisible } from "../../../shared/src/ui/tool-rows.ts";
 import type { BackupEntry } from "../utils/backups.ts";
 
-/** Picker for `/smart-compact restore` — list backups, return the chosen path. */
-export async function showRestorePicker(
+function pickOne<T extends string>(
   ctx: ExtensionCommandContext,
-  backups: BackupEntry[],
-): Promise<string | null> {
-  const items: SelectItem[] = backups.map((backup) => ({
-    value: backup.path,
-    label:
-      new Date(backup.date).toLocaleString() +
-      "  ·  " +
-      Math.max(1, Math.round(backup.sizeBytes / 1_024)) +
-      "KB",
-    description: backup.sessionId.slice(0, TRUNC.SESSION_ID_DISPLAY),
-  }));
-  return ctx.ui.custom<string | null>((tui, theme, _keybindings, done) => {
-    const container = new Container();
-    container.addChild(
-      new DynamicBorder((value: string) => theme.fg("accent", value)),
-    );
-    container.addChild(
-      new Text(
-        theme.fg("accent", theme.bold("  ↩ Smart Compact — Restore")),
-        1,
-        0,
-      ),
-    );
-    container.addChild(
-      new Text(
-        theme.fg("dim", "  Pick a backup to view its pre-compaction content"),
-        0,
-        0,
-      ),
-    );
-    container.addChild(new Text("", 0, 0));
+  title: string,
+  subtitle: string,
+  items: SelectItem[],
+  hint: string,
+): Promise<T | null> {
+  return ctx.ui.custom<T | null>((tui, theme, _keybindings, done) => {
+    const border = () => new DynamicBorder((value: string) => theme.fg("accent", value));
     const select = new SelectList(items, Math.min(items.length, 12), {
       selectedPrefix: (value) => theme.fg("accent", value),
       selectedText: (value) => theme.fg("accent", value),
@@ -56,20 +31,20 @@ export async function showRestorePicker(
       scrollInfo: (value) => theme.fg("dim", value),
       noMatch: (value) => theme.fg("warning", value),
     });
-    select.onSelect = (item) => done(item.value);
+    select.onSelect = (item) => done(item.value as T);
     select.onCancel = () => done(null);
-    container.addChild(select);
-    container.addChild(new Text("", 0, 0));
-    container.addChild(
-      new Text(
-        theme.fg("dim", "  ↑↓ navigate · enter view · esc cancel"),
-        0,
-        0,
-      ),
-    );
-    container.addChild(
-      new DynamicBorder((value: string) => theme.fg("accent", value)),
-    );
+    const container = new Container();
+    for (const child of [
+      border(),
+      new Text(theme.fg("accent", theme.bold(title)), 1, 0),
+      new Text(theme.fg("dim", subtitle), 0, 0),
+      new Text("", 0, 0),
+      select,
+      new Text("", 0, 0),
+      new Text(theme.fg("dim", hint), 0, 0),
+      border(),
+    ])
+      container.addChild(child);
     return {
       render: (width: number) => container.render(width),
       invalidate: () => container.invalidate(),
@@ -79,6 +54,28 @@ export async function showRestorePicker(
       },
     };
   });
+}
+
+/** Picker for `/smart-compact restore` — list backups, return the chosen path. */
+export function showRestorePicker(
+  ctx: ExtensionCommandContext,
+  backups: BackupEntry[],
+): Promise<string | null> {
+  return pickOne(
+    ctx,
+    "  ↩ Smart Compact — Restore",
+    "  Pick a backup to view its pre-compaction content",
+    backups.map((backup) => ({
+      value: backup.path,
+      label:
+        new Date(backup.date).toLocaleString() +
+        "  ·  " +
+        Math.max(1, Math.round(backup.sizeBytes / 1_024)) +
+        "KB",
+      description: backup.sessionId.slice(0, TRUNC.SESSION_ID_DISPLAY),
+    })),
+    "  ↑↓ navigate · enter view · esc cancel",
+  );
 }
 
 /** Scrollable viewer for a restored backup's content. */
@@ -157,62 +154,26 @@ export async function showBackupViewer(
 }
 
 /** Action menu after a backup is picked: view its content or restore it. */
-export async function showRestoreAction(
+export function showRestoreAction(
   ctx: ExtensionCommandContext,
   backupPath: string,
 ): Promise<"view" | "restore" | null> {
-  const items: SelectItem[] = [
-    {
-      value: "view",
-      label: "View content",
-      description: "Read the pre-compaction conversation",
-    },
-    {
-      value: "restore",
-      label: "Restore into a new session",
-      description: "Fork from here + inject this backup as context",
-    },
-  ];
-  return ctx.ui.custom<"view" | "restore" | null>(
-    (tui, theme, _keybindings, done) => {
-      const container = new Container();
-      container.addChild(
-        new DynamicBorder((value: string) => theme.fg("accent", value)),
-      );
-      container.addChild(
-        new Text(theme.fg("accent", theme.bold("  ↩ Restore action")), 1, 0),
-      );
-      container.addChild(new Text(theme.fg("dim", "  " + backupPath), 0, 0));
-      container.addChild(new Text("", 0, 0));
-      const select = new SelectList(items, 2, {
-        selectedPrefix: (value) => theme.fg("accent", value),
-        selectedText: (value) => theme.fg("accent", value),
-        description: (value) => theme.fg("muted", value),
-        scrollInfo: (value) => theme.fg("dim", value),
-        noMatch: (value) => theme.fg("warning", value),
-      });
-      select.onSelect = (item) => done(item.value as "view" | "restore");
-      select.onCancel = () => done(null);
-      container.addChild(select);
-      container.addChild(new Text("", 0, 0));
-      container.addChild(
-        new Text(
-          theme.fg("dim", "  ↑↓ navigate · enter select · esc cancel"),
-          0,
-          0,
-        ),
-      );
-      container.addChild(
-        new DynamicBorder((value: string) => theme.fg("accent", value)),
-      );
-      return {
-        render: (width: number) => container.render(width),
-        invalidate: () => container.invalidate(),
-        handleInput(data: string) {
-          select.handleInput(data);
-          tui.requestRender();
-        },
-      };
-    },
+  return pickOne(
+    ctx,
+    "  ↩ Restore action",
+    "  " + backupPath,
+    [
+      {
+        value: "view",
+        label: "View content",
+        description: "Read the pre-compaction conversation",
+      },
+      {
+        value: "restore",
+        label: "Restore into a new session",
+        description: "Fork from here + inject this backup as context",
+      },
+    ],
+    "  ↑↓ navigate · enter select · esc cancel",
   );
 }

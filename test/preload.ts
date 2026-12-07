@@ -38,6 +38,7 @@ for (const name of fs.readdirSync(TMP_ROOT)) {
 const sandbox = fs.mkdtempSync(path.join(TMP_ROOT, PREFIX));
 fs.writeFileSync(path.join(sandbox, OWNER_FILE), String(process.pid));
 process.env.HOME = sandbox;
+delete process.env.PI_CODING_AGENT_DIR; // outranks HOME since piAgentDir() honours it
 const tmp = path.join(sandbox, "tmp");
 fs.mkdirSync(tmp, { recursive: true });
 process.env.TMPDIR = tmp;

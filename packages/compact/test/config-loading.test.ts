@@ -57,6 +57,8 @@ describe("loadConfig", () => {
     ["visualArchiveEnabled", true, false],
     ["providerContextEditing", "tool-results", "off"],
     ["promptCacheRoutingEnabled", true, false],
+    ["adaptiveDamageFeedback", true, false],
+    ["onlineDamageMonitor", false, true],
   ];
 
   for (const [key, changed, original] of REMOVED_KEYS) {

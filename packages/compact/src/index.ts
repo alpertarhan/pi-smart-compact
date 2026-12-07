@@ -6,7 +6,6 @@
 
 import { readerUsage } from "./app/context-usage.ts";
 import {
- convertToLlm,
  type ExtensionAPI,
  type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
@@ -16,12 +15,11 @@ import {
  CACHE_INACTIVE_ROUTE_MIN_REQUESTS,
  AUTO_TRIGGER_TIMEOUT_CAP_MS,
 } from "../../shared/src/constants.ts";
-import { loadConfig } from "../../shared/src/utils/config.ts";
+import { loadConfig, type GlobalConfigPath } from "../../shared/src/utils/config.ts";
 import { effectiveContextWindow, getProviderCaps, safeContextPercent } from "../../shared/src/utils/tokens.ts";
 import { appendMetricsSnapshot, readMetricsLog } from "./utils/cache.ts";
 import { runSmartCompact } from "./app/run-smart-compact.ts";
 import { registerCompactionDelivery } from "./app/compaction-delivery.ts";
-import { applyGlobalSettingsRuntime } from "./app/global-settings-runtime.ts";
 import {
  clearCompactProgress,
  notifyAppliedCompaction,
@@ -47,12 +45,7 @@ import {
  createCompactionCommitStore,
  type CommitDiscardReason,
 } from "./app/compaction-commit-store.ts";
-import {
- OnlineDamageMonitor,
- logDamageReport,
- writeRemediationHints,
-} from "./utils/damage.ts";
-import { bindIssueHost, errorDetail, flushIssues, notifyUser, ownIssues, recordIssue, reportIssue } from "../../shared/src/utils/issues.ts";
+import { bindIssueHost, errorDetail, flushIssues, ownIssues, recordIssue, reportIssue } from "../../shared/src/utils/issues.ts";
 import * as log from "../../shared/src/utils/logger.ts";
 import { deriveProjectIdFromCwd } from "../../shared/src/utils/fingerprint.ts";
 import {
@@ -154,7 +147,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  let navigation: NavigationController | undefined;
  const pivotQueued = (ctx: ExtensionContext) => navigation?.isPending(ctx) ?? false;
  let preparationGeneration = 0;
- const damageMonitor = new OnlineDamageMonitor();
  const settledAutoTrigger = createSettledAutoTrigger({ compact: delivery.compact });
  const hostCache = createHostCacheLedger();
  const policy = createSmartCompactPolicy(pi, () => toolExposure.apply());
@@ -181,7 +173,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
    const localPending = createPendingSlot({ ttlMs: config.pendingTtlMs });
    const outcome = await runSmartCompact({
     ctx, config, summaryModel: sumModel, segModel, verifyModel,
-    mode: config.mode, autoTriggered: true,
+    mode: config.mode, autoTriggered: true, background: true,
     pendingRef: localPending, isRunning, abortSignal: signal,
     timeoutMs: Math.min(config.autoTriggerTimeoutMs, AUTO_TRIGGER_TIMEOUT_CAP_MS),
    });
@@ -273,14 +265,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
    }, ctx);
   }
  };
- const activateOnlineDamage = (pending: PendingCompaction): void => {
-  if (!loadConfig().onlineDamageMonitor || !pending.projectId) return;
-  damageMonitor.activate(
-   pending.sessionId,
-   pending.projectId,
-   pending.details,
-  );
- };
  const invalidateSession = (sessionId: string, reason: PreparationDiscardReason = "session"): void => {
   preparationGeneration++;
   background.cancel(reason);
@@ -365,7 +349,9 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   onGlobalSettingsApplied(paths, ctx) {
    invalidatePreparation(ctx, "config");
    try {
-    applyGlobalSettingsRuntime(paths, ctx, policy, toolExposure);
+    const policyPaths: readonly GlobalConfigPath[] = ["agentToolAccess", "autoTrigger", "showStatus", "toolLoading"];
+    if (paths.some(path => policyPaths.includes(path))) policy.restore(ctx);
+    else toolExposure.apply();
     navigation?.refresh(ctx);
    } catch (error) {
     reportIssue({
@@ -439,6 +425,13 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
     },
    };
   }
+  if (foreground?.applyRequested) {
+   reportIssue({
+    key: "apply.rejected",
+    message: "The prepared summary no longer fits the conversation, so compaction was cancelled and nothing changed. Run /smart-compact again.",
+   }, ctx);
+   return { cancel: true };
+  }
   if (!config.autoTrigger) return;
   try {
    const usage = readerUsage(ctx);
@@ -457,6 +450,8 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
     config,
    );
    if (!sumModel) return;
+   // This session's own preparation gives way to Pi's compaction request.
+   await background.yieldSlot();
    if (!isRunning.isSessionActive(resolveSessionId(ctx))) {
     const caps = getProviderCaps(sumModel.provider);
     const effectiveTimeoutMs = Math.min(
@@ -594,7 +589,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
       message: "Compaction applied, but saving " + persistenceFailures.join(", ") + " failed. Recall/restore may miss this compaction. /smart-compact metrics lists the causes; check disk space and permissions.",
      }, ctx);
     }
-    activateOnlineDamage(candidate);
    } catch (error) {
     clearCompactProgress(ctx);
     reportIssue({
@@ -654,10 +648,12 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   flushIssues(ctx);
   const scope = resolveSessionScope(ctx);
   if (!scope?.branchHeadId) return;
+  // Staged under the compaction entry: appends after it must not strand the capsule.
+  const compaction = ctx.sessionManager.getBranch().findLast(entry => entry.type === "compaction");
   const content = nativeContinuity.take({
    projectId: scope.projectId,
    sessionId: scope.sessionId,
-   branchHeadId: scope.branchHeadId,
+   branchHeadId: compaction?.id ?? scope.branchHeadId,
   });
   if (!content) return;
   return {
@@ -701,47 +697,9 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   });
  });
 
- pi.on("message_end", async (event, ctx) => {
-  try {
-   const sessionId = resolveSessionId(ctx);
-   const converted = convertToLlm([event.message as never])[0] as
-    | import("../../shared/src/types.ts").LlmMessage
-    | undefined;
-   if (!converted) return;
-   const observation = damageMonitor.observe(sessionId, converted);
-   if (!observation) return;
-   logDamageReport(
-    sessionId,
-    observation.report,
-    observation.details,
-    observation.projectId,
-    "online-window",
-   );
-   if (observation.report.reReadFiles.length > 0) {
-    writeRemediationHints(
-     observation.projectId,
-     observation.report.reReadFiles,
-    );
-   }
-   if (observation.report.damageScore > 0) {
-    notifyUser(ctx,
-     "Post-compaction damage detected: " + observation.report.summary,
-     "warning",
-    );
-   }
-  } catch (error) {
-   reportIssue({
-    key: "damage.monitor",
-    message: "Post-compaction damage check failed (" + errorDetail(error) + "). The conversation is unaffected; re-read hints may be missing.",
-    error,
-   }, ctx);
-  }
- });
-
  pi.on("session_shutdown", async (_event, ctx) => {
   await background.shutdown();
   const sessionId = resolveSessionId(ctx);
-  damageMonitor.clear(sessionId);
   pendingRef.clear(sessionId);
   commitCandidates.clearSession(sessionId, "shutdown");
   settledAutoTrigger.clear(sessionId);

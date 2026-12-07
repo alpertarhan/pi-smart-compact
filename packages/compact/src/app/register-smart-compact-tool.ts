@@ -28,6 +28,8 @@ import type { SessionRunLock } from "../../../shared/src/app/session-run-lock.ts
 import { parseSmartCompactTool } from "./smart-compact-input.ts";
 import type { SmartCompactPolicy } from "./smart-compact-policy.ts";
 
+const DRY_RUN_COOLDOWN_MS = 5 * 60_000;
+
 interface SmartCompactToolDependencies {
   pendingRef: PendingSlot;
   runLock: SessionRunLock;
@@ -40,6 +42,7 @@ export function registerSmartCompactTool(
   dependencies: SmartCompactToolDependencies,
 ): void {
   const { pendingRef, runLock, onNativeApplyError, policy } = dependencies;
+  const lastDryRunAt = new Map<string, number>();
   pi.registerTool({
     name: "smart_compact",
     label: "Smart Compact",
@@ -88,6 +91,9 @@ export function registerSmartCompactTool(
           "smart_compact is hidden from the agent for this session. The user can still run /smart-compact manually.",
         );
       }
+      if (loadConfig().toolLoading === "off") {
+        throw new Error("smart_compact is disabled in Pi settings.");
+      }
       const parsedInput = parseSmartCompactTool(params);
       if (!parsedInput.ok) {
         return textResult("Invalid smart_compact input: " + parsedInput.error);
@@ -98,6 +104,7 @@ export function registerSmartCompactTool(
         dryRun,
         action,
         focus,
+        focusNote,
       } = parsedInput.value;
       if (action === "metrics") {
         // A failed run tells the agent to review metrics; the findings live in recent issues.
@@ -108,7 +115,7 @@ export function registerSmartCompactTool(
       const config = loadConfig();
       const resolvedMode = mode ?? config.mode;
       const sessionId = resolveSessionId(ctx);
-      if (!dryRun && pendingRef.peek(sessionId)) {
+      if (pendingRef.peek(sessionId)) {
         return textResult(
           "A smart summary is already staged; context is unchanged. Run /compact before the configured staging TTL expires to apply it. No LLM calls were made.",
         );
@@ -146,8 +153,17 @@ export function registerSmartCompactTool(
       );
       if (!sumModel) return textResult("Error: Could not resolve model.");
 
+      const startedAt = Date.now();
+      if (dryRun) {
+        // A dry run costs real model calls and stages nothing, so an agent could repeat it without end.
+        if (startedAt - (lastDryRunAt.get(sessionId) ?? -Infinity) < DRY_RUN_COOLDOWN_MS) {
+          return textResult("A dry run was done recently in this session. Nothing to do now.");
+        }
+        lastDryRunAt.set(sessionId, startedAt);
+        for (const [id, at] of lastDryRunAt) if (startedAt - at >= DRY_RUN_COOLDOWN_MS) lastDryRunAt.delete(id);
+      }
+
       try {
-        const startedAt = Date.now();
         const outcome = await runSmartCompact({
           ctx,
           summaryModel: sumModel,
@@ -179,7 +195,8 @@ export function registerSmartCompactTool(
                   (staged.tokensBefore ?? 0).toLocaleString() +
                   " — staged, not applied, for " +
                   config.pendingTtlMs / 60_000 +
-                  " min. Context is unchanged. Run /compact within that time to apply it; expiry discards the candidate.",
+                  " min. Context is unchanged. Run /compact within that time to apply it; expiry discards the candidate." +
+                  (focusNote ? " " + focusNote : ""),
               },
             ],
             // Explicit display discriminant: staged is NEVER applied — the
@@ -207,7 +224,8 @@ export function registerSmartCompactTool(
                   resolvedMode +
                   ", " +
                   seconds +
-                  "s). Pipeline ran successfully; no summary was staged.",
+                  "s). Pipeline ran successfully; no summary was staged." +
+                  (focusNote ? " " + focusNote : ""),
               },
             ],
             details: {
