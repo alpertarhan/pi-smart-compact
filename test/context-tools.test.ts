@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
+import { hostContext, registerHost, startSession } from "./helpers/memory-host.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 
 const originalHome = process.env.HOME;
@@ -32,52 +33,15 @@ function registeredTools(options?: {
   activeTools?: string[];
 }) {
   if (options?.lazy) writeSmartCompactSettings({ toolLoading: "lazy" });
-  const tools = new Map<string, any>();
-  const active = new Set<string>(
-    options?.activeTools ?? ["read", "smart_tools", "smart_recall", "smart_save_memory"],
-  );
-  const handlers = new Map<string, Array<(...args: any[]) => unknown>>();
-  smartCompactExtension({
-    registerCommand: () => { },
-    registerTool: (definition: any) => tools.set(definition.name, definition),
-    on: (event: string, handler: (...args: any[]) => unknown) => {
-      const registered = handlers.get(event) ?? [];
-      registered.push(handler);
-      handlers.set(event, registered);
-    },
-    getActiveTools: () => [...active],
-    setActiveTools: (names: string[]) => {
-      active.clear();
-      for (const name of names) active.add(name);
-    },
-  } as any);
-  return { tools, active, handlers };
+  return registerHost({ active: options?.activeTools ?? ["read", "smart_tools", "smart_recall", "smart_save_memory"] });
 }
 
-
-/** Mirrors the real lifecycle: register finishes, then session_start fires. */
-function started(tools: ReturnType<typeof registeredTools>) {
-  for (const handler of tools.handlers.get("session_start") ?? []) {
-    handler({}, context());
-  }
-  return tools;
+function started(host: ReturnType<typeof registeredTools>) {
+  startSession(host, context());
+  return host;
 }
 
-function context(approved = true, cwd = process.cwd()) {
-  return {
-    cwd,
-    hasUI: true,
-    getContextUsage: () => undefined,
-    ui: {
-      confirm: async (_title: string, _message: string) => approved,
-      setStatus: () => { },
-    },
-    sessionManager: {
-      getSessionId: () => "session-a",
-      getBranch: () => [{ id: "branch-root" }, { id: "branch-head" }],
-    },
-  };
-}
+const context = (approved = true, cwd = process.cwd()) => hostContext({ cwd, approve: () => approved });
 
 describe("terminal control characters in model text", () => {
   const PAYLOAD = "benign line\u001b[2K\u001b[1Ghidden-from-dialog";
