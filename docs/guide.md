@@ -73,7 +73,7 @@ Settings and defaults are listed in the
 
 ## Install and first run
 
-Requirements: Pi Coding Agent 0.87.1 or newer, Node.js 22.19 or newer.
+Requirements: Pi Coding Agent 1.6.1 or newer, Node.js 22.19 or newer.
 
 ```bash
 pi install npm:pi-smart-compact
@@ -118,7 +118,7 @@ For an existing 10.x installation on the stable npm channel, updating to 11.0.0:
 3. Restart Pi and open `/smart-compact` → **Status & help** to check readiness.
 
 The command selects npm `latest`; it does not upgrade Pi itself or your global
-Node.js, Bun or npm. Pi `0.87.1+` and Node.js `22.19+` still apply. The
+Node.js, Bun or npm. Pi `1.6.1+` and Node.js `22.19+` still apply. The
 `/smart-compact` command, `smart_*` tools and the settings namespace keep their names.
 
 Version 11.0.0 changes the memory store:
@@ -156,7 +156,7 @@ The 10.x series introduced the current Home and pressure-first workflow. The npm
 `/smart-compact` commands, `smart_*` tools, `smartCompact` settings namespace
 and stored paths keep their names; do not rename existing data directories.
 
-1. Update Pi to **0.87.1+** and use **Node.js 22.19+**. Install the release with
+1. Update Pi to **1.6.1+** and use **Node.js 22.19+**. Install the release with
    `pi install npm:pi-smart-compact`, then reload or restart Pi. Release
    candidates use `npm:pi-smart-compact@next` instead.
 2. Open `/smart-compact` in the TUI. The bare command now opens Home; **Compact
