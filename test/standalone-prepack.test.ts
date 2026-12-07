@@ -20,6 +20,9 @@ function dryRunPack(pkg: "session" | "memory", present: string[]) {
   }
 }
 
+// Each case packs a different file set, so runs cannot be shared; a real npm pack can exceed Bun's 5 s default on CI.
+const PACK_TIMEOUT_MS = 30_000;
+
 const SESSION = ["dist/extension.js", "assets/skills/context-management/SKILL.md"];
 const MEMORY = ["dist/extension.js", "dist/mnemopi-worker.js"];
 
@@ -27,13 +30,13 @@ describe("standalone packages refuse to pack without their build output", () => 
   for (const [pkg, files] of [["session", SESSION], ["memory", MEMORY]] as const) {
     it(pkg + " packs when every built file exists", () => {
       expect(dryRunPack(pkg, [...files]).exitCode).toBe(0);
-    });
+    }, PACK_TIMEOUT_MS);
     for (const missing of files) {
       it(pkg + " fails loudly without " + missing, () => {
         const result = dryRunPack(pkg, files.filter((f) => f !== missing));
         expect(result.exitCode).not.toBe(0);
         expect(result.stderr.toString()).toContain(missing);
-      });
+      }, PACK_TIMEOUT_MS);
     }
   }
 });
