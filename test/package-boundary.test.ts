@@ -45,6 +45,13 @@ describe("workspace package boundaries", () => {
     expect(rootSrcImports(pkg)).toEqual([]);
   });
 
+  it("the session package source imports only itself and shared", () => {
+    const outside = relativeImports(["packages/session/src"])
+      .filter(({ target }) => !/^packages\/(session|shared)\//.test(target))
+      .map(({ file, spec }) => file + " -> " + spec);
+    expect(outside).toEqual([]);
+  });
+
   it("the memory package imports only itself, shared and the session index", () => {
     const outside = relativeImports(["packages/memory/src", "packages/memory/test"])
       .filter(({ target }) => !/^packages\/(memory|shared)\//.test(target) && !isIndex("session", target))
