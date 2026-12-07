@@ -378,6 +378,10 @@ function offlineStream(
 async function runArm(arm: ArmId): Promise<ArmReport> {
  const startedAt = Date.now();
  const capture = createCapture();
+ const appliedReceipts = () =>
+  readMetricsLog(200)
+   .filter((entry) => capture.appliedRuns.includes(entry.runId ?? ""))
+   .map((entry) => ({ runId: entry.runId ?? "", status: entry.status }));
  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "task-eval-" + arm + "-"));
  const cwd = path.join(scratch, "project");
  const agentDir = path.join(scratch, ".pi", "agent");
@@ -454,15 +458,18 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
    { preconnect() { } },
   ) as typeof fetch;
 
+  const inMemorySettings = () =>
+   host.SettingsManager.inMemory({
+    compaction: { enabled: false, reserveTokens: 8_192, keepRecentTokens: 6_000 },
+    retry: { enabled: false },
+    cacheWarming: "off",
+   });
+
   const buildLoader = async () => {
    const loader = new host.DefaultResourceLoader({
     cwd,
     agentDir,
-    settingsManager: host.SettingsManager.inMemory({
-     compaction: { enabled: false, reserveTokens: 8_192, keepRecentTokens: 6_000 },
-     retry: { enabled: false },
-     cacheWarming: "off",
-    }),
+    settingsManager: inMemorySettings(),
     noExtensions: true,
     noSkills: true,
     noPromptTemplates: true,
@@ -520,11 +527,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
     agentDir,
     model,
     modelRuntime: runtime,
-    settingsManager: host.SettingsManager.inMemory({
-     compaction: { enabled: false, reserveTokens: 8_192, keepRecentTokens: 6_000 },
-     retry: { enabled: false },
-     cacheWarming: "off",
-    }),
+    settingsManager: inMemorySettings(),
     resourceLoader: await buildLoader(),
     sessionManager: manager,
     thinkingLevel: "off",
@@ -608,8 +611,6 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
 
   session = await open();
   const compacts = arm === "eesv" || arm === "hybrid";
-  // The explicitly approved memory task runs at the same point in EVERY arm.
-  const memoryAvailable = true;
 
   await prompt(
    "evidence",
@@ -669,7 +670,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
     if (k === 2 || k === args.repeats) {
      await prompt(
       "probe-" + k,
-      probeFrames(capture, String(k), k, memoryAvailable),
+      probeFrames(capture, String(k), k),
       genericProbePrompt,
      );
     }
@@ -683,7 +684,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
      const label = i + 1 === midPoint ? "2" : "end";
      await prompt(
       "probe-" + label,
-      probeFrames(capture, label, 0, memoryAvailable),
+      probeFrames(capture, label, 0),
       genericProbePrompt,
      );
     }
@@ -745,14 +746,8 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
    compactions: {
     staged: capture.stagedRuns.length,
     applied: capture.appliedRuns.length,
-    receipts: readMetricsLog(200)
-     .filter((entry) => capture.appliedRuns.includes(entry.runId ?? ""))
-     .map((entry) => ({
-      runId: entry.runId ?? "",
-      status: entry.status,
-     })),
+    receipts: appliedReceipts(),
    },
-   memoryToolAvailable: memoryAvailable,
    capture,
    policy: {
     minAutoTrimSavingChars: MIN_AUTO_TRIM_SAVING_CHARS,
@@ -818,8 +813,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
    retrieval: { smartContextSearch: 0, smartContextRead: 0, smartRecall: toolRuns["smart_recall"] ?? 0 },
    compactions: {
     staged: capture.stagedRuns.length, applied: capture.appliedRuns.length,
-    receipts: readMetricsLog(200).filter((entry) => capture.appliedRuns.includes(entry.runId ?? ""))
-     .map((entry) => ({ runId: entry.runId ?? "", status: entry.status })),
+    receipts: appliedReceipts(),
    },
    memory: `arm failed; saved ref ${capture.memorySavedRef ?? "none"}`,
    context: { phase: state.currentPhase, probes: capture.probes, usageAtCompactions },
@@ -877,7 +871,7 @@ const summary = {
 fs.writeFileSync(path.join(args.out, "task-eval-report.json"), JSON.stringify(summary, null, 2));
 
 if (args.json) console.log(JSON.stringify(summary, null, 2));
-if (!args.json) {
+else {
  console.log(`# Task Eval — ${summary.mode} (repeats=${args.repeats})\n`);
  console.log(
   "| Arm | OK | Oracles | Reqs main/summary | Compactions | Retr search/read+recall | Tool runs | Latency |",

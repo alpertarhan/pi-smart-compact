@@ -38,7 +38,9 @@ try {
 
   // Pin only the isolated install. Restore the published manifest before
   // validation so package-boundary tests still exercise the published shape.
-  for (const name of [...piPackages, "@earendil-works/pi-server"]) {
+  // pi-server releases no longer follow Pi's numbers: a numeric floor keeps the repo's own pi-server pin.
+  const pinned = /^\d/.test(version) ? piPackages : [...piPackages, "@earendil-works/pi-server"];
+  for (const name of pinned) {
     manifest.devDependencies[name] = version;
     if (name in manifest.peerDependencies) manifest.peerDependencies[name] = version;
   }

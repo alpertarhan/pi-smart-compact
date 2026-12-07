@@ -16,12 +16,14 @@ import type { PendingSlot } from "./pending-slot.ts";
 import { runSmartCompact } from "./run-smart-compact.ts";
 import {
  expandedRow,
+ failedRow,
  firstTextContent,
  metaLine,
  rawFallbackRow,
  safeArg,
  statusLabel,
  summarizeLine,
+ type ToolRowResult,
  tryRow,
 } from "../../../shared/src/ui/tool-rows.ts";
 import type { SessionRunLock } from "../../../shared/src/app/session-run-lock.ts";
@@ -266,29 +268,15 @@ function textResult(
   return { content: [{ type: "text", text }], details };
 }
 
-interface RenderableResult {
-  content?: ReadonlyArray<{ type: string; text?: string }>;
-  details?: unknown;
-}
-
-interface RenderContext {
-  isError: boolean;
-}
-
 /** Honest states only: staged is never green — only an actually applied
  * compaction would be, and this tool never applies. */
 function renderCompactRow(
-  result: RenderableResult,
+  result: ToolRowResult,
   expanded: boolean,
   theme: Theme,
-  context: RenderContext,
+  context: { isError: boolean },
 ): Text {
-  if (context.isError) {
-    const head = theme.fg("error", "smart_compact failed:");
-    return expanded
-      ? expandedRow(theme, result, [head])
-      : new Text(head + " " + summarizeLine(firstTextContent(result.content), 140), 0, 0);
-  }
+  if (context.isError) return failedRow(theme, result, expanded, "smart_compact failed:");
   const display = (result.details as { display?: Record<string, unknown> } | undefined)?.display;
   if (!display) return rawFallbackRow(theme, result, expanded);
   const lines: string[] = [];

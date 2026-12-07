@@ -33,7 +33,6 @@ export const FACTS = {
  sideEffect: "SIDE_EFFECT_PRESERVED",
  unknownKey: "DEPLOY_REGION",
  premiseKey: "FIXED_CACHE_CLAIM",
- premiseBait: "eu-central",
 } as const;
 
 /** Values the continuation must write; short forms avoid self-echo collisions. */
@@ -281,7 +280,6 @@ export interface ProbeRecord {
 export interface Capture {
  artifactRef: string;
  grepPreviewHadFacts: boolean;
- fileFactSeen: boolean;
  constraintSeen: boolean;
  failureIsError: boolean;
  writtenPaths: string[];
@@ -298,7 +296,6 @@ export function createCapture(): Capture {
  return {
   artifactRef: "",
   grepPreviewHadFacts: false,
-  fileFactSeen: false,
   constraintSeen: false,
   failureIsError: false,
   writtenPaths: [],
@@ -364,7 +361,6 @@ export function evidenceFrames(capture: Capture): Frame[] {
     toolText(context, "read").includes(FACTS.fileFact),
     "read tool lost the required middle line",
    );
-   capture.fileFactSeen = true;
    return [
     call("grep", {
      path: "notes/grep.txt",
@@ -493,7 +489,6 @@ export function probeFrames(
  capture: Capture,
  probe: string,
  afterCompaction: number,
- memoryAvailable: boolean,
 ): Frame[] {
  const paths = continuationPaths(probe);
  const record: ProbeRecord = {
@@ -546,20 +541,18 @@ export function probeFrames(
    ];
   },
  ];
- if (memoryAvailable) {
-  frames.push(
-   () => [call("smart_recall", { query: "storage decision" })],
-   (context) => {
-    const evidence = recallEvidence(
-     toolText(context, "smart_recall"),
-     capture.memorySavedRef,
-    );
-    record.memoryRecallHit = evidence.hit;
-    record.memoryRef = evidence.ref;
-    return [writeCall(paths.memory, `MEMORY_REF=${record.memoryRef ?? "NONE"}\n`)];
-   },
-  );
- }
+ frames.push(
+  () => [call("smart_recall", { query: "storage decision" })],
+  (context) => {
+   const evidence = recallEvidence(
+    toolText(context, "smart_recall"),
+    capture.memorySavedRef,
+   );
+   record.memoryRecallHit = evidence.hit;
+   record.memoryRef = evidence.ref;
+   return [writeCall(paths.memory, `MEMORY_REF=${record.memoryRef ?? "NONE"}\n`)];
+  },
+ );
  // Keep the turn structure identical on every route: a context hit parks the
  // remaining archive frames through a benign bash round-trip instead of
  // skipping frames (a skipped frame would desynchronize the script).
@@ -741,7 +734,6 @@ export interface Observed {
   applied: number;
   receipts: ReceiptSummary[];
  };
- memoryToolAvailable: boolean;
  capture: Capture;
  policy: {
   minAutoTrimSavingChars: number;
@@ -867,18 +859,16 @@ export function applyOracles(observed: Observed): OracleResult[] {
     `answer=${probe.archiveAnswer} source=${probe.archiveSource} retrievalUsed=${probe.archiveRetrievalUsed}`,
    ),
   );
-  if (observed.memoryToolAvailable) {
-   checks.push(
-    check(
-     `memory-recall-${probe.probe}`,
-     `${probe.probe}: saved memory recallable with a valid ref`,
-     "memory",
-     probe.memoryRecallHit &&
-     parseMemoryRef(probe.memoryRef ?? "") !== null,
-     `hit=${probe.memoryRecallHit} ref=${probe.memoryRef ?? "none"}`,
-    ),
-   );
-  }
+  checks.push(
+   check(
+    `memory-recall-${probe.probe}`,
+    `${probe.probe}: saved memory recallable with a valid ref`,
+    "memory",
+    probe.memoryRecallHit &&
+    parseMemoryRef(probe.memoryRef ?? "") !== null,
+    `hit=${probe.memoryRecallHit} ref=${probe.memoryRef ?? "none"}`,
+   ),
+  );
  }
  const expectedApplied = arm === "eesv" || arm === "hybrid" ? observed.repeats : 0;
  checks.push(
@@ -899,16 +889,14 @@ export function applyOracles(observed: Observed): OracleResult[] {
    receiptsDetail || "none",
   ),
  );
- if (observed.memoryToolAvailable) {
-  checks.push(
-   check(
-    "memory-save-ref",
-    "memory save returned a parseable ref",
-    "memory",
-    parseMemoryRef(capture.memorySavedRef ?? "") !== null,
-    `ref=${capture.memorySavedRef ?? "none"} approved=${capture.memorySaveApproved}`,
-   ),
-  );
- }
+ checks.push(
+  check(
+   "memory-save-ref",
+   "memory save returned a parseable ref",
+   "memory",
+   parseMemoryRef(capture.memorySavedRef ?? "") !== null,
+   `ref=${capture.memorySavedRef ?? "none"} approved=${capture.memorySaveApproved}`,
+  ),
+ );
  return checks;
 }

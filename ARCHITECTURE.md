@@ -933,6 +933,8 @@ section.
 
 The extension runs alongside other Pi sessions and other extensions.
 
+One session open in two Pi processes at once is not supported; the last process to save its state wins.
+
 ### Pending-compaction slot
 
 [`packages/compact/src/app/pending-slot.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/packages/compact/src/app/pending-slot.ts) is an encapsulated,

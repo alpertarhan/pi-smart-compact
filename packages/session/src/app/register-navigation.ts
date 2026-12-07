@@ -17,39 +17,24 @@ import { ANCHOR_CUSTOM_TYPE, NAVIGATION_TOOL_NAME, anchorFromEntry, getAnchors, 
 import {
  expandHint,
  expandedRow,
- firstTextContent,
+ failedRow,
  metaLine,
  rawFallbackRow,
  safeArg,
  statusLabel,
- summarizeLine,
+ type ToolRowResult,
  tryRow,
 } from "../../../shared/src/ui/tool-rows.ts";
-
-interface RenderableResult {
-  content?: ReadonlyArray<{ type: string; text?: string }>;
-  details?: unknown;
-}
-
-interface RenderContext<TArgs> {
-  args: TArgs;
-  isError: boolean;
-}
 
 /** Anchor rows show counts and identity only — summaries and carryover text
  * never render in the tool row; pivot stays visibly queued, never applied. */
 function renderNavigationRow(
-  result: RenderableResult,
+  result: ToolRowResult,
   expanded: boolean,
   theme: Theme,
-  context: RenderContext<{ action: string }>,
+  context: { isError: boolean },
 ): Text {
-  if (context.isError) {
-    const head = theme.fg("error", "navigation failed:");
-    return expanded
-      ? expandedRow(theme, result, [head])
-      : new Text(head + " " + summarizeLine(firstTextContent(result.content), 140), 0, 0);
-  }
+  if (context.isError) return failedRow(theme, result, expanded, "navigation failed:");
   const details = result.details as Record<string, unknown> | undefined;
   if (!details) return rawFallbackRow(theme, result, expanded);
   const display = details.display as Record<string, unknown> | undefined;

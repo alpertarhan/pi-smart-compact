@@ -96,7 +96,6 @@ function baselineObserved(arm: (typeof ARMS)[number] = "eesv"): Observed {
 				{ runId: "run-2", status: "success" },
 			],
 		},
-		memoryToolAvailable: true,
 		capture,
 		policy: {
 			minAutoTrimSavingChars: 16_384,
@@ -302,7 +301,6 @@ describe("task-eval independent oracles and mutation witness", () => {
 	it("accepts the disk re-read route and records it distinctly from archive retrieval", () => {
 		const observed = baselineObserved("no-compaction");
 		observed.compactions = { staged: 0, applied: 0, receipts: [] };
-		observed.memoryToolAvailable = false;
 		observed.capture.probes[0].archiveSource = "disk-reread";
 		observed.capture.probes[0].archiveRetrievalUsed = false;
 		const failed = ids(applyOracles(observed));

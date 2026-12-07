@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -186,6 +186,29 @@ describe("recallAnchors", () => {
 
     const keyword = await recallAnchors({ sessionsDir: root, cwd: project, keyword: "LINUX" });
     expect(keyword.anchors.map(a => a.data.name)).toEqual(["moved"]);
+  });
+
+  it("peeks each session header once until the file changes", async () => {
+    const root = sessionsRoot();
+    const other = writeSession(root, "--other--", `/Users/${user}/work/other`, [["other", "elsewhere", "2026-01-01T00:00:00.000Z"]], 100);
+    writeSession(root, "--p--", project, [["mine", "here", "2026-01-02T00:00:00.000Z"]], 200);
+    const open = spyOn(fs.promises, "open");
+    try {
+      const names = async () => (await recallAnchors({ sessionsDir: root, cwd: project })).anchors.map(a => a.data.name);
+      expect(await names()).toEqual(["mine"]);
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(await names()).toEqual(["mine"]);
+      expect(open).toHaveBeenCalledTimes(2);
+
+      fs.utimesSync(other, 150, 150);
+      await names();
+      expect(open).toHaveBeenCalledTimes(3);
+      fs.appendFileSync(other, "\n");
+      await names();
+      expect(open).toHaveBeenCalledTimes(4);
+    } finally {
+      open.mockRestore();
+    }
   });
 
   it("ignores a symlinked session file", async () => {

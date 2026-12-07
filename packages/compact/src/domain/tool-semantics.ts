@@ -1,8 +1,7 @@
 /**
  * Tool classification by argument shape, with normalized names used only to
  * safely break ties that arguments cannot resolve (read/search/list/delete and
- * ambiguous `text` payloads). The broad `classifyTool(args)` API remains
- * name-agnostic for compatibility.
+ * ambiguous `text` payloads).
  *
  * Shell command execution remains a distinct operation. A conservative parser
  * exposes only explicit literal mutation targets for extraction provenance.
@@ -876,7 +875,6 @@ export function fileOperationPaths(name: string, args: unknown): { reads: string
   };
 }
 
-type ToolClass = "mutates" | "accesses" | "executes" | "other";
 export type ToolOperation = "read" | "search" | "list" | "mutate" | "delete" | "execute" | "unknown";
 
 /** Normalize provider wrappers and spelling differences without merging namespaces. */
@@ -921,6 +919,28 @@ export type JsonCompatibleValue =
   | undefined
   | JsonCompatibleValue[]
   | { [key: string]: JsonCompatibleValue };
+
+/** Copy of `value` cut to the given string, array, key and depth limits. */
+export function boundedJsonPreview(
+  value: unknown,
+  limits: { string: number; array: number; keys: number; depth: number },
+  depth = 0,
+): JsonCompatibleValue {
+  if (typeof value === "string") {
+    return value.length > limits.string ? value.slice(0, limits.string) + "…" : value;
+  }
+  if (value == null || typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value !== "object") return undefined;
+  if (depth >= limits.depth) return "[bounded]";
+  const next = (item: unknown) => boundedJsonPreview(item, limits, depth + 1);
+  if (Array.isArray(value)) return value.slice(0, limits.array).map(next);
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .slice(0, limits.keys)
+      .map(([key, item]) => [key, next(item)]),
+  );
+}
 
 function stableValue(value: unknown): JsonCompatibleValue {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -968,17 +988,4 @@ export function sameToolOperation(
   right: { name: string; arguments: Record<string, unknown> },
 ): boolean {
   return toolOperationSignature(left.name, left.arguments) === toolOperationSignature(right.name, right.arguments);
-}
-
-/**
- * Broad compatibility classifier retained for existing name-agnostic callers.
- */
-export function classifyTool(args: unknown): ToolClass {
-  if (!args || typeof args !== "object") return "other";
-  const a = args as Args;
-  const hasPath = extractToolPath(a) !== undefined;
-  if (hasPath && hasPresent(a, PAYLOAD_KEYS)) return "mutates";
-  if (hasPresent(a, COMMAND_KEYS)) return "executes";
-  if (hasPath) return "accesses";
-  return "other";
 }
