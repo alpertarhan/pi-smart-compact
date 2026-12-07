@@ -268,8 +268,9 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   releaseRunLock(opts.isRunning, runSessionId);
   if (!keepApplyProgress) clearCompactProgress(base.ctx);
   // A timed-out run stages and applies nothing; failure metrics may already have run.
-  // Cancelled work must never remain available to a later compaction hook.
-  if (base.cancellation.signal.aborted) {
+  // Cancelled work must never remain available to a later compaction hook; a failed run
+  // clears only its own candidate (a synchronous ctx.compact throw leaves it staged).
+  if (base.cancellation.signal.aborted || (runFailed && base.pendingRef.peek(runSessionId)?.runId === base.runId)) {
    base.pendingRef.clear(runSessionId);
   }
   const pipelineMs = Date.now() - base.pipelineStart;
