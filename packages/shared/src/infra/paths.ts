@@ -121,8 +121,3 @@ export function scopedCompactionStateFile(
 export function remediationHintsFile(projectId: string): string {
  return path.join(smartCompactCacheDir(), "remediation-" + projectId + ".json");
 }
-
-/** HTML metrics dashboard file. */
-export function metricsDashboardFile(): string {
- return path.join(cacheDir(), "smart-compact-report.html");
-}
