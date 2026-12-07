@@ -409,27 +409,29 @@ function successfulToolSupportsClaim(
  return false;
 }
 
+function filterSectionLines(
+ summary: CanonicalSummary,
+ keep: (line: string) => boolean,
+): CanonicalSummary {
+ return {
+  sections: summary.sections.map((section) => ({
+   ...section,
+   body: section.body.split("\n").filter(keep).join("\n").trim(),
+  })),
+ };
+}
+
 function removeUnsupportedClaim(
  summary: CanonicalSummary,
  claim: string,
 ): CanonicalSummary {
  const normalized = claim.replace(/\s+/g, " ").trim().toLocaleLowerCase();
- return {
-  sections: summary.sections.map((section) => ({
-   ...section,
-   body: section.body
-    .split("\n")
-    .filter((line) => {
-     const candidate = stripListItem(line)
-      .replace(/\s+/g, " ")
-      .trim()
-      .toLocaleLowerCase();
-     return candidate !== normalized;
-    })
-    .join("\n")
-    .trim(),
-  })),
- };
+ return filterSectionLines(
+  summary,
+  (line) =>
+   stripListItem(line).replace(/\s+/g, " ").trim().toLocaleLowerCase() !==
+   normalized,
+ );
 }
 
 
@@ -2240,22 +2242,12 @@ export function patchDeterministic(
    }
    case "fabricated-file": {
     const normalizedRef = gap.ref.replace(/\\/g, "/").toLowerCase();
-    canonical = {
-     sections: canonical.sections.map((section) => ({
-      ...section,
-      body: section.body
-       .split("\n")
-       .filter((line) => {
-        if (!/^\s*[-*]\s+/.test(line)) return true;
-        const matches = extractFileRefs(line).some(
-         (ref) => ref.replace(/\\/g, "/").toLowerCase() === normalizedRef,
-        );
-        return !matches;
-       })
-       .join("\n")
-       .trim(),
-     })),
-    };
+    canonical = filterSectionLines(canonical, (line) => {
+     if (!/^\s*[-*]\s+/.test(line)) return true;
+     return !extractFileRefs(line).some(
+      (ref) => ref.replace(/\\/g, "/").toLowerCase() === normalizedRef,
+     );
+    });
     break;
    }
    case "unsupported-claim":
