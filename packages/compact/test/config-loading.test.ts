@@ -51,6 +51,7 @@ describe("loadConfig", () => {
     ["contextGuidanceEnabled", false, true],
     ["hindsightLocalFallback", "on-failure", undefined],
     ["adaptiveDamageFeedback", true, false],
+    ["onlineDamageMonitor", false, true],
   ];
 
   for (const [key, changed, original] of REMOVED_KEYS) {

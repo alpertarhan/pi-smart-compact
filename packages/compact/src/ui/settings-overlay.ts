@@ -516,15 +516,6 @@ const CATEGORIES: ReadonlyArray<{
           },
         },
         {
-          kind: "choice",
-          setting: {
-            id: "onlineDamageMonitor",
-            label: "Exp · Watch for lost details",
-            description: "After a compaction, notices when you ask about something the summary dropped and records it.",
-            values: BOOLEAN_VALUES,
-          },
-        },
-        {
           kind: "submenu",
           id: "limits",
           label: "› Limits",

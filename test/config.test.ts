@@ -60,7 +60,6 @@ describe("validateSmartCompactConfig", () => {
       scrubPii: false,
       focusWeighting: true,
       zeroCallEnabled: true,
-      onlineDamageMonitor: true,
     };
     validateSmartCompactConfig(sc);
     expect(sc.requireApproval).toBeUndefined();
