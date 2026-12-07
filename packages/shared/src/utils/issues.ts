@@ -155,6 +155,7 @@ export function bindIssueHost(events: IssueHost | undefined): void {
 /**
  * Become the issue owner on this host. Several owners may listen (co-installed
  * packages); the first to see an issue claims it and the rest skip it.
+ * Owners must claim synchronously during emit: reportIssue reads the claim right after emit returns.
  */
 export function ownIssues(events: IssueHost | undefined): () => void {
   if (typeof events?.on !== "function") return () => {};
