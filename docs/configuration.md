@@ -31,11 +31,12 @@ to compare it with your installed version.
 
 Global settings are stored in the `smartCompact` section of
 `~/.pi/agent/settings.json` (Pi's own settings file). Only this global file is
-read for `smartCompact`.
+read for `smartCompact`. When `PI_CODING_AGENT_DIR` is set, that directory
+replaces `~/.pi/agent` here and in the default backup and Mnemopi folders below.
 
 | Way to change | Notes |
 | --- | --- |
-| Home → **Settings** | Task-level presets: `How it runs`, `Models`, `Memory` |
+| Home → **Settings** | `How it runs`, `Models`, `Memory`, `Agent tools & navigation`, `Advanced settings` |
 | `/smart-compact settings` or Settings → **Advanced settings** | Every setting by category, plus `This branch only` (TUI only) |
 | Edit `settings.json` | Any key; read on the next operation |
 
@@ -58,9 +59,11 @@ Settings screen behavior:
 - Each change is validated as a whole before writing. A preset is one atomic
   write. Other Pi and extension keys are preserved.
 
-Writes use a lock directory, `~/.pi/agent/settings.json.lock`, and fail closed
-while it exists. If Pi was killed during a write, verify that no Pi process is
-writing settings, then remove the stale lock directory by hand.
+Writes use a lock directory, `~/.pi/agent/settings.json.lock`. While another
+process holds it, a write waits about two seconds and then fails. A lock left by
+a process that has exited is reclaimed automatically. If writes keep failing,
+verify that no Pi process is writing settings, then remove the lock directory by
+hand.
 
 Invalid values in `settings.json` never stop the extension: the value is
 discarded with a warning and the default is used. Invalid or unreadable JSON
@@ -243,8 +246,9 @@ limit) and the mode budgets below.
   `zeroCallEnabled`) when extraction confidence is high.
 - A reasoning summary model adds 16,384 output tokens of thinking headroom per
   allowed call (automatic `fast`: 20K + 3 × 16,384).
-- The mode's token target is binding. Recent turns stay raw only if they fit
-  the planned tail.
+- For automatic and agent runs the mode's context target is binding: a plan that
+  cannot reach it is not used. Manual runs keep the mode's recent tail instead.
+  Recent turns stay raw only if they fit the planned tail.
 - The summary and tail sizes come from the profile each mode uses (`fast` →
   `aggressive`, `balanced` → `balanced`, `thorough` → `light`). Change them in
   `Advanced › Limits › Mode budgets` (`profiles`), which lists them by mode:
@@ -274,8 +278,9 @@ Per-run options accept narrower ranges than the settings:
 | Prompt tokens | `--max-input-tokens`: 10,000–1,000,000 | `maxLlmInputTokens`: 0–1,000,000 |
 | Deadline (ms) | `--max-latency`: 5,000–600,000 | `maxLatencyMs`: 0 or 5,000–7,200,000 |
 
-Optional exploration leaves two calls for batch synthesis and final assembly;
-with two or fewer calls remaining it is skipped. Batch retries and queued work
+Optional exploration leaves at least two calls for batch synthesis and final
+assembly, more when the conversation needs more batches; with that many or fewer
+calls remaining it is skipped. Batch retries and queued work
 also preserve the final assembly call. This does not raise call, token or time
 limits, and cannot guarantee provider success.
 
@@ -453,8 +458,6 @@ Selection rules:
 
 - The selected store is the only store read or written. There is no fallback
   to another store and no local copy; `hindsightLocalFallback` is gone.
-- `scope: "session"` recall is supported only by `local`. On Hindsight and
-  Mnemopi it fails closed: nothing is read from any store.
 - Switching stores leaves the others untouched. Refs stay bound to the store
   and target where they were created.
 - Continuity state, backups and artifacts do not depend on the memory store.
@@ -473,7 +476,7 @@ settings. Tracking does not retry writes or start an agent turn.
 | `scrubSecrets` | `Scrub secrets` | `true` | High-confidence credential redaction before anything is sent or saved |
 | `scrubPii` | `Scrub personal data` | `false` | Email, phone and card-shaped values |
 | `backupEnabled` | `Backups` | `true` | Prepare a scrubbed backup; written only after Pi confirms the compaction |
-| `backupDir` | `Backup folder` | `""` | Empty uses `~/.pi/agent/compact-backups`. An absolute path or one starting with `~/`; a relative path is rejected with a settings issue and the default is used |
+| `backupDir` | `Backup folder` | `""` | Empty uses `~/.pi/agent/compact-backups`. In `settings.json`, an absolute path or one starting with `~/`; a relative path is rejected with a settings issue and the default is used. The settings screen accepts absolute paths only |
 | `requireApproval` | `Ask before applying` | `true` | Manual review; only `A` applies. Also confirms early-anchor cleanup and memory save/resolve. `false` is standing host approval for memory save/resolve, including headless writes, and skips the early-anchor dialog; that anchor's cleanup then needs context pressure like any agent anchor. |
 
 ## All settings
@@ -527,11 +530,13 @@ Notes on specific keys:
   `native-hook`. Manual `/smart-compact` shows a warning and ignores it. A
   5,000-token floor always applies.
 - `pendingTtlMs` governs staged and ready background summaries (default five
-  minutes), as well as the host-confirmation retention budget. Changing it
+  minutes), as well as how long a staged result waits for host confirmation. Changing it
   never permits reuse of a changed prefix or an unsafe retained tail.
-- `showStatus` adds a footer note only when compaction is manual-only or
-  disabled. Nothing is shown while healthy, and background preparation is not
-  shown in the footer.
+- `showStatus` adds a footer note only when something is off: `manual only`,
+  `auto off`, `on-demand tools` (with `· auto off` when automatic compaction is
+  off), or `agent unavailable` / `agent hidden` while automatic compaction is on.
+  Nothing is shown while healthy, and background preparation is not shown in the
+  footer.
 - `agentToolAccess: "inherit"` (`Follow Pi`) respects Pi's `/tools`, host
   allowlists and other extensions. Manual `/smart-compact` works regardless.
 
@@ -575,7 +580,7 @@ on eval or issue evidence, or is removed in the next major release.
 | Key | Behavior |
 | --- | --- |
 | `semanticCompact` (root key) | Read when `smartCompact` is absent |
-| `agentToolEnabled` | Converted to `agentToolAccess` (`enabled`/`disabled`) with a warning |
+| `agentToolEnabled` | Converted to `agentToolAccess` (`enabled`/`disabled`) with a warning when `agentToolAccess` is absent; otherwise ignored |
 | `mode: "aggressive"` | Converted to `fast` with a warning |
 | `hindsightLocalFallback` | Removed; ignored, with a notice for any stored value (no default was ever recorded) |
 | `memoryBackend: "local"` | The local context graph was removed; reported and treated as `mnemopi`. Its facts are not migrated and its files stay on disk |
