@@ -21,6 +21,14 @@ import { serializeConversationText } from "../packages/compact/src/infra/ai-mess
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { ANCHOR_CUSTOM_TYPE, lastAnchorBoundary } from "../packages/shared/src/app/navigation-data.ts";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { registerNavigation } from "../packages/session/src/app/register-navigation.ts";
+import { registerAnchorCache } from "../packages/session/src/app/anchor-cache.ts";
+import { contextPressure } from "../packages/compact/src/app/background-preparation.ts";
+import { loadConfig, resetConfigCache } from "../packages/shared/src/utils/config.ts";
+import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { clearInspectContextMemo, inspectContext, planContextTrim, trimTokens } from "../packages/compact/src/app/context-operations.ts";
 
 const fullConversation: LlmMessage[] = Array.from(
@@ -123,6 +131,57 @@ const anchorBranch = [
 ];
 const HELD_LEAF_INDEX = 400;
 
+// loadConfig() reads HOME at call time: point it at a throwaway settings file so the bench never touches the real one.
+process.env.HOME = mkdtempSync(join(tmpdir(), "sc-bench-"));
+mkdirSync(join(process.env.HOME, ".pi", "agent"), { recursive: true });
+writeFileSync(join(process.env.HOME, ".pi", "agent", "settings.json"), JSON.stringify({ smartCompact: { contextNavigationEnabled: true } }));
+resetConfigCache();
+
+// Footer and context pressure run on every `context` event and turn_end; the anchor sits near the start so the scan is long.
+const footerConfig = { ...loadConfig(), contextNavigationEnabled: true };
+const footerSession = (() => {
+  const session = SessionManager.inMemory("/bench");
+  const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+  for (let i = 0; i < 2_500; i++) {
+    session.appendMessage({ role: "user", content: "step " + i, timestamp: 1 });
+    session.appendMessage({ role: "assistant", content: [{ type: "text", text: "done " + i }], api: "anthropic-messages", provider: "bench", model: "bench", stopReason: "stop", timestamp: 1, usage });
+    if (i === 50) session.appendCustomMessageEntry(ANCHOR_CUSTOM_TYPE, "anchor", true, { anchor: { name: "bench", summary: "s" } });
+  }
+  return session;
+})();
+const footerBranch = footerSession.getBranch();
+const footerHandlers: Record<string, (event: unknown, ctx: unknown) => void> = {};
+const noop = () => undefined;
+const footerPi = new Proxy({ on: (name: string, handler: (event: unknown, ctx: unknown) => void) => { footerHandlers[name] = handler; }, getActiveTools: () => [] }, {
+  get: (target, key) => (target as Record<string | symbol, unknown>)[key] ?? noop,
+});
+const footerCtx = {
+  hasUI: true, ui: { setStatus: noop },
+  model: { provider: "anthropic", id: "bench", contextWindow: 200_000 },
+  getContextUsage: () => ({ tokens: 90_000, contextWindow: 200_000, percent: 45 }),
+  sessionManager: footerSession,
+};
+registerNavigation(footerPi as never, { config: () => footerConfig, contextPressure: (ctx) => contextPressure(ctx as never, footerConfig) });
+
+// One Anthropic request of 1,000 turns; the anchor is a user block near the start, so the backwards locate scan is long.
+const anchorPayload = (() => {
+  const messages: Array<{ role: string; content: unknown[] }> = [];
+  for (let i = 0; i < 1_000; i++) {
+    messages.push({ role: "user", content: i === 100
+      ? [{ type: "text", text: "anchor" }]
+      : [{ type: "text", text: "user turn " + i }, { type: "tool_result", tool_use_id: "t" + i, content: [{ type: "text", text: "x".repeat(2_000) }] }] });
+    messages.push({ role: "assistant", content: [{ type: "text", text: "reply " + i + " " + "y".repeat(2_000) }] });
+  }
+  (messages.at(-2)!.content.at(-1) as Record<string, unknown>).cache_control = { type: "ephemeral" };
+  return { system: [{ type: "text", text: "system" }], tools: [{ name: "t", input_schema: {} }], messages };
+})();
+const anchorCacheHandlers: Record<string, (event: unknown, ctx: unknown) => unknown> = {};
+registerAnchorCache({ on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => { anchorCacheHandlers[name] = handler; } } as never, { config: () => footerConfig });
+const anchorCacheCtx = { model: { provider: "anthropic" }, sessionManager: { getBranch: () => footerBranch } };
+
+// A 1 MB tool output with a few hundred emails, card-like and phone-like numbers.
+const scrubText = "2026-12-05T12:00:01Z INFO req=4111111111111111 user=jane.doe@example.com tel +90 532 123 45 67 took 12ms path=/srv/app/file.ts\n".repeat(8_200).slice(0, 1_000_000);
+
 interface Benchmark {
   name: string;
   iterations: number;
@@ -155,6 +214,11 @@ const P95_LIMIT_MS: Record<string, number> = {
   "price a held trim over 120 archived reads": 25,
   "inspect trim branch (cold)": 10,
   "anchor boundary compare (held trim)": 10,
+  "footer + context pressure over 5k entries": 2,
+  "anchor cache over 1k-turn payload": 3,
+  "loadConfig (cached)": 0.05,
+  "scrub 1MB tool output (PII off)": 60,
+  "scrub 1MB tool output (PII on)": 100,
 };
 
 const benchmarks: Benchmark[] = [
@@ -294,6 +358,14 @@ const benchmarks: Benchmark[] = [
       sink += 1;
     },
   },
+  { name: "footer + context pressure over 5k entries", iterations: 10, run: () => { footerHandlers.context!({}, footerCtx); sink += 1; } },
+  { name: "anchor cache over 1k-turn payload", iterations: 10, run: () => {
+    if (!anchorCacheHandlers.before_provider_request!({ payload: anchorPayload }, anchorCacheCtx)) throw new Error("Anchor cache left the payload alone");
+    sink += 1;
+  } },
+  { name: "loadConfig (cached)", iterations: 1_000, run: () => { sink += loadConfig().maxContextTokens ?? 0; } },
+  { name: "scrub 1MB tool output (PII off)", iterations: 1, run: () => { sink += new SecretScrubber(true, false).scrubText(scrubText).value.length; } },
+  { name: "scrub 1MB tool output (PII on)", iterations: 1, run: () => { sink += new SecretScrubber(true, true).scrubText(scrubText).value.length; } },
   // Below pressure, every enabled turn_end also estimates the saved and rebuilt tail tokens.
   {
     name: "price a held trim over 120 archived reads",
@@ -337,8 +409,9 @@ const measurements = benchmarks.map((benchmark) => ({
   ...measure(benchmark),
 }));
 console.table(measurements);
+// A case without a limit must fail: an undefined limit made every comparison false.
 const regressions = measurements.filter(
-  (result) => result.p95Ms > P95_LIMIT_MS[result.name],
+  (result) => !(result.name in P95_LIMIT_MS) || result.p95Ms > P95_LIMIT_MS[result.name]!,
 );
 if (regressions.length) {
   throw new Error(
