@@ -477,6 +477,7 @@ async function standaloneProofs(): Promise<void> {
   if (JSON.stringify(installed) !== JSON.stringify(source)) throw new Error("installed registrations differ from source:\n" + installed.join("\n") + "\n---\n" + source.join("\n"));
   const rest = readFileSync(join(root, "test/fixtures/root-registration.txt"), "utf8").trimEnd().split("\n");
   for (const call of installed) {
+    if (call === "pi.registerCommand(smart-session,object)") continue; // standalone-only: the root applies pivots in /smart-compact
     const at = rest.indexOf(call);
     if (at < 0) throw new Error("not in the root registration fixture: " + call);
     rest.splice(at, 1);
