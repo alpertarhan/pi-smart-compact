@@ -205,9 +205,9 @@ export function parseSmartCompactCommand(
     const lower = token.toLowerCase();
     if (lower === "verbose" || lower === "debug") verbose = true;
     else if (lower === "dry-run") dryRun = true;
-    else if (!action && ACTIONS[lower]) action = ACTIONS[lower];
+    else if (!action && Object.hasOwn(ACTIONS, lower)) action = ACTIONS[lower];
     else if (!modelArg && isModelToken(token)) modelArg = token;
-    else if (!mode && MODES[lower]) {
+    else if (!mode && Object.hasOwn(MODES, lower)) {
       const parsed = MODES[lower];
       mode = parsed === "light" ? modeFromLegacyProfile("light") : parsed;
     } else break;
@@ -228,7 +228,7 @@ export function parseSmartCompactTool(
   let mode: CompactionMode | undefined;
   if (params.mode != null) {
     const raw = String(params.mode).toLowerCase();
-    const parsed = MODES[raw];
+    const parsed = Object.hasOwn(MODES, raw) ? MODES[raw] : undefined;
     if (!parsed || parsed === "light")
       return {
         ok: false,
