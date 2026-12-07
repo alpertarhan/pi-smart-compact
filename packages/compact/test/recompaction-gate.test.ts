@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { makeExtraction } from "./fixtures.ts";
 import { catalogErrors, mineConstraints, isNonLiveConstraintText } from "../src/utils/extraction.ts";
 import { retireSupersededConstraints, buildCompactionState } from "../src/utils/state.ts";
 import { verifySummary, releasesConstraint } from "../src/phases/verify.ts";
@@ -19,7 +20,6 @@ import type {
 	CompactionState,
 	ContinuityOverride,
 	LlmMessage,
-	StructuredExtraction,
 } from "../../shared/src/types.ts";
 
 function user(text: string): LlmMessage {
@@ -31,26 +31,6 @@ const OWN_ERROR_TAIL =
 
 const STALE_RULE =
 	"Do not push/open PR yet; user wants to test Slice 2 locally first.";
-
-function makeExtraction(
-	partial: Partial<StructuredExtraction> = {},
-): StructuredExtraction {
-	return {
-		modifiedFiles: [],
-		readFiles: [],
-		deletedFiles: [],
-		errors: [],
-		decisions: [],
-		constraints: [],
-		topics: [],
-		timeline: [],
-		mainGoal: null,
-		lastUserMessages: [],
-		lastErrors: [],
-		messageCount: 0,
-		...partial,
-	};
-}
 
 function supersededOverride(text: string, replacement: string): ContinuityOverride {
 	return {

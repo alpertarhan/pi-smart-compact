@@ -96,10 +96,9 @@ function makeTieredRc(messages: LlmMessage[], summaryModel: Model<Api>): TieredR
     estimator: makeTokenEstimator(summaryModel.provider, summaryModel.id, services.tokenCalibration),
     providerCaps: {
       maxOutputTokens: 8_192, supportsTools: true as boolean | "probe",
-      jsonReliability: "high", instructionFollowing: "high",
       tokenRatioEstimate: 4.0, concurrencyLimit: 5,
       cacheStrategy: "none", timeoutMultiplier: 1.0,
-      singlePassTokenMultiplier: 1.0, multimodal: "metadata-only",
+      singlePassTokenMultiplier: 1.0,
     },
     _prepared: true, _windowed: true, _recovered: true, _tiered: true,
   } as unknown as TieredRc;
