@@ -66,14 +66,14 @@ default.
 | --- | --- |
 | On by default | Pressure-gated batched cleanup, idle compaction at 80%, stable permitted agent tools, **Compact now**, `/smart-compact trim`, session navigation, Mnemopi project memory, backups, secret scrubbing |
 | Optional, off until selected | **Offload huge outputs**, `Prepare in background`, the Hindsight memory store, personal-data scrubbing |
-| Experimental | [Image snapshots](#summary-format-images) and the [RTK companion](#rtk-companion-optional-experimental) |
+| Experimental | The [RTK companion](#rtk-companion-optional-experimental) |
 
 Settings and defaults are listed in the
 [configuration reference](./configuration.md#all-settings).
 
 ## Install and first run
 
-Requirements: Pi Coding Agent 0.87.1 or newer, Node.js 22.19 or newer.
+Requirements: Pi Coding Agent 1.6.1 or newer, Node.js 22.19 or newer.
 
 ```bash
 pi install npm:pi-smart-compact
@@ -118,7 +118,7 @@ For an existing 10.x installation on the stable npm channel, updating to 11.0.0:
 3. Restart Pi and open `/smart-compact` → **Status & help** to check readiness.
 
 The command selects npm `latest`; it does not upgrade Pi itself or your global
-Node.js, Bun or npm. Pi `0.87.1+` and Node.js `22.19+` still apply. The
+Node.js, Bun or npm. Pi `1.6.1+` and Node.js `22.19+` still apply. The
 `/smart-compact` command, `smart_*` tools and the settings namespace keep their names.
 
 Version 11.0.0 changes the memory store:
@@ -145,8 +145,7 @@ its cache-prefix fix is tracked in
 [adapter PR #11](https://github.com/minzique/pi-claude-oauth-adapter/pull/11),
 not included in the Smart Compact package.
 
-Optional components need a separate, deliberate update. If you use Mnemopi or
-image snapshots, follow [Optional components](../README.md#optional-components)
+Optional components need a separate, deliberate update. If you use Mnemopi, follow [Optional components](../README.md#optional-components)
 and use **Readiness & details** for the command targeting your Pi package
 directory. If you only use compaction, cleanup and navigation, you need
 none of them.
@@ -157,7 +156,7 @@ The 10.x series introduced the current Home and pressure-first workflow. The npm
 `/smart-compact` commands, `smart_*` tools, `smartCompact` settings namespace
 and stored paths keep their names; do not rename existing data directories.
 
-1. Update Pi to **0.87.1+** and use **Node.js 22.19+**. Install the release with
+1. Update Pi to **1.6.1+** and use **Node.js 22.19+**. Install the release with
    `pi install npm:pi-smart-compact`, then reload or restart Pi. Release
    candidates use `npm:pi-smart-compact@next` instead.
 2. Open `/smart-compact` in the TUI. The bare command now opens Home; **Compact
@@ -168,13 +167,13 @@ and stored paths keep their names; do not rename existing data directories.
    settings remain respected.
 4. Review **Memory store** if you use project memory. Exactly one backend is
    used, with no silent fallback. The local graph store (`local`) is gone and
-   `local` now means Mnemopi; Mnemopi and image snapshots require
-   [separately installed optional components](../README.md#optional-components).
+   `local` now means Mnemopi; Mnemopi requires
+   [a separately installed optional component](../README.md#optional-components).
 
 By default, cleanup is pressure-gated and enabled. Early
-offload, background preparation and images remain opt-in. Existing compaction permissions
+offload, background preparation remain opt-in. Existing compaction permissions
 are preserved. Claude subscription routes still need a compatible separate
-adapter; see [image snapshots and Claude routes](#summary-format-images).
+adapter; see [Claude subscription routes](#claude-subscription-routes).
 
 ## The Home screen
 
@@ -188,7 +187,7 @@ The header shows `Context:` (current usage or why compaction is blocked) and
 | --- | --- |
 | **Compact now** | Opens the compact picker to choose a mode and summary model. Shows `unavailable` with a reason when blocked. |
 | **Clean up tool output** | Queues local cleanup (`no model call`). Applies at the next completed turn. |
-| **Settings** | `How it runs`, `Summary format`, `Models`, `Memory`, `Agent tools & navigation`, `Advanced settings`. |
+| **Settings** | `How it runs`, `Models`, `Memory`, `Agent tools & navigation`, `Advanced settings`. |
 | **History & recovery** | `Session navigation`, `Hand off to a new session`, `Restore a backup`, `Unfinished tasks`, `Storage`. |
 | **Status & help** | `Readiness & details`, `Which action should I use?`, `Metrics` (`Report`, `Dashboard`). |
 
@@ -883,14 +882,7 @@ package's `dist/rtk.js` by file path. Keep the core extension loaded as well.
   disables it; `command git status` bypasses it for one call.
 - RTK's own recall store is separate: Smart Compact neither reads nor scrubs it.
 
-### Summary format: images
-
-Settings → **Summary format**:
-
-| Choice | Effect |
-| --- | --- |
-| `Verified text` (default) | Checked text summary |
-| `Text + images` | Adds PNG snapshots of old read-only output when the chat model passes the image-cost check; otherwise text only |
+### Claude subscription routes
 
 Claude subscription requests that Smart Compact makes itself (summaries) go
 through Pi's model runtime and the compatible OAuth provider registered there.
@@ -899,19 +891,6 @@ payload inside its provider and preserve caller `onPayload` and `fetch` hooks;
 Pi does not run `before_provider_request` for these nested requests.
 Adapter-specific results remain scoped to the builds used in the
 [recorded pilots](./evaluation.md#pilots-and-dated-reports).
-
-Image snapshots:
-
-- Experimental and off by default. They add image tokens; they are not a
-  cheaper replacement for the text summary. A synthetic pilot used more input
-  tokens than the same excerpts as text (see [evaluation](./evaluation.md)).
-- A cost rule is validated only for direct Anthropic `claude-sonnet-5`; other
-  models stay text only. Snapshots need the optional `@resvg/resvg-js`
-  component, which is not installed with the extension (**Readiness & details**
-  shows the install command); when it is missing, output falls back to text.
-- Limits: 2 pages, 8 excerpts of up to 3,000 characters, 1 MB of PNG, and only
-  Latin/Turkish text. Errors, writes and edited-away messages are never
-  rendered.
 
 ## Recovery
 
@@ -999,7 +978,6 @@ What is not covered:
 | Settings do not save; `settings.json.lock` exists | A Pi process died while writing. Verify no Pi process is writing settings, then remove the lock directory by hand. |
 | Edited `settings.json` by hand, tool list or footer not updated | External edits are read on the next operation; tool and footer state refresh on `/reload` or session restore. |
 | Warning line at the top of Settings | Some `settings.json` values were invalid or converted and are being ignored; the line names them. |
-| `Text + images` produced text only | Expected unless the chat model is direct Anthropic `claude-sonnet-5` and the optional `@resvg/resvg-js` component is installed; see [image snapshots](#summary-format-images). |
 | Synthesis fallback in progress or metrics | Intermediate recovery, not an apply result. The final `Smart compact applied` notice discloses fallback use. Generation error details remain in `/smart-compact metrics` and verbose output. |
 | `Smart Compact: summary fell back to deterministic text (cause: …; summary model …)` | The applied summary is the deterministic fallback, not an LLM summary; its `100/100` is coverage, not LLM quality. An isolated fallback is noted once per session and summary model; consecutive fallbacks warn every time. The effective state shows `LLM summaries x/y this session`; Recent issues in `/smart-compact metrics` show the literal error. A Fast zero-call summary is planned, not a fallback. |
 | Timeout or verification failure | No Smart Compact summary was applied. During host-triggered compaction, Pi may then produce its own summary; that is a separate outcome. A single `Smart Compact: ...` line explains the failure. Details: `/smart-compact metrics`. Stack traces: `DEBUG=smart-compact`. |

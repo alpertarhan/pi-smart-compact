@@ -16,7 +16,7 @@ and keeps evidence, decisions and unfinished work within reach.
 
 ## Get started
 
-Requires **Pi 0.87.1+** and **Node.js 22.19+**. Compaction, cleanup, navigation and
+Requires **Pi 1.6.1+** and **Node.js 22.19+**. Compaction, cleanup, navigation and
 handoff run without extra components. Memory tools and the memory-recall section of
 a handoff need Mnemopi (an optional component) or your Hindsight server.
 
@@ -166,7 +166,6 @@ server. Nothing installs a memory server or downloads a model on your behalf.
 | --- | --- |
 | Default memory store (Mnemopi) | `@oh-my-pi/pi-mnemopi@19.2.0` |
 | Mnemopi without Bun 1.3.14+ on `PATH` | `bun@1.4.5` |
-| Experimental image snapshots of old output | `@resvg/resvg-js@2.6.2` |
 
 **Status & help → Readiness & details** provides the exact command for your
 Pi package directory. For a standard npm-managed installation, Mnemopi uses:
@@ -195,8 +194,8 @@ not in a global npm install.
   system. Raw session logs and debug output may contain sensitive content.
   [Security](./SECURITY.md) · [Storage](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#storage-and-privacy)
 - **Provider integrations differ.** Claude OAuth needs a compatible adapter
-  for nested requests; image snapshots need a supported reader and cost check.
-  [Compatibility details](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#summary-format-images)
+  for nested requests.
+  [Compatibility details](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#claude-subscription-routes)
 
 ## Documentation and development
 

@@ -17,7 +17,7 @@ const PROVIDER_MAP: Record<string, ProviderCapabilities> = {
     cacheStrategy: "anthropic", timeoutMultiplier: 1.2, singlePassTokenMultiplier: 1.0, multimodal: "metadata-only",
     // No documented marker contract for this Anthropic-compatible route;
     // implicit keeps anchor-cache rewriting active until verified.
-    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 0.2, routingKey: null },
+    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 0.2 },
   },
   // Moonshot documents a top-level cache_control field for the
   // Anthropic-compatible endpoint and that message-level markers are ignored.
@@ -25,13 +25,13 @@ const PROVIDER_MAP: Record<string, ProviderCapabilities> = {
     maxOutputTokens: 8192, supportsTools: "probe", jsonReliability: "high",
     instructionFollowing: "high", tokenRatioEstimate: 3.5, concurrencyLimit: 2,
     cacheStrategy: "anthropic", timeoutMultiplier: 1.5, singlePassTokenMultiplier: 0.95, multimodal: "metadata-only",
-    cacheControl: { level: "explicit-toplevel", ttlOptionsMs: [300_000, 3_600_000], writeMultiplier: 2, readMultiplier: 0.1, routingKey: null },
+    cacheControl: { level: "explicit-toplevel", ttlOptionsMs: [300_000, 3_600_000], writeMultiplier: 2, readMultiplier: 0.1 },
   },
   "anthropic": {
     maxOutputTokens: 8192, supportsTools: true, jsonReliability: "high",
     instructionFollowing: "high", tokenRatioEstimate: 3.5, concurrencyLimit: 3,
     cacheStrategy: "anthropic", timeoutMultiplier: 1.2, singlePassTokenMultiplier: 1.0, multimodal: "native",
-    cacheControl: { level: "explicit-message", ttlOptionsMs: [300_000, 3_600_000], writeMultiplier: 2, readMultiplier: 0.1, routingKey: null },
+    cacheControl: { level: "explicit-message", ttlOptionsMs: [300_000, 3_600_000], writeMultiplier: 2, readMultiplier: 0.1 },
   },
   // ── OpenAI family ──
   // Implicit caching by default; GPT-5.6+ adds explicit breakpoints on newer
@@ -40,7 +40,7 @@ const PROVIDER_MAP: Record<string, ProviderCapabilities> = {
     maxOutputTokens: 16384, supportsTools: true, jsonReliability: "high",
     instructionFollowing: "high", tokenRatioEstimate: 4.0, concurrencyLimit: 5,
     cacheStrategy: "openai", timeoutMultiplier: 1.0, singlePassTokenMultiplier: 1.15, multimodal: "native",
-    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 0.25, routingKey: { location: "body", name: "prompt_cache_key" } },
+    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 0.25 },
   },
   // ── Google family ──
   // Implicit caching is default on 2.5+; explicit cachedContents is a separate
@@ -49,7 +49,7 @@ const PROVIDER_MAP: Record<string, ProviderCapabilities> = {
     maxOutputTokens: 8192, supportsTools: true, jsonReliability: "high",
     instructionFollowing: "high", tokenRatioEstimate: 3.8, concurrencyLimit: 3,
     cacheStrategy: "openai", timeoutMultiplier: 1.15, singlePassTokenMultiplier: 1.1, multimodal: "native",
-    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 0.25, routingKey: null },
+    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 0.25 },
   },
   // ── DeepSeek family ──
   // Automatic disk caching; best-effort hits, entries cleared after hours to
@@ -58,7 +58,7 @@ const PROVIDER_MAP: Record<string, ProviderCapabilities> = {
     maxOutputTokens: 8192, supportsTools: true, jsonReliability: "medium",
     instructionFollowing: "medium", tokenRatioEstimate: 3.6, concurrencyLimit: 2,
     cacheStrategy: "none", timeoutMultiplier: 1.5, singlePassTokenMultiplier: 0.85, multimodal: "metadata-only",
-    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 0.1, routingKey: null },
+    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 0.1 },
   },
   // ── MiniMax family ──
   // Passive caching (M3); explicit cache_control exists only on M2.x via the
@@ -68,34 +68,34 @@ const PROVIDER_MAP: Record<string, ProviderCapabilities> = {
     maxOutputTokens: 8192, supportsTools: "probe", jsonReliability: "medium",
     instructionFollowing: "medium", tokenRatioEstimate: 3.8, concurrencyLimit: 2,
     cacheStrategy: "anthropic", timeoutMultiplier: 1.6, singlePassTokenMultiplier: 0.8, multimodal: "metadata-only",
-    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 0.2, routingKey: null },
+    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 0.2 },
   },
   // ── Xiaomi family ──
   "xiaomi-token-plan": {
     maxOutputTokens: 8192, supportsTools: "probe", jsonReliability: "medium",
     instructionFollowing: "medium", tokenRatioEstimate: 3.3, concurrencyLimit: 2,
     cacheStrategy: "openai", timeoutMultiplier: 1.35, singlePassTokenMultiplier: 0.9, multimodal: "metadata-only",
-    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 1, routingKey: null },
+    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 1 },
   },
   "xiaomi-mimo": {
     maxOutputTokens: 8192, supportsTools: "probe", jsonReliability: "medium",
     instructionFollowing: "medium", tokenRatioEstimate: 3.3, concurrencyLimit: 2,
     cacheStrategy: "anthropic", timeoutMultiplier: 1.35, singlePassTokenMultiplier: 0.9, multimodal: "metadata-only",
-    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 1, routingKey: null },
+    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 1 },
   },
   // ── CrofAI family ──
   "crofai": {
     maxOutputTokens: 8192, supportsTools: "probe", jsonReliability: "medium",
     instructionFollowing: "medium", tokenRatioEstimate: 3.8, concurrencyLimit: 3,
     cacheStrategy: "none", timeoutMultiplier: 1.2, singlePassTokenMultiplier: 0.95, multimodal: "metadata-only",
-    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 1, routingKey: null },
+    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 1 },
   },
   // ── Mistral family ──
   "mistral": {
     maxOutputTokens: 8192, supportsTools: true, jsonReliability: "high",
     instructionFollowing: "high", tokenRatioEstimate: 3.5, concurrencyLimit: 3,
     cacheStrategy: "openai", timeoutMultiplier: 1.2, singlePassTokenMultiplier: 1.0, multimodal: "metadata-only",
-    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 1, routingKey: null },
+    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 1 },
   },
   // ── xAI / Grok family ──
   // Automatic caching (~0.25x read); x-grok-conv-id improves engine routing.
@@ -103,7 +103,7 @@ const PROVIDER_MAP: Record<string, ProviderCapabilities> = {
     maxOutputTokens: 8192, supportsTools: true, jsonReliability: "medium",
     instructionFollowing: "high", tokenRatioEstimate: 3.8, concurrencyLimit: 3,
     cacheStrategy: "openai", timeoutMultiplier: 1.2, singlePassTokenMultiplier: 1.0, multimodal: "native",
-    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 0.25, routingKey: { location: "header", name: "x-grok-conv-id" } },
+    cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 0.25 },
   },
 };
 
@@ -130,7 +130,7 @@ const DEFAULT_CAPS: ProviderCapabilities = {
   cacheStrategy: "none", timeoutMultiplier: 1.35, singlePassTokenMultiplier: 0.9, multimodal: "metadata-only",
   // Unknown provider: assume implicit caching but claim no discount, premium
   // or control surface until documentation says otherwise.
-  cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 1, routingKey: null },
+  cacheControl: { level: "implicit", ttlOptionsMs: [], writeMultiplier: 1, readMultiplier: 1 },
 };
 
 export function getProviderCaps(provider: string): ProviderCapabilities {

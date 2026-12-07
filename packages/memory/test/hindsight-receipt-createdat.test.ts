@@ -40,4 +40,32 @@ describe("hindsight receipt createdAt", () => {
     expect(updated.createdAt).toBe(1_000);
     expect(updated.updatedAt).toBe(8_888);
   });
+
+  it("removes atomic-write temp files older than an hour and keeps a live writer's", () => {
+    const dir = path.dirname(file);
+    const stale = path.join(dir, path.basename(file) + ".tmp.123.abc");
+    const fresh = path.join(dir, path.basename(file) + ".tmp.456.def");
+    const other = path.join(dir, "other.json.tmp.789.aaa");
+    for (const f of [stale, fresh, other]) fs.writeFileSync(f, "{}");
+    const old = new Date(Date.now() - 2 * 60 * 60_000);
+    fs.utimesSync(stale, old, old);
+    fs.utimesSync(other, old, old);
+    upsertReceipt(receipt("submitted"), file);
+    expect(fs.existsSync(stale)).toBe(false);
+    expect(fs.existsSync(fresh)).toBe(true);
+    expect(fs.existsSync(other)).toBe(false);
+  });
+
+  it("waits out a second process holding the ledger lock briefly instead of failing the save", async () => {
+    const fsPath = path.resolve(import.meta.dir, "../../shared/src/infra/fs.ts");
+    const child = Bun.spawn([process.execPath, "-e",
+      'import { acquireLockSync } from ' + JSON.stringify(fsPath) + ';' +
+      'const release = acquireLockSync(' + JSON.stringify(file) + ');console.log("held");' +
+      'Bun.sleepSync(150);release();'], { stdout: "pipe", stderr: "inherit" });
+    const reader = child.stdout.getReader();
+    await reader.read();
+    expect(() => upsertReceipt(receipt("submitted"), file)).not.toThrow();
+    await child.exited;
+    expect(listAllReceipts(file)).toHaveLength(1);
+  });
 });

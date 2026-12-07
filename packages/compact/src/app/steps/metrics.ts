@@ -102,8 +102,6 @@ export function buildSuccessMetrics(
   estimatedYield: details.estimatedYield,
   retainedTailTokens: details.retainedTailTokens,
   summaryTokens: details.summaryTokens,
-  visualTokens: details.visualTokens,
-  visualFrames: details.visualArchive?.frames.length,
   summaryBudgetTokens: details.summaryBudgetTokens,
   targetAfterTokens: details.targetAfterTokens,
   relaxedSoftBoundaries: details.relaxedSoftBoundaries,
@@ -151,7 +149,6 @@ export function buildSuccessMetrics(
    ? "budget-" + rc.services.budget.reason()
    : undefined,
   redactions: rc.services.scrubber.count(),
-  adapted: rc.adapted,
  };
 }
 
