@@ -808,7 +808,7 @@ function anchorBatch(manager: SessionManager, name: string) {
 }
 
 describe("pressure-first policy", () => {
-  it("leaves roomy history unchanged even with favorable prices or a cold cache", async () => {
+  it("leaves roomy history unchanged even with favorable prices without cache lifetime metadata", async () => {
     const h = harness({ model: { cost: { input: 1, cacheRead: 0, cacheWrite: 1 } } });
     h.cfg.contextHygieneEnabled = true;
     h.setTokens(100_000);
@@ -1541,6 +1541,29 @@ describe("automatic trim timing", () => {
     const { h, old } = deferredFixture(OPENAI, false);
     h.setTokens(140_000);
     expect(expectedTrim(h.session, OPENAI).breakEvenRequests).toBeLessThanOrEqual(AUTO_TRIM_BREAK_EVEN_REQUESTS);
+    expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "break-even", references: [old.result] });
+  });
+
+  it("holds the automatic trim while automatic cleanup is unavailable", () => {
+    const { h, old } = deferredFixture(OPENAI, false);
+    h.setTokens(140_000);
+    h.setCanTrim(false);
+    expect(h.turn()).toBeUndefined();
+    h.setCanTrim(true);
+    expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "break-even", references: [old.result] });
+  });
+
+  it("holds the automatic trim while user input is queued", () => {
+    const { h, old } = deferredFixture(OPENAI, false);
+    h.setTokens(140_000);
+    expect(h.turn({ context: { pendingMessages: [{ role: "user", content: "New instruction" }] } })).toBeUndefined();
+    expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "break-even", references: [old.result] });
+  });
+
+  it.each(["aborted", "error"])("holds the automatic trim after a turn that ended %s", outcome => {
+    const { h, old } = deferredFixture(OPENAI, false);
+    h.setTokens(140_000);
+    expect(h.turn({ outcome })).toBeUndefined();
     expect(controlOf(h.turn()?.entries)).toMatchObject({ cause: "break-even", references: [old.result] });
   });
 

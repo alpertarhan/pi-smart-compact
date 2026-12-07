@@ -419,6 +419,15 @@ describe("home settings", () => {
     expect(text(home)).toContain("Footer status");
   });
 
+  it("runs the cleanup row without a model call on Enter", () => {
+    const finished: Array<HomeAction | undefined> = [];
+    const home = createHomeList(options(), (action) => finished.push(action), () => { });
+    home.selectItem("trim");
+    expect(text(home)).toContain("no model call");
+    home.handleInput(ENTER);
+    expect(finished).toEqual(["trim"]);
+  });
+
   it("shows a failed readiness check instead of checking forever", async () => {
     let renders = 0;
     const home = createHomeList(options({

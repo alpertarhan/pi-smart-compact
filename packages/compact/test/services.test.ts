@@ -194,6 +194,11 @@ describe("run-scoped services", () => {
     expect(isolated.tokenCalibration).not.toBe(a.tokenCalibration);
   });
 
+  it("leaves the Codex watchdog on automatic unless a run sets it", () => {
+    expect(createServices().codexWatchdogMs).toBe(0);
+    expect(createServices({ codexWatchdogMs: 5_000 }).codexWatchdogMs).toBe(5_000);
+  });
+
   it("trackedComplete records metrics and calibration only on the supplied services", async () => {
     const model = {
       id: "m",
