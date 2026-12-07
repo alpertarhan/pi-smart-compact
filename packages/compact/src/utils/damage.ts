@@ -16,7 +16,6 @@ import { damageReportsFile, remediationHintsFile } from "../../../shared/src/inf
 import path from "node:path";
 import {
   appendLineLockedAsync,
-  readJsonlTail,
   writeJsonSync,
   readJsonSync,
   acquireLockSync,
@@ -184,8 +183,8 @@ export function detectDamage(
 /**
  * Save a damage report to the metrics log for future analysis.
  *
- * The append is fire-and-forget async: this runs from the message_end
- * handler, and the locked append path must never block the main thread on a
+ * The append is fire-and-forget async: the caller is the post-compaction
+ * persist step, and the locked append path must never block the main thread on a
  * contended lock. Failures are logged, not thrown.
  */
 export function logDamageReport(
@@ -193,7 +192,6 @@ export function logDamageReport(
   report: DamageReport,
   details: SmartCompactDetails,
   projectId?: string,
-  observationSource: "online-window" | "next-compaction" = "next-compaction",
 ): void {
   if (projectId && isSharedProjectId(projectId)) return;
   const entry = {
@@ -201,7 +199,6 @@ export function logDamageReport(
     runId: details.runId,
     sessionId,
     projectId,
-    observationSource,
     method: details.method,
     profile: details.profile,
     mode: details.mode,
@@ -220,72 +217,6 @@ export function logDamageReport(
   ).catch((e) => {
     recordIssue({ key: "damage.log", message: "Damage report could not be written (" + errorDetail(e) + "). Compaction is unaffected.", error: e });
   });
-}
-
-interface OnlineDamageObservation {
-  projectId: string;
-  details: SmartCompactDetails;
-  report: DamageReport;
-  complete: boolean;
-}
-
-/** Session-keyed monitor activated only after Pi confirms `session_compact`. */
-export class OnlineDamageMonitor {
-  private readonly active = new Map<
-    string,
-    { projectId: string; details: SmartCompactDetails; messages: LlmMessage[] }
-  >();
-
-  constructor(private readonly maxMessages = 15) {}
-
-  activate(
-    sessionId: string,
-    projectId: string,
-    details: SmartCompactDetails,
-  ): void {
-    this.active.set(sessionId, { projectId, details, messages: [] });
-  }
-
-  observe(
-    sessionId: string,
-    message: LlmMessage,
-  ): OnlineDamageObservation | null {
-    const monitor = this.active.get(sessionId);
-    if (!monitor) return null;
-    monitor.messages.push(message);
-    const report = detectDamage(monitor.messages, monitor.details);
-    const complete =
-      report.damageScore > 0 || monitor.messages.length >= this.maxMessages;
-    if (!complete) return null;
-    this.active.delete(sessionId);
-    return {
-      projectId: monitor.projectId,
-      details: monitor.details,
-      report,
-      complete,
-    };
-  }
-
-  clear(sessionId: string): void {
-    this.active.delete(sessionId);
-  }
-  size(): number {
-    return this.active.size;
-  }
-}
-
-export function readRecentDamageScores(projectId: string, limit = 5): number[] {
-  const entries = readJsonlTail<{ projectId?: string; damageScore?: number }>(
-    damageReportsFile(),
-    Math.max(limit * 8, 40),
-  );
-  return entries
-    .filter(
-      (entry) =>
-        entry.projectId === projectId && typeof entry.damageScore === "number",
-    )
-    .slice(-limit)
-    .map((entry) => entry.damageScore!);
 }
 
 const REMEDIATION_TTL_MS = SEVEN_DAYS_MS;

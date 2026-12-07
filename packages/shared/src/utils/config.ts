@@ -45,8 +45,6 @@ const BOOLEAN_KEYS = [
  "contextNavigationEnabled",
  "contextRecallEnabled",
  "contextPivotEnabled",
- "adaptiveDamageFeedback",
- "onlineDamageMonitor",
 ] as const;
 const NULLABLE_MODEL_KEYS = [
  "summaryModel",
@@ -716,6 +714,8 @@ const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, h
  ["visualArchiveEnabled", false],
  ["providerContextEditing", "off"],
  ["promptCacheRoutingEnabled", false],
+ ["adaptiveDamageFeedback", false],
+ ["onlineDamageMonitor", true],
 ];
 
 /** Silent for the old default; a different value is user intent that is now lost, so say so. */
