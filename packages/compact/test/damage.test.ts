@@ -15,7 +15,7 @@
  */
 
 import { describe, it, expect } from "bun:test";
-import { detectDamage, OnlineDamageMonitor } from "../src/utils/damage.ts";
+import { detectDamage } from "../src/utils/damage.ts";
 import type { LlmMessage, SmartCompactDetails } from "../../shared/src/types.ts";
 
 function userMsg(text: string): LlmMessage {
@@ -58,28 +58,6 @@ function makeDetails(over: Partial<SmartCompactDetails> = {}): SmartCompactDetai
     ...over,
   };
 }
-
-describe("OnlineDamageMonitor", () => {
-  it("activates after compaction and emits the first actionable observation", () => {
-    const monitor = new OnlineDamageMonitor(15);
-    monitor.activate("session-1", "project-1", makeDetails());
-    expect(monitor.observe("session-1", assistantToolCall("read", { path: "src/auth.ts" }))).toBeNull();
-    const observation = monitor.observe("session-1", assistantToolCall("read", { path: "src/auth.ts" }));
-    expect(observation?.report.damageScore).toBeGreaterThan(0);
-    expect(observation?.projectId).toBe("project-1");
-    expect(observation?.details.runId).toBe("run-damage-test");
-    expect(monitor.size()).toBe(0);
-  });
-
-  it("stops a clean monitor at the configured message window", () => {
-    const monitor = new OnlineDamageMonitor(2);
-    monitor.activate("session-1", "project-1", makeDetails());
-    expect(monitor.observe("session-1", assistantText("continue"))).toBeNull();
-    const observation = monitor.observe("session-1", assistantText("done"));
-    expect(observation?.report.damageScore).toBe(0);
-    expect(monitor.size()).toBe(0);
-  });
-});
 
 describe("detectDamage", () => {
   it("reports zero score for a clean post-compaction history", () => {

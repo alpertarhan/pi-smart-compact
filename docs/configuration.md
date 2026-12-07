@@ -295,11 +295,6 @@ timeout does not start Pi's compactor.
   output limit, 15–90 s) and a streamed-output ceiling instead. This is not a hard provider
   limit.
 - Missing or partial provider usage is estimated conservatively.
-- With `promptCacheRoutingEnabled`, OpenAI-shaped session requests carry a
-  stable per-session `prompt_cache_key` for engine-routing stickiness. The
-  field is opt-in because strict gateways may reject unknown request fields;
-  Anthropic-shaped payloads and providers without a documented body routing
-  key are never stamped.
 
 ## Models and reasoning
 
@@ -338,7 +333,6 @@ stay on disk and manual `/smart-compact trim` still works.
 | Key | TUI label | Default | Effect |
 | --- | --- | --- | --- |
 | `contextHygieneEnabled` | `Automatic cleanup` | `true` | Batched, recoverable trimming. Needs 16,384 characters of net savings and eight assistant turns since the last trim, rewind or compaction. Works with `autoTrigger: false`. |
-| `providerContextEditing` | `Anthropic server cleanup` | `"off"` | Direct Anthropic sessions only. `"tool-results"` adds Anthropic context editing (`clear_tool_uses_20250919`, beta `context-management-2025-06-27`) to the session model's requests: from the cleanup band, the API clears old shell and read-only research tool results, keeping the last 8 tool uses; reads, writes, user answers and unknown tools stay. `"tool-results-and-thinking"` also clears thinking older than the last 4 turns (`clear_thinking_20251015`). The session history is unchanged and signed thinking stays valid, unlike local trims. Each clearing rebuilds the prompt cache from the cleared point. |
 | `artifactOffloadEnabled` | `Offload huge outputs` | `false` | Saves eligible read-only text results above a window-relative floor (2% of the active model's window, bounded to 8,192–65,536 characters) before the model sees them. Independent of pressure gates. |
 | `pinPaths` | `Always-kept files` | `[]` | Paths every summary must keep |
 
@@ -507,9 +501,7 @@ settings. Tracking does not retry writes or start an agent turn.
 | `maxLlmInputTokens` | integer 0–1,000,000 | `0` (mode limit) | `Max input tokens per run` |
 | `maxLatencyMs` | `0` or integer 5,000–7,200,000 | `0` (no limit) | `Run time limit (ms)` |
 | `pendingTtlMs` | integer 1,000–3,600,000 | `300000` | `Prepared summary lifetime (ms)` |
-| `promptCacheRoutingEnabled` | boolean | `false` | `Stamp per-session prompt_cache_key on OpenAI-shaped requests` |
 | `contextHygieneEnabled` | boolean | `true` | `Automatic cleanup` |
-| `providerContextEditing` | `"off"` \| `"tool-results"` \| `"tool-results-and-thinking"` | `"off"` | `Anthropic server cleanup` |
 | `artifactOffloadEnabled` | boolean | `false` | `Offload huge outputs` |
 | `pinPaths` | string array | `[]` | `Always-kept files` |
 | `contextNavigationEnabled` | boolean | `true` | `Session navigation` |
@@ -526,8 +518,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `hindsightTimeoutMs` | integer 1,000–60,000 | `12000` | `Request timeout (ms)` |
 | `mnemopiDataDir` | absolute or `~/` path \| `null` | `null` | `Mnemopi data folder` |
 | `zeroCallEnabled` | boolean | `true` | `Local summaries` |
-| `onlineDamageMonitor` | boolean | `true` | `Watch for lost details` |
-| `adaptiveDamageFeedback` | boolean | `false` | `Learn from lost details` |
 
 Notes on specific keys:
 
@@ -576,10 +566,6 @@ with the prefix `Exp ·`; settings without a row are listed here only.
 | Key | Purpose |
 | --- | --- |
 | `artifactOffloadEnabled` | Stores very large tool outputs outside the context |
-| `providerContextEditing` | Anthropic server-side cleanup of old tool results and thinking |
-| `promptCacheRoutingEnabled` | Per-session `prompt_cache_key` on OpenAI-shaped requests (no overlay row) |
-| `adaptiveDamageFeedback` | Keeps more detail after earlier summaries dropped needed details |
-| `onlineDamageMonitor` | Records when you ask about something a summary dropped |
 
 Each release reviews these settings. A setting graduates to a normal setting
 on eval or issue evidence, or is removed in the next major release.
@@ -601,6 +587,8 @@ on eval or issue evidence, or is removed in the next major release.
 | `contextAnchorStatusEnabled` | Removed; the footer status is always on while session navigation is on. Ignored, with a notice unless the value is `true` |
 | `contextGuidanceEnabled` | Removed; the navigation guide is always available on request while session navigation is on. Ignored, with a notice unless the value is `true` |
 | `hindsightRecallMaxTokens` | Removed; fixed at 2048 tokens per recall (rendered output is also capped locally at about 3000 characters). Ignored, with a notice unless the value is `2048` |
+| `adaptiveDamageFeedback` | Removed; compaction no longer widens its retention after earlier damage reports. Ignored, with a notice unless the value is `false` |
+| `onlineDamageMonitor` | Removed; compaction no longer watches the next messages for lost details. Damage is still checked at the next compaction. Ignored, with a notice unless the value is `true` |
 | `profile` | Removed. While `mode` is absent from `settings.json`, a stored `light`, `balanced` or `aggressive` still selects `thorough`, `balanced` or `fast`; the `Mode` row notes this. Once `mode` is saved, `profile` has no effect. Ignored with a notice unless the value is the old default (`"balanced"`) |
 | `pendingFingerprintTtlMs` | Removed; a prepared summary is never served past `pendingTtlMs`. Ignored, with a notice unless the value is `0` |
 | `codexMaxCallMs` | Removed; the stuck-call watchdog is always automatic (15–90 s). Ignored, with a notice unless the value is `0` |
@@ -608,6 +596,8 @@ on eval or issue evidence, or is removed in the next major release.
 | `contextPressureOnly` | Removed; automatic cleanup is always pressure-only (or free once the prompt cache has expired), and the agent `smart_context` status no longer reports `pressureOnly` or `deferredTrim`. Ignored, with a notice unless the value is `true` |
 | `contextGraphEnabled` | Removed; ignored, with a notice unless the value is the old default (`true`) |
 | `visualArchiveEnabled` | Removed with image snapshots; ignored, with a notice unless the value is the old default (`false`). Old image data in compaction entries stays inert |
+| `providerContextEditing` | Removed (Anthropic server cleanup); ignored, with a notice unless the value is the old default (`"off"`) |
+| `promptCacheRoutingEnabled` | Removed (per-session `prompt_cache_key` on OpenAI-shaped requests); ignored, with a notice unless the value is the old default (`false`) |
 
 ## Examples
 
