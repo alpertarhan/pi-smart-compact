@@ -38,6 +38,16 @@ describe("smart compact input parsing", () => {
     });
   });
 
+  it("rejects out-of-range budgets with the exact messages", () => {
+    for (const [input, error] of [
+      ["--max-calls=0", "--max-calls must be an integer from 1 to 100"],
+      ["--max-input-tokens=1.5", "--max-input-tokens must be an integer from 10000 to 1000000"],
+      ["--max-latency=abc", "--max-latency must be 5000–600000 ms"],
+    ]) {
+      expect(parseSmartCompactCommand(input, () => false)).toEqual({ ok: false, error });
+    }
+  });
+
   it("preserves explicit notes after the double-dash boundary", () => {
     const result = parseSmartCompactCommand(
       "--  keep  balanced and fast in src/auth.ts",
