@@ -78,7 +78,7 @@ describe("SIGKILL during a locked atomic write", () => {
       }`;
     let saved = 0;
     for (let i = 0; i < 20; i++) {
-      const child = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "inherit" });
+      const child = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "inherit" });
       await child.stdout.getReader().read();
       await Bun.sleep(Math.random() * 5);
       child.kill("SIGKILL");
