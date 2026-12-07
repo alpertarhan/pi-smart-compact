@@ -2,7 +2,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 
 type CapacityModel = Pick<Model<Api>, "provider" | "id" | "contextWindow" | "maxTokens">;
 
-// Stock pi-ai 0.87 reserves this headroom before building provider requests.
+// Stock pi-ai reserves this headroom before building provider requests.
 // Without it, a nominally fitting request can be silently reduced to one output token.
 const SDK_CONTEXT_HEADROOM = 4096;
 
