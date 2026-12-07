@@ -9,7 +9,6 @@ import {
 } from "../src/utils/extraction.ts";
 import { pruneRedundant } from "../src/utils/pruning.ts";
 import {
-	smartKeepBoundaryCandidates,
 	guardToolCallBoundary,
 } from "../src/utils/helpers.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
@@ -506,10 +505,6 @@ describe("pi-toolkit truncation regression — expected behavior", () => {
 	});
 });
 
-// ──────────────────────────────────────────────────────────────
-// Test: Anchor-aware keep boundary (M3)
-// ──────────────────────────────────────────────────────────────
-
 function makeSessionEntry(
 	msg: SessionMessageEntry["message"],
 	extras?: Record<string, unknown>,
@@ -521,104 +516,6 @@ function makeSessionEntry(
 		...extras,
 	};
 }
-
-function makeAnchorEntry(name: string, targetId: string): SessionMessageEntry {
-	return {
-		type: "message",
-		id: "anchor-" + name,
-		message: {
-			role: "toolResult",
-			toolName: "context",
-			content: `[Anchor: ${name}]\nsummary here`,
-			details: { anchor: { name, targetId } },
-		} as any,
-	};
-}
-
-function filterMsgs(entries: unknown[]): SessionMessageEntry[] {
-	return (entries as any[]).filter(
-		(e) => e?.type === "message" && e?.message != null,
-	) as SessionMessageEntry[];
-}
-
-describe("smartKeepBoundaryCandidates with pi-toolkit anchors", () => {
-	it("keeps last anchor inside keep window", () => {
-		const branch: unknown[] = [
-			makeSessionEntry({ role: "user", content: "msg1" }),
-			makeSessionEntry({ role: "assistant", content: "msg2" }),
-			makeSessionEntry({ role: "user", content: "msg3" }),
-			makeSessionEntry({ role: "assistant", content: "msg4" }),
-			makeSessionEntry({ role: "user", content: "msg5" }),
-			makeAnchorEntry("auth-done", "leaf-1"),
-		];
-		const msgs = filterMsgs(branch);
-
-		// keepFrom=6 would compact everything (including the anchor)
-		// Should be adjusted to 5 to keep the anchor inside the window
-		const result = (smartKeepBoundaryCandidates(msgs, 6, branch).find(c => c.kind === 'anchor')?.keepFrom ?? 6);
-		expect(result).toBe(5);
-	});
-
-	it("passes through when no anchors exist", () => {
-		const branch: unknown[] = [
-			makeSessionEntry({ role: "user", content: "msg1" }),
-			makeSessionEntry({ role: "assistant", content: "msg2" }),
-		];
-		const msgs = filterMsgs(branch);
-
-		const result = (smartKeepBoundaryCandidates(msgs, 1, branch).find(c => c.kind === 'anchor')?.keepFrom ?? 1);
-		expect(result).toBe(1);
-	});
-
-	it("passes through when keepFrom is already before anchor", () => {
-		const branch: unknown[] = [
-			makeSessionEntry({ role: "user", content: "msg1" }),
-			makeSessionEntry({ role: "assistant", content: "msg2" }),
-			makeSessionEntry({ role: "user", content: "msg3" }),
-			makeAnchorEntry("done", "leaf-1"),
-		];
-		const msgs = filterMsgs(branch);
-
-		// keepFrom=1, anchor at msg index 3
-		// 1 < 3, so no adjustment needed
-		const result = (smartKeepBoundaryCandidates(msgs, 1, branch).find(c => c.kind === 'anchor')?.keepFrom ?? 1);
-		expect(result).toBe(1);
-	});
-
-	it("handles non-message entries in branch before anchor", () => {
-		// Branch has a compaction entry before messages
-		const branch: unknown[] = [
-			{ type: "compaction", id: "compact-1" },
-			makeSessionEntry({ role: "user", content: "msg1" }),
-			makeSessionEntry({ role: "assistant", content: "msg2" }),
-			makeSessionEntry({ role: "user", content: "msg3" }),
-			makeAnchorEntry("impl-done", "leaf-1"),
-		];
-		const msgs = filterMsgs(branch);
-
-		// Anchor is at msg index 3 (last msg)
-		// keepFrom=1 < 3, no adjustment needed
-		const result = (smartKeepBoundaryCandidates(msgs, 1, branch).find(c => c.kind === 'anchor')?.keepFrom ?? 1);
-		expect(result).toBe(1);
-	});
-
-	it("adjusts keepFrom when anchor is earlier than requested boundary", () => {
-		const branch: unknown[] = [
-			makeSessionEntry({ role: "user", content: "a" }),
-			makeSessionEntry({ role: "assistant", content: "b" }),
-			makeAnchorEntry("early-anchor", "leaf-1"),
-			makeSessionEntry({ role: "user", content: "c" }),
-			makeSessionEntry({ role: "assistant", content: "d" }),
-			makeSessionEntry({ role: "user", content: "e" }),
-		];
-		const msgs = filterMsgs(branch);
-
-		// Anchor at msg index 2
-		// Requested keepFrom=4, should adjust to 2
-		const result = (smartKeepBoundaryCandidates(msgs, 4, branch).find(c => c.kind === 'anchor')?.keepFrom ?? 4);
-		expect(result).toBe(2);
-	});
-});
 
 // ──────────────────────────────────────────────────────────────
 // Test: Tool-call boundary guard

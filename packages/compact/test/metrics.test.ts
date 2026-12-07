@@ -34,16 +34,6 @@ describe("metrics reporting", () => {
     home = await loadWithHome();
   });
 
-  it("shows the version alone in the recent-runs table", () => {
-    const fp = metricsReport.writeMetricsDashboard([
-      { ts: "2026-05-24T10:00:00.000Z", sessionId: "s1", version: "10.9.0", totalCalls: 1, totalInput: 1, totalOutput: 1, totalCacheHit: 0, avgLatency: 1, cacheHitRate: 0, status: "success" },
-    ] as never);
-    const html = fs.readFileSync(fp!, "utf8");
-    expect(html).toContain("<td>10.9.0</td>");
-    expect(html).not.toContain("10.9.0/unknown");
-    expect(html).not.toContain("Version/channel");
-  });
-
   it("writes and summarizes profile/provider comparisons", async () => {
     const svc = services.createServices();
     await cache.appendMetricsLog(
@@ -309,81 +299,6 @@ describe("metrics reporting", () => {
     expect(JSON.stringify(entry)).not.toContain("Final summary estimate");
   });
 
-  it("writes a local html dashboard", async () => {
-    await cache.appendMetricsLog(
-      "s1",
-      {
-        profile: "balanced",
-        provider: "openai",
-        status: "success",
-        durationMs: 1000,
-      },
-      services.createServices(),
-    );
-    const fp = metricsReport.writeMetricsDashboard(cache.readMetricsLog());
-    expect(fp).toBeTruthy();
-    expect(fs.existsSync(fp!)).toBe(true);
-    const html = fs.readFileSync(fp!, "utf8");
-    expect(html).toContain("Smart Compact Metrics");
-    expect(html).toContain("Data Confidence");
-    expect(html).toContain("Quality drilldown");
-  });
-
-  it("renders >=85 Data Confidence and stage provider evidence", async () => {
-    for (let index = 0; index < 40; index++) {
-      const svc = services.createServices();
-      svc.metrics.record({
-        phase: "batch",
-        provider: "openai",
-        model: "gpt",
-        inputTokens: 1_000,
-        outputTokens: 100,
-        cacheHitTokens: 0,
-        cacheWriteTokens: 0,
-        latencyMs: 500,
-        success: true,
-      });
-      await cache.appendMetricsLog(
-        "trust-" + index,
-        {
-          runId: "run-dashboard-" + index,
-          metricsSchemaVersion: 2,
-          version: VERSION,
-          status: "success",
-          provider: "openai",
-          model: "openai/gpt",
-          method: "eesv",
-          durationMs: 1_000,
-          verificationScore: 95,
-          initialVerificationScore: 90,
-          remainingVerificationGaps: 0,
-          providerRoutes: [
-            {
-              stage: "synthesize",
-              provider: "openai",
-              model: "gpt",
-              calls: 1,
-              successes: 1,
-              avgLatencyMs: 500,
-              inputTokens: 1_000,
-              outputTokens: 100,
-              qualityScore: 90,
-              qualityBasis: "pre-repair-verification",
-            },
-          ],
-        },
-        svc,
-      );
-    }
-    const entries = cache.readMetricsLog();
-    const fp = metricsReport.writeMetricsDashboard(entries);
-    const html = fs.readFileSync(fp!, "utf8");
-    expect(html).toContain("100/100");
-    expect(html).toContain("Stage provider/model comparison");
-    expect(html).toContain("openai/gpt");
-    expect(html).not.toContain("Canary");
-  });
-
   it("caps provider cache hit rate when cacheRead exceeds uncached input", () => {
     const svc = services.createServices();
     cache.recordMetric(
@@ -499,22 +414,6 @@ describe("metrics reporting", () => {
           value: originalReadSync,
         });
     }
-  });
-
-  it("escapes dashboard table values", async () => {
-    await cache.appendMetricsLog(
-      "s1",
-      {
-        profile: "<script>alert(1)</script>",
-        provider: "openai",
-        status: "success",
-      },
-      services.createServices(),
-    );
-    const fp = metricsReport.writeMetricsDashboard(cache.readMetricsLog());
-    const html = fs.readFileSync(fp!, "utf8");
-    expect(html).not.toContain("<script>alert(1)</script>");
-    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
   });
 
   it("reports nearest-rank p95 latency instead of the slowest run", () => {

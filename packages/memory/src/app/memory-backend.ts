@@ -113,8 +113,7 @@ function isExecutableFile(file: string): boolean {
 
 /** Platform package names mirroring bun's own install mapping (no baseline aliases). */
 function bunPlatformPackages(): Array<{ pkg: string; exe: string }> {
- // The executable lives at bin/bun (bin/bun.exe on Windows) inside each @oven package.
- const exe = process.platform === "win32" ? "bin/bun.exe" : "bin/bun";
+ const exe = "bin/bun";
  switch (process.platform) {
   case "darwin":
    return [{ pkg: process.arch === "arm64" ? "bun-darwin-aarch64" : "bun-darwin-x64", exe }];

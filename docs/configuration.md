@@ -628,7 +628,7 @@ on eval or issue evidence, or is removed in the next major release.
 | `semanticCompact` (root key) | Read when `smartCompact` is absent |
 | `agentToolEnabled` | Converted to `agentToolAccess` (`enabled`/`disabled`) with a warning |
 | `mode: "aggressive"` | Converted to `fast` with a warning |
-| `hindsightLocalFallback` | Removed; reported as stale and ignored |
+| `hindsightLocalFallback` | Removed; ignored, with a notice for any stored value (no default was ever recorded) |
 | `memoryBackend: "local"` | The local context graph was removed; reported and treated as `mnemopi`. Its facts are not migrated and its files stay on disk |
 | `compactionEngines` | Removed; ignored, with a notice unless the value is the old default (`["eesv"]`) |
 | `telemetryChannel` | Removed; ignored, with a notice unless the value is the old default (`"stable"`) |
