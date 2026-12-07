@@ -42,7 +42,8 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "bun run ../../scripts/build-package.ts memory"
+    "build": "bun run ../../scripts/build-package.ts memory",
+    "prepack": "node -e \"for (const f of ['dist/extension.js','dist/mnemopi-worker.js']) require('node:fs').accessSync(f)\""
   },
   "pi": {
     "extensions": [
