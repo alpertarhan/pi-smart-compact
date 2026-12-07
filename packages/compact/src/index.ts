@@ -190,7 +190,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
    return outcome.kind === "staged" ? outcome.pending : null;
   },
  });
- isRunning.yieldSlot = () => background.yieldSlot();
  const observeBackground = (ctx: ExtensionContext): void => {
   try {
    if (pivotQueued(ctx)) { background.cancel("session"); return; }
@@ -467,6 +466,8 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
     config,
    );
    if (!sumModel) return;
+   // This session's own preparation gives way to Pi's compaction request.
+   await background.yieldSlot();
    if (!isRunning.isSessionActive(resolveSessionId(ctx))) {
     const caps = getProviderCaps(sumModel.provider);
     const effectiveTimeoutMs = Math.min(

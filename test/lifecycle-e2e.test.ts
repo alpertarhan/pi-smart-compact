@@ -421,6 +421,57 @@ describe("extension lifecycle end to end", () => {
     await dispatch(handlers, "session_shutdown", {}, ctx);
   }, 20_000);
 
+  it("lets Pi's compaction request supersede this session's unfinished background preparation", async () => {
+    const settingsFile = path.join(home, ".pi", "agent", "settings.json");
+    const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+    settings.smartCompact.autoTriggerStrategy = "background";
+    settings.smartCompact.minContextPercent = 80;
+    fs.writeFileSync(settingsFile, JSON.stringify(settings));
+    resetConfigCache();
+    const handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>();
+    smartCompactExtension(new Proxy({
+      on: (name: string, handler: (event: any, ctx: any) => unknown) => handlers.set(name, [...handlers.get(name) ?? [], handler]),
+      getActiveTools: () => [], getAllTools: () => [], setActiveTools: () => {},
+    }, { get: (target, key) => key in target ? target[key as keyof typeof target] : () => {} }) as any);
+    const branch: any[] = activeBranch();
+    const tokens = branch.reduce((sum, entry) => sum + makeTokenEstimator("openai", "lifecycle", new TokenCalibrationStore()).message(entry.message), 0);
+    const model = { provider: "openai", id: "lifecycle", api: "openai-responses", input: ["text"], contextWindow: tokens / 0.75, maxTokens: 16_384 };
+    let usage = tokens;
+    const ctx = {
+      hasUI: true, cwd, model,
+      modelRegistry: { getAvailable: () => [model], find: () => model, getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "k", headers: {} }) },
+      sessionManager: SessionManager.inMemory(cwd, undefined, [{ type: "session", version: CURRENT_SESSION_VERSION, id: "supersede-session", timestamp: "2026-08-09T00:00:00.000Z", cwd }, ...branch] as FileEntry[]),
+      getContextUsage: () => ({ tokens: usage, contextWindow: model.contextWindow, percent: usage / model.contextWindow * 100 }),
+      getSystemPrompt: () => "Stable lifecycle system prompt", isIdle: () => true, hasPendingMessages: () => false,
+      ui: { notify() {}, setWidget() {}, setStatus() {}, custom: async () => null },
+    };
+    let calls = 0;
+    let firstAborted = false;
+    setLlmClient({
+      complete: async (_target: unknown, _body: unknown, options?: { signal?: AbortSignal }) => {
+        if (++calls === 1) {
+          // Only the preparation's first model call is held until it is aborted.
+          await new Promise<void>(resolve => options?.signal?.addEventListener("abort", () => { firstAborted = true; resolve(); }));
+          throw new Error("aborted");
+        }
+        return {
+          role: "assistant", stopReason: "endTurn",
+          content: [{ type: "text", text: "## Goal\nKeep going\n\n## Progress\n### Done\n- None\n### In Progress\n- Keep going\n### Blocked\n- None\n\n## Key Decisions\n- Use SQLite\n\n## Critical Context\n- Evidence remains" }],
+          usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 20, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        } as any;
+      },
+    });
+    await dispatch(handlers, "session_start", { type: "session_start", reason: "startup" }, ctx);
+    await dispatch(handlers, "turn_end", { type: "turn_end", outcome: "completed", entries: [], context: { pendingMessages: [] }, toolResults: [] }, ctx);
+    for (let waited = 0; calls < 1 && waited < 5_000; waited += 10) await new Promise(resolve => setTimeout(resolve, 10));
+    expect(calls).toBe(1);
+    usage = model.contextWindow * 0.85;
+    const response = await dispatch(handlers, "session_before_compact", { type: "session_before_compact", reason: "threshold", signal: new AbortController().signal }, ctx);
+    expect(firstAborted).toBe(true);
+    expect(response?.compaction?.details?.runId).toBeString();
+    await dispatch(handlers, "session_shutdown", {}, ctx);
+  }, 20_000);
+
   it("commits local trimming before background preparation can snapshot stale context", async () => {
     const settingsFile = path.join(home, ".pi", "agent", "settings.json");
     const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8"));

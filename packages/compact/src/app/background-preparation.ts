@@ -305,8 +305,8 @@ export function createBackgroundPreparation(options: {
   hasWork: () => current !== null,
   /** Stops an unfinished preparation and waits until its run has released its lock slot. */
   async yieldSlot(): Promise<void> {
-   if (!current || current.pending) return;
-   cancel("superseded");
+   if (current?.pending) return;
+   cancel("superseded"); // no-op when native apply already took and aborted it
    while (settling.size) await Promise.allSettled([...settling]);
   },
   /** Read-only preparation state for the host; no TTL or metrics effects. */

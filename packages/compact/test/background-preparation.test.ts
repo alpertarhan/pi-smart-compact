@@ -188,7 +188,7 @@ describe("background preparation", () => {
     const worker = createBackgroundPreparation({
       prepare: async (_ctx, _config, abort) => {
         signal = abort;
-        await new Promise<void>(done => abort.addEventListener("abort", () => done()));
+        await new Promise<void>(done => abort.addEventListener("abort", () => setTimeout(done, 5)));
         finished = true;
         return null;
       }
