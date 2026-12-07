@@ -123,6 +123,8 @@ See [MIGRATING_TO_V11.md](https://github.com/alpertarhan/pi-smart-compact/blob/m
 - Handoff memory recall stops after one Hindsight timeout instead of waiting up to four. A Hindsight save no longer reports an unknown result when the server confirmed completion but the local receipt ledger could not be updated. Saving while another Pi session writes the receipt ledger waits up to one second for the lock instead of failing with "nothing was sent", and ledger temp files left by a killed save are removed by the next save.
 - The "Smart compact applied" notice reads the same for automatic and manual runs. Settings, Home, navigation and backup-restore errors show one scrubbed line instead of the raw message. The model picker in Settings follows remapped select keys and can be cancelled with Ctrl+C.
 - Secret scrubbing redacts npm `_authToken=` values, SendGrid `SG.` keys, Google `ya29.` access tokens and the password in `-u user:pass`. With personal-data scrubbing on, the phone rule needs a leading `+`, a parenthesized area code or digit groups split by spaces or hyphens, so timestamps, dates and build numbers are no longer redacted; bare 10-digit numbers are no longer treated as phone numbers.
+- Tool and settings descriptions no longer mention removed settings, and `smart_recall` no longer offers an unsupported session scope.
+- The standalone session package applies agent pivots instead of sending an internal command to the model.
 
 ### Removed
 
