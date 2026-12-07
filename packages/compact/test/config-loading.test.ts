@@ -50,6 +50,10 @@ describe("loadConfig", () => {
     ["contextAnchorStatusEnabled", false, true],
     ["contextGuidanceEnabled", false, true],
     ["hindsightLocalFallback", "on-failure", undefined],
+    ["pendingFingerprintTtlMs", 120_000, 0],
+    ["codexMaxCallMs", 25_000, 0],
+    ["focusWeighting", false, true],
+    ["contextPressureOnly", false, true],
     ["adaptiveDamageFeedback", true, false],
     ["onlineDamageMonitor", false, true],
   ];

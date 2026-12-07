@@ -101,17 +101,9 @@ export interface CompactConfig {
  /** Explicit aggregate prompt-token cap; 0 uses the selected mode's safe cap. */
  maxLlmInputTokens: number;
  /** ChatGPT Codex per-call watchdog; 0 derives 15–90s from the requested output cap. */
- codexMaxCallMs: number;
  maxLatencyMs: number; // 0 = unlimited soft budget; hard timeout stays separate
  /** Staged-summary retention before commit; default 5 minutes. */
  pendingTtlMs: number;
- /**
-  * 0 = off. Otherwise a staged summary may serve past `pendingTtlMs`, until
-  * this ceiling, while its captured context fingerprint still matches the live
-  * branch; the consume-site revalidation runs regardless. Default 0.
-  */
- pendingFingerprintTtlMs: number;
- focusWeighting: boolean;
  zeroCallEnabled: boolean;
  /**
   * Ordered, unique, non-empty engine priority; the first success applies.
@@ -139,7 +131,6 @@ export interface CompactConfig {
  /** Recoverable context hygiene, independent of automatic compaction. */
  contextHygieneEnabled: boolean;
  /** Require pressure for automatic cleanup and agent-requested history reduction; human commands bypass it. */
- contextPressureOnly: boolean;
  /** Anthropic server-side context editing for the session model (default off): clears old shell/research tool results, optionally old thinking. */
  providerContextEditing: "off" | "tool-results" | "tool-results-and-thinking";
  /** Session anchors and context navigation; independent of recoverable cleanup. */

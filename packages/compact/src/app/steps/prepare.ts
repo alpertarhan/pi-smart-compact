@@ -6,7 +6,6 @@
 import type { RcBase, PreparedRc } from "../run-context.ts";
 import { advance } from "../run-context.ts";
 import { resolveRunBudgets } from "../mode-policy.ts";
-import { DEFAULT_CONFIG } from "../../../../shared/src/constants.ts";
 import { getProviderCaps, makeReaderTokenEstimator } from "../../../../shared/src/utils/tokens.ts";
 import { loadConfig } from "../../../../shared/src/utils/config.ts";
 import { preparePreflightProfile } from "../preflight.ts";
@@ -45,8 +44,6 @@ export async function prepareRun(rc: RcBase): Promise<PreparedRc> {
   summaryThinkingLevel: config.summaryThinkingLevel,
   segmentationThinkingLevel: config.segmentationThinkingLevel,
  };
- rc.services.codexWatchdogMs =
-  config.codexMaxCallMs ?? DEFAULT_CONFIG.codexMaxCallMs;
  rc.services.scrubber = new SecretScrubber(
   config.scrubSecrets,
   config.scrubPii,

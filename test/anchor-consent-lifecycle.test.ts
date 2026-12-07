@@ -95,7 +95,6 @@ it.each([
       expect(after).toContain(JSON.stringify(payload).slice(1, -1));
       expect(after).toContain(standingApproval ? "Cleanup not requested: no context pressure" : "not approved");
     }
-    expect(cfg.contextPressureOnly).toBe(true);
     expect(errors).toEqual([]);
   } finally {
     session?.dispose();

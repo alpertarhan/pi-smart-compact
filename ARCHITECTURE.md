@@ -120,7 +120,7 @@ preparation and queued edits; `session_start` initializes replay, cache,
 tool exposure, policy and navigation state;
 `before_agent_start` injects the one-shot native continuity bridge;
 `message_end` feeds the host prompt-cache ledger;
-`context_with_system` and `cache_warming_decision` serve held automatic trims
+`cache_warming_decision` records Pi's cache-warming refreshes for the cold-cache check
 (see [recoverable trimming](#recoverable-trimming)); the RTK companion uses
 `tool_call`.
 
@@ -276,19 +276,14 @@ compaction is due (`autoTrigger` off or `native-hook`; with `settled` or
 `background` the compaction requested when the turn settles replaces the
 context, so automatic and agent trims are skipped there), or `break-even`
 when catalog prices say it pays back within `AUTO_TRIM_BREAK_EVEN_REQUESTS` = 24
-requests. Default pressure-only timing also requires the early cleanup gate:
-in that band, unknown prices or poor payback leave history unchanged, with no
-deferred trim. Only `contextPressureOnly: false` with hygiene enabled permits
-below-gate economic cleanup or holding an uneconomic batch (`deferredTrim` in
-`smart_context` status). Beyond the model's estimated cache horizon,
-`context_with_system` sends the trimmed results request-locally, byte-identical
-to the future `context_edit`,
-and the edits commit with cause `cold` at the next completed turn. The shared
+requests. Pressure-only timing also requires the early cleanup gate:
+in that band, unknown prices or poor payback leave history unchanged. When
+the prompt cache has already expired at the boundary, the rewrite is free and
+the batch commits with cause `cold`. The shared
 `cacheLifetimeMs` uses Pi's longest advertised `promptCache` tier, extended by
 observed 1h writes; unknown metadata never permits a cold trim. Model changes
-and context epochs do not inherit the old route's clock. While a batch is
-held, `cache_warming_decision` may stop Pi's cache warming when a refresh no
-longer pays. Unknown prices allow only `pressure` and `cold`. The formula and
+and context epochs do not inherit the old route's clock. A Pi cache-warming
+refresh counts as a response for that expiry (`cache_warming_decision`). Unknown prices allow only `pressure` and `cold`. The formula and
 drop conditions are in [configuration](./docs/configuration.md);
 `packages/compact/src/app/host-cache-ledger.ts` uses the same horizon for estimated rebuild timing;
 its labels are temporal observations, not proof of causality. Costs are
@@ -486,8 +481,7 @@ compactor is not affected. Hygiene can still run.
 
 `contextPressure` supplies execution, status and TUI with the same policy window
 and early/apply gates (288k/320k for a 400k window at default 80%). Roomy history
-stays unchanged by default; `contextPressureOnly: false` opts into legacy
-break-even/cold-cache hygiene. Metadata checkpoints and first-delivery offload
+stays unchanged unless the prompt cache has already expired. Metadata checkpoints and first-delivery offload
 are independent of old-prefix pruning. Cleanup commits before preparation can
 snapshot it, and later compaction observes Pi's updated projected usage.
 

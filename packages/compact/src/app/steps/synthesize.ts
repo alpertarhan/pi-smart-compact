@@ -274,7 +274,7 @@ export async function summarizeConversation(
  );
  const singleRequest = rc.convTokens < singlePassMaxTokens ? buildSinglePassRequest(
   convText, extraction, null, rc.prevContext + rc.projectCtx, rc.summaryModel,
-  pc.summaryBudgetTokens, rc.config.focusWeighting ? rc.focus : undefined, rc.userNote,
+  pc.summaryBudgetTokens, rc.focus, rc.userNote,
  ) : undefined;
  rc.vlog(
   "Tier=" +
@@ -379,7 +379,7 @@ export async function summarizeConversation(
       heuristicTopicBoundaries(extraction),
       pc,
       rc.estimator,
-      rc.config.focusWeighting ? rc.focus : undefined,
+      rc.focus,
      ),
      pc.batchMaxTokens,
     );
@@ -404,7 +404,7 @@ export async function summarizeConversation(
      rc.prevContext || undefined,
      [
       rc.userNote,
-      rc.config.focusWeighting && rc.focus
+      rc.focus
        ? "Focus extra preservation on: " + rc.focus
        : undefined,
      ]
@@ -488,7 +488,7 @@ export async function summarizeConversation(
    boundaries,
    pc,
    rc.estimator,
-   rc.config.focusWeighting ? rc.focus : undefined,
+   rc.focus,
   );
   chunkCount = chunks.length;
   rc.notify("Chunked: " + chunkCount + " chunks", "info");
@@ -695,7 +695,7 @@ export async function summarizeConversation(
     rc.prevContext,
     rc.cancellation.signal,
     rc.services,
-    rc.config.focusWeighting ? rc.focus : undefined,
+    rc.focus,
     rc.verificationContinuity,
     rc.userNote,
    );

@@ -193,8 +193,8 @@ hides latency, not cost: an unused summary still spends its model budget.
 | `prepareContextPercent: null` (Auto) | Starts 12.5% of the apply-token threshold earlier, bounded to 8,192–32,000 tokens |
 | Concurrency | One speculative task per extension |
 | Retry cooldown | 10 minutes |
-| Ready result lifetime | `pendingTtlMs` (default 5 minutes); `pendingFingerprintTtlMs` extends it while the live branch still matches the captured prefix (off by default) |
-| Context hygiene | Pressure-gated trims run even if `contextHygieneEnabled` is off, below the compaction gate and only with break-even; at the gate the due compaction replaces the context instead. Below-early-gate economical timing additionally requires hygiene enabled and `contextPressureOnly: false`; a batch planned when the prompt cache has already expired commits cold with hygiene enabled in either timing mode. |
+| Ready result lifetime | `pendingTtlMs` (default 5 minutes) |
+| Context hygiene | Pressure-gated trims run even if `contextHygieneEnabled` is off, below the compaction gate and only with break-even; at the gate the due compaction replaces the context instead. A batch planned when the prompt cache has already expired commits cold with hygiene enabled. |
 
 Example: with `prepareContextPercent: 60` and `minContextPercent: 70` in a 200k
 window, preparation starts at 120k and applies at 140k. With Auto and an 80%
@@ -301,8 +301,8 @@ timeout does not start Pi's compactor.
   model's window. Models that cannot fit are unavailable with a reason. Sizes
   known only after generation are rechecked before each request.
 - ChatGPT/Codex subscription endpoints reject output-limit fields. Smart
-  Compact uses a client-side per-call watchdog (`codexMaxCallMs`; `0` derives
-  15–90 s) and a streamed-output ceiling instead. This is not a hard provider
+  Compact uses a client-side per-call watchdog (derived from the
+  output limit, 15–90 s) and a streamed-output ceiling instead. This is not a hard provider
   limit.
 - Missing or partial provider usage is estimated conservatively.
 - With `promptCacheRoutingEnabled`, OpenAI-shaped session requests carry a
@@ -348,7 +348,6 @@ stay on disk and manual `/smart-compact trim` still works.
 | Key | TUI label | Default | Effect |
 | --- | --- | --- | --- |
 | `contextHygieneEnabled` | `Automatic cleanup` | `true` | Batched, recoverable trimming. Needs 16,384 characters of net savings and eight assistant turns since the last trim, rewind or compaction. Works with `autoTrigger: false`. |
-| `contextPressureOnly` | `Cleanup timing` | `true` | Automatic cleanup and autonomous agent trim/anchor requests require the early pressure gate. Human commands and one host-confirmed anchor can bypass timing, never safety checks. Checkpoint/rewind research round trips are independent of pressure. `false` opts into the legacy early/economic timing below; no switch is needed for a user-confirmed anchor. |
 | `providerContextEditing` | `Anthropic server cleanup` | `"off"` | Direct Anthropic sessions only. `"tool-results"` adds Anthropic context editing (`clear_tool_uses_20250919`, beta `context-management-2025-06-27`) to the session model's requests: from the cleanup band, the API clears old shell and read-only research tool results, keeping the last 8 tool uses; reads, writes, user answers and unknown tools stay. `"tool-results-and-thinking"` also clears thinking older than the last 4 turns (`clear_thinking_20251015`). The session history is unchanged and signed thinking stays valid, unlike local trims. Each clearing rebuilds the prompt cache from the cleared point. |
 | `artifactOffloadEnabled` | `Offload huge outputs` | `false` | Saves eligible read-only text results above a window-relative floor (2% of the active model's window, bounded to 8,192–65,536 characters) before the model sees them. Independent of pressure gates. |
 | `visualArchiveEnabled` | `Image snapshots` | `false` | Experimental image snapshots beside the verified text. Adds image tokens; needs a vision model with a validated cost rule and the optional `@resvg/resvg-js` component (not installed with the extension; `Readiness & details` shows the install command). Without it, output falls back to text. |
@@ -398,12 +397,9 @@ First-delivery offload and metadata checkpoints do not rewrite cached history. E
 is also independent of pressure: it returns to a valid checkpoint with a report,
 subject to the same branch, permission, preparation and safety checks.
 
-Cache economics apply to automatic trims below the compaction gate in both
-timing modes. `contextPressureOnly: false` additionally allows economical
-cleanup below the early gate and holding a batch until the cache goes cold;
-both require `contextHygieneEnabled: true`. A batch planned when the cache
-has already expired commits cold in either mode, because rewriting an
-expired prefix costs nothing.
+Cache economics apply to automatic trims below the compaction gate. A batch
+planned when the cache has already expired commits cold (with
+`contextHygieneEnabled: true`), because rewriting an expired prefix costs nothing.
 Let `X` be the estimated tokens a batch removes (net of its markers) and `T`
 the estimated tokens of every message from the first trimmed output to the
 end, the part of the prompt cache a trim rewrites. For `openai-codex`, `T`
@@ -420,34 +416,22 @@ At a completed turn boundary a ready batch commits with cause:
 
 - `pressure` when usage reached the compaction gate and no automatic
   compaction is due (`autoTrigger` off or `native-hook`);
-- `break-even` when `N* ≤ 24` and the timing policy permits cleanup;
-- `cold` when the prompt cache has already expired at the boundary, in either
-  timing mode; or, only with economic timing enabled, after waiting. A waited
-  batch is held (`smart_context status` reports it as `deferredTrim`). The first request beyond the estimated
-  cache horizon sends the trimmed messages; later requests keep them, and the
-  edits commit at the next completed, uncontested turn. The horizon comes from
-  Pi's model `promptCache` metadata (seconds), not a universal five-minute TTL.
-  Since the chosen retention tier is not recorded, the longest advertised tier
-  is used; an observed 1h write can extend it. Short tail writes never shorten
-  an older 1h prefix. A different model or context epoch cannot supply the clock.
-  Missing/invalid lifetime metadata disables `cold` timing and its warming veto,
-  not manual cleanup or pressure-based cleanup.
+- `break-even` when `N* ≤ 24` and the early cleanup gate is reached;
+- `cold` when the prompt cache has already expired at the boundary. The
+  horizon comes from Pi's model `promptCache` metadata (seconds), not a universal
+  five-minute TTL. Since the chosen retention tier is not recorded, the longest
+  advertised tier is used; an observed 1h write can extend it. Short tail writes
+  never shorten an older 1h prefix. A different model or context epoch cannot
+  supply the clock. Missing/invalid lifetime metadata disables `cold` timing, not
+  manual cleanup or pressure-based cleanup.
 
 An unknown price only allows `pressure` at the compaction gate and `cold`
 (the latter still needs lifetime metadata). Manual and permitted agent trims
 commit at the next boundary (causes `manual`, `agent`). Below the compaction
 gate, a priced agent trim or anchor cleanup with `N*` above the limit is refused.
 
-A Pi cache-warming refresh counts as a response for this expiry. While a
-batch is held, warming stops once
-`p × (missCost − w' × X / 1e6) − warmCost < $0.05` (Pi's own rule, with the
-miss cost net of the removed output's cache write; `w'` is the cache-write
-price per million tokens, or the input price when none is listed).
-
-A newer compaction, context edit, session change, queued manual/agent request,
-or turning `contextHygieneEnabled` off drops the held batch. Re-enabling
-pressure-only cancels unconsumed economic plans. Prices and cache lifetimes
-here are heuristics, not measured provider cache behavior.
+A Pi cache-warming refresh counts as a response for this expiry. Prices and
+cache lifetimes here are heuristics, not measured provider cache behavior.
 
 Trim/rewind refuse edits that would invalidate retained signed Anthropic
 thinking. Keeping thinking bytes unchanged alone is insufficient.
@@ -533,12 +517,9 @@ settings. Tracking does not retry writes or start an agent turn.
 | `maxLlmCalls` | integer 0–100 | `8` | `Max model calls per run` |
 | `maxLlmInputTokens` | integer 0–1,000,000 | `0` (mode limit) | `Max input tokens per run` |
 | `maxLatencyMs` | `0` or integer 5,000–7,200,000 | `0` (no limit) | `Run time limit (ms)` |
-| `codexMaxCallMs` | `0` or integer 5,000–3,600,000 | `0` (auto 15–90 s) | `Stuck-call timeout (ms)` |
 | `pendingTtlMs` | integer 1,000–3,600,000 | `300000` | `Prepared summary lifetime (ms)` |
-| `pendingFingerprintTtlMs` | `0` or integer 60,000–3,600,000 | `0` | `Extend pending lifetime while the context fingerprint matches` |
 | `promptCacheRoutingEnabled` | boolean | `false` | `Stamp per-session prompt_cache_key on OpenAI-shaped requests` |
 | `contextHygieneEnabled` | boolean | `true` | `Automatic cleanup` |
-| `contextPressureOnly` | boolean | `true` | `Cleanup timing` |
 | `providerContextEditing` | `"off"` \| `"tool-results"` \| `"tool-results-and-thinking"` | `"off"` | `Anthropic server cleanup` |
 | `artifactOffloadEnabled` | boolean | `false` | `Offload huge outputs` |
 | `visualArchiveEnabled` | boolean | `false` | `Image snapshots` |
@@ -556,7 +537,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `hindsightApiKeyEnv` | env var name \| `null` | `null` | `API key variable` |
 | `hindsightTimeoutMs` | integer 1,000–60,000 | `12000` | `Request timeout (ms)` |
 | `mnemopiDataDir` | absolute or `~/` path \| `null` | `null` | `Mnemopi data folder` |
-| `focusWeighting` | boolean | `true` | `Prioritize current task` |
 | `zeroCallEnabled` | boolean | `true` | `Local summaries` |
 
 Notes on specific keys:
@@ -609,10 +589,6 @@ with the prefix `Exp ·`; settings without a row are listed here only.
 | `artifactOffloadEnabled` | Stores very large tool outputs outside the context |
 | `providerContextEditing` | Anthropic server-side cleanup of old tool results and thinking |
 | `promptCacheRoutingEnabled` | Per-session `prompt_cache_key` on OpenAI-shaped requests (no overlay row) |
-| `contextPressureOnly` | `false` opts into the legacy economic cleanup timing |
-| `pendingFingerprintTtlMs` | Extends a prepared summary's lifetime while the context fingerprint matches (no overlay row) |
-| `focusWeighting` | Gives the summary more room for the current task |
-| `codexMaxCallMs` | Cancels a single model call that stops responding |
 
 Each release reviews these settings. A setting graduates to a normal setting
 on eval or issue evidence, or is removed in the next major release.
@@ -637,6 +613,10 @@ on eval or issue evidence, or is removed in the next major release.
 | `adaptiveDamageFeedback` | Removed; compaction no longer widens its retention after earlier damage reports. Ignored, with a notice unless the value is `false` |
 | `onlineDamageMonitor` | Removed; compaction no longer watches the next messages for lost details. Damage is still checked at the next compaction. Ignored, with a notice unless the value is `true` |
 | `profile` | Removed. While `mode` is absent from `settings.json`, a stored `light`, `balanced` or `aggressive` still selects `thorough`, `balanced` or `fast`; the `Mode` row notes this. Once `mode` is saved, `profile` has no effect. Ignored with a notice unless the value is the old default (`"balanced"`) |
+| `pendingFingerprintTtlMs` | Removed; a prepared summary is never served past `pendingTtlMs`. Ignored, with a notice unless the value is `0` |
+| `codexMaxCallMs` | Removed; the stuck-call watchdog is always automatic (15–90 s). Ignored, with a notice unless the value is `0` |
+| `focusWeighting` | Removed; a `--focus` topic always gets more room in the summary. Ignored, with a notice unless the value is `true` |
+| `contextPressureOnly` | Removed; automatic cleanup is always pressure-only (or free once the prompt cache has expired), and the agent `smart_context` status no longer reports `pressureOnly` or `deferredTrim`. Ignored, with a notice unless the value is `true` |
 | `contextGraphEnabled` | Removed; ignored, with a notice unless the value is the old default (`true`) |
 
 ## Examples
@@ -653,7 +633,6 @@ speculative summaries that may expire unused:
     "autoTriggerStrategy": "settled",
     "toolLoading": "eager",
     "contextHygieneEnabled": true,
-    "contextPressureOnly": true,
     "minContextPercent": 80,
     "maxContextTokens": 0,
     "artifactOffloadEnabled": true
