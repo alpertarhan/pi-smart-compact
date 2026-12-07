@@ -105,6 +105,16 @@ describe("SecretScrubber", () => {
     );
   });
 
+  it("keeps keys named like Object.prototype members and a __proto__ key", () => {
+    const scrubber = new SecretScrubber(true, false);
+    const value = scrubber.scrubValue(JSON.parse('{"constructor":"abcdefghijkl","toString":"abcdefghijkl","__proto__":{"a":"b"}}')).value as Record<string, unknown>;
+    expect(Object.entries(value).filter(([key]) => key !== "__proto__")).toEqual([
+      ["constructor", "abcdefghijkl"],
+      ["toString", "abcdefghijkl"],
+    ]);
+    expect(Object.hasOwn(value, "__proto__")).toBe(true);
+  });
+
   it("scrubs nested tool-call arguments without mutating the source", () => {
     const source = {
       messages: [
@@ -328,6 +338,37 @@ describe("SecretScrubber", () => {
     const scrubbed = new SecretScrubber(true, false).scrubText(run);
     expect(performance.now() - started).toBeLessThan(1_000);
     expect(scrubbed.value).not.toContain("BEGIN PRIVATE KEY");
+  });
+
+  it("redacts formatted phone numbers but not timestamps or build numbers", () => {
+    const phones = (text: string) =>
+      new SecretScrubber(false, true).scrubText(text).findings.find((finding) => finding.kind === "phone")?.count ?? 0;
+    for (const phone of ["+90 532 123 45 67", "+1 (555) 123-4567", "(555) 123-4567", "555-123-4567", "0532 123 45 67"])
+      expect(phones("call " + phone + " now")).toBe(1);
+    for (const other of [
+      "2026-12-05 14:30:00",
+      "2026-12-05 143000",
+      "built 20261205 at 1739570400",
+      "build 1234567890 ok",
+      "id 20261205-123456",
+      "v1.2.3-4567890123",
+    ])
+      expect(phones(other)).toBe(0);
+  });
+
+  it("redacts npm _authToken, SendGrid, Google OAuth and curl user:password credentials", () => {
+    const scrub = (text: string) => new SecretScrubber(true, false).scrubText(text).value;
+    const npm = "//registry.npmjs.org/:_authToken=" + "s3cr3t" + "Tok3n";
+    expect(scrub(npm)).toBe("//registry.npmjs.org/:_authToken=[REDACTED:credential]");
+    expect(scrub("//r.example/:_authToken=${NPM_TOKEN}")).toBe("//r.example/:_authToken=${NPM_TOKEN}");
+    const sendgrid = "SG." + "a1B2c3D4e5F6g7H8i9J0kL" + "." + "a1B2c3D4e5F6g7H8i9J0kL1m2N3o4P5q6R7s8T9u0V";
+    expect(scrub("key " + sendgrid)).not.toContain("a1B2c3D4");
+    const oauth = "ya29." + "a0AfH6SMBx1234567890abcdefGHIJKL";
+    expect(scrub("token " + oauth)).not.toContain("a0AfH6SMB");
+    expect(scrub("curl -u admin:hunter2 https://x")).toBe("curl -u admin:[REDACTED:credential] https://x");
+    expect(scrub("curl --user admin:hunter2 https://x")).not.toContain("hunter2");
+    expect(scrub("curl -u admin:$PASS https://x")).toBe("curl -u admin:$PASS https://x");
+    expect(scrub("docker run -u 1000:1000 img")).toBe("docker run -u 1000:1000 img");
   });
 
   it("payment-card counts only Luhn-valid numbers", () => {

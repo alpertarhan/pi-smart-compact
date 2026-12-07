@@ -2,8 +2,8 @@
 // must never start its own Provenance:/Ref: line inside the evidence block.
 export function clean(value: string): string {
  return value
-  .replace(/<\s*\/?\s*(?:smart_recall|untrusted)[^>]*>/gi, "[unsafe tag removed]")
-  .replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/g, " ");
+  .replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/g, " ")
+  .replace(/<\s*\/?\s*(?:smart_recall|untrusted)[^>]*>/gi, "[unsafe tag removed]");
 }
 
 export function attr(value: string): string {
