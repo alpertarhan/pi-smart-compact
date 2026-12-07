@@ -16,7 +16,7 @@ const root = resolve(import.meta.dir, "..");
 /** Source prefixes that must not appear in a standalone bundle. */
 export const FORBIDDEN_MODULES: Record<string, RegExp> = {
   session: /^packages\/(compact|memory)\/|^src\//,
-  memory: /^packages\/compact\/|^src\/|^packages\/session\/(?!src\/index\.ts$)/,
+  memory: /^packages\/(compact|session)\/|^src\//,
 };
 
 export async function moduleList(pkg: string): Promise<string[]> {
