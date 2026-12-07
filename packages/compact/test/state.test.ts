@@ -655,6 +655,12 @@ describe("continuity state", () => {
     expect(merged.criticalContext).toContain("Real durable fact");
   });
 
+  it("adds no Previous goal breadcrumb when the previous state has no goal text", () => {
+    const previous = makeFullState({ goal: undefined, goalKey: "build parser" });
+    const merged = mergeCompactionStates(previous, makeFullState({ goal: "Ship the API" }));
+    expect(merged.criticalContext.join("\n")).not.toContain("Previous goal");
+  });
+
   it("caps the first state and budgets active loops before resolved history", () => {
     const first = mergeCompactionStates(
       null,

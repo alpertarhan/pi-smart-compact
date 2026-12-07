@@ -890,6 +890,7 @@ export function mergeCompactionStates(
   (line) => !line.startsWith(PREV_GOAL_PREFIX),
  );
  const oldGoal =
+  activePrevious.goal?.trim() &&
   previousGoalKey &&
   currentGoalKey &&
   previousGoalKey !== currentGoalKey &&
