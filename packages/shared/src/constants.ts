@@ -195,7 +195,6 @@ export const DEFAULT_CONFIG = {
  contextNavigationEnabled: true,
  contextRecallEnabled: true,
  contextPivotEnabled: true,
- promptCacheRoutingEnabled: false,
  adaptiveDamageFeedback: false,
  onlineDamageMonitor: true,
  pinPaths: [] as string[],

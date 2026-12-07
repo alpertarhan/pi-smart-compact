@@ -305,11 +305,6 @@ timeout does not start Pi's compactor.
   15–90 s) and a streamed-output ceiling instead. This is not a hard provider
   limit.
 - Missing or partial provider usage is estimated conservatively.
-- With `promptCacheRoutingEnabled`, OpenAI-shaped session requests carry a
-  stable per-session `prompt_cache_key` for engine-routing stickiness. The
-  field is opt-in because strict gateways may reject unknown request fields;
-  Anthropic-shaped payloads and providers without a documented body routing
-  key are never stamped.
 
 ## Models and reasoning
 
@@ -535,7 +530,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `codexMaxCallMs` | `0` or integer 5,000–3,600,000 | `0` (auto 15–90 s) | `Stuck-call timeout (ms)` |
 | `pendingTtlMs` | integer 1,000–3,600,000 | `300000` | `Prepared summary lifetime (ms)` |
 | `pendingFingerprintTtlMs` | `0` or integer 60,000–3,600,000 | `0` | `Extend pending lifetime while the context fingerprint matches` |
-| `promptCacheRoutingEnabled` | boolean | `false` | `Stamp per-session prompt_cache_key on OpenAI-shaped requests` |
 | `contextHygieneEnabled` | boolean | `true` | `Automatic cleanup` |
 | `contextPressureOnly` | boolean | `true` | `Cleanup timing` |
 | `artifactOffloadEnabled` | boolean | `false` | `Offload huge outputs` |
@@ -607,7 +601,6 @@ with the prefix `Exp ·`; settings without a row are listed here only.
 | --- | --- |
 | `visualArchiveEnabled` | Image snapshots of old output beside the verified text |
 | `artifactOffloadEnabled` | Stores very large tool outputs outside the context |
-| `promptCacheRoutingEnabled` | Per-session `prompt_cache_key` on OpenAI-shaped requests (no overlay row) |
 | `contextPressureOnly` | `false` opts into the legacy economic cleanup timing |
 | `adaptiveDamageFeedback` | Keeps more detail after earlier summaries dropped needed details |
 | `onlineDamageMonitor` | Records when you ask about something a summary dropped |
@@ -638,6 +631,7 @@ on eval or issue evidence, or is removed in the next major release.
 | `profile` | Removed. While `mode` is absent from `settings.json`, a stored `light`, `balanced` or `aggressive` still selects `thorough`, `balanced` or `fast`; the `Mode` row notes this. Once `mode` is saved, `profile` has no effect. Ignored with a notice unless the value is the old default (`"balanced"`) |
 | `contextGraphEnabled` | Removed; ignored, with a notice unless the value is the old default (`true`) |
 | `providerContextEditing` | Removed (Anthropic server cleanup); ignored, with a notice unless the value is the old default (`"off"`) |
+| `promptCacheRoutingEnabled` | Removed (per-session `prompt_cache_key` on OpenAI-shaped requests); ignored, with a notice unless the value is the old default (`false`) |
 
 ## Examples
 

@@ -144,12 +144,6 @@ export interface CompactConfig {
  contextNavigationEnabled: boolean;
  contextRecallEnabled: boolean;
  contextPivotEnabled: boolean;
- /**
-  * Stamp a stable per-session `prompt_cache_key` on OpenAI-shaped payloads so
-  * same-prefix requests route to one inference engine. Off by default: strict
-  * gateways may reject the field; enable for GPT-5.6+ / Azure routes.
-  */
- promptCacheRoutingEnabled: boolean;
  adaptiveDamageFeedback: boolean;
  onlineDamageMonitor: boolean;
  /** File paths that must always survive compaction, regardless of what the

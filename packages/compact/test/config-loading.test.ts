@@ -51,6 +51,7 @@ describe("loadConfig", () => {
     ["contextGuidanceEnabled", false, true],
     ["hindsightLocalFallback", "on-failure", undefined],
     ["providerContextEditing", "tool-results", "off"],
+    ["promptCacheRoutingEnabled", true, false],
   ];
 
   for (const [key, changed, original] of REMOVED_KEYS) {

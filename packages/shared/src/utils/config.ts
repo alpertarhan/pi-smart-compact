@@ -48,7 +48,6 @@ const BOOLEAN_KEYS = [
  "contextNavigationEnabled",
  "contextRecallEnabled",
  "contextPivotEnabled",
- "promptCacheRoutingEnabled",
  "adaptiveDamageFeedback",
  "onlineDamageMonitor",
 ] as const;
@@ -726,6 +725,7 @@ const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, h
  // No default ever shipped in this tree (it arrived already removed), so every stored value is reported.
  ["hindsightLocalFallback", undefined],
  ["providerContextEditing", "off"],
+ ["promptCacheRoutingEnabled", false],
 ];
 
 /** Silent for the old default; a different value is user intent that is now lost, so say so. */
