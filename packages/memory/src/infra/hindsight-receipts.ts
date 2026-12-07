@@ -62,7 +62,7 @@ interface ReceiptFile {
 }
 
 export const MAX_HINDSIGHT_RECEIPTS = 500;
-// A ledger write holds the lock for milliseconds; this rides out a second session's save without stalling a turn.
+// A ledger write holds the lock for milliseconds; this rides out a second session's save and blocks the thread for at most this long.
 const RECEIPT_LOCK_WAIT_MS = 1_000;
 /** An operation missing server-side this long is treated as failed so the ledger drains. */
 export const NOT_FOUND_DRAIN_HOURS = 24;
