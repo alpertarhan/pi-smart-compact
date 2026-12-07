@@ -88,9 +88,19 @@ describe("SIGKILL during a locked atomic write", () => {
         expect(file.pad.length).toBe(1 << 20);
         saved = file.v;
       }
-      // An owner-less lock is a kill inside acquisition itself; only its age frees it.
-      if (fs.existsSync(target + ".lock") && !fs.existsSync(path.join(target + ".lock", "owner"))) continue;
-      acquireLockSync(target)();
+      let release: () => void;
+      try {
+        release = acquireLockSync(target);
+      } catch (error) {
+        // A kill inside acquisition leaves no readable owner: writers fail closed until the lock ages out.
+        expect(String(error)).toContain("Lock busy");
+        const owner = path.join(target + ".lock", "owner");
+        expect(fs.existsSync(owner) ? fs.readFileSync(owner, "utf8") : "").toBe("");
+        await Bun.sleep(5);
+        expect(reclaimStaleLock(target + ".lock", 0)).toBe(true);
+        release = acquireLockSync(target);
+      }
+      release();
     }
     expect(saved).toBeGreaterThan(0);
   }, 20_000);
