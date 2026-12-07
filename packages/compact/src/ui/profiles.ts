@@ -9,7 +9,6 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { CompactConfig } from "../../../shared/src/types.ts";
 import { DEFAULT_CONFIG } from "../../../shared/src/constants.ts";
 import type { GlobalConfigPath, GlobalConfigValue } from "../../../shared/src/utils/config.ts";
-import { canReadVisual } from "../app/visual-archive.ts";
 
 export type ConfigPatch = Partial<Record<GlobalConfigPath, GlobalConfigValue>>;
 
@@ -109,51 +108,6 @@ export function deriveBehaviorProfile(config: BehaviorFlags): DerivedProfile<Beh
       " · cleanup " + (config.contextHygieneEnabled ? "on" : "off") +
       " · agent " + AGENT_WORDS[config.agentToolAccess] + ".",
   };
-}
-
-// ── Output ────────────────────────────────────────────────────────────────
-
-export type OutputProfileId = "verified" | "visual";
-
-export const OUTPUT_PROFILES: readonly ProfileOption<OutputProfileId>[] = [
-  {
-    id: "verified",
-    label: "Verified text",
-    summary:
-      "Text summary, checked against the conversation before it replaces history. Model calls depend on Mode; Fast may use none.",
-    patch: { visualArchiveEnabled: undefined },
-  },
-  {
-    id: "visual",
-    label: "Text + images",
-    summary:
-      "Verified text plus image snapshots of old output, only when the chat model passes the image-cost check (calibrated for Claude Sonnet 5 today). Otherwise text only.",
-    patch: { visualArchiveEnabled: true },
-  },
-];
-
-type OutputFlags = Pick<CompactConfig, "visualArchiveEnabled">;
-
-export function deriveOutputProfile(config: OutputFlags): DerivedProfile<OutputProfileId> {
-  const id = config.visualArchiveEnabled ? "visual" : "verified";
-  return { id, label: OUTPUT_PROFILES.find((option) => option.id === id)!.label };
-}
-
-/**
- * Why an output profile has no effect for the current chat model, or undefined
- * when it can apply. Visual depends on the model that reads the
- * compacted context, not on the summary route.
- */
-export function outputProfileLimit(
-  id: OutputProfileId,
-  chatModel: Pick<Model<Api>, "provider" | "id" | "api" | "input"> | undefined,
-): string | undefined {
-  if (id === "verified") return undefined;
-  if (!chatModel) return "no chat model selected";
-  if (!canReadVisual(chatModel)) return chatModel.id + " cannot read images; uses text only";
-  const calibrated = chatModel.provider === "anthropic" && chatModel.api === "anthropic-messages" &&
-    chatModel.id === "claude-sonnet-5";
-  return calibrated ? undefined : "image cost unknown for " + chatModel.id + "; uses text only";
 }
 
 // ── Models ────────────────────────────────────────────────────────────────
