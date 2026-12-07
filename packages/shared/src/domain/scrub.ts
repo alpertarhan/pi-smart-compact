@@ -50,6 +50,8 @@ const SECRET_PATTERNS: Pattern[] = [
       /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?:(?!-----BEGIN )[\s\S])*?-----END [A-Z ]*PRIVATE KEY-----|(?:[\s\\]*(?:[A-Za-z][A-Za-z-]*:[^\n]*|[A-Za-z0-9+/=]+)){0,400})/g,
   },
   { kind: "aws-access-key", regex: /\bAKIA[0-9A-Z]{16}\b/g },
+  { kind: "sendgrid-key", regex: /\bSG\.[0-9A-Za-z_-]{16,}\.[0-9A-Za-z_-]{16,}/g },
+  { kind: "google-oauth-token", regex: /\bya29\.[0-9A-Za-z_-]{20,}/g },
   { kind: "google-api-key", regex: /\bAIza[0-9A-Za-z_-]{30,}\b/g },
   { kind: "stripe-key", regex: /\b[rs]k_(?:live|test)_[0-9A-Za-z]{16,}\b/g },
   { kind: "gitlab-token", regex: /\bglpat-[0-9A-Za-z_-]{20,}\b/g },
@@ -104,6 +106,18 @@ const SECRET_PATTERNS: Pattern[] = [
     // Env names the generic rules miss: PGPASSWORD has no separator before PASSWORD.
     kind: "credential",
     regex: /\b((?:PGPASSWORD|MYSQL_PWD)["']?[ \t]*=[ \t]*["']?)(?!\[REDACTED)([^\s"']+)/g,
+    replacement: (name, value, match) => (value.startsWith("$") || isReferenceValue(value) ? match : name + "[REDACTED:credential]"),
+  },
+  {
+    // .npmrc: `//registry/:_authToken=...`. The generic rule needs a word boundary before "auth".
+    kind: "credential",
+    regex: /(_authToken["']?[ \t]*=[ \t]*["']?)(?!\[REDACTED)([^\s"']+)/g,
+    replacement: (name, value, match) => (value.startsWith("$") || isReferenceValue(value) ? match : name + "[REDACTED:credential]"),
+  },
+  {
+    // curl `-u user:password`. A numeric user is a docker uid:gid pair.
+    kind: "credential",
+    regex: /((?:^|\s)(?:-u|--user)(?:[ \t]+|=)["']?(?!\d+:)[^\s:"']+:)(?!\[REDACTED)([^\s"']+)/g,
     replacement: (name, value, match) => (value.startsWith("$") || isReferenceValue(value) ? match : name + "[REDACTED:credential]"),
   },
   {
@@ -178,7 +192,16 @@ const PII_PATTERNS: Pattern[] = [
     replacement: (candidate) =>
       passesLuhn(candidate) ? "[REDACTED:payment-card]" : candidate,
   },
-  { kind: "phone", regex: /(?<![\w.])(?:\+?\d[\d ()-]{8,}\d)(?![\w.])/g },
+  {
+    kind: "phone",
+    // Only formatted numbers: a leading +, a parenthesised area code, or digit groups split by
+    // spaces or hyphens. Bare digit runs and dates are timestamps and build numbers.
+    regex: /(?<![\w.])(?:\+\d[\d ()-]{7,}\d|\(\d{2,4}\)[ -]?\d[\d -]{4,}\d|\d{2,4}(?:[ -]\d{2,4}){2,4})(?![\w.])/g,
+    replacement: (candidate) => {
+      const digits = candidate.replace(/\D/g, "").length;
+      return digits < 9 || digits > 15 || /^\d{4}-\d{2}-\d{2}/.test(candidate) ? candidate : "[REDACTED:phone]";
+    },
+  },
 ];
 
 function redact(text: string, patterns: Pattern[]): ScrubResult<string> {
