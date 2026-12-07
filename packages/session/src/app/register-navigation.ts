@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import path from "node:path";
 import { StringEnum } from "../../../shared/src/infra/string-enum.ts";
-import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { sessionsDir } from "../../../shared/src/infra/paths.ts";
 import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
 import { resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
 import type { CompactConfig } from "../../../shared/src/types.ts";
@@ -250,7 +250,7 @@ export function registerNavigation(pi: ExtensionAPI, options: {
  const queryRecall = (ctx: ExtensionContext, query: Parameters<NavigationPanelActions["recall"]>[0] = {}) => {
   enabled();
   if (!config().contextRecallEnabled) throw new Error("Cross-session anchor recall is disabled in Smart Compact settings.");
-  return recallAnchors({ ...query, sessionsDir: path.join(getAgentDir(), "sessions"), cwd: ctx.cwd });
+  return recallAnchors({ ...query, sessionsDir: sessionsDir(), cwd: ctx.cwd });
  };
 
  pi.registerTool({

@@ -225,7 +225,7 @@ function configIssue(key: string, message: string): void {
   message:
    "settings.json: " +
    message.replace(/^smart-compact config: /, "") +
-   " Fix it in ~/.pi/agent/settings.json or /smart-compact settings.",
+   " Fix it in " + settingsFile() + " or /smart-compact settings.",
  });
 }
 
@@ -884,7 +884,7 @@ export function loadConfig(): CompactConfig {
     message:
      "settings.json could not be read (" +
      errorDetail(error) +
-     "). Smart Compact uses defaults. Fix the JSON in ~/.pi/agent/settings.json.",
+     "). Smart Compact uses defaults. Fix the JSON in " + settingsFile() + ".",
     error,
    });
   }

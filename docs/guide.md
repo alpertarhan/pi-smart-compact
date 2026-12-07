@@ -912,7 +912,7 @@ current session is not modified. Backups contain text, not binary attachments.
 
 ### Where files live
 
-Everything is under `~/.pi/agent/`. Directories Smart Compact creates are `0700`
+Everything is under `~/.pi/agent/`, or under `$PI_CODING_AGENT_DIR` when Pi is started with it. Directories Smart Compact creates are `0700`
 and its files are `0600`; a custom backup folder gets the same protection.
 
 | Path | Contents | Growth |
