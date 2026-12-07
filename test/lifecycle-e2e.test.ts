@@ -7,9 +7,9 @@ import smartCompactExtension from "../src/index.ts";
 import { branchEntryIds } from "../packages/shared/src/infra/session-identity.ts";
 import { resetLlmClient, setLlmClient } from "../packages/compact/src/infra/llm-client.ts";
 import { __resetProcessCalibrationForTests } from "../packages/compact/src/infra/services.ts";
-import { loadProjectFingerprint } from "../packages/shared/src/utils/fingerprint.ts";
+import { deriveProjectIdFromCwd, loadProjectFingerprint } from "../packages/shared/src/utils/fingerprint.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
-import { loadScopedCompactionState } from "../packages/compact/src/utils/state.ts";
+import { loadScopedCompactionState, saveCompactionState } from "../packages/compact/src/utils/state.ts";
 import { readMetricsLog } from "../packages/compact/src/utils/cache.ts";
 import { resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 import { resetSummaryFallbackNoticesForTests } from "../packages/compact/src/ui/overlays.ts";
@@ -380,6 +380,30 @@ describe("extension lifecycle end to end", () => {
 
     await dispatch(handlers, "session_shutdown", {}, ctx);
   }, 20_000);
+
+  it("keeps the continuity capsule after Pi's own compaction through a passive append", async () => {
+    const handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>();
+    smartCompactExtension(new Proxy({
+      on: (name: string, handler: (event: any, ctx: any) => unknown) => { handlers.set(name, [...handlers.get(name) ?? [], handler]); },
+      registerCommand() {}, registerTool() {}, getActiveTools: () => [], setActiveTools() {},
+    }, { get: (target, key) => key in target ? target[key as keyof typeof target] : () => {} }) as never);
+    const session = SessionManager.inMemory(cwd);
+    const first = session.appendMessage({ role: "user", content: "Keep the billing retry decision", timestamp: 1 });
+    const projectId = deriveProjectIdFromCwd(cwd)!;
+    expect(saveCompactionState(projectId, {
+      goal: "Keep the billing retry decision", modifiedFiles: [], readFiles: [], deletedFiles: [], unresolvedErrors: [], resolvedErrors: [],
+      topics: [], nextActions: [], criticalContext: [], sessionType: "implementation", compactionVersion: "test", updatedAt: Date.now(),
+      scope: { schemaVersion: 2, projectId, sessionId: session.getSessionId(), branchHeadId: first },
+      constraints: [], decisions: [], openLoops: [],
+    })).toBe(true);
+    const ctx: any = { cwd, hasUI: false, sessionManager: session, ui: { notify() {}, setWidget() {}, setStatus() {} } };
+    const compactionId = session.appendCompaction("Pi summary", first, 1_000);
+    await dispatch(handlers, "session_compact", { type: "session_compact", fromExtension: false, compactionEntry: session.getEntry(compactionId) }, ctx);
+    session.appendCustomMessageEntry("note", "passive entry", false);
+    const result = await dispatch(handlers, "before_agent_start", { type: "before_agent_start" }, ctx);
+    expect(result?.message?.customType).toBe("smart-compact-native-continuity");
+    expect(result.message.content).toContain("Keep the billing retry decision");
+  });
 
   it("marks committed summary fallbacks and warns when they repeat in the session", async () => {
     resetSummaryFallbackNoticesForTests();

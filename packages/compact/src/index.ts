@@ -663,10 +663,12 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   flushIssues(ctx);
   const scope = resolveSessionScope(ctx);
   if (!scope?.branchHeadId) return;
+  // Staged under the compaction entry: appends after it must not strand the capsule.
+  const compaction = ctx.sessionManager.getBranch().findLast(entry => entry.type === "compaction");
   const content = nativeContinuity.take({
    projectId: scope.projectId,
    sessionId: scope.sessionId,
-   branchHeadId: scope.branchHeadId,
+   branchHeadId: compaction?.id ?? scope.branchHeadId,
   });
   if (!content) return;
   return {
