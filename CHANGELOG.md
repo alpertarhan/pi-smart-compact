@@ -4,7 +4,12 @@
 
 ## [Unreleased]
 
-## [11.0.0] - 2026-12-07
+## [11.0.0-rc.1] - 2026-12-07
+
+Release candidate on npm `next`, not a stable promotion. No external canary
+cohort or live provider-quality evaluation is claimed. The previous stable
+release, 10.9.0, remains on `latest`. This is a major release: read the
+breaking changes below and the migration note before installing.
 
 ### Breaking
 
