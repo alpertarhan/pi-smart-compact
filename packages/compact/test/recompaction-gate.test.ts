@@ -6,15 +6,13 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { makeExtraction } from "./fixtures.ts";
+import { makeBuildStateRc, makeExtraction } from "./fixtures.ts";
 import { catalogErrors, mineConstraints, isNonLiveConstraintText } from "../src/utils/extraction.ts";
 import { retireSupersededConstraints, buildCompactionState } from "../src/utils/state.ts";
 import { verifySummary, releasesConstraint } from "../src/phases/verify.ts";
 import { formatVerificationGap } from "../src/domain/error-classes.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
 import { buildState } from "../src/app/steps/state.ts";
-import { createServices } from "../src/infra/services.ts";
-import { makeReaderTokenEstimator, makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import { normalizeFactKey } from "../../shared/src/utils/text.ts";
 import type {
 	CompactionState,
@@ -452,69 +450,14 @@ describe("buildState persists retirement through the merged continuity state", (
 			branchHeadId: "entry-1",
 		};
 		const extraction = makeExtraction({ mainGoal: "Ship Slice 2" });
-		const services = createServices();
-		const rc: any = {
-			ctx: { cwd: process.cwd() },
+		const rc = makeBuildStateRc({
 			extraction,
 			finalSummary: "## Goal\nShip Slice 2 safely\n\n## Next Steps\n1. Continue",
 			projectId,
 			continuityScope: previous.scope,
 			previousState: previous,
 			factOverrides: [supersededOverride(STALE_RULE, "ok push it now")],
-			llmMessages: [],
-			explorationReport: null,
-			config: { pinPaths: [] },
-			services,
-			estimator: makeTokenEstimator("openai", "test", services.tokenCalibration),
-readerEstimator: makeReaderTokenEstimator({ provider: "openai", id: "test", api: "openai-responses" }, services.tokenCalibration),
-			profile: "balanced",
-			mode: "balanced",
-			method: "eesv",
-			chunkCount: 1,
-			summaries: [],
-			toCompact: [{}, {}],
-			convTokens: 1_000,
-			totalTokens: 50_000,
-			compactTokens: 20_000,
-			accTokens: 10_000,
-			compactionPlan: {
-				keepFrom: 2,
-				compactTokens: 20_000,
-				retainedTokens: 10_000,
-				projectedAfterTokens: 40_000,
-				projectedSavedTokens: 10_000,
-				projectedYield: 0.2,
-				fixedContextTokens: 20_000,
-				retentionTargetTokens: 10_000,
-				summaryBudgetTokens: 10_000,
-				targetAfterTokens: 40_000,
-				hardBoundaryAdjusted: false,
-				viable: true,
-				reason: "viable",
-				relaxedSoftBoundaries: [],
-			},
-			backupPath: null,
-			verified: true,
-			verificationGaps: [],
-			verificationScore: 100,
-			verificationProvenance: {
-				initialScore: 100,
-				deterministicPatched: [],
-				llmPatched: false,
-				finalScore: 100,
-				remainingGaps: [],
-			},
-			explorationRounds: 0,
-			modelLabel: "openai/test",
-			notify: () => {},
-			_prepared: true,
-			_windowed: true,
-			_recovered: true,
-			_tiered: true,
-			_extracted: true,
-			_synthesized: true,
-			_verified: true,
-		};
+		});
 		const out = buildState(rc);
 		expect(out.compactionState.constraints.some((item) => item.text === STALE_RULE)).toBe(false);
 		expect(
