@@ -363,7 +363,7 @@ function hasSignedThinking(messages: ProjectedSessionEntry["messages"]): boolean
 }
 
 /** Signed Anthropic thinking may bind the entire preceding history, not only its own bytes. */
-export function thinkingEditReason(branch: SessionEntry[], entries: SessionBoundaryDraft[], readerApi?: string): string | undefined {
+function thinkingEditReason(branch: SessionEntry[], entries: SessionBoundaryDraft[], readerApi?: string): string | undefined {
   if (readerApi && readerApi !== "anthropic-messages") return;
   const edits = new Map(entries.flatMap(entry => entry.type === "context_edit" ? [[entry.targetId, entry.replacement] as const] : []));
   let changed = false;

@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { StringEnum } from "../../../shared/src/infra/string-enum.ts";
-import type { CacheWarmingDecisionEvent, ContextWithSystemEvent, ExtensionAPI, ExtensionContext, SessionBoundaryDraft, SessionEntry, Theme, TurnEndEvent } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, SessionBoundaryDraft, SessionEntry, Theme, TurnEndEvent } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
 import { contextMessageEntries } from "../infra/ai-messages.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
-import { AGENT_TEXT_MAX_CHARS, AUTO_TRIM_BREAK_EVEN_REQUESTS, CACHE_WARMING_MIN_SAVINGS_USD } from "../../../shared/src/constants.ts";
+import { AGENT_TEXT_MAX_CHARS, AUTO_TRIM_BREAK_EVEN_REQUESTS } from "../../../shared/src/constants.ts";
 import type { CompactConfig } from "../../../shared/src/types.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
 import { boundText } from "../../../shared/src/utils/text.ts";
@@ -29,7 +29,7 @@ import {
 } from "../../../shared/src/ui/tool-rows.ts";
 import {
   CONTEXT_CONTROL_TYPE, contextControlEntry, describeTrimSkip, inspectContext, MIN_AUTO_TRIM_SAVING_CHARS, planContextRewind, planContextTrim, trimRoi,
-  thinkingEditReason, trimBreakEvenRequests, trimEntries, trimTokens,
+  trimBreakEvenRequests, trimEntries, trimTokens,
 } from "./context-operations.ts";
 import { lastAnchorBoundary } from "../../../shared/src/app/navigation-data.ts";
 
@@ -61,36 +61,6 @@ export type ManualTrimRequest =
   | { state: "paused"; notice: string }
   | { state: "busy"; notice: string }
   | { state: "unavailable"; notice: string };
-
-/** Economics of an automatic trim deferred until the prompt cache is cold. */
-export interface DeferredTrim {
-  savedTokens: number;
-  tailTokens: number;
-  /** Null when the model's catalog price is unknown. */
-  breakEvenRequests: number | null;
-  /** Set once this held trim stopped Pi's prompt-cache warming. */
-  warmingStopped?: true;
-}
-
-/** Why an automatic trim is being held, for Home/status text; token counts are estimates. */
-export function formatDeferredTrim(deferred: DeferredTrim, breakEvenLimit: number = AUTO_TRIM_BREAK_EVEN_REQUESTS): string {
-  const tokens = (value: number) => value >= 1000 ? `${Math.round(value / 1000)}k` : String(value);
-  const why = deferred.breakEvenRequests === null
-    ? "the model's cache price is unknown"
-    : `it pays back its cache rewrite only after ${Math.ceil(deferred.breakEvenRequests)} requests (limit ${breakEvenLimit})`;
-  const warming = deferred.warmingStopped ? " Prompt-cache warming was stopped so the cache can go cold." : "";
-  return `Saves ~${tokens(deferred.savedTokens)} tokens, but ${why}, so it waits for a cold prompt cache.${warming}`;
-}
-
-/** A ready automatic trim held back while the cache is warm; its drafts commit with cause `cold`. */
-interface TrimMark extends DeferredTrim {
-  sessionId: string;
-  leafId: string;
-  entries: SessionBoundaryDraft[];
-  /** Tool results match by call ID and tool; custom messages by type, timestamp and original content (JSON). */
-  targets: Array<{ targetId: string; replacement: string }
-    & ({ toolCallId: string; toolName: string } | { customType: string; timestamp: number; content: string })>;
-}
 
 /**
  * Best-effort cache horizon for this route and context epoch; unknown never permits a cold trim.
@@ -144,8 +114,6 @@ type SmartContextController = {
   /** Queue a user-requested trim; it applies at the next natural turn boundary. */
   requestManualTrim(ctx: ExtensionContext): ManualTrimRequest;
   requestAnchorTrim(ctx: ExtensionContext, originId: string, callId?: string, signal?: AbortSignal, userConfirmed?: boolean): ManualTrimRequest;
-  /** Automatic trim waiting for a cold prompt cache in this session, if any. */
-  deferredTrim(sessionId: string): DeferredTrim | null;
 };
 
 /** One small stable schema; branch-local status changes without changing the tool loadout. */
@@ -166,17 +134,8 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
   const config = options.config ?? loadConfig;
   const now = options.now ?? Date.now;
   let queued: QueuedChange | null = null;
-  // Automatic trim deferred while the cache is warm; `applied` once a cold request
-  // carried it. `applied` stays in force (every request keeps the same rewrite)
-  // until a boundary commits it, a newer context rewrite invalidates it, the
-  // session changes, or the user turns automatic cleanup off.
-  let mark: TrimMark | null = null;
-  let applied: TrimMark | null = null;
   // Latest refresh Pi decided to send; it keeps the entry alive past the last response.
   let warm: { sessionId: string; at: number } | null = null;
-  const deferred = (sessionId: string): DeferredTrim | null => mark?.sessionId === sessionId
-    ? { savedTokens: mark.savedTokens, tailTokens: mark.tailTokens, breakEvenRequests: mark.breakEvenRequests,
-      ...(mark.warmingStopped ? { warmingStopped: true as const } : {}) } : null;
   // The host commits turn_end drafts only after every handler ran (a later
   // handler may replace them), so confirmation waits for the next branch read.
   let staged: { sessionId: string; leafId: string; targets: Set<string>; kind: ContextEditKind } | null = null;
@@ -230,7 +189,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
           blockedReason: plan.blockedReason,
           outputs: plan.references.length, superseded: plan.superseded,
           batch: plan.automatic, cooldownTurns: plan.cooldownTurns,
-          note: "No changes applied. Automatic cleanup requires enablement, a safe batch and an uncontested boundary. Below the compaction gate, cache break-even must also pass. Pressure-only is the default; a ready batch can also commit once the prompt cache has expired."
+          note: "No changes applied. Automatic cleanup requires enablement, a safe batch and an uncontested boundary. Below the compaction gate, cache break-even must also pass. A ready batch can also commit once the prompt cache has expired."
         };
         return reply(JSON.stringify(payload), {
           display: {
@@ -262,19 +221,17 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
           const pressure = contextPressure(ctx, settings);
           const cleanup = {
             enabled: settings.contextHygieneEnabled || (settings.autoTrigger && settings.autoTriggerStrategy === "background"),
-            pressureOnly: settings.contextPressureOnly, maintenanceAvailable: options.canAutoTrim?.(ctx) !== false,
+            maintenanceAvailable: options.canAutoTrim?.(ctx) !== false,
             batch: plan.automatic, blockedReason: plan.blockedReason,
             // Whether an agent trim would be accepted now: the pressure-only gate as a yes/no, never a percentage.
-            agentAllowed: options.canAgentMutate?.(ctx) !== false && (!settings.contextPressureOnly || pressure.cleanup),
+            agentAllowed: options.canAgentMutate?.(ctx) !== false && pressure.cleanup,
           };
-          const held = deferred(sessionId);
           const roi = trimRoi(branch, sessionId);
           const payload = {
             cleanup,
             checkpoint: state.checkpoint ? { id: state.checkpoint.id, label: state.checkpoint.label } : null,
             rewind: Boolean(state.checkpoint), reason: state.invalidReason,
             pending: queued?.sessionId === sessionId ? queued.action : undefined,
-            deferredTrim: held ? true : undefined,
             archivedOutputs: evidence.list.length, ids: sources.map(source => source.id), sources,
             ...(params.scope === "lineage" ? { lineage: lineage.map(parent => ({ session: parent.sessionId, depth: parent.depth,
               sources: evidence.list.filter(source => source.session === parent.sessionId).length })) } : {}),
@@ -290,8 +247,6 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
               cleanupBlockedReason: cleanup.blockedReason ?? null,
               savedChars: plan.savedChars,
               trimRoi: roi,
-              deferredTrim: held,
-              breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS,
               checkpoint: payload.checkpoint?.label ?? null,
               pending: payload.pending ?? null,
               archivedOutputs: payload.archivedOutputs,
@@ -317,7 +272,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
       if (options.canAgentMutate?.(ctx) === false) {
         throw new Error("Agent-requested context changes are disabled by policy; status, plan, search and read stay available.");
       }
-      if (params.action === "trim" && config().contextPressureOnly && !contextPressure(ctx, config()).cleanup) {
+      if (params.action === "trim" && !contextPressure(ctx, config()).cleanup) {
         throw new Error("No context pressure (or usage is unavailable); history left unchanged. Check status. Human commands can request early cleanup.");
       }
       if (params.action === "trim" && compactionDue(ctx, config())) throw new Error(COMPACTION_DUE_ERROR);
@@ -336,7 +291,6 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
       if (!originId) throw new Error("No active session branch.");
       const scrubbed = scrub(params.action === "rewind" ? report : params.label?.trim() ?? "Research");
       const text = params.action === "rewind" ? boundText(scrubbed, MAX_REPORT_CHARS) : scrubbed;
-      mark = null;
       queued = {
         action: params.action, callId, sessionId, originId,
         checkpointId: params.action === "checkpoint" ? randomUUID() : state.checkpoint?.id ?? "",
@@ -371,18 +325,13 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
     },
   });
 
-  const clear = () => { queued = null; staged = null; mark = null; applied = null; warm = null; };
+  const clear = () => { queued = null; staged = null; warm = null; };
   pi.on("session_start", clear);
   pi.on("session_before_switch", clear);
   pi.on("session_before_fork", clear);
   pi.on("session_tree", clear);
   pi.on("session_before_compact", (_event, ctx) => { confirmStaged(ctx); clear(); });
   pi.on("context", (_event, ctx) => { confirmStaged(ctx); });
-  // A changed `context` result makes Pi collapse mid-conversation system
-  // messages into one head (a different prefix, flipped back at commit);
-  // `context_with_system` output is sent as returned, so only the trimmed
-  // results differ from the projection the commit will produce.
-  pi.on("context_with_system", (event, ctx) => applyDeferredTrim(event, ctx));
   // A real response supersedes any earlier refresh; its own timestamp dates the entry again.
   pi.on("message_end", (event, ctx) => {
     if (event.message.role === "assistant" && warm?.sessionId === resolveSessionId(ctx)) warm = null;
@@ -390,82 +339,14 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
   pi.on("cache_warming_decision", (event, ctx) => {
     const sessionId = resolveSessionId(ctx);
     if (event.action !== "warm") return;
-    if (vetoWarming(event, ctx, sessionId)) {
-      mark!.warmingStopped = true;
-      return { action: "stop" as const };
-    }
     warm = { sessionId, at: now() };
     options.onCacheWarm?.(ctx, warm.at);
   });
   pi.on("session_shutdown", clear);
 
-  /** Carry a deferred trim once the prompt cache is cold, then keep it until the turn ends. */
-  const applyDeferredTrim = (event: ContextWithSystemEvent, ctx: ExtensionContext) => {
-    const sessionId = resolveSessionId(ctx);
-    const branch = ctx.sessionManager.getBranch();
-    let current = applied?.sessionId === sessionId ? applied : null;
-    if (current && !unchangedSince(branch, current.leafId)) current = applied = null;
-    if (!current) {
-      if (mark?.sessionId !== sessionId) return;
-      const settings = config();
-      if (!settings.contextHygieneEnabled || settings.contextPressureOnly || options.canAutoTrim?.(ctx) === false
-        || !unchangedSince(branch, mark.leafId)
-        || lastAnchorBoundary(branch) !== lastAnchorBoundary(branch, branch.findIndex(entry => entry.id === mark!.leafId) + 1)
-        || thinkingEditReason(branch, mark.entries, ctx.model?.api)) { mark = null; return; }
-      const prefix = cachedPrefix(branch, ctx.model);
-      const since = Math.max(prefix?.since ?? 0, warm?.sessionId === sessionId ? warm.at : 0);
-      if (!prefix || now() - since <= prefix.lifetimeMs) return;
-      current = applied = mark;
-    }
-    const { targets } = current;
-    let changed = false;
-    // Identical custom messages (same type, millisecond and content) must each take their own target.
-    const used = new Set<(typeof targets)[number]>();
-    const messages = event.messages.map(message => {
-      if (message.role === "custom") {
-        const target = targets.find(item => !used.has(item) && "customType" in item && item.customType === message.customType
-          && item.timestamp === message.timestamp && item.content === JSON.stringify(message.content));
-        if (!target) return message;
-        used.add(target);
-        changed = true;
-        // The host projects a custom-message edit's string content unchanged.
-        return { ...message, content: target.replacement };
-      }
-      if (message.role !== "toolResult") return message;
-      const target = targets.find(item => "toolCallId" in item && item.toolCallId === message.toolCallId && item.toolName === message.toolName);
-      // Byte-identical to the host's projection of the future context_edit.
-      const content = target && [{ type: "text" as const, text: target.replacement }];
-      if (!content || JSON.stringify(message.content) === JSON.stringify(content)) return message;
-      changed = true;
-      return { ...message, content };
-    });
-    return changed ? { messages } : undefined;
-  };
-
-  /**
-   * Stop warming when the held trim makes a refresh not pay. Pi's `missCost` is
-   * `(w − r)·(A+X+T)`: a cold request writes the whole prompt instead of
-   * reading it (X = removed tokens, w = write price, r = read price). A warm
-   * request still reads X; a cold one carries the trim and neither reads nor
-   * writes it, so the miss really costs `missCost − w·X`. Later per-request
-   * savings `r·X` are ignored (conservative: fewer vetoes).
-   */
-  const vetoWarming = (event: CacheWarmingDecisionEvent, ctx: ExtensionContext, sessionId: string): boolean => {
-    if (config().contextPressureOnly || mark?.sessionId !== sessionId || !cachedPrefix(ctx.sessionManager.getBranch(), ctx.model)
-      || !unchangedSince(ctx.sessionManager.getBranch(), mark.leafId)
-      || thinkingEditReason(ctx.sessionManager.getBranch(), mark.entries, ctx.model?.api)) return false;
-    const cost = ctx.model?.cost;
-    const price = cost ? (cost.cacheWrite > 0 ? cost.cacheWrite : cost.input) : NaN;
-    const { warmCost, missCost, continuationProbability } = event;
-    if (![price, warmCost, missCost, continuationProbability].every(Number.isFinite) || !(price > 0)) return false;
-    const removedWriteUsd = mark.savedTokens * price / 1e6;
-    return continuationProbability * (missCost - removedWriteUsd) - warmCost < CACHE_WARMING_MIN_SAVINGS_USD;
-  };
-
   pi.on("turn_end", (event, ctx) => {
     const request = queued;
     queued = null;
-    if (request) mark = null;
     if (event.outcome !== "completed" || request?.signal?.aborted) {
       return request ? cancelled(event, "The turn did not complete.") : undefined;
     }
@@ -485,36 +366,30 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
     const { cleanup: pressure, compaction: urgentPressure } = contextPressure(ctx, settings);
     const due = compactionDue(ctx, settings);
     if (request && !request.manual && !request.userConfirmed && request.action === "trim") {
-      if (settings.contextPressureOnly && !pressure) return cancelled(event, "Context pressure cleared; history left unchanged.");
+      if (!pressure) return cancelled(event, "Context pressure cleared; history left unchanged.");
       if (due) return cancelled(event, COMPACTION_DUE_ERROR);
     }
     let coldCache = false;
     if (!request) {
       const configNow = config();
       const hygiene = configNow.contextHygieneEnabled;
-      // Cleanup turned off: forget a held or carried trim (one prefix rewrite)
-      // rather than keep an unrecorded rewrite in every request.
-      if (!hygiene) mark = applied = null;
       const enabled = hygiene || (configNow.autoTrigger && configNow.autoTriggerStrategy === "background");
       if (!enabled || options.canAutoTrim?.(ctx) === false) return;
-      // Roomy histories stay unchanged unless early economic cleanup is explicitly
-      // enabled — or the prompt cache is already cold, when the rewrite is free.
-      if ((configNow.contextPressureOnly || !hygiene) && !pressure) {
+      // Roomy histories stay unchanged unless the prompt cache is already cold, when the rewrite is free.
+      if (!pressure) {
         // Cold bypasses only the pressure gate, never the hygiene off-switch.
-        if (hygiene && configNow.contextPressureOnly) {
+        if (hygiene) {
           const prefix = cachedPrefix(ctx.sessionManager.getBranch(), ctx.model);
           const warmAt = warm?.sessionId === resolveSessionId(ctx) ? warm.at : 0;
           coldCache = prefix !== null && now() - Math.max(prefix.since, warmAt) > prefix.lifetimeMs;
         }
-        if (!coldCache) { mark = null; if (!applied) return; }
+        if (!coldCache) return;
       }
     }
     const branch = ctx.sessionManager.getBranch();
     const sessionId = resolveSessionId(ctx);
     const state = inspectContext(branch, sessionId);
     // Do not compete with another boundary writer or queued user instructions.
-    // A cold-applied trim stays in force across a contested boundary; dropping
-    // it here would flip the prefix back next request.
     if (event.entries.length || event.context.pendingMessages.length) {
       return request ? cancelled(event, "Another boundary change or queued input takes priority.") : undefined;
     }
@@ -542,11 +417,6 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
         })];
       } else if (request?.action === "rewind") {
         entries = planContextRewind(branch, sessionId, request.checkpointId, request.text, ctx.model?.api).entries;
-      } else if (!request && applied?.sessionId === sessionId && unchangedSince(branch, applied.leafId)) {
-        // The cold request already carried these edits; commit them regardless of pressure or cooldown.
-        mark = null;
-        entries = applied.entries;
-        applied = null;
       } else {
         // A cold prefix makes the rewrite free, so the frontier need not pay it back.
         const plan = planContextTrim(branch, state.checkpoint?.originId, { anchorBoundary: request?.anchorBoundary, readerApi: ctx.model?.api, economy: coldCache ? undefined : { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
@@ -564,7 +434,6 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
           }
           entries = trimEntries(plan, human ? "manual" : "agent");
         } else {
-          mark = null;
           // A due automatic compaction replaces this context; trimming first would only rewrite its cache.
           if (plan.automatic !== "ready" || due) return;
           // A cold prefix makes the rewrite free: commit now instead of holding a mark.
@@ -572,30 +441,12 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
             entries = trimEntries(plan, "cold");
           } else {
             // Otherwise only the compaction gate justifies an uneconomic cache rewrite, not early cleanup pressure.
-            const cause = urgentPressure ? "pressure" : undefined;
-            const economics = cause ? undefined : trimTokens(branch, plan.entries, ctx.model?.provider, ctx.model?.id, ctx.model?.api);
-            const breakEvenRequests = economics ? trimBreakEvenRequests(ctx.model?.cost, economics.savedTokens, economics.tailTokens) : null;
-            const breakEvenLimit = AUTO_TRIM_BREAK_EVEN_REQUESTS;
-            if (economics && (breakEvenRequests === null || breakEvenRequests > breakEvenLimit)) {
-              if (settings.contextPressureOnly || !settings.contextHygieneEnabled) return;
-              const edits = new Map(plan.entries.flatMap(entry => entry.type === "context_edit" && typeof entry.replacement?.content === "string"
-                ? [[entry.targetId, entry.replacement.content] as const] : []));
-              mark = {
-                sessionId, leafId: branch.at(-1)!.id, entries: trimEntries(plan, "cold"),
-                ...economics, breakEvenRequests,
-                targets: branch.flatMap((entry): TrimMark["targets"] => {
-                  const replacement = edits.get(entry.id);
-                  if (replacement === undefined) return [];
-                  if (entry.type === "custom_message") {
-                    return [{ targetId: entry.id, replacement, customType: entry.customType, timestamp: Date.parse(entry.timestamp), content: JSON.stringify(entry.content) }];
-                  }
-                  return entry.type === "message" && entry.message.role === "toolResult"
-                    ? [{ targetId: entry.id, replacement, toolCallId: entry.message.toolCallId, toolName: entry.message.toolName }] : [];
-                }),
-              };
-              return;
+            if (!urgentPressure) {
+              const { savedTokens, tailTokens } = trimTokens(branch, plan.entries, ctx.model?.provider, ctx.model?.id, ctx.model?.api);
+              const breakEven = trimBreakEvenRequests(ctx.model?.cost, savedTokens, tailTokens);
+              if (breakEven === null || breakEven > AUTO_TRIM_BREAK_EVEN_REQUESTS) return;
             }
-            entries = trimEntries(plan, cause ?? "break-even");
+            entries = trimEntries(plan, urgentPressure ? "pressure" : "break-even");
           }
         }
       }
@@ -628,7 +479,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
       if (anchor && options.canAutoTrim?.(ctx) === false) {
         return { state: "busy", notice: "Cleanup deferred: prepared/running compaction or unavailable recovery tools take priority." };
       }
-      if (anchor?.callId && (options.canAgentMutate?.(ctx) === false || (!userConfirmed && config().contextPressureOnly && !contextPressure(ctx, config()).cleanup))) {
+      if (anchor?.callId && (options.canAgentMutate?.(ctx) === false || (!userConfirmed && !contextPressure(ctx, config()).cleanup))) {
         return { state: "unavailable", notice: "Cleanup not requested: no context pressure or agent changes are disabled." };
       }
       if (anchor?.callId && !userConfirmed && compactionDue(ctx, config())) {
@@ -642,7 +493,6 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
       if (!plan.entries.length || (anchor?.callId && !userConfirmed && plan.automatic !== "ready")) {
         return { state: "no-eligible", notice: plan.blockedReason ?? describeTrimSkip(plan, MIN_AUTO_TRIM_SAVING_CHARS) };
       }
-      mark = null;
       queued = {
         action: "trim", callId: anchor?.callId ?? "", sessionId, originId: anchor?.originId ?? branch.at(-1)?.id ?? "",
         checkpointId: "", text: "", manual: !anchor?.callId, userConfirmed, anchorBoundary, signal: anchor?.signal,
@@ -657,7 +507,6 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
   return {
     requestManualTrim: ctx => requestTrim(ctx),
     requestAnchorTrim: (ctx, originId, callId, signal, userConfirmed) => requestTrim(ctx, { originId, callId, signal, userConfirmed }),
-    deferredTrim: deferred,
   };
 }
 
@@ -725,7 +574,6 @@ function renderSmartContextRow(
       if (Number(display.savedChars) > 0) lines.push(metaLine(theme, "batch saves ≈", Number(display.savedChars).toLocaleString() + " chars"));
       const roi = display.trimRoi as { savedCharsEstimate?: number } | undefined;
       if (roi && Number(roi.savedCharsEstimate) > 0) lines.push(metaLine(theme, "archived so far ≈", Number(roi.savedCharsEstimate).toLocaleString() + " chars saved"));
-      if (display.deferredTrim) lines.push(theme.fg("dim", summarizeLine(formatDeferredTrim(display.deferredTrim as DeferredTrim, Number(display.breakEvenLimit) || undefined), 200)));
     }
     return expanded ? expandedRow(theme, result, lines) : new Text(lines.join("\n"), 0, 0);
   }

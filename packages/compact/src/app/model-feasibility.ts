@@ -67,7 +67,7 @@ export async function createModelFeasibilityResolver(
  }
  const services = createProductionServices({ scrubber: new SecretScrubber(config.scrubSecrets, config.scrubPii) });
  const shared = prepareManualPreflightContext(ctx, selectedSummary, services.tokenCalibration);
- const recovered = await recoverSourceMessages(sessionId, shared.msgs, ctx.cwd, ctx.sessionManager.getSessionFile?.());
+ const recovered = recoverSourceMessages(shared.msgs);
  const cachedExt = loadCachedExtraction(sessionId, { readOnly: true });
  const damageMedian = preflightDamageMedian(ctx.cwd, config);
  const previousCompaction = getPreviousCompactionContext(shared.branch);
@@ -79,7 +79,7 @@ export async function createModelFeasibilityResolver(
   if (existing) return existing;
   const currentEntryIds = shared.msgs.slice(0, keepFrom).map(entry => entry.id);
   const ids = new Set(currentEntryIds);
-  const source = recovered.messages.filter(item => ids.has(item.entryId));
+  const source = recovered.filter(item => ids.has(item.entryId));
   const pruning = pruneRedundant(source.map(item => item.message));
   const currentKeptEntryIds = pruning.keptIndices.map(index => source[index].entryId);
   const messages = scrubLlmMessages(pruning.messages, services.scrubber);
@@ -114,9 +114,9 @@ export async function createModelFeasibilityResolver(
   const requests: Array<{ phase: string; request: SynthesisRequest }> = [];
   if (!zeroCall) {
    if (single) {
-    requests.push({ phase: "Single-pass summary", request: buildSinglePassRequest(data.convText, data.extraction, null, data.prevContext + data.projectContext, model, prepared.profileCfg.summaryBudgetTokens, config.focusWeighting ? steering.focus : undefined, steering.userNote) });
+    requests.push({ phase: "Single-pass summary", request: buildSinglePassRequest(data.convText, data.extraction, null, data.prevContext + data.projectContext, model, prepared.profileCfg.summaryBudgetTokens, steering.focus, steering.userNote) });
    } else {
-    const chunks = chunkLlmMessages(data.messages, heuristicTopicBoundaries(data.extraction), prepared.profileCfg, prepared.estimator, config.focusWeighting ? steering.focus : undefined);
+    const chunks = chunkLlmMessages(data.messages, heuristicTopicBoundaries(data.extraction), prepared.profileCfg, prepared.estimator, steering.focus);
     const batches = createBatches(chunks, prepared.profileCfg.batchMaxTokens);
     for (let index = 0; index < batches.length; index++) {
      const batch = batches[index];

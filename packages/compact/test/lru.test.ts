@@ -1,5 +1,5 @@
 /**
- * Coverage for the Map-backed LRU helpers used by session-log and any other
+ * Coverage for the Map-backed LRU helpers used by any
  * bounded cache in the project. The contract we're locking in:
  *
  *   - `lruGet` promotes accessed entries to the most-recent slot.

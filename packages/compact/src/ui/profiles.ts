@@ -69,7 +69,7 @@ export const BEHAVIOR_PROFILES: readonly ProfileOption<BehaviorProfileId>[] = [
   },
 ];
 
-type BehaviorFlags = Pick<CompactConfig, "autoTrigger" | "autoTriggerStrategy" | "contextHygieneEnabled" | "contextPressureOnly" | "agentToolAccess">;
+type BehaviorFlags = Pick<CompactConfig, "autoTrigger" | "autoTriggerStrategy" | "contextHygieneEnabled" | "agentToolAccess">;
 
 const STRATEGY_WORDS: Record<CompactConfig["autoTriggerStrategy"], string> = {
   "native-hook": "with Pi",
@@ -88,7 +88,6 @@ export function deriveBehaviorProfile(config: BehaviorFlags): DerivedProfile<Beh
   if (config.autoTrigger === DEFAULT_CONFIG.autoTrigger &&
       config.autoTriggerStrategy === DEFAULT_CONFIG.autoTriggerStrategy &&
       config.contextHygieneEnabled === DEFAULT_CONFIG.contextHygieneEnabled &&
-      config.contextPressureOnly === DEFAULT_CONFIG.contextPressureOnly &&
       config.agentToolAccess === DEFAULT_CONFIG.agentToolAccess) {
     return {
       id: "custom",

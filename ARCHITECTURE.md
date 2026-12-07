@@ -120,7 +120,7 @@ preparation and queued edits; `session_start` initializes replay, cache,
 tool exposure, policy and navigation state;
 `before_agent_start` injects the one-shot native continuity bridge;
 `message_end` feeds damage monitoring and the host prompt-cache ledger;
-`context_with_system` and `cache_warming_decision` serve held automatic trims
+`cache_warming_decision` records Pi's cache-warming refreshes for the cold-cache check
 (see [recoverable trimming](#recoverable-trimming)); the RTK companion uses
 `tool_call`.
 
@@ -275,19 +275,14 @@ compaction is due (`autoTrigger` off or `native-hook`; with `settled` or
 `background` the compaction requested when the turn settles replaces the
 context, so automatic and agent trims are skipped there), or `break-even`
 when catalog prices say it pays back within `AUTO_TRIM_BREAK_EVEN_REQUESTS` = 24
-requests. Default pressure-only timing also requires the early cleanup gate:
-in that band, unknown prices or poor payback leave history unchanged, with no
-deferred trim. Only `contextPressureOnly: false` with hygiene enabled permits
-below-gate economic cleanup or holding an uneconomic batch (`deferredTrim` in
-`smart_context` status). Beyond the model's estimated cache horizon,
-`context_with_system` sends the trimmed results request-locally, byte-identical
-to the future `context_edit`,
-and the edits commit with cause `cold` at the next completed turn. The shared
+requests. Pressure-only timing also requires the early cleanup gate:
+in that band, unknown prices or poor payback leave history unchanged. When
+the prompt cache has already expired at the boundary, the rewrite is free and
+the batch commits with cause `cold`. The shared
 `cacheLifetimeMs` uses Pi's longest advertised `promptCache` tier, extended by
 observed 1h writes; unknown metadata never permits a cold trim. Model changes
-and context epochs do not inherit the old route's clock. While a batch is
-held, `cache_warming_decision` may stop Pi's cache warming when a refresh no
-longer pays. Unknown prices allow only `pressure` and `cold`. The formula and
+and context epochs do not inherit the old route's clock. A Pi cache-warming
+refresh counts as a response for that expiry (`cache_warming_decision`). Unknown prices allow only `pressure` and `cold`. The formula and
 drop conditions are in [configuration](./docs/configuration.md);
 `packages/compact/src/app/host-cache-ledger.ts` uses the same horizon for estimated rebuild timing;
 its labels are temporal observations, not proof of causality. Costs are
@@ -485,8 +480,7 @@ compactor is not affected. Hygiene can still run.
 
 `contextPressure` supplies execution, status and TUI with the same policy window
 and early/apply gates (288k/320k for a 400k window at default 80%). Roomy history
-stays unchanged by default; `contextPressureOnly: false` opts into legacy
-break-even/cold-cache hygiene. Metadata checkpoints and first-delivery offload
+stays unchanged unless the prompt cache has already expired. Metadata checkpoints and first-delivery offload
 are independent of old-prefix pruning. Cleanup commits before preparation can
 snapshot it, and later compaction observes Pi's updated projected usage.
 
@@ -527,7 +521,7 @@ threads a typed context through ten stages:
 | ---: | --- | --- | --- |
 | 1 | prepare | `packages/compact/src/app/steps/prepare.ts` | config + provider caps + budgets; auth remains lazy |
 | 2 | window | `packages/compact/src/app/steps/window.ts` | pick the prefix using a calibrated final-summary allowance |
-| 3 | recover | `packages/compact/src/app/steps/recover.ts` | restore log-truncated messages |
+| 3 | recover | `packages/compact/src/app/steps/recover.ts` | drop context-pressure hints and tag custom-message provenance |
 | 4 | tier | `packages/compact/src/app/steps/tier.ts` | admission gate + none / light / full pressure label; mode owns strategy |
 | 5 | extract | `packages/compact/src/app/steps/extract.ts` | prune + deterministic extraction + cache |
 | 6 | synthesize | `packages/compact/src/app/steps/synthesize.ts` | single-pass or EESV |
@@ -924,7 +918,6 @@ that runs without an owner on the bus handles its issues through the same module
 | Native continuity handoff | `packages/compact/src/app/native-continuity-bridge.ts` | one-shot, bounded, keyed by project + session + branch head |
 | Incremental extraction cache | `packages/compact/src/utils/cache.ts` + `packages/compact/src/utils/id-fingerprint.ts` | bounded entry-ID fingerprint plus projected/recovered content hash and the writing build's package version; reuse requires both prefix proofs and a matching extractor generation |
 | Synthesis cache | `packages/compact/src/infra/synthesis-cache.ts` | key includes normalized focus, route, mode, profile limits, run-level call/input/latency limits and reasoning |
-| Session-log recovery | `packages/compact/src/utils/session-log.ts` | async bounded-memory JSONL scan; recovers only truncated, unedited messages by entry ID without resurrecting intentional replacements or omissions |
 | Project fingerprint | `packages/shared/src/utils/fingerprint.ts` | locked read/merge/write; bounded language/framework/key dirs; `sessionCount` tracks distinct hashed sessions |
 | Damage detection | `packages/compact/src/utils/damage.ts` | best-effort post-compaction regression signals |
 
@@ -1105,7 +1098,7 @@ stores by default.
 | `packages/compact/src/app/background-preparation.ts` | early snapshots, invalidation, validated handoff, discard accounting and shutdown drain |
 | `packages/compact/src/app/steps/prepare.ts` | resolve config, provider caps, budgets and cancellation |
 | `packages/compact/src/app/steps/window.ts` | pick the prefix using calibrated synthesis and post-processing bounds |
-| `packages/compact/src/app/steps/recover.ts` | recover full content for log-truncated messages |
+| `packages/compact/src/app/steps/recover.ts` | drop context-pressure hints and tag custom-message provenance |
 | `packages/compact/src/app/steps/tier.ts` | admission gate + context-pressure label; modes own execution depth |
 | `packages/compact/src/app/steps/extract.ts` | pruning + deterministic extraction with incremental cache |
 | `packages/compact/src/app/steps/synthesize.ts` | single-pass / EESV synthesis |
@@ -1168,7 +1161,6 @@ All external-world interaction.
 | `packages/compact/src/utils/id-fingerprint.ts` | compact SHA-256 fingerprint of entry-ID arrays |
 | `packages/compact/src/utils/file-needles.ts` | path-suffix needles for error→file attribution |
 | `packages/compact/src/utils/file-ref-detect.ts` | fabricated file-reference detection (SemVer-rejecting) |
-| `packages/compact/src/utils/session-log.ts` | streaming JSONL parser for the Pi session log |
 
 ### UI layer (`src/ui/`)
 

@@ -6,7 +6,7 @@
  * and `keys().next().value` is always the oldest. Each operation is O(1)
  * amortized.
  *
- * Why an explicit module instead of inline helpers in `session-log.ts`:
+ * Why an explicit module instead of inline helpers:
  *   1. Pure, host-independent functions — trivially unit-testable.
  *   2. Reusable: any future bounded-cache (e.g. a tokenizer or fingerprint
  *      cache) can pick this up without re-implementing the eviction loop.

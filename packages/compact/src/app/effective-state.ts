@@ -104,7 +104,7 @@ export async function describeEffectiveState(
     route("Verification", verifyModel, config.verificationModel));
   const codex = [sumModel, segModel, verifyModel].some(model => model && isChatGptCodex(model));
   lines.push(codex
-    ? "EESV output: ChatGPT/Codex has no provider hard cap; watchdog " + (config.codexMaxCallMs ? config.codexMaxCallMs + " ms" : "auto (15–90 s)") + " is client-side only"
+    ? "EESV output: ChatGPT/Codex has no provider hard cap; watchdog auto (15–90 s) is client-side only"
     : "EESV output: maxTokens requested; wire/provider enforcement is not verified here");
   const reasons: string[] = [];
   if (!policy.autoTrigger) reasons.push(config.autoTrigger ? "disabled by branch policy" : "disabled in configuration");
@@ -151,8 +151,7 @@ export async function describeEffectiveState(
   lines.push("Auto limits: " + Math.min(config.autoTriggerTimeoutMs, AUTO_TRIGGER_TIMEOUT_CAP_MS) / 1_000
     + " s timeout; " + SETTLED_TRIGGER_COOLDOWN_MS / 60_000 + " min cooldown; " + config.pendingTtlMs / 60_000 + " min preparation TTL");
   const backgroundHygiene = policy.autoTrigger && config.autoTriggerStrategy === "background";
-  lines.push("Context hygiene: " + (config.contextHygieneEnabled ? (config.contextPressureOnly ? "on (pressure only, or once the prompt cache is cold; roomy warm history stays unchanged)"
-    : "on (economic opt-in: pressure, cache break-even, or cold cache)")
+  lines.push("Context hygiene: " + (config.contextHygieneEnabled ? "on (pressure only, or once the prompt cache is cold; roomy warm history stays unchanged)"
     : backgroundHygiene ? "on (enabled by effective background strategy, pressure-gated)" : "off")
     + ((config.contextHygieneEnabled || backgroundHygiene) && config.toolLoading === "off" ? " — automatic trims inactive: agent tools are off, so archived output could not be read back" : ""));
   const memory = await describeMemoryBackendReadiness(config);

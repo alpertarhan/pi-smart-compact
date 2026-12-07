@@ -65,7 +65,7 @@ default.
 | Status | Features |
 | --- | --- |
 | On by default | Pressure-gated batched cleanup, idle compaction at 80%, stable permitted agent tools, **Compact now**, `/smart-compact trim`, session navigation, Mnemopi project memory, backups, secret scrubbing |
-| Optional, off until selected | **Offload huge outputs**, economic/cold-cache cleanup, `Prepare in background`, the Hindsight memory store, personal-data scrubbing |
+| Optional, off until selected | **Offload huge outputs**, `Prepare in background`, the Hindsight memory store, personal-data scrubbing |
 | Experimental | The [RTK companion](#rtk-companion-optional-experimental) |
 
 Settings and defaults are listed in the
@@ -186,7 +186,7 @@ The header shows `Context:` (current usage or why compaction is blocked) and
 | Row | What it does |
 | --- | --- |
 | **Compact now** | Opens the compact picker to choose a mode and summary model. Shows `unavailable` with a reason when blocked. |
-| **Clean up tool output** | Queues local cleanup (`no model call`). Applies at the next completed turn. Shows `held for a cold cache` with the reason when automatic cleanup is holding a batch; selecting it applies that batch at the next completed turn instead. |
+| **Clean up tool output** | Queues local cleanup (`no model call`). Applies at the next completed turn. |
 | **Settings** | `How it runs`, `Models`, `Memory`, `Agent tools & navigation`, `Advanced settings`. |
 | **History & recovery** | `Session navigation`, `Hand off to a new session`, `Restore a backup`, `Unfinished tasks`, `Storage`. |
 | **Status & help** | `Readiness & details`, `Which action should I use?`, `Metrics` (`Report`, `Dashboard`). |
@@ -273,8 +273,7 @@ changes only the order and the note, never which outputs are eligible.
 ### Automatic cleanup (optional)
 
 Automatic trimming is separate and enabled under pressure by default. Control
-it with **Automatic cleanup** (`contextHygieneEnabled`); **Cleanup timing**
-(`contextPressureOnly`) defaults to pressure-only. It uses the same eligibility rules as the manual
+it with **Automatic cleanup** (`contextHygieneEnabled`). It uses the same eligibility rules as the manual
 command and needs `smart_context` reachable by the model, since the digest
 points it there (any **Agent tools** choice except **Off**).
 
@@ -291,23 +290,14 @@ Trims on the codex Responses API (`openai-codex-responses`, whatever the provide
 - `pressure`: context usage reached the compaction gate while automatic
   compaction is off or follows Pi (`native-hook`).
 - `break-even`: the model's catalog prices say the trim pays back its prompt
-  cache rewrite within 24 further requests. By default this also requires the
-  early pressure gate; **Economic (opt-in)** timing (`contextPressureOnly: false`)
-  allows it earlier.
-- `cold`: only with economic timing enabled, an uneconomic batch waits beyond
-  the model's estimated cache horizon. Pressure-only mode queues no cold trim.
-  Pi's `promptCache` metadata supplies the lifetime, not a universal five-minute
-  default. When the chosen retention is unknown, the longest advertised tier
-  is used; reported 1h writes can extend it. Missing lifetime metadata prevents
-  time-based cleanup. A refresh from Pi's cache warming extends this wait too.
-  The first request after that already sends the trimmed context, every later
-  request keeps sending it, and the edits commit at the next completed turn
-  that nothing else claims.
-
-While a batch is held, Smart Compact stops Pi's cache warming once another
-refresh no longer pays for itself, because the held batch will rewrite that
-cache anyway. Home notes the stop on **Clean up tool output**, and Pi's
-`/session` shows warming as stopped by an extension.
+  cache rewrite within 24 further requests, and the early pressure gate is
+  reached.
+- `cold`: the prompt cache has already expired at the boundary, so the
+  rewrite is free. Pi's `promptCache` metadata supplies the lifetime, not a
+  universal five-minute default. When the chosen retention is unknown, the
+  longest advertised tier is used; reported 1h writes can extend it. Missing
+  lifetime metadata prevents time-based cleanup. A refresh from Pi's cache
+  warming extends the wait.
 
 The timing uses the model's catalog price ratios and estimated token counts,
 not measured cache behavior. The formulas are in
@@ -533,7 +523,7 @@ only the newest two synthetic anchors; cross-session recall shows all of them.
 
 ### User-guided early anchors
 
-With `contextPressureOnly: true`, you can ask the agent to mark a milestone
+You can ask the agent to mark a milestone
 before the pressure gate (including when usage is unknown). The agent prepares
 an anchor name and summary. With `requireApproval: true`, Pi shows them in a
 native confirmation dialog; approval authorizes **that anchor and one safe
@@ -554,8 +544,7 @@ path changes settings or needs an extra summarizer request. The model cannot gra
   automatic cleanup disabled. An anchor can be saved even when no safe cleanup
   is possible; the response says why instead of claiming context shrank.
 - Autonomous anchor/trim and automatic cleanup keep their pressure policy.
-  `contextPressureOnly: false` remains the existing early/economic opt-in;
-  no global switch needs changing for a user-confirmed request.
+  No global switch needs changing for a user-confirmed request.
 - Full compaction remains a separate operation with its existing permission
   and verification rules. An anchor does not replace the whole conversation.
 
@@ -977,7 +966,6 @@ What is not covered:
 | The smart_compact row says "skipped not needed: context at 38% (…), agent threshold 60%" | The agent tool waits for `Start at context %` of the **active model's** window; the agent itself is only told compaction is not available yet. Use **Compact now** for early compaction. |
 | Nothing compacts automatically | Check the idle boundary and pressure gates. Only the optional `native-hook` strategy requires Pi's auto-compaction (readiness shows `unknown`). Check `Automatic compaction` and `This branch only`. On a large-window model, see `Context cap for start % (tokens)` in [Let it run automatically](#let-it-run-automatically). |
 | Cleanup did nothing on the next reply | Expected: the next request is sent untrimmed; cleanup applies at the next completed turn. |
-| **Clean up tool output** shows `held for a cold cache` | Expected only with **Economic (opt-in)** cleanup timing: the batch waits for the prompt cache to expire; see [automatic cleanup](#automatic-cleanup-optional). Select the row to apply it at the next completed turn instead. |
 | Automatic cleanup or offload never happens | Both need `smart_context` reachable: **Agent tools** must not be **Off**, and `smart_context` must not be hidden with `/tools`. Offload also needs **Offload huge outputs** on and applies only to read-only text results above the window-relative floor. |
 | Agent says a summary is staged, but context did not shrink | Run `/compact` within 5 minutes. With automatic compaction off, nothing else consumes it. |
 | `smart_context`, `smart_recall`, `smart_save_memory` or `smart_navigation` missing | With **On demand**, the agent loads a group through `smart_tools`; with **Off**, no context tool is shown; see [agent tools](#agent-tools). Check `/tools`. |

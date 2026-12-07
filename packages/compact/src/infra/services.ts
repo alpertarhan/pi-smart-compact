@@ -275,7 +275,7 @@ export function createServices(overrides: ServiceOverrides = {}): SmartCompactSe
       summaryThinkingLevel: DEFAULT_CONFIG.summaryThinkingLevel,
       segmentationThinkingLevel: DEFAULT_CONFIG.segmentationThinkingLevel,
     },
-    codexWatchdogMs: overrides.codexWatchdogMs ?? DEFAULT_CONFIG.codexMaxCallMs,
+    codexWatchdogMs: overrides.codexWatchdogMs ?? 0,
     compactSessionId: overrides.compactSessionId ?? makeCompactSessionId(),
     ...(overrides.isUsingOAuth ? { isUsingOAuth: overrides.isUsingOAuth } : {}),
   };
