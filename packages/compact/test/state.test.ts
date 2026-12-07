@@ -1,4 +1,5 @@
 import { describe, it, expect } from "bun:test";
+import { makeExtraction as baseExtraction } from "./fixtures.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { extractOpenLoops } from "../src/utils/extraction.ts";
@@ -31,25 +32,8 @@ import type {
 import { STATE_SNAPSHOT_MAX_FILES } from "../../shared/src/constants.ts";
 import { normalizeFactKey } from "../../shared/src/utils/text.ts";
 
-function makeExtraction(
-  partial: Partial<StructuredExtraction> = {},
-): StructuredExtraction {
-  return {
-    modifiedFiles: [],
-    readFiles: [],
-    deletedFiles: [],
-    errors: [],
-    decisions: [],
-    constraints: [],
-    topics: [],
-    timeline: [],
-    mainGoal: "Build an app",
-    lastUserMessages: [],
-    lastErrors: [],
-    messageCount: 10,
-    ...partial,
-  };
-}
+const makeExtraction = (partial: Partial<StructuredExtraction> = {}) =>
+  baseExtraction({ mainGoal: "Build an app", messageCount: 10, ...partial });
 
 describe("extractOpenLoops", () => {
   it("creates bugfix loops from unresolved errors", () => {
