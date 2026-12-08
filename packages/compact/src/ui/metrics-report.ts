@@ -2,6 +2,7 @@ import type { CompactMetricsEntry } from "../../../shared/src/types.ts";
 import { formatSummaryCounts, summarySourceSplit } from "../domain/telemetry.ts";
 import { buildDashboardInsights, type DashboardInsights } from "./dashboard-insights.ts";
 import { readMetricsLog } from "../utils/cache.ts";
+import { readDamageReports } from "../utils/damage.ts";
 import { metricDuration, metricMs, metricPct } from "./dashboard-format.ts";
 
 /** Nearest-rank percentile: the smallest value covering p% of the samples. */
@@ -108,6 +109,50 @@ function groupMetrics(entries: CompactMetricsEntry[], keyFn: (entry: CompactMetr
   }).sort((a, b) => b.runs - a.runs || a.name.localeCompare(b.name));
 }
 
+const per100 = (count: number, runs: number) => (runs ? (count * 100 / runs).toFixed(1) : "0.0");
+const usd = (value: number) => "$" + value.toFixed(4);
+
+/** The block engine's soak numbers (spec 9.1): only rows tagged engine "block/1", none when there are none. */
+function engineSection(all: CompactMetricsEntry[], damage: () => { runId: string; damageScore: number }[]): string[] {
+  const rows = all.filter(e => e.engine === "block/1");
+  if (!rows.length) return [];
+  const ranked = rows.filter(e => e.engineRung !== undefined);
+  const rungs = [1, 2, 3].map(rung => ranked.filter(e => e.engineRung === rung).length);
+  const degraded = ranked.filter(e => e.engineRung === 2 || (e.mapFallbacks ?? 0) > 0).length;
+  const calls = rows.reduce((sum, e) => sum + (e.totalCalls ?? 0), 0);
+  const parseFailures = rows.reduce((sum, e) => sum + (e.parseFailures ?? 0), 0);
+  const blocked = new Map<string, number>();
+  for (const e of rows) {
+    if ((e.status === "error" || e.status === "timeout") && e.failureKind !== "cancelled") blocked.set(e.failureKind ?? "unclassified", (blocked.get(e.failureKind ?? "unclassified") ?? 0) + 1);
+  }
+  const durations = rows.map(metricDuration).filter(Boolean);
+  const costs = rows.map(e => e.costUsd).filter((v): v is number => typeof v === "number");
+  const tokens = rows.map(e => (e.totalInput ?? 0) + (e.totalOutput ?? 0));
+  const damageByRun = new Map(damage().map(row => [row.runId, row.damageScore]));
+  const scores = rows.flatMap(e => (e.runId && damageByRun.has(e.runId) ? [damageByRun.get(e.runId) as number] : []));
+  const harmRows = rows.filter(e => e.harm);
+  const harmTotals = new Map<string, number>();
+  for (const e of harmRows) for (const [key, value] of Object.entries(e.harm ?? {})) harmTotals.set(key, (harmTotals.get(key) ?? 0) + value);
+  return [
+    "",
+    "## Engine",
+    "- Runs: " + rows.length + " · rung 1/2/3: " + rungs.join("/"),
+    "- Fallback rate (rung 3): " + metricPct(ranked.length ? rungs[2] / ranked.length : 0) + " · degraded (rung 2 or map fallbacks): " + metricPct(ranked.length ? degraded / ranked.length : 0),
+    "- Parse failures: " + per100(parseFailures, calls) + " per 100 calls",
+    "- Blocked: " + ([...blocked].map(([kind, count]) => kind + "=" + count).join(", ") || "none"),
+    "- Duration: p50 " + percentile(durations, 50) + "ms, p95 " + percentile(durations, 95) + "ms",
+    "- Cost: " + (costs.length ? "median " + usd(percentile(costs, 50)) + ", total " + usd(costs.reduce((sum, v) => sum + v, 0)) + " over " + costs.length + " priced run(s)" : "no priced runs")
+      + " · tokens (in+out): median " + percentile(tokens, 50) + ", total " + tokens.reduce((sum, v) => sum + v, 0),
+    "- Damage: " + scores.length + " joined, " + scores.filter(s => s >= 50).length + " at ≥50 (" + metricPct(scores.length ? scores.filter(s => s >= 50).length / scores.length : 0) + "), mean " + (scores.length ? average(scores).toFixed(1) : "—"),
+    ...(harmTotals.size ? [
+      "",
+      "## Strictness harm",
+      "Per 100 runs (" + harmRows.length + " with counters):",
+      ...[...harmTotals].sort(([a], [b]) => a.localeCompare(b)).map(([key, total]) => "- " + key + ": " + per100(total, harmRows.length)),
+    ] : []),
+  ];
+}
+
 export function buildLocalDashboardInsights(
   entries = readMetricsLog(200),
 ): DashboardInsights {
@@ -117,6 +162,7 @@ export function buildLocalDashboardInsights(
 export function buildMetricsReport(
   entries = readMetricsLog(100),
   prebuiltInsights?: DashboardInsights,
+  damage: () => { runId: string; damageScore: number }[] = readDamageReports,
 ): string {
   if (!entries.length) return "No smart-compact metrics recorded yet.";
   const summary = summarizeDashboard(entries);
@@ -194,5 +240,6 @@ export function buildMetricsReport(
         + preparation.discardedCost.inputTokens + "t in, " + preparation.discardedCost.cacheReadTokens + "t cache read, "
         + preparation.discardedCost.cacheWriteTokens + "t cache write, " + preparation.discardedCost.outputTokens + "t out",
     ] : []),
+    ...engineSection(entries, damage),
   ].join("\n");
 }
