@@ -379,6 +379,39 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.redactions).toBeGreaterThan(0);
  });
 
+ it("every map and reducer call carries the run's signal, and maps the segmentation thinking level (E7)", async () => {
+  const controller = new AbortController();
+  const seen: Array<{ signal?: AbortSignal; reasoning?: string; map: boolean }> = [];
+  const rc = extractWithCache(makeTieredRc(session()));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
+  await runBlockEngine(rc, options({ batchMaxTokens: 40, maxMaps: 50, signal: controller.signal, mapThinkingLevel: "low", complete: async (_m, body, opts) => {
+   const map = !/NOTES/.test(body[0].content);
+   seen.push({ signal: opts.signal, reasoning: opts.reasoning, map });
+   return reply(map ? mapNote : nothing);
+  } }));
+  expect(seen.some((call) => call.map)).toBe(true);
+  expect(seen.filter((call) => call.map).every((call) => call.signal === controller.signal && call.reasoning === "low")).toBe(true);
+  expect(seen.filter((call) => !call.map)).toEqual([expect.objectContaining({ signal: controller.signal })]);
+  expect(seen.filter((call) => !call.map).every((call) => call.reasoning === undefined)).toBe(true);
+ });
+
+ it("an abort raised during the reducer starts no second rung and ends the run as cancelled (E7)", async () => {
+  const controller = new AbortController();
+  const calls: string[] = [];
+  const rc = extractWithCache(makeTieredRc(session()));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const error = await runBlockEngine(rc, options({ signal: controller.signal, allowRung2: async () => true, complete: async (_m, body) => {
+   const reducer = /NOTES/.test(body[0].content);
+   calls.push(reducer ? "reducer" : "map");
+   if (reducer) controller.abort(new DOMException("Compaction cancelled", "AbortError"));
+   return reply(reducer ? "not json" : mapNote);
+  } })).then(() => undefined, (e: unknown) => e);
+  expect(calls.filter((call) => call === "reducer")).toHaveLength(1);
+  expect(calls.at(-1)).toBe("reducer");
+  expect((error as Error | undefined)?.name).toBe("AbortError");
+ });
+
 });
 
 function plan() {

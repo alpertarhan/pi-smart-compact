@@ -23,7 +23,7 @@ import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, r
 
 const NL = String.fromCharCode(10);
 const NUL = String.fromCharCode(0);
-type Complete = (model: Model<Api>, body: Array<{ role: string; content: string }>, opts: { maxTokens: number; reasoning?: string; phase?: "batch" | "assemble" }) => Promise<AssistantMessage>;
+type Complete = (model: Model<Api>, body: Array<{ role: string; content: string }>, opts: { maxTokens: number; reasoning?: string; signal?: AbortSignal; phase?: "batch" | "assemble" }) => Promise<AssistantMessage>;
 type BranchEntry = { type?: unknown; details?: { engine?: unknown; block?: unknown; compactionState?: unknown } };
 type LegacyState = Parameters<typeof importLegacyState>[1];
 
@@ -40,6 +40,10 @@ export interface EngineOptions {
  userNote: string | null;
  /** Whether the budget still allows a second reducer call (rung 2). */
  allowRung2: () => Promise<boolean>;
+ /** The run's abort signal: every call carries it and no second rung starts once it is aborted (E7). */
+ signal?: AbortSignal;
+ /** The segmentation thinking level, given to map calls only. */
+ mapThinkingLevel?: string;
  complete: Complete;
 }
 
@@ -157,13 +161,15 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const mapNotes: MapNote[] = [];
  let notes: string[];
  let mapCalls = 0;
+ // Every call carries the run's signal, and maps take the segmentation thinking level (E7).
+ const complete: Complete = (model, body, opts) => options.complete(model, body, { ...opts, ...(options.signal ? { signal: options.signal } : {}), ...(opts.phase === "batch" && options.mapThinkingLevel ? { reasoning: options.mapThinkingLevel } : {}) });
  let mapFallbacks = 0;
  if (scan.batches.length <= 1) {
   notes = [scan.batches[0] ? scan.batches[0].messages.map((message, offset) => "m" + (scan.batches[0].startIndex + offset) + " " + renderForMap(message)).join(NL) : ""];
  } else {
   const anchors = options.anchors.map((anchor) => anchor.id + " " + anchor.name);
   const outcomes = await Promise.all(scan.batches.map((batch) =>
-   runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, 350) }, scan.facts, options.complete, anchors)));
+   runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, 350) }, scan.facts, complete, anchors)));
   mapCalls = outcomes.length;
   // A failed map leaves one marker naming its range; the facts of that range still reach the reducer.
   notes = outcomes.map((outcome, index) => {
@@ -187,7 +193,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
  const prose = found.baseIsNewest ? "" : rc.prevContext;
  const input = renderReducerInput({ block: imported, notes, literals, facts: scan.facts, prose, lastUserMessage: lastUserIndex === undefined ? null : textOf(rc.llmMessages[lastUserIndex]), focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
- const ladder = await runLadder(input, options.summaryModel, options.mapModel, outputCeiling(options.summaryModel, options.budgetTokens), options.complete, () => options.allowRung2());
+ const ladder = await runLadder(input, options.summaryModel, options.mapModel, outputCeiling(options.summaryModel, options.budgetTokens), complete, async () => !options.signal?.aborted && options.allowRung2());
+ options.signal?.throwIfAborted();
  const output: ReducerOutput | null = ladder.output;
  const ops = output ? applyOps(imported, output, ctx) : null;
  if (output?.goal) imported.goal = "lit" in output.goal ? (literals.get(output.goal.lit)?.text ?? imported.goal) : scrub(output.goal.text);
