@@ -17,7 +17,8 @@ import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { reportIssue } from "../../../shared/src/utils/issues.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 
-export function getPreviousCompactionContext(branch: unknown[]): string {
+/** With "branch" the last compaction on the branch is the previous context; the default keeps the latest timestamp, as the old engine reads it. */
+export function getPreviousCompactionContext(branch: unknown[], order: "timestamp" | "branch" = "timestamp"): string {
   interface BranchEntry {
     type: string;
     timestamp?: string;
@@ -28,7 +29,7 @@ export function getPreviousCompactionContext(branch: unknown[]): string {
     (e): e is BranchEntry => (e as BranchEntry).type === "compaction",
   );
   if (!compactions.length) return "";
-  const last = compactions.reduce((latest, entry) => {
+  const last = order === "branch" ? compactions[compactions.length - 1] : compactions.reduce((latest, entry) => {
     const latestTime = Date.parse(latest.timestamp ?? "") || 0;
     const entryTime = Date.parse(entry.timestamp ?? "") || 0;
     return entryTime >= latestTime ? entry : latest;

@@ -245,7 +245,7 @@ function prepareScrubbedBackup(
  }) ?? undefined;
 }
 
-export function extractWithCache(rc: TieredRc): ExtractedRc {
+export function extractWithCache(rc: TieredRc, previousOrder: "timestamp" | "branch" = "timestamp"): ExtractedRc {
  const extractStepStart = Date.now();
  const currentEntryIds = rc.toCompact.map((e) => e.id);
 
@@ -295,7 +295,7 @@ export function extractWithCache(rc: TieredRc): ExtractedRc {
   pruningUnchanged ? convText : undefined,
  );
  const backupPath = preparedBackup?.path ?? null;
- const prevContext = getPreviousCompactionContext(rc.branch);
+ const prevContext = getPreviousCompactionContext(rc.branch, previousOrder);
 
  const cachedExt = loadCachedExtraction(rc.sessionId);
  const currentFirstId = currentEntryIds[0];

@@ -361,13 +361,12 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   if (!tiered) return { kind: "skipped", reason: "tier-selection-failed" };
   failureSummaryFields = { ...failureSummaryFields, tier: tiered.tier, toolPercent: tiered.toolPercent };
 
-  const extracted = extractWithCache(tiered);
-
   // Internal switch for the block engine (11.0.0-rc.2): read nowhere else and not a
   // setting. From the stated context on, the run is the same (dry run, approval, staging).
-  const stated = process.env.SMART_COMPACT_ENGINE === "block"
-   ? await runBlockStep(extracted)
-   : await runOldEngine(extracted);
+  const blockEngine = process.env.SMART_COMPACT_ENGINE === "block";
+  // It reads the previous entry in branch order, the order its base selection uses.
+  const extracted = extractWithCache(tiered, blockEngine ? "branch" : "timestamp");
+  const stated = blockEngine ? await runBlockStep(extracted) : await runOldEngine(extracted);
   failureSummaryFields = {
    ...failureSummaryFields,
    methodForMetrics: stated.methodForMetrics,
