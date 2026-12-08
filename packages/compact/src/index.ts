@@ -575,7 +575,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
     // the post-compaction branch. Bookkeeping failures must not fail the commit.
     try {
      if (loadConfig().contextNavigationEnabled) {
-      const entry = buildSummaryAnchor(ctx.sessionManager, { summary: candidate.summary });
+      const entry = buildSummaryAnchor(ctx.sessionManager, { summary: candidate.summary }, { timestamp: new Date().toISOString() });
       if (entry) {
        void pi.sendMessage({ customType: entry.customType, content: entry.content, display: entry.display, details: entry.details }, { triggerTurn: false });
       }

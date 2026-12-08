@@ -60,8 +60,7 @@ describe("buildSummaryAnchor", () => {
 
   it("uses the entry time as the name when the summary has no goal", () => {
     const sm = seeded();
-    const build = buildSummaryAnchor as (sm: SessionManager, details: { summary: string }, at: { timestamp: string }) => ReturnType<typeof buildSummaryAnchor>;
-    const entry = build(sm, { summary: "## Constraints & Preferences\n- Keep it small.\n" }, { timestamp: "2026-12-10T09:30:00.000Z" })!;
+    const entry = buildSummaryAnchor(sm, { summary: "## Constraints & Preferences\n- Keep it small.\n" }, { timestamp: "2026-12-10T09:30:00.000Z" })!;
     expect(entry.details.anchor.name).toBe("compaction: 2026-12-10 09:30");
   });
 
