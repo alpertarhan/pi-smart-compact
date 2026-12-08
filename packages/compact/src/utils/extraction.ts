@@ -1124,7 +1124,7 @@ function buildTimeline(
     : timeline;
 }
 
-const HISTORY_SUMMARY_RE =
+export const HISTORY_SUMMARY_RE =
   /^(?:The conversation history before this point was compacted|The following is a summary of a branch that this conversation came back from)[\s\S]*<summary>/i;
 /** Bare acknowledgements are not requests; shared with fallback placeholders. */
 export const ACK_ONLY_RE =

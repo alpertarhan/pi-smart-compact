@@ -156,6 +156,21 @@ describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
     expect(peerLits.map((literal) => literal.from)).toEqual(["lead", "other"]);
   });
 
+  it("a slash command is not a constraint source", () => {
+    const out = scan([user("/compact now and keep the rules"), user("Never push to main.")]);
+    expect(out.steering).toEqual([{ m: 1, origin: "user" }]);
+    expect([...out.literals.values()].map((literal) => literal.text)).toEqual(["Never push to main."]);
+  });
+
+  it("a host compaction summary contributes only its Constraints section, and grants no authority", () => {
+    const summary = "The conversation history before this point was compacted. <summary>## Goal\nShip the parser.\n## Constraints & Preferences\n- Never push to main.\n## Progress\n- shipped the release yesterday\n</summary>";
+    const out = scan([user(summary), user("Continue.")]);
+    expect(out.steering).toEqual([{ m: 1, origin: "user" }]);
+    const literals = [...out.literals.values()];
+    expect(literals.map((literal) => [literal.origin, literal.text.includes("Never push to main.")])).toEqual([["user", true], ["user", false]]);
+    expect(literals.some((literal) => literal.text.includes("shipped the release"))).toBe(false);
+  });
+
   it("never takes these as a peer source (case 45)", () => {
     const messages: LlmMessage[] = [
       { role: "user", content: "agm message 1 from someone:\n  body" } as LlmMessage,

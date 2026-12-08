@@ -11,8 +11,9 @@ import { TRIM_RISK_LINE_RE, TRUNC } from "../../../shared/src/constants.ts";
 import { ANCHOR_CUSTOM_TYPE, anchorFromEntry } from "../../../shared/src/app/navigation-data.ts";
 import {
  buildToolCallIndex, catalogErrors, extractText, hasCommandFailureSignal, isCleanCommandExitOne, isInjectedMessage,
- isNonLiveConstraintText, trackFileOps, type ToolCallIndex,
+ isNonLiveConstraintText, trackFileOps, type ToolCallIndex, HISTORY_SUMMARY_RE,
 } from "../utils/extraction.ts";
+import { findSection } from "../domain/summary-parse.ts";
 import { toolOperationSignature,  boundedJsonPreview, classifyToolOperation, commandIdentity, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";
 import { estimateChunkTokens, fitChunkBudget } from "./scan.ts";
@@ -338,9 +339,13 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
    }
    continue;
   }
-  if (message.role === "user" && !isInjectedMessage(message)) {
+  if (message.role === "user") {
    const text = extractText(message.content);
-   if (text.trim() && !isNonLiveConstraintText(text)) {
+   // A host compaction summary is not a user turn: it grants no authority and contributes only its Constraints section.
+   if (HISTORY_SUMMARY_RE.test(text)) {
+    const carried = findSection(text, "constraints")?.body;
+    if (carried?.trim()) add(scrubText(carried), i, "constraint", "user");
+   } else if (!isInjectedMessage(message) && text.trim() && !text.startsWith("/") && !isNonLiveConstraintText(text)) {
     steering.push({ m: i, origin: "user" });
     add(scrubText(text), i, "constraint", "user");
    }
