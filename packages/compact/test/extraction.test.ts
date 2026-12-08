@@ -1494,3 +1494,102 @@ describe("textBlocks", () => {
     expect(textBlocks(content, "|")).toBe("one||two");
   });
 });
+
+describe("catalogErrors retry resolution for free-form tools", () => {
+  // Tool shapes copied from a real session: the codemode harness takes the
+  // script as `code`, and a syntax error comes back as an error result
+  // whose text names the error class.
+  const call = (id: string, code: string) =>
+    ({
+      role: "assistant",
+      content: [{ type: "toolCall", id, name: "codemode", arguments: { code } }],
+    }) as unknown as LlmMessage;
+  const result = (id: string, text: string, isError: boolean) =>
+    ({ role: "toolResult", toolCallId: id, isError, content: text }) as unknown as LlmMessage;
+  const fails = (id: string, code: string, message = "SyntaxError: unexpected end of string") => [
+    call(id, code),
+    result(id, "Script error:\n" + message + "\n    at codemode.js:5:45\n\nNo tool calls were made.", true),
+  ];
+
+  it("closes an error on the next success of the same tool when the script changed", () => {
+    const errors = catalogErrors([
+      ...fails("1", "text(await tools.bash({ command: \"git status\" })"),
+      call("2", "text(await run(\"git status\"));"),
+      result("2", "Script completed\nWall time 0.0 seconds\nOutput:\nnothing to commit", false),
+    ]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0].resolved).toBe(true);
+  });
+
+  it("keeps one issue for repeated errors of the same class and closes it on the next success", () => {
+    const errors = catalogErrors([
+      ...fails("1", "text(\"unterminated"),
+      ...fails("2", "text(await run(\"git log\");"),
+      call("3", "text(await run(\"git status\"));"),
+      result("3", "Script completed", false),
+    ]);
+    expect(errors.map((error) => error.resolved)).toEqual([true, true]);
+  });
+
+  it("keeps two errors open until a success when the classes differ", () => {
+    const errors = catalogErrors([
+      ...fails("1", "text(\"unterminated", "SyntaxError: unexpected end of string"),
+      ...fails("2", "text(undefinedFn())", "ReferenceError: undefinedFn is not defined"),
+    ]);
+    expect(errors).toHaveLength(2);
+    expect(errors.map((error) => error.resolved)).toEqual([false, false]);
+  });
+
+  it("closes errors of both classes on the next success of the tool", () => {
+    const errors = catalogErrors([
+      ...fails("1", "text(\"unterminated", "SyntaxError: unexpected end of string"),
+      ...fails("2", "text(undefinedFn())", "ReferenceError: undefinedFn is not defined"),
+      call("3", "text(await run(\"git status\"));"),
+      result("3", "Script completed", false),
+    ]);
+    expect(errors.map((error) => error.resolved)).toEqual([true, true]);
+  });
+
+  it("does not close an error on a success of a different tool", () => {
+    const errors = catalogErrors([
+      ...fails("1", "text(\"unterminated"),
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "2", name: "bash", arguments: { command: "git status" } }],
+      } as unknown as LlmMessage,
+      result("2", "nothing to commit", false),
+    ]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0].resolved).toBe(false);
+  });
+
+  it("never opens or closes a free-form error on failure text inside a successful result", () => {
+    const clean = [
+      call("1", "text(await run(\"bun test\"));"),
+      result("1", "Script completed\nOutput:\nFAIL: parser\n2 fail", false),
+    ];
+    expect(catalogErrors(clean)).toEqual([]);
+    const errors = catalogErrors([
+      ...fails("2", "text(\"unterminated"),
+      call("3", "text(await run(\"bun test\"));"),
+      result("3", "Script completed\nOutput:\nFAIL: parser\n2 fail", false),
+    ]);
+    expect(errors.map((error) => error.resolved)).toEqual([false]);
+  });
+
+  it("keeps the exact command rule for shell tools", () => {
+    const errors = catalogErrors([
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "1", name: "bash", arguments: { command: "bun test" } }],
+      } as unknown as LlmMessage,
+      result("1", "1 fail", true),
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "2", name: "bash", arguments: { command: "bun test a.ts" } }],
+      } as unknown as LlmMessage,
+      result("2", "1 pass", false),
+    ]);
+    expect(errors.map((error) => error.resolved)).toEqual([false]);
+  });
+});
