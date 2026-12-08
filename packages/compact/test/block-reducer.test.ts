@@ -7,6 +7,12 @@ import {
  resolveLiterals, runLadder, runMap, validateReducerOutput, type MapNote, type ReducerInput,
 } from "../src/engine/reduce.ts";
 import { emptyBlock } from "../src/engine/block.ts";
+import { prepareRun } from "../src/app/steps/prepare.ts";
+import { trackedComplete } from "../src/utils/cache.ts";
+import { BudgetExceededError, BudgetGuard, createServices } from "../src/infra/services.ts";
+import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
+import { AUTO_TRIGGER_MAX_LLM_CALLS, DEFAULT_CONFIG, REASONING_OUTPUT_HEADROOM_TOKENS } from "../../shared/src/constants.ts";
+import { makeTieredRc } from "./fixtures.ts";
 
 const model = (id: string) => ({ provider: "openai", id, contextWindow: 200_000 }) as Model<Api>;
 const reply = (text: string, stopReason: "stop" | "length" = "stop") =>
@@ -200,5 +206,46 @@ describe("renderReducerInput", () => {
   const lines = text.split("\n").filter((line) => /^L[0-9]+ \[/.test(line));
   expect(lines[0]).toContain("Never push.");
   expect(lines).toHaveLength(40);
+ });
+});
+
+describe("run budgets (pipeline-integration, batch-synthesis, eval-adversarial)", () => {
+ it("resolves zero budget overrides before it enforces the automatic call ceiling", async () => {
+  const rc = makeTieredRc([]);
+  rc.config = { ...DEFAULT_CONFIG, maxLatencyMs: 0, maxLlmCalls: 0 };
+  rc.mode = "balanced";
+  rc.maxLlmCalls = 0;
+  rc.flags.autoTriggered = true;
+  delete (rc as { stage?: string }).stage;
+  await prepareRun(rc);
+  for (let i = 0; i < AUTO_TRIGGER_MAX_LLM_CALLS; i++) rc.services.budget.reserveCall(1, 1);
+  expect(() => rc.services.budget.reserveCall(1, 1)).toThrow("budget");
+ });
+
+ it.each([false, true])("adds per-call thinking headroom to the run output budget (reasoning: %p)", async (reasoning) => {
+  const rc = makeTieredRc([]);
+  rc.config = { ...DEFAULT_CONFIG, maxLatencyMs: 0, maxLlmCalls: 0 };
+  rc.mode = "fast";
+  rc.flags.autoTriggered = true;
+  rc.summaryModel = { ...rc.summaryModel, reasoning };
+  delete (rc as { stage?: string }).stage;
+  await prepareRun(rc);
+  expect(rc.services.budget.remainingOutputTokens()).toBe(20_000 + (reasoning ? 3 * REASONING_OUTPUT_HEADROOM_TOKENS : 0));
+ });
+
+ it("enforces the call budget at the shared LLM seam the maps and the reducer use", async () => {
+  const services = createServices({
+   budget: new BudgetGuard(1),
+   llm: { complete: async () => ({ role: "assistant", content: [{ type: "text", text: "ok" }], usage: { input: 1, output: 1 } }) as never },
+  });
+  const args = [{ id: "m", provider: "openai", contextWindow: 128_000, maxTokens: 4096 } as never, { messages: [] } as never, {}, services] as const;
+  await trackedComplete("single-pass", ...args);
+  expect(() => services.budget.reserveCall()).toThrow(BudgetExceededError);
+ });
+
+ it("redacts a secret nested anywhere in a block-shaped value", () => {
+  const secret = String.fromCharCode(65, 75, 73, 65) + "ABCDEFGHIJKLMNOP";
+  const value = { block: { entries: [{ text: "key " + secret, ev: [] }], notes: ["leak " + secret] }, details: { topics: [secret] } };
+  expect(JSON.stringify(new SecretScrubber().scrubValue(value).value)).not.toContain(secret);
  });
 });
