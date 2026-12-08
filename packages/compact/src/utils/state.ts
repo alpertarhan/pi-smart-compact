@@ -295,6 +295,26 @@ export function saveCompactionState(
 }
 
 /**
+ * The sidecar the block engine writes (5.3): no state, only the loop overrides,
+ * in a padded shape under scope schema 3. rc.1 and 10.9.0 skip it by the schema
+ * check instead of failing on a missing array; reading it back is the switch.
+ */
+export function paddedOverrideState(
+ scope: ContinuityScope,
+ loopOverrides: LoopOverride[],
+ extraction: Parameters<typeof inferSessionType>[0],
+): CompactionState {
+	return {
+		...Object.fromEntries(STATE_ARRAY_FIELDS.map((key) => [key, []])),
+		goal: null,
+		loopOverrides,
+		sessionType: inferSessionType(extraction, null),
+		compactionVersion: VERSION,
+		scope: { ...scope, schemaVersion: 3 },
+	} as CompactionState;
+}
+
+/**
  * Carry overrides saved at the same branch head after `state` was built (the
  * open-loop manager writes them directly) into `state`; the newer snapshot wins
  * per key. Synchronous, so no write can interleave between this and the save.

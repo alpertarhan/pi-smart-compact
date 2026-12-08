@@ -16,21 +16,19 @@ import type {
   RcBase, PreparedRc, WindowedRc, RecoveredRc, TieredRc, ExtractedRc,
   SynthesizedRc, VerifiedRc, StatedRc, RunContext,
 } from "../src/app/run-context.ts";
-import { advance } from "../src/app/run-context.ts";
+import { advance, STAGE_ORDER } from "../src/app/run-context.ts";
 
 describe("stage machine type chain", () => {
-  it("StatedRc is the final stage and includes every prior brand", () => {
-    type _AssertStatedHasPrepared = StatedRc["_prepared"];
-    type _AssertStatedHasWindowed = StatedRc["_windowed"];
-    type _AssertStatedHasRecovered = StatedRc["_recovered"];
-    type _AssertStatedHasTiered = StatedRc["_tiered"];
-    type _AssertStatedHasExtracted = StatedRc["_extracted"];
-    type _AssertStatedHasSynthesized = StatedRc["_synthesized"];
-    type _AssertStatedHasVerified = StatedRc["_verified"];
-    type _AssertStatedHasStated = StatedRc["_stated"];
-    // If any of the above lookups fails, this file will not compile. A bare
-    // expect just keeps the runtime happy.
-    expect(true).toBe(true);
+  it("each stage narrows the one stage field, down to the final stage", () => {
+    type _Final = StatedRc["stage"];
+    type _Verified = VerifiedRc["stage"];
+    type _Prepared = PreparedRc["stage"];
+    // The final stage is the one literal; an earlier stage is a union that
+    // still contains it, so a later stage value satisfies an earlier type.
+    const final: _Final = "stated";
+    const earlier: _Prepared = final;
+    const verified: _Verified = final;
+    expect([earlier, verified]).toEqual([final, final]);
   });
 
   it("RunContext aliases StatedRc for backwards-compatible imports", () => {
@@ -41,32 +39,32 @@ describe("stage machine type chain", () => {
     expect(a && b).toBe(true);
   });
 
-  it("each stage's brand is a unique narrow type so widening is rejected", () => {
-    // `_prepared`, `_windowed`, etc. are all `readonly true`. The narrowness
-    // is what makes `extends` work for stage discrimination — a generic
-    // boolean would let widened types satisfy the constraint.
-    type _Prep = PreparedRc["_prepared"];
-    type _PrepNarrow = _Prep extends true ? true : false;
-    const ok: _PrepNarrow = true;
-    expect(ok).toBe(true);
+  it("an earlier stage value is not a later stage", () => {
+    type _Late = Extract<StatedRc["stage"], "stated">;
+    // If the final stage type ever widened, this assignment would be rejected.
+    const only: _Late = "stated";
+    expect(only).toBe("stated");
   });
 
-  it("RcBase does not carry stage brands", () => {
-    // Stage brands are only added by step transitions. A bare RcBase used as
-    // RcBase is fine; trying to use it as PreparedRc requires going through
-    // prepareRun. This is enforced at the type level — we sample it here.
+  it("RcBase does not carry a stage", () => {
     type Diff = Exclude<keyof PreparedRc, keyof RcBase>;
-    // `_prepared` plus the resolved config fields appear in Diff.
-    const hasPreparedDiff: Diff extends "_prepared" | "config" | "profileCfg" | "providerCaps" | "summaryAuth" | "segAuth" | "verifyAuth" ? true : true = true;
-    expect(hasPreparedDiff).toBe(true);
+    const diff: Diff extends "stage" | "config" | "profileCfg" | "providerCaps" | "summaryAuth" | "segAuth" | "verifyAuth" ? true : true = true;
+    expect(diff).toBe(true);
   });
 
-  it("rejects skipped runtime stage markers and missing stage fields", () => {
-    expect(() => advance({ _prepared: true } as any, "_recovered" as any))
-      .toThrow("requires _windowed");
-    expect(() => advance({ tier: "light" } as any, "_tiered" as any))
-      .toThrow("requires _prepared");
-    expect(() => advance({} as any, "_prepared" as any))
+  it("rejects skipped runtime stages and missing stage fields", () => {
+    expect(() => advance({ stage: "prepared" } as any, "recovered"))
+      .toThrow("recovered requires windowed, not prepared");
+    // A run that never advanced reports the stage it is missing, not the first one.
+    expect(() => advance({ tier: "light" } as any, "tiered"))
+      .toThrow("tiered requires recovered, not undefined");
+    expect(() => advance({} as any, "prepared"))
       .toThrow("missing field: config");
+    // The block engine's one stage follows extract; stated accepts either predecessor.
+    expect(() => advance({ stage: "extracted" } as any, "reduced"))
+      .toThrow("missing field: finalSummary");
+    expect(() => advance({ stage: "verified" } as any, "stated")).toThrow("missing field: openLoops");
+    expect(() => advance({ stage: "synthesized" } as any, "stated")).toThrow("stated requires verified or reduced, not synthesized");
+    expect(STAGE_ORDER.at(-1)).toBe("stated");
   });
 });

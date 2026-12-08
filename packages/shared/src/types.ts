@@ -337,6 +337,25 @@ export interface CompactMetricsEntry extends YieldEvidence {
  /** Durable post-apply side effects; compaction itself may still have succeeded. */
  persistenceStatus?: "complete" | "partial";
  persistenceFailures?: string[];
+ /** Block engine runs only; every field below is absent on older rows. */
+ engine?: "block/1";
+ /** 1 reducer on the summary model, 2 retried on the map model, 3 notes only. */
+ engineRung?: 1 | 2 | 3;
+ mapCalls?: number;
+ mapFallbacks?: number;
+ parseFailures?: number;
+ opsApplied?: number;
+ opsRejected?: number;
+ literalsRejected?: number;
+ autoClosed?: number;
+ reopened?: number;
+ /** Path or command tokens the render marked " (unverified)". */
+ proseUnverified?: number;
+ /** Absent when usage was estimated, a route is a subscription or a model has no price. */
+ costUsd?: number;
+ /** Flat, content-free counters of the strict rules (spec 3.6), keyed by name. */
+ harm?: Record<string, number>;
+ mapInputTokens?: number;
 }
 
 /** Content-free reasons speculative preparation can be dropped unused. */
@@ -398,6 +417,10 @@ export interface SmartCompactDetails extends YieldEvidence {
  redactions?: number;
  compactionState?: CompactionState;
  openLoops?: OpenLoop[];
+ /** Set by the block engine (11.0.0-rc.2); absent on every earlier entry. */
+ engine?: "block/1";
+ block?: ContinuityBlock;
+ engineRung?: 1 | 2 | 3;
 }
 
 
@@ -432,6 +455,8 @@ export interface PreparedConversationBackup {
 }
 
 export interface PendingCompaction {
+ /** Entry id of the block base the summary was staged on (4.5); null when there was none, absent for the old engine. */
+ blockBaseEntryId?: string | null;
  /** Unique lifecycle correlation id persisted in compaction details. */
  runId: string;
  /** Set when the run itself asked Pi to apply it (manual run); a rejected candidate then cancels instead of falling back. */
@@ -592,6 +617,8 @@ export interface StructuredExtraction {
   resolved: boolean;
   /** Stable failed-operation identity used to reconcile incremental retries without source messages. */
   operationSignature?: string;
+  /** Window index of the result that resolved it, when one did. */
+  resolvedAt?: number;
  }>;
  decisions: Array<{
   index: number;
@@ -731,12 +758,82 @@ export interface ContinuityOverride {
 
 /** Durable scope for state reuse: project identity + session + branch ancestry. */
 export interface ContinuityScope {
- schemaVersion: 2;
+ /** 2: the legacy state. 3: the block engine's padded override payload (5.3), which every reader of 2 skips by this check. */
+ schemaVersion: 2 | 3;
  projectId: string;
  sessionId: string;
  branchHeadId?: string;
  /** Bounded active ancestry used to resolve facts without touching siblings. */
  branchAncestryIds?: string[];
+}
+
+/** The continuity block: the only state the block engine carries between compactions (engine "block/1"). */
+export type BlockKind = "constraint" | "decision" | "issue";
+export type BlockOrigin = "user" | "peer" | "model" | "observed";
+
+export interface BlockEntry {
+ /** kind letter + block.seq, assigned by code and never reused: "c3", "d2", "i7" */
+ id: string;
+ kind: BlockKind;
+ /** decision / issue: at most 300 chars; constraint: a contained, scrubbed user or peer quote, stored whole */
+ text: string;
+ status: "open" | "closed" | "superseded";
+ /** peer = an agent_mesh request; never promoted to user */
+ origin: BlockOrigin;
+ /** branch entry ids inside block.cover: opening evidence first, closing evidence appended */
+ ev: string[];
+ rejected?: string;
+ /** issue only: signature of the failing call */
+ sig?: string;
+ by?: string;
+ gen: number;
+ born: number;
+ /** peer only: sender name copied from the message header */
+ from?: string;
+ closedGen?: number;
+}
+
+export interface ContinuityBlock {
+ v: 1;
+ /** +1 per compaction */
+ gen: number;
+ /** next id counter */
+ seq: number;
+ /** latest user direction (a code-copied quote or a reducer line) */
+ goal: string | null;
+ /** first and last branch entry id this generation compacted */
+ cover: { from: string; to: string };
+ entries: BlockEntry[];
+ /** this generation's drop / reject notices, rendered into the handoff, then cleared */
+ notes?: string[];
+}
+
+export type BlockOp =
+ | { op: "add"; kind: BlockKind; lit?: string; text?: string; rejected?: string; ev?: string[] }
+ | { op: "update"; id: string; lit?: string; text?: string; rejected?: string; ev?: string[] }
+ | { op: "close"; id: string; ev: string[] }
+ | { op: "reopen"; id: string; ev: string[] }
+ | { op: "supersede"; id: string; kind?: BlockKind; lit?: string; text?: string; ev: string[] };
+
+export interface ProgressItem { t: string; s: "observed" | "planned"; ev?: string[] }
+
+export interface ReducerOutput {
+ goal?: { lit: string } | { text: string };
+ ops: BlockOp[];
+ done: ProgressItem[];
+ inFlight: ProgressItem[];
+ /** the first item is the single next action */
+ next: string[];
+ blocker?: string;
+}
+
+/** A contained literal of the scan's index: { m, s, role } from a map note, resolved by code. */
+export interface BlockLiteral {
+ text: string;
+ entryId: string;
+ role: "constraint" | "path" | "command" | "error";
+ origin: BlockOrigin;
+ from?: string;
 }
 
 /** Structured machine-readable compaction state */

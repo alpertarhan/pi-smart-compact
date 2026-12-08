@@ -89,6 +89,8 @@ describe("pipeline integration: extract -> synthesize (single-pass)", () => {
     rc.mode = "balanced";
     rc.maxLlmCalls = 0;
     rc.flags.autoTriggered = true;
+    // Budget setup only: prepareRun is stage 1, so start from an unstarted run.
+    delete (rc as { stage?: string }).stage;
     await prepareRun(rc);
     for (let i = 0; i < AUTO_TRIGGER_MAX_LLM_CALLS; i++) rc.services.budget.reserveCall(1, 1);
     expect(() => rc.services.budget.reserveCall(1, 1)).toThrow("budget");
@@ -100,6 +102,7 @@ describe("pipeline integration: extract -> synthesize (single-pass)", () => {
     rc.mode = "fast";
     rc.flags.autoTriggered = true;
     rc.summaryModel = { ...rc.summaryModel, reasoning };
+    delete (rc as { stage?: string }).stage;
     await prepareRun(rc);
     // Fast: 20k visible output over 3 automatic calls.
     expect(rc.services.budget.remainingOutputTokens()).toBe(20_000 + (reasoning ? 3 * REASONING_OUTPUT_HEADROOM_TOKENS : 0));
@@ -215,7 +218,7 @@ describe("pipeline integration: extract -> synthesize (single-pass)", () => {
     const extracted = extractWithCache(rc);
     extracted.extraction.readFiles = Array.from({ length: 200 }, (_, i) => "src/" + "directory/".repeat(15) + `module-${i}.ts`);
     const summary = assembleFallback([], extracted.extraction, undefined, 3_000);
-    const synthesized = Object.assign(extracted, { _synthesized: true, finalSummary: summary, summaries: [], method: "heuristic" }) as any;
+    const synthesized = Object.assign(extracted, { stage: "synthesized", finalSummary: summary, summaries: [], method: "heuristic" }) as any;
     const verified = await verifyAndPatch(synthesized);
     const stated = buildState(verified);
     expect(stated.verificationProvenance.deterministicPatched).toEqual([]);
@@ -430,7 +433,7 @@ describe("pipeline integration: extract -> synthesize (single-pass)", () => {
     expect(synthesized.generationFallbacks).toContain("single-pass generation failed");
     // Reject-before-cache: a later identical run must still call the model
     // instead of replaying the rejected truncated output from the cache.
-    const second = await summarizeConversation(extractWithCache(tiered));
+    const second = await summarizeConversation(extractWithCache(makeTieredRc(messages)));
     expect(calls).toBeGreaterThan(1);
     expect(second.finalSummary).not.toContain("const unfinished");
   });

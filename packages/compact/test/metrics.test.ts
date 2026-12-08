@@ -409,6 +409,117 @@ describe("metrics reporting", () => {
     }
   });
 
+  describe("block engine fields", () => {
+    const counters = {
+      ops: {
+        opsApplied: 4, opsRejected: 1, opsInvalid: 2, opsSkipped: 1, validOpsDiscarded: 0,
+        closeOpsRejectedNoEvidence: 1, textOnlyConstraintOpsRejected: 0, supersedeOpsRejected: 0, reopenOpsRejected: 0,
+        originChangeOpsRejected: 0, peerAuthorityOpsRejected: 1,
+      },
+      literals: { nearMisses: 1, wholeMessage: 2, rejectedNoSource: 3, rejectedEmpty: 1, redacted: 1, constraintsLost: 0 },
+      autoClosed: 2, reopened: 1, danglingEv: 5, mapCalls: 3, mapFallbacks: 1, rung: 2 as const, parseFailures: 2,
+      mapInputTokens: 7_000, customOmitted: { compaction: 2 }, neverClosedIssues: 1, freeFormIssuesCarried2: 1, proseUnverified: 2,
+    };
+    const priced = { cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } };
+    const run = (call: Record<string, unknown>, engineRun?: object) => {
+      const svc = services.createServices();
+      svc.metrics.record({
+        phase: "batch", model: "gpt", provider: "openai", inputTokens: 1_000_000, outputTokens: 500_000,
+        cacheHitTokens: 0, cacheWriteTokens: 0, latencyMs: 5, success: true, billing: "api", ...call,
+      } as any);
+      return {
+        services: svc, runId: "run-engine", cancellation: { timedOut: false }, flags: { autoTriggered: false },
+        ctx: { modelRegistry: { find: () => priced } }, summaryModel: { provider: "openai", id: "gpt" },
+        profile: "balanced", mode: "balanced", modelLabel: "openai/gpt", pipelineStart: Date.now(),
+        verificationGaps: [], phaseTimings: [], engineRun,
+      } as any;
+    };
+
+    it("writes the counters, the cost and the harm keys on a success", () => {
+      const row = buildSuccessMetrics(run({}, { counters }), "success");
+      expect(row).toMatchObject({
+        engine: "block/1", engineRung: 2, mapCalls: 3, mapFallbacks: 1, parseFailures: 2, opsApplied: 4, opsRejected: 1,
+        literalsRejected: 4, autoClosed: 2, reopened: 1, proseUnverified: 2, mapInputTokens: 7_000, costUsd: 2,
+      });
+      expect(row.harm).toMatchObject({
+        "literalsRejected.no-source": 3, literalsWholeMessage: 2, literalNearMisses: 1, literalsRedacted: 1,
+        constraintsLostToLiteral: 0, validOpsDiscarded: 0, opsInvalid: 2, closeOpsRejectedNoEvidence: 1,
+        "peerOpsRejected.authority": 1, danglingEv: 5, neverClosedIssues: 1, freeFormIssuesCarried2: 1, "customOmitted.compaction": 2,
+      });
+    });
+
+    it("omits costUsd for estimated usage and for a subscription route", () => {
+      expect(buildSuccessMetrics(run({ usageEstimated: true }, { counters }), "success").costUsd).toBeUndefined();
+      expect(buildSuccessMetrics(run({ billing: "subscription" }, { counters }), "success").costUsd).toBeUndefined();
+    });
+
+    it("writes no engine field for a run of the old engine", () => {
+      const row = buildSuccessMetrics(run({}), "success");
+      expect(row.engine).toBeUndefined();
+      expect(row.costUsd).toBeUndefined();
+      expect(row.harm).toBeUndefined();
+    });
+
+    it("keeps engine and the counters a failed run has", async () => {
+      await recordFailureMetrics(run({}, {}), new Error("boom"), { sessionId: "f1", profile: "balanced" });
+      await recordFailureMetrics(run({}, { counters }), new Error("boom"), { sessionId: "f2", profile: "balanced" });
+      const [early, late] = cache.readMetricsLog().slice(-2);
+      expect(early).toMatchObject({ engine: "block/1", mapCalls: 1, costUsd: 2 });
+      expect(early.engineRung).toBeUndefined();
+      expect(late).toMatchObject({ engine: "block/1", engineRung: 2, opsApplied: 4, mapFallbacks: 1 });
+      expect(late.status).toBe("error");
+    });
+
+    it("loads old and engine rows from one log", async () => {
+      const base = { totalCalls: 1, totalInput: 0, totalOutput: 0, totalCacheHit: 0, avgLatency: 0, cacheHitRate: 0 };
+      await cache.appendMetricsSnapshot("s-old", { ...base, runId: "old", verificationScore: 90, method: "eesv" });
+      await cache.appendMetricsSnapshot("s-new", { ...base, runId: "new", engine: "block/1", engineRung: 1, harm: { opsInvalid: 1 } });
+      const [old, fresh] = cache.readMetricsLog().slice(-2);
+      expect(old).toMatchObject({ runId: "old", verificationScore: 90 });
+      expect(old.engine).toBeUndefined();
+      expect(fresh).toMatchObject({ runId: "new", engine: "block/1", harm: { opsInvalid: 1 } });
+    });
+  });
+
+  describe("Engine section", () => {
+    const row = (patch: Record<string, unknown>) => ({
+      ts: new Date().toISOString(), sessionId: "s", status: "success" as const, totalCalls: 0, totalInput: 0, totalOutput: 0,
+      totalCacheHit: 0, avgLatency: 0, cacheHitRate: 0, ...patch,
+    });
+    const old = row({ runId: "old", durationMs: 9000, verificationScore: 80 });
+    const engine = [
+      row({ runId: "a", engine: "block/1", engineRung: 1, totalCalls: 4, durationMs: 100, costUsd: 0.5, totalInput: 1000, totalOutput: 200, parseFailures: 0, mapFallbacks: 1, harm: { opsInvalid: 1, validOpsDiscarded: 0 } }),
+      row({ runId: "b", engine: "block/1", engineRung: 2, totalCalls: 4, durationMs: 300, costUsd: 1.5, totalInput: 2000, totalOutput: 400, parseFailures: 1, mapFallbacks: 1, harm: { opsInvalid: 3, validOpsDiscarded: 0 } }),
+      row({ runId: "c", engine: "block/1", engineRung: 3, totalCalls: 2, durationMs: 200, totalInput: 500, totalOutput: 100, parseFailures: 3, harm: { opsInvalid: 2, validOpsDiscarded: 0 } }),
+      row({ runId: "d", engine: "block/1", status: "error", failureKind: "rate-limit", totalCalls: 2, durationMs: 400, totalInput: 300 }),
+    ];
+    const damage = () => [{ runId: "a", damageScore: 20 }, { runId: "b", damageScore: 70 }, { runId: "old", damageScore: 99 }];
+
+    it("prints nothing for old rows only", () => {
+      const report = metricsReport.buildMetricsReport([old, { ...old, runId: "old2" }], undefined, damage);
+      expect(report).not.toContain("## Engine");
+      expect(report).not.toContain("Strictness harm");
+    });
+
+    it("computes the numbers of mixed rows from the engine rows alone", () => {
+      const report = metricsReport.buildMetricsReport([old, ...engine], undefined, damage);
+      expect(report).toContain("- Runs: 4 · rung 1/2/3: 1/1/1");
+      expect(report).toContain("Fallback rate (rung 3): 33% · degraded (rung 2 or map fallbacks): 67%");
+      expect(report).toContain("- Parse failures: 33.3 per 100 calls");
+      expect(report).toContain("- Blocked: rate-limit=1");
+      expect(report).toContain("- Duration: p50 200ms, p95 400ms");
+      expect(report).toContain("median $0.5000, total $2.0000 over 2 priced run(s) · tokens (in+out): median 600, total 4500");
+      expect(report).toContain("- Damage: 2 joined, 1 at ≥50 (50%), mean 45.0");
+    });
+
+    it("lists each harm key per 100 runs", () => {
+      const report = metricsReport.buildMetricsReport([old, ...engine], undefined, damage);
+      expect(report).toContain("## Strictness harm");
+      expect(report).toContain("- opsInvalid: 200.0");
+      expect(report).toContain("- validOpsDiscarded: 0.0");
+    });
+  });
+
   it("reports nearest-rank p95 latency instead of the slowest run", () => {
     const entries = Array.from({ length: 20 }, (_, index) => ({
       ts: new Date().toISOString(), sessionId: "s" + index, status: "success" as const,

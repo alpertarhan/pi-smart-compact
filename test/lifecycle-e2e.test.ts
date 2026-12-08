@@ -6,6 +6,8 @@ import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
 import { branchEntryIds } from "../packages/shared/src/infra/session-identity.ts";
 import { resetLlmClient, setLlmClient } from "../packages/compact/src/infra/llm-client.ts";
+import { blockEngineEnabled } from "../packages/compact/src/app/engine-flag.ts";
+import { buildMetricsReport } from "../packages/compact/src/ui/metrics-report.ts";
 import { __resetProcessCalibrationForTests } from "../packages/compact/src/infra/services.ts";
 import { deriveProjectIdFromCwd, loadProjectFingerprint } from "../packages/shared/src/utils/fingerprint.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
@@ -433,7 +435,10 @@ describe("extension lifecycle end to end", () => {
       return response.compaction.details.runId as string;
     };
     const first = await compactOnce();
-    expect(readMetricsLog().find(entry => entry.runId === first)).toMatchObject({ summarySource: "fallback", verificationScore: expect.any(Number) });
+    // The block engine writes no verifier score.
+    expect(readMetricsLog().find(entry => entry.runId === first)).toMatchObject({
+      summarySource: "fallback", ...(blockEngineEnabled() ? {} : { verificationScore: expect.any(Number) }),
+    });
     const firstNotice = notices.find(([, message]) => message.includes("fell back to deterministic text"));
     expect(firstNotice?.[0]).toBe("info");
     expect(firstNotice?.[1]).toContain("summary model openai/lifecycle");
@@ -445,6 +450,43 @@ describe("extension lifecycle end to end", () => {
     const status = await describeEffectiveState(ctx as any, loadConfig(), { agentToolAccess: "inherit", agentToolEnabled: false, autoTrigger: true, showStatus: false });
     expect(status).toContain("LLM summaries 0/2 (2 deterministic fallback) this session (applied runs)");
     await dispatch(handlers, "session_shutdown", {}, ctx);
+  }, 20_000);
+
+  it("applies the carried handoff with no model call when the block engine has no credentials", async () => {
+    // The internal switch is read from the environment at run time; restored on exit.
+    const previousFlag = process.env.SMART_COMPACT_ENGINE;
+    process.env.SMART_COMPACT_ENGINE = "block";
+    try {
+      const handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>();
+      smartCompactExtension(new Proxy({
+        on: (name: string, handler: (event: any, ctx: any) => unknown) => { handlers.set(name, [...handlers.get(name) ?? [], handler]); },
+        getActiveTools: () => [], setActiveTools: () => {},
+      }, { get: (target, key) => key in target ? target[key as keyof typeof target] : () => {} }) as any);
+      const branch: any[] = activeBranch();
+      const model = { provider: "openai", id: "lifecycle", api: "openai-responses", input: ["text"], contextWindow: 300_000, maxTokens: 16_384 };
+      const tokens = branch.reduce((sum, entry) => sum + makeTokenEstimator("openai", "lifecycle", new TokenCalibrationStore()).message(entry.message), 0);
+      let providerCalls = 0;
+      setLlmClient({ complete: async () => { providerCalls++; throw new Error("Provider must not be reached"); } });
+      const ctx = {
+        hasUI: true, cwd, model,
+        modelRegistry: { getAvailable: () => [model], find: () => model, getApiKeyAndHeaders: async () => ({ ok: false }) },
+        sessionManager: { getBranch: () => branch, buildContextEntries: () => branch, getSessionId: () => "no-credentials-session" },
+        getContextUsage: () => ({ tokens, contextWindow: model.contextWindow, percent: tokens / model.contextWindow * 100 }),
+        ui: { notify() {}, setWidget() {}, setStatus() {}, custom: async () => null },
+      };
+      const response = await dispatch(handlers, "session_before_compact", { reason: "threshold", signal: new AbortController().signal }, ctx);
+      expect(response?.compaction?.details).toMatchObject({ summarySource: "fallback", generationFallbacks: ["summary credentials unavailable"], llmCalls: 0 });
+      await dispatch(handlers, "session_compact", { type: "session_compact", fromExtension: true, compactionEntry: { id: "c-no-credentials", details: response.compaction.details } }, ctx);
+      expect(providerCalls).toBe(0);
+      // A degraded run is a success that names its cause: listed with the failures, never among the blocked ones.
+      const row = readMetricsLog().find(entry => entry.runId === response.compaction.details.runId)!;
+      expect(row).toMatchObject({ status: "success", failureKind: "authentication", summarySource: "fallback", totalCalls: 0 });
+      expect(buildMetricsReport([row])).toContain("- Blocked: none");
+      await dispatch(handlers, "session_shutdown", {}, ctx);
+    } finally {
+      if (previousFlag === undefined) delete process.env.SMART_COMPACT_ENGINE;
+      else process.env.SMART_COMPACT_ENGINE = previousFlag;
+    }
   }, 20_000);
 
   it("lets Pi's compaction request supersede this session's unfinished background preparation", async () => {

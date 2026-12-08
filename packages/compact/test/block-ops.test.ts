@@ -1,0 +1,400 @@
+import { describe, expect, it } from "bun:test";
+import { applyOps, emptyBlock, fitBlock, importLegacyState, type EvidenceContext } from "../src/engine/block.ts";
+import type { BlockEntry, BlockLiteral, BlockOp, ContinuityBlock, ReducerOutput } from "../../shared/src/types.ts";
+
+/** m0 … m5 are on the branch; m2 is a tool result; m4 and m5 are user messages. */
+function ctx(over: Partial<EvidenceContext> = {}): EvidenceContext {
+ const literals = new Map<string, BlockLiteral>([
+  ["L1", { text: "Never push to main.", role: "constraint", entryId: "e1", origin: "user" }],
+  ["L2", { text: "Always push to main.", role: "constraint", entryId: "e4", origin: "user" }],
+  ["L3", { text: "Ship the release today.", role: "constraint", entryId: "e2", origin: "peer", from: "sc-techlead" }],
+  ["L4", { text: "Ship the release today.", role: "constraint", entryId: "e3", origin: "peer", from: "someone-else" }],
+  ["L5", { text: "Ask the lead first.", role: "constraint", entryId: "e5", origin: "user" }],
+  ["L6", { text: "Keep diffs under 300 lines.", role: "constraint", entryId: "e1", origin: "user" }],
+  ["L7", { text: "Report at review-ready.", role: "constraint", entryId: "e2", origin: "peer", from: "sc-techlead" }],
+ ]);
+ return {
+  entryIds: ["e0", "e1", "e2", "e3", "e4", "e5"],
+  isUser: (index) => index === 1 || index === 4 || index === 5,
+  peerSender: (index) => (index === 2 ? "sc-techlead" : index === 3 ? "someone-else" : null),
+  isErrorResult: (index) => index === 2 && false,
+  facts: [],
+  literals,
+  scrub: (text) => text,
+  ...over,
+ };
+}
+
+function run(block: ContinuityBlock, ops: BlockOp[], context = ctx(), rest: Partial<ReducerOutput> = {}) {
+ return applyOps(block, { ops, done: [], inFlight: [], next: [], ...rest }, context);
+}
+
+function seeded(): ContinuityBlock {
+ const block = emptyBlock();
+ block.gen = 3;
+ block.seq = 4;
+ block.entries = [
+  { id: "c1", kind: "constraint", text: "Never push to main.", status: "open", origin: "user", ev: ["e0"], gen: 2, born: 2 },
+  { id: "c2", kind: "constraint", text: "Ship the release today.", status: "open", origin: "peer", from: "sc-techlead", ev: ["e0"], gen: 2, born: 2 },
+  { id: "i3", kind: "issue", text: "Parser fails on nested lists.", status: "open", origin: "model", ev: ["e0"], gen: 2, born: 2 },
+ ];
+ return block;
+}
+
+const ids = (block: ContinuityBlock) => block.entries.map((entry) => entry.id + ":" + entry.status);
+
+describe("applyOps: add", () => {
+  it("assigns ids by code from the sequence, one letter per kind", () => {
+    const block = seeded();
+    const counters = run(block, [
+      { op: "add", kind: "constraint", lit: "L6" },
+      { op: "add", kind: "decision", text: "Use name-only signatures.", rejected: "hash the code" },
+      { op: "add", kind: "issue", text: "tsc fails in src/b.ts", ev: ["m2", "m99"] },
+    ]);
+    expect(counters.opsApplied).toBe(3);
+    expect(block.seq).toBe(7);
+    const added = block.entries.slice(3);
+    expect(added.map((entry) => entry.id)).toEqual(["c4", "d5", "i6"]);
+    expect(added[1].rejected).toBe("hash the code");
+    expect(added[1].origin).toBe("model");
+    // An evidence index outside the window is dropped; the op stands.
+    expect(added[2].ev).toEqual(["e2"]);
+  });
+
+  it("rejects a constraint that is model text (H2) and counts it", () => {
+    const block = seeded();
+    const counters = run(block, [{ op: "add", kind: "constraint", text: "Never rebase." }]);
+    expect(counters.textOnlyConstraintOpsRejected).toBe(1);
+    expect(counters.opsRejected).toBe(1);
+    expect(block.entries).toHaveLength(3);
+  });
+
+  it("ignores a duplicate of an open constraint", () => {
+    const block = seeded();
+    const counters = run(block, [{ op: "add", kind: "constraint", lit: "L1" }]);
+    expect(counters.opsApplied).toBe(0);
+    expect(block.entries).toHaveLength(3);
+  });
+});
+
+describe("applyOps: update, close, supersede", () => {
+  it("rejects an unknown id and notes it (case 3)", () => {
+    const block = seeded();
+    const counters = run(block, [{ op: "close", id: "c9", ev: ["m4"] }]);
+    expect(counters.opsRejected).toBe(1);
+    // Rejections live in the counters; the handoff shows the session, not the reducer.
+    expect(block.notes ?? []).toEqual([]);
+  });
+
+  it("lets the last valid op win for text and a close beat an update (case 3)", () => {
+    const block = seeded();
+    run(block, [
+      { op: "update", id: "c1", lit: "L1", rejected: "first" },
+      { op: "update", id: "c1", lit: "L1", rejected: "second" },
+      { op: "close", id: "c1", ev: ["m4"] },
+      { op: "update", id: "c1", lit: "L1", rejected: "third" },
+    ]);
+    const c1 = block.entries[0];
+    expect(c1.status).toBe("closed");
+    expect(c1.rejected).toBe("second");
+  });
+
+  it("rejects a close without evidence and keeps the entry open (H3, case 4)", () => {
+    const block = seeded();
+    const counters = run(block, [{ op: "close", id: "i3", ev: [] }, { op: "close", id: "i3", ev: ["m99"] }]);
+    expect(counters.closeOpsRejectedNoEvidence).toBe(2);
+    expect(block.entries[2].status).toBe("open");
+  });
+
+  it("closes an issue on any evidence in the window and appends it", () => {
+    const block = seeded();
+    const counters = run(block, [{ op: "close", id: "i3", ev: ["m2"] }]);
+    expect(counters.opsApplied).toBe(1);
+    expect(block.entries[2]).toMatchObject({ status: "closed", closedGen: 3, gen: 3, ev: ["e0", "e2"] });
+  });
+
+  it("closes a constraint only on a later user message; tool or assistant evidence never releases it (H4, case 10)", () => {
+    const block = seeded();
+    const rejected = run(block, [{ op: "close", id: "c1", ev: ["m0"] }]);
+    expect(rejected.supersedeOpsRejected).toBe(1);
+    expect(block.entries[0].status).toBe("open");
+    // m0 is the constraint's own evidence, not later: still rejected.
+    run(block, [{ op: "close", id: "c1", ev: ["m0"] }]);
+    expect(block.entries[0].status).toBe("open");
+    run(block, [{ op: "close", id: "c1", ev: ["m4"] }]);
+    expect(block.entries[0].status).toBe("closed");
+  });
+
+  it("supersedes a constraint with a new id and marks the old one by it", () => {
+    const block = seeded();
+    const counters = run(block, [{ op: "supersede", id: "c1", lit: "L2", ev: ["m4"] }]);
+    expect(counters.opsApplied).toBe(1);
+    expect(block.entries[0]).toMatchObject({ status: "superseded", by: "c4" });
+    expect(block.entries.at(-1)).toMatchObject({ id: "c4", kind: "constraint", text: "Always push to main.", origin: "user", status: "open", ev: ["e4"] });
+  });
+
+  it("supersede without evidence is rejected (H3)", () => {
+    const block = seeded();
+    const counters = run(block, [{ op: "supersede", id: "c1", lit: "L2", ev: [] }]);
+    expect(counters.closeOpsRejectedNoEvidence).toBe(1);
+    expect(block.entries[0].status).toBe("open");
+  });
+
+  it("skips an update on a closed entry and counts it as structural, not a reject", () => {
+    const block = seeded();
+    block.entries[0].status = "closed";
+    const counters = run(block, [{ op: "update", id: "c1", text: "x" }]);
+    expect(counters).toMatchObject({ opsSkipped: 1, opsRejected: 0 });
+    expect(block.entries[0].text).toBe("Never push to main.");
+  });
+
+  it("treats a second close as a no-op", () => {
+    const block = seeded();
+    const counters = run(block, [{ op: "close", id: "i3", ev: ["m2"] }, { op: "close", id: "i3", ev: ["m2"] }]);
+    expect(counters.opsApplied).toBe(1);
+    expect(counters.opsRejected).toBe(0);
+  });
+});
+
+describe("applyOps: authority between origins (H5, case 42, 44)", () => {
+  it("lets a later user message close or supersede a peer constraint", () => {
+    const block = seeded();
+    run(block, [{ op: "close", id: "c2", ev: ["m4"] }]);
+    expect(block.entries[1].status).toBe("closed");
+    const other = seeded();
+    run(other, [{ op: "supersede", id: "c2", lit: "L5", ev: ["m4"] }]);
+    expect(other.entries[1].status).toBe("superseded");
+    expect(other.entries.at(-1)?.origin).toBe("user");
+  });
+
+  it("lets a peer constraint be closed only by the same sender, never by another sender", () => {
+    const block = seeded();
+    const counters = run(block, [{ op: "close", id: "c2", ev: ["m3"] }]);
+    expect(counters).toMatchObject({ supersedeOpsRejected: 1, originChangeOpsRejected: 0, peerAuthorityOpsRejected: 1 });
+    expect(block.entries[1].status).toBe("open");
+    run(block, [{ op: "close", id: "c2", ev: ["m2"] }]);
+    expect(block.entries[1].status).toBe("closed");
+  });
+
+  it("never lets peer evidence act on a user constraint, whatever the sender claims (case 44)", () => {
+    const block = seeded();
+    const counters = run(block, [
+      { op: "close", id: "c1", ev: ["m2"] },
+      { op: "supersede", id: "c1", lit: "L3", ev: ["m2"] },
+    ]);
+    expect(counters.peerAuthorityOpsRejected).toBe(2);
+    expect(block.entries[0].status).toBe("open");
+  });
+
+  it("skips an update that would change the origin of an entry", () => {
+    const block = seeded();
+    const counters = run(block, [{ op: "update", id: "c1", lit: "L3" }, { op: "update", id: "c2", lit: "L4" }]);
+    expect(counters.originChangeOpsRejected).toBe(2);
+    expect(block.entries[0]).toMatchObject({ origin: "user", text: "Never push to main." });
+    expect(block.entries[1]).toMatchObject({ origin: "peer", from: "sc-techlead" });
+  });
+
+  it("copies the origin from the literal; the op cannot set one", () => {
+    const block = seeded();
+    run(block, [{ op: "add", kind: "constraint", lit: "L7" }]);
+    expect(block.entries.at(-1)).toMatchObject({ origin: "peer", from: "sc-techlead" });
+  });
+});
+
+describe("applyOps: evidence range and the op cap", () => {
+  it("drops evidence ids outside the compacted range (case 28)", () => {
+    const block = seeded();
+    run(block, [{ op: "add", kind: "issue", text: "x", ev: ["m0", "m5", "m6"] }]);
+    expect(block.entries.at(-1)?.ev).toEqual(["e0", "e5"]);
+  });
+
+  it("applies the first 40 ops and counts the rest as valid ops discarded (case 48)", () => {
+    const block = seeded();
+    const ops: BlockOp[] = Array.from({ length: 45 }, (_, n) => ({ op: "add", kind: "decision", text: "Decision " + n }));
+    const counters = run(block, ops);
+    expect(counters.opsApplied).toBe(40);
+    expect(counters.validOpsDiscarded).toBe(5);
+    expect(block.notes?.at(-1)).toBe("ops over cap: 5 valid ops not applied");
+  });
+
+  it("counts an unknown op kind as invalid and applies the rest (case 48)", () => {
+    const block = seeded();
+    const counters = run(block, [
+      { op: "nope" } as unknown as BlockOp,
+      { op: "add", kind: "decision", text: "Valid" },
+    ]);
+    expect(counters).toMatchObject({ opsInvalid: 1, opsApplied: 1, validOpsDiscarded: 0 });
+  });
+});
+
+describe("applyOps: reopen (B5, case 35)", () => {
+  function withTombstone(closedGen: number, status: "closed" | "superseded" = "closed"): ContinuityBlock {
+    const block = seeded();
+    Object.assign(block.entries[2], { status, closedGen });
+    return block;
+  }
+
+  it("reopens an issue of the previous generation on an error result of this window", () => {
+    const block = withTombstone(2);
+    const counters = run(block, [{ op: "reopen", id: "i3", ev: ["m2"] }], ctx({ isErrorResult: (index) => index === 2 }));
+    expect(counters.opsApplied).toBe(1);
+    expect(block.entries[2]).toMatchObject({ status: "open", ev: ["e0", "e2"] });
+    expect(block.entries[2].closedGen).toBeUndefined();
+    expect(block.notes).toContain("reopened i3");
+  });
+
+  it("rejects a reopen without an error result", () => {
+    const block = withTombstone(2);
+    const counters = run(block, [{ op: "reopen", id: "i3", ev: ["m2"] }]);
+    expect(counters.reopenOpsRejected).toBe(1);
+    expect(block.entries[2].status).toBe("closed");
+  });
+
+  it("rejects a tombstone two generations old and a superseded entry", () => {
+    const old = withTombstone(1);
+    run(old, [{ op: "reopen", id: "i3", ev: ["m2"] }], ctx({ isErrorResult: (index) => index === 2 }));
+    expect(old.entries[2].status).toBe("closed");
+    const gone = withTombstone(2, "superseded");
+    run(gone, [{ op: "reopen", id: "i3", ev: ["m2"] }], ctx({ isErrorResult: (index) => index === 2 }));
+    expect(gone.entries[2].status).toBe("superseded");
+  });
+
+  it("allows re-adding the same text as a new entry", () => {
+    const block = withTombstone(2);
+    run(block, [{ op: "add", kind: "issue", text: "Parser fails on nested lists." }]);
+    expect(block.entries.at(-1)).toMatchObject({ id: "i4", status: "open" });
+  });
+});
+
+describe("fitBlock", () => {
+  const entry = (id: string, kind: BlockEntry["kind"], over: Partial<BlockEntry> = {}): BlockEntry =>
+    ({ id, kind, text: id, status: "open", origin: "model", ev: [], gen: 3, born: 3, ...over });
+
+  it("removes a tombstone once closedGen < gen and keeps one closed this generation", () => {
+    const block = emptyBlock();
+    block.gen = 5;
+    block.entries = [
+      entry("i1", "issue", { status: "closed", closedGen: 3 }),
+      entry("i2", "issue", { status: "closed", closedGen: 4 }),
+      entry("i3", "issue", { status: "closed", closedGen: 5 }),
+      entry("c4", "constraint", { status: "superseded", closedGen: 5 }),
+    ];
+    fitBlock(block);
+    expect(ids(block)).toEqual(["i3:closed", "c4:superseded"]);
+    expect(block.notes).toContain("Dropped: 2 tombstones older than a generation");
+  });
+
+  it("keeps every open constraint and issue, even the 100th, and drops only the oldest decisions beyond 30 (case 20)", () => {
+    const block = emptyBlock();
+    block.gen = 5;
+    block.entries = [
+      ...Array.from({ length: 100 }, (_, n) => entry("c" + (n + 1), "constraint", { born: n })),
+      ...Array.from({ length: 100 }, (_, n) => entry("i" + (n + 1), "issue", { born: n })),
+      ...Array.from({ length: 35 }, (_, n) => entry("d" + (n + 1), "decision", { born: n })),
+    ];
+    fitBlock(block);
+    expect(block.entries.filter((entry) => entry.kind === "constraint")).toHaveLength(100);
+    expect(block.entries.filter((entry) => entry.kind === "issue")).toHaveLength(100);
+    const decisions = block.entries.filter((entry) => entry.kind === "decision");
+    expect(decisions).toHaveLength(30);
+    expect(decisions[0].id).toBe("d6");
+    expect(block.notes).toContain("Dropped: 5 oldest decisions beyond 30");
+  });
+});
+
+describe("applyOps: review findings", () => {
+  it("H4 needs one cited message that is both later than the entry's evidence and authoritative", () => {
+    // c1's last evidence is m4; m1 is an earlier user message and m5 a later non-user one.
+    const block = seeded();
+    block.entries[0].ev = ["e4"];
+    const oneUserMessage = ctx({ isUser: (index) => index === 1 });
+    const counters = run(block, [{ op: "close", id: "c1", ev: ["m1", "m5"] }], oneUserMessage);
+    expect(block.entries[0].status).toBe("open");
+    expect(counters).toMatchObject({ opsApplied: 0, supersedeOpsRejected: 1, opsRejected: 1 });
+    // One later user message is enough, whatever else is cited.
+    const later = seeded();
+    run(later, [{ op: "close", id: "c1", ev: ["m1", "m2"] }], oneUserMessage);
+    expect(later.entries[0].status).toBe("closed");
+  });
+
+  it("H2 holds for a supersede: a constraint that replaces another is a contained quote, never model text", () => {
+    const block = seeded();
+    const counters = run(block, [{ op: "supersede", id: "c2", text: "use pnpm", ev: ["m4"] }]);
+    expect(block.entries.map((entry) => entry.id + ":" + entry.status + ":" + entry.origin)).toEqual(["c1:open:user", "c2:open:peer", "i3:open:model"]);
+    expect(counters).toMatchObject({ textOnlyConstraintOpsRejected: 1, opsRejected: 1, opsApplied: 0 });
+  });
+
+  it("an unknown kind is an invalid op and stores nothing", () => {
+    const block = seeded();
+    const counters = run(block, [{ op: "add", kind: "error", text: "boom" } as unknown as BlockOp]);
+    expect(counters.opsInvalid).toBe(1);
+    expect(block.entries).toHaveLength(3);
+    expect(block.seq).toBe(4);
+  });
+
+  it("a peer that quotes the user verbatim stays a peer entry (case 42)", () => {
+    const block = seeded();
+    const literals = new Map(ctx().literals as Map<string, BlockLiteral>);
+    literals.set("L9", { text: "Ask the lead first.", role: "constraint", entryId: "e6", origin: "peer", from: "someone-else" });
+    const counters = run(block, [{ op: "add", kind: "constraint", lit: "L9", ev: ["m3"] }], ctx({ literals }));
+    expect(block.entries.at(-1)).toMatchObject({ origin: "peer", from: "someone-else", text: "Ask the lead first." });
+    expect(counters.opsApplied).toBe(1);
+  });
+
+  it("the user's own words outrank a peer's copy of them: the twin becomes a user constraint and the op is a counted no-op", () => {
+    const block = seeded();
+    const literals = new Map(ctx().literals as Map<string, BlockLiteral>);
+    literals.set("L8", { text: "Ship the release today.", role: "constraint", entryId: "e5", origin: "user" });
+    const counters = run(block, [{ op: "add", kind: "constraint", lit: "L8", ev: ["m5"] }], ctx({ literals }));
+    expect(block.entries).toHaveLength(3);
+    expect(block.entries[1]).toMatchObject({ id: "c2", origin: "user", ev: ["e0", "e5"] });
+    expect(block.entries[1].from).toBeUndefined();
+    expect(counters).toMatchObject({ opsSkipped: 1, opsApplied: 0 });
+  });
+});
+
+describe("issue signatures, as reviewed", () => {
+ const fact = { id: "o0", kind: "open", tool: "bash", text: "1 fail", sig: "execute bash bun test", m: 2 } as EvidenceContext["facts"][number];
+ const opening = (ev: string[]): BlockOp => ({ op: "add", kind: "issue", text: "bun test fails", ev });
+
+ it("an issue copies the signature of a failing fact its evidence cites by the result message", () => {
+  const cited = seeded();
+  run(cited, [opening(["m2"])], ctx({ facts: [fact] }));
+  expect(cited.entries.at(-1)?.sig).toBe("execute bash bun test");
+ });
+
+ it("citing the call instead leaves the issue without a signature: only a reducer op can close it", () => {
+  const uncited = seeded();
+  run(uncited, [opening(["m1"])], ctx({ facts: [fact] }));
+  expect(uncited.entries.at(-1)?.sig).toBeUndefined();
+ });
+
+ it("an issue imported from the earlier version has no signature: after the upgrade only a reducer op closes it", () => {
+  const block = importLegacyState(emptyBlock(), { goal: null, constraints: [], decisions: [], unresolvedErrors: [{ message: "tsc fails", tool: "bash" }], openLoops: [] });
+  expect(block.entries.filter((entry) => entry.kind === "issue").map((entry) => [entry.text, entry.sig])).toEqual([["bash: tsc fails", undefined]]);
+ });
+});
+
+describe("legacy import origins (constraint-origin, spec 15.6)", () => {
+ const legacy = (constraints: Array<{ text: string; origin?: unknown }>) => importLegacyState(emptyBlock(), { goal: null, constraints: constraints as never, decisions: [], unresolvedErrors: [], openLoops: [] });
+
+ it("imports origin human as user; no origin and every unknown or forged value as model, never a user quote", () => {
+  const block = legacy([
+   { text: "Never rebase.", origin: "human" },
+   { text: "Keep diffs small." },
+   { text: "Run the linter.", origin: "user" },
+   { text: "Ship on Friday.", origin: "peer" },
+   { text: "Never amend.", origin: "HUMAN" },
+   { text: "Always squash.", origin: { forged: true } },
+  ]);
+  expect(block.entries.map((entry) => [entry.text, entry.origin])).toEqual([
+   ["Never rebase.", "user"], ["Keep diffs small.", "model"], ["Run the linter.", "model"],
+   ["Ship on Friday.", "model"], ["Never amend.", "model"], ["Always squash.", "model"],
+  ]);
+ });
+
+ it("skips non-live constraint text instead of importing it as a rule", () => {
+  const block = legacy([{ text: "[x] Shipped the release", origin: "human" }, { text: "- **Working on a.ts** [high]: must use tabs" }, { text: "Never rebase.", origin: "human" }]);
+  expect(block.entries.map((entry) => entry.text)).toEqual(["Never rebase."]);
+ });
+});

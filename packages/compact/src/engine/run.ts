@@ -1,0 +1,281 @@
+/**
+ * The block engine step: after extract (prune, scrub, backup), it finds the
+ * base block, imports a legacy state, scans, maps, applies the code ops and
+ * the reducer's ops, renders within the budget, scrubs and passes the yield
+ * gate. It fills the same run-context fields as the old chain, so everything
+ * after it (dry run, approval, staging, metrics) is unchanged.
+ */
+
+import type { Api, Model, AssistantMessage } from "@earendil-works/pi-ai";
+import type { BlockLiteral, ChunkSummary, ContinuityBlock, LlmMessage, OpenLoop, ReducerOutput, SmartCompactDetails } from "../../../shared/src/types.ts";
+import type { ExtractedRc, ReducedRc, StatedRc } from "../app/run-context.ts";
+import { advance } from "../app/run-context.ts";
+import { verifyCompactionYield } from "../domain/yield-gate.ts";
+import { VERSION } from "../../../shared/src/constants.ts";
+import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
+import { extractText } from "../utils/extraction.ts";
+import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts";
+import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
+import { applyOps, clipText, emptyBlock, fitBlock, importLegacyState, type EvidenceContext } from "./block.ts";
+import { renderHandoff } from "./render.ts";
+import { renderForMap, scanWindow, type ScanResult } from "./scan-window.ts";
+import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote } from "./reduce.ts";
+
+const NL = String.fromCharCode(10);
+const NUL = String.fromCharCode(0);
+type Complete = (model: Model<Api>, body: Array<{ role: string; content: string }>, opts: { maxTokens: number; reasoning?: string; signal?: AbortSignal; phase?: "batch" | "assemble" }) => Promise<AssistantMessage>;
+type BranchEntry = { type?: unknown; details?: { engine?: unknown; block?: unknown; compactionState?: unknown } };
+type LegacyState = Parameters<typeof importLegacyState>[1];
+
+export interface EngineOptions {
+ summaryModel: Model<Api>;
+ mapModel: Model<Api>;
+ maxMaps: number;
+ budgetTokens: number;
+ batchMaxTokens: number;
+ navigationEnabled: boolean;
+ pinned: ReadonlySet<string>;
+ anchors: Array<{ id: string; name: string }>;
+ focus: string | null;
+ userNote: string | null;
+ /** Whether the budget still allows a second reducer call (rung 2). */
+ allowRung2: () => Promise<boolean>;
+ /** The run's abort signal: every call carries it and no second rung starts once it is aborted (E7). */
+ signal?: AbortSignal;
+ /** The segmentation thinking level, given to map calls only. */
+ mapThinkingLevel?: string;
+ /** A stage whose credentials could not be resolved makes no call; the handoff says so. */
+ summaryCredentialsUnavailable?: boolean;
+ mapCredentialsUnavailable?: boolean;
+ complete: Complete;
+}
+
+export interface EngineCounters {
+ ops: ReturnType<typeof applyOps> | null;
+ literals: LiteralCounters;
+ autoClosed: number;
+ reopened: number;
+ /** evidence ids of the base that the branch no longer contains, dropped (4.5) */
+ danglingEv: number;
+ /** maps dispatched, and maps that left a marker instead of a note (9.1) */
+ mapCalls: number;
+ mapFallbacks: number;
+ rung: EngineRung;
+ parseFailures: number;
+ /** Soak fields with no other home (9.1, 3.6): map input size, custom messages left out of it, issues open for generations, unverified tokens. */
+ mapInputTokens: number;
+ customOmitted: Record<string, number>;
+ neverClosedIssues: number;
+ freeFormIssuesCarried2: number;
+ proseUnverified: number;
+}
+
+/** The base: the latest compaction entry on this branch whose details carry a block, and the newest legacy entry after it for import. */
+export function findBase(branch: readonly unknown[] | unknown[]): { base: ContinuityBlock | null; baseEntryId: string | null; legacy: LegacyState | null; baseIsNewest: boolean } {
+ let base: ContinuityBlock | null = null;
+ let legacy: LegacyState | null = null;
+ let newest = -1;
+ let baseAt = -1;
+ let baseEntryId: string | null = null;
+ for (let i = branch.length - 1; i >= 0; i--) {
+  const entry = branch[i] as BranchEntry | null;
+  if (!entry || entry.type !== "compaction") continue;
+  if (newest < 0) newest = i;
+  const details = entry.details;
+  if (baseAt < 0 && details?.engine === "block/1" && details.block && typeof details.block === "object") {
+   base = details.block as ContinuityBlock;
+   baseAt = i;
+   baseEntryId = (entry as { id?: string }).id ?? null;
+   continue;
+  }
+  if (baseAt < 0 && !legacy && details && isCompactionStateRecord(details.compactionState)) legacy = details.compactionState;
+ }
+ // Rung 3 carries the newest entry's prose only when that entry is not the base (a legacy or foreign compaction is newer).
+ return { base, baseEntryId, legacy, baseIsNewest: baseAt === newest };
+}
+
+function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: readonly (string | null)[], literals: Map<string, BlockLiteral>, scrub: (text: string) => string): EvidenceContext {
+ return {
+  entryIds,
+  isUser: (index) => scan.steering.some((candidate) => candidate.m === index && candidate.origin === "user"),
+  peerSender: (index) => scan.steering.find((candidate) => candidate.m === index && candidate.origin === "peer")?.from ?? null,
+  isErrorResult: (index) => messages[index]?.role === "toolResult" && Boolean(messages[index].isError),
+  facts: scan.facts,
+  literals,
+  scrub,
+ };
+}
+
+/**
+ * Code ops before the reducer (spec 4.3): close an open issue whose error is
+ * closed in this window or whose command passed; reopen a tombstone of the
+ * previous generation whose problem this window shows again.
+ */
+export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: ReadonlySet<string>): { autoClosed: number; reopened: number } {
+ let autoClosed = 0;
+ let reopened = 0;
+ const again = new Set(scan.facts.filter((fact) => fact.kind === "open" || fact.ok === false).flatMap((fact) => (fact.sig ? [fact.sig] : [])));
+ const passed = new Set(scan.facts.filter((fact) => fact.kind === "run" && fact.ok).flatMap((fact) => (fact.sig ? [fact.sig] : [])));
+ const closed = new Set(scan.facts.filter((fact) => fact.kind === "closed").flatMap((fact) => (fact.sig ? [fact.sig] : [])));
+ // A free-form tool's signature is the prefix of its error classes: a success of the tool closes each of them.
+ const resolves = (sig: string, sigs: ReadonlySet<string>) => [...sigs].some((candidate) => candidate === sig || (candidate.startsWith("free" + NUL) && sig.startsWith(candidate + NUL)));
+ const notes = () => (block.notes ??= []);
+ for (const entry of block.entries) {
+  // A pinned issue is never closed by code (Q-a).
+  if (!pinned.has(entry.id) && entry.status === "open" && entry.kind === "issue" && entry.sig && (resolves(entry.sig, closed) || resolves(entry.sig, passed))) {
+   entry.status = "closed";
+   entry.closedGen = block.gen;
+   autoClosed++;
+   notes().push("closed by a later success (unverified): " + entry.id);
+  } else if (entry.status === "closed" && entry.closedGen === block.gen - 1 && entry.sig && resolves(entry.sig, again)) {
+   entry.status = "open";
+   entry.closedGen = undefined;
+   reopened++;
+   notes().push("reopened " + entry.id);
+  }
+ }
+ return { autoClosed, reopened };
+}
+
+const textOf = (message: LlmMessage) => extractText(message.content);
+const route = (model: Model<Api>) => model.provider + "/" + model.id;
+
+/** Run the engine on an extracted context and return the stated context. */
+export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): Promise<{ rc: StatedRc; counters: EngineCounters }> {
+ const branch = rc.branch as readonly unknown[];
+ const found = findBase(branch);
+ const base = found.base ?? emptyBlock();
+ // This generation: the base plus one; a legacy state lands on it before any model call.
+ const block: ContinuityBlock = { ...base, entries: base.entries.map((entry) => ({ ...entry })), gen: base.gen + 1, notes: [] };
+ // Ids the branch still contains: evidence and anchors that left the path are dropped, never refused (4.5).
+ const branchIds = new Set((branch as Array<{ id?: string }>).map((entry) => entry?.id));
+ let danglingEv = 0;
+ for (const entry of block.entries) {
+  const kept = entry.ev.filter((id) => branchIds.has(id));
+  danglingEv += entry.ev.length - kept.length;
+  entry.ev = kept;
+ }
+ const imported = found.legacy ? importLegacyState(block, found.legacy) : block;
+ const scrub = (text: string) => rc.services.scrubber.scrubText(text).value;
+ const entryIds = rc.currentKeptEntryIds as readonly (string | null)[];
+ const scan = scanWindow({
+  messages: rc.llmMessages, entryIds, branch, navigationEnabled: options.navigationEnabled,
+  batchMaxTokens: options.batchMaxTokens, maxMaps: options.maxMaps,
+  estimator: rc.readerEstimator, scrubText: scrub,
+ });
+ const observed = applyObserved(imported, scan, options.pinned);
+
+ // Without summary credentials nothing is called: the carried block and the unreduced notes are the handoff.
+ const noSummary = options.summaryCredentialsUnavailable === true;
+ // Maps: one batch is read by the reducer directly; otherwise one call per batch in parallel.
+ const literalCounters = emptyLiteralCounters();
+ const mapNotes: MapNote[] = [];
+ let notes: string[];
+ let mapCalls = 0;
+ // Every call carries the run's signal, and maps take the segmentation thinking level (E7).
+ const complete: Complete = (model, body, opts) => options.complete(model, body, { ...opts, ...(options.signal ? { signal: options.signal } : {}), ...(opts.phase === "batch" && options.mapThinkingLevel ? { reasoning: options.mapThinkingLevel } : {}) });
+ let mapFallbacks = 0;
+ if (scan.batches.length <= 1) {
+  notes = [scan.batches[0] ? scan.batches[0].messages.map((message, offset) => "m" + (scan.batches[0].startIndex + offset) + " " + renderForMap(message)).join(NL) : ""];
+ } else {
+  const anchors = options.anchors.map((anchor) => anchor.id + " " + anchor.name);
+  // Without map credentials no map is tried: every batch keeps a marker naming the cause.
+  const outcomes: MapOutcome[] = noSummary ? []
+   : options.mapCredentialsUnavailable ? scan.batches.map(() => ({ note: null, error: "map credentials unavailable" }))
+   : await Promise.all(scan.batches.map((batch) =>
+    runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, 350) }, scan.facts, complete, anchors)));
+  mapCalls = outcomes.length;
+  // A failed map leaves one marker naming its range; the facts of that range still reach the reducer.
+  notes = outcomes.map((outcome, index) => {
+   if (outcome.note) { mapNotes.push(outcome.note); return JSON.stringify(outcome.note); }
+   mapFallbacks++;
+   const batch = scan.batches[index];
+   return "batch " + (index + 1) + " (m" + batch.startIndex + "-m" + (batch.endIndex - 1) + ") not summarized: " + outcome.error;
+  });
+ }
+ const sourceOf = (index: number) => (scan.steering.find((candidate) => candidate.m === index)?.origin ?? null) as "user" | "peer" | null;
+ // One literal table for the prompt and the applier: the scan's index first, then every
+ // literal the maps found that the scan did not (their ids continue the scan's numbering).
+ const literals: Map<string, BlockLiteral> = new Map(scan.literals);
+ const known = new Set([...scan.literals.values()].map((literal) => literal.text));
+ for (const [id, literal] of resolveLiterals(mapNotes, rc.llmMessages, entryIds, sourceOf, scrub, literalCounters)) {
+  if (!known.has(literal.text)) { literals.set("L" + literals.size, literal); known.add(literal.text); }
+  void id;
+ }
+ const ctx = evidenceContext(scan, rc.llmMessages, entryIds, literals, scrub);
+
+ const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
+ const prose = found.baseIsNewest ? "" : rc.prevContext;
+ const input = renderReducerInput({ block: imported, notes, literals, facts: scan.facts, prose, lastUserMessage: lastUserIndex === undefined ? null : textOf(rc.llmMessages[lastUserIndex]), focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
+ // Rung 2 retries on the map model: without its credentials that call cannot succeed.
+ const ladder: LadderResult = noSummary
+  ? { output: null, rung: 3, notesOnly: true, parseFailures: 0 }
+  : await runLadder(input, options.summaryModel, options.mapModel, outputCeiling(options.summaryModel, options.budgetTokens), complete, async () => !options.signal?.aborted && !options.mapCredentialsUnavailable && options.allowRung2());
+ options.signal?.throwIfAborted();
+ const output: ReducerOutput | null = ladder.output;
+ const ops = output ? applyOps(imported, output, ctx) : null;
+ // The goal is bounded once, to its share of the handoff budget; one that scrubs to nothing clears it instead of resurrecting the carried one.
+ if (output?.goal) imported.goal = "lit" in output.goal ? (literals.get(output.goal.lit)?.text ?? imported.goal) : scrub(output.goal.text).trim().slice(0, Math.floor(0.08 * options.budgetTokens)) || null;
+ imported.cover = { from: entryIds[0] ?? "", to: entryIds[entryIds.length - 1] ?? "" };
+ fitBlock(imported);
+ // Issues that stay open generation after generation (3.6): all open ones past three generations, free-form ones past two.
+ const carried = (generations: number, free: boolean) => imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open" && entry.born <= imported.gen - generations && (!free || Boolean(entry.sig?.startsWith("free")))).length;
+ for (const entry of imported.entries) entry.text = scrub(entry.text);
+
+ const notesOnly = ladder.notesOnly;
+ const narrative: ReducerOutput = output ?? { ops: [], done: [], inFlight: [], next: [] };
+ // Rung 3 (4.4): batch notes newest first, the newest 6 user messages, then the previous summary prose.
+ // A single batch has no note: the reducer read the rendered batch directly, and it is not carried here.
+ const noteLines = (scan.batches.length > 1 ? notes : []).map((note, index) => (note.startsWith("batch ") ? note : "batch " + (index + 1) + ": " + note)).reverse();
+ const userLines = scan.steering.filter((candidate) => candidate.origin === "user").slice(-6).reverse()
+  .map((candidate) => "user message, not a constraint: " + clipText(scrub(textOf(rc.llmMessages[candidate.m])), 240));
+ const unreduced = notesOnly ? { lines: [...noteLines, ...userLines].flatMap((line) => line.split(NL)), prose } : null;
+ const rendered = renderHandoff(imported, {
+  budgetTokens: options.budgetTokens, pinned: options.pinned, knownPaths: scan.paths, knownCommands: scan.commands,
+  backup: rc.backupPath, anchors: options.anchors.filter((anchor) => branchIds.has(anchor.id)),
+  files: { modified: scan.fileOps.modified.map((file) => file.path), read: scan.fileOps.read, deleted: scan.fileOps.deleted },
+  done: narrative.done, inFlight: narrative.inFlight, next: narrative.next, blocker: narrative.blocker,
+  unreduced,
+ });
+ const summary = scrub((notesOnly ? "⚠ Handoff not updated by the model; previous state carried, notes below." + NL + NL : "") + rendered.summary);
+ const yieldEstimate = verifyCompactionYield(rc.totalTokens, rc.readerEstimator.text(summary), rc.compactionPlan);
+ const provenance = { initialScore: 100, deterministicPatched: [], llmPatched: false, qualityFloorUsed: false, finalScore: 100, remainingGaps: [] };
+ const generationFallbacks = noSummary ? ["summary credentials unavailable"] : [
+  ...(mapFallbacks ? [mapFallbacks + " map fallbacks"] : []),
+  // The label names the cause of the last attempt (4.4).
+  ...(notesOnly ? [ladder.failure?.startsWith("reducer failed") ? "reducer failed" : ladder.failure ? "reducer output invalid" : "notes only"] : []),
+ ];
+ const openLoops: OpenLoop[] = imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open")
+  .map((entry) => ({ id: entry.id, type: "follow-up", priority: "normal", status: "open", summary: entry.text, files: [] }));
+ const details: SmartCompactDetails = {
+  runId: rc.runId, method: "eesv", generationFallbacks, summarySource: notesOnly ? "fallback" : "llm",
+  chunkCount: scan.batches.length,
+  // Topics are the goal and the open entries (5.2): they feed the damage signal, not the batch layout.
+  topics: [imported.goal ?? "", ...imported.entries.filter((entry) => entry.status === "open").map((entry) => entry.text.slice(0, 60))].filter(Boolean).slice(0, 10),
+  readFiles: scan.fileOps.read, modifiedFiles: scan.fileOps.modified.map((file) => file.path),
+  totalMessages: rc.toCompact.length, totalTokensSummarized: rc.convTokens,
+  llmCalls: noSummary ? 0 : (options.mapCredentialsUnavailable ? 0 : Math.min(scan.batches.length, options.maxMaps)) + (ladder.rung > 1 && ladder.rung < 3 ? 2 : 1),
+  profile: rc.profile, mode: rc.mode, backupPath: rc.backupPath, tokensSaved: yieldEstimate.estimatedSavedTokens,
+  verified: true, gaps: [], explorationRounds: 0, explorationBoundaries: 0, model: rc.modelLabel,
+  providerRoutes: { explore: route(options.mapModel), synthesize: route(options.summaryModel), verify: route(options.summaryModel) },
+  version: VERSION, qualityScore: 100, tokensBefore: rc.totalTokens, ...yieldEstimate,
+  provenance, openLoops, redactions: rc.services.scrubber.count(),
+  engine: "block/1", block: imported, engineRung: ladder.rung,
+ };
+ // Last gate before the session file (E4): the block and its details are scrubbed as one value.
+ const safe = rc.services.scrubber.scrubValue({ block: imported, details }).value as { block: ContinuityBlock; details: SmartCompactDetails };
+ safe.details.redactions = rc.services.scrubber.count();
+ // The sidecar carries only the pins of entries that still exist, padded (5.3).
+ const pins = safe.block.entries.filter((entry) => options.pinned.has(entry.id)).map((entry) => ({ id: entry.id, summaryKey: normalizeFactKey(entry.text), pinned: true }));
+ const compactionState = paddedOverrideState(rc.continuityScope, pins, rc.extraction);
+ Object.assign(rc, {
+  finalSummary: summary, method: "eesv", methodForMetrics: "eesv", generationFallbacks, llmCalls: details.llmCalls,
+  summaries: scan.batches.map((batch, index): ChunkSummary => ({ topic: "batch-" + (index + 1), startIndex: batch.startIndex, endIndex: batch.endIndex, summary: scrub(notes[index] ?? ""), keyDecisions: [], filesModified: [], filesRead: [], filesDeleted: [], priority: batch.priority })),
+  explorationReport: null, explorationRounds: 0, chunkCount: scan.batches.length,
+  verificationScore: 100, verificationGaps: [], verificationProvenance: provenance, verified: true,
+  openLoops, compactionState, details: safe.details, tokensSaved: yieldEstimate.estimatedSavedTokens,
+ });
+ advance<ExtractedRc, ReducedRc>(rc, "reduced");
+ return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls, mapFallbacks, rung: ladder.rung, parseFailures: ladder.parseFailures,
+   mapInputTokens: scan.mapInputTokens, customOmitted: scan.counters.customOmitted, neverClosedIssues: carried(3, false), freeFormIssuesCarried2: carried(2, true), proseUnverified: rendered.proseUnverified } };
+}

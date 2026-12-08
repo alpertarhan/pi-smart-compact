@@ -16,6 +16,12 @@ import { batchOutputLimit, continuityRisk, deterministicExtractionConfidence, MO
 import { recoverSourceMessages } from "./steps/recover.ts";
 import { loadExtractionContinuity, selectCachedExtraction } from "./steps/extract.ts";
 import { buildBatchRequest, buildSinglePassRequest, chunkLlmMessages, heuristicTopicBoundaries, type SynthesisRequest } from "../phases/synthesize.ts";
+import { blockEngineEnabled } from "./engine-flag.ts";
+import { renderForMap, scanWindow } from "../engine/scan-window.ts";
+import { MAP_PROMPT, REDUCER_PROMPT, renderReducerInput } from "../engine/reduce.ts";
+import { emptyBlock, importLegacyState } from "../engine/block.ts";
+import { findBase } from "../engine/run.ts";
+import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { buildDirectExplorationRequest, buildExplorerRequest, explorationToolSupportKey, shouldExplore } from "../phases/explore.ts";
 import { buildPatchRequest } from "../phases/verify.ts";
 
@@ -27,6 +33,8 @@ export interface ModelEligibility {
  /** Summary stage: estimated input tokens of the largest planned request. */
  largestRequestTokens?: number;
 }
+
+type EngineRequests = Array<{ phase: string; request: SynthesisRequest }>;
 
 export type ModelFeasibility = (
  model: Model<Api>, stage: "summary" | "segmentation" | "verification", mode?: CompactionMode,
@@ -134,6 +142,44 @@ export async function createModelFeasibilityResolver(
   if (!current) { current = plan(model, modePreference); models.set(model, current); }
   return current;
  }
+ /** The block engine's requests: one map call per batch (none for a single batch) and the reducer on the base block. */
+ const enginePlans = new Map<string, { maps: EngineRequests; reducer: EngineRequests[number] }>();
+ function enginePlan(model: Model<Api>, modePreference: CompactionMode): { maps: EngineRequests; reducer: EngineRequests[number] } {
+  const key = model.provider + "/" + model.id + ":" + modePreference;
+  const existing = enginePlans.get(key);
+  if (existing) return existing;
+  const initialMode = resolveMode(modePreference, shared.contextPercent);
+  const prepared = preparePreflightProfile({ summaryModel: model, mode: initialMode, tokenCalibration: services.tokenCalibration, config });
+  const preview = planManualPreflight(ctx, model, initialMode, services.tokenCalibration, config, shared);
+  const data = prefix(preview.plan?.keepFrom ?? 0, prepared.profileCfg, MODE_POLICIES[initialMode].profile);
+  const { profileCfg, estimator } = prepared;
+  const callCap = config.maxLlmCalls > 0 ? Math.min(config.maxLlmCalls, MODE_POLICIES[initialMode].maxLlmCalls) : MODE_POLICIES[initialMode].maxLlmCalls;
+  const scan = scanWindow({ messages: data.messages, entryIds: data.messages.map((_, index) => "e" + index), branch: [], navigationEnabled: false, batchMaxTokens: profileCfg.batchMaxTokens, maxMaps: Math.max(1, callCap - 1), estimator, scrubText: (text) => text });
+  // The engine sends the message list itself as the body, as the run's adapter does; the cast keeps the estimate honest.
+  const request = (prompt: string, input: string, visibleTokens: number): SynthesisRequest => ({ context: [{ role: "user", content: prompt + "\\n\\n" + input }], maxTokens: outputCeiling(model, visibleTokens) } as unknown as SynthesisRequest);
+  const maps: EngineRequests = scan.batches.length > 1 ? scan.batches.map((batch, index) => ({
+   phase: "Map batch " + (index + 1) + "/" + scan.batches.length,
+   request: request(MAP_PROMPT, batch.messages.map((message, offset) => "m" + (batch.startIndex + offset) + " " + renderForMap(message)).join("\n"), 350),
+  })) : [];
+  const found = findBase(shared.branch);
+  const base = found.base ?? emptyBlock();
+  const block = found.legacy ? importLegacyState({ ...base, entries: base.entries.map((entry) => ({ ...entry })), gen: base.gen + 1, notes: [] }, found.legacy) : base;
+  // Notes do not exist yet; each is capped at 350 tokens (spec 8), so the placeholder is that cap.
+  const reducer = { phase: "Reducer", request: request(REDUCER_PROMPT, renderReducerInput({ block, notes: scan.batches.map(() => "x".repeat(1400)), literals: scan.literals, facts: [], lastUserMessage: null, focus: steering.focus ?? null, userNote: steering.userNote ?? null, budgetTokens: profileCfg.summaryBudgetTokens, pinned: new Set() }), profileCfg.summaryBudgetTokens) };
+  const current = { maps, reducer };
+  enginePlans.set(key, current);
+  return current;
+ }
+ function checkRequests(model: Model<Api>, requests: EngineRequests) {
+  const facts = { requests: requests.length, largestRequestTokens: 0 };
+  for (const item of requests) {
+   const checked = capacity(model, item.phase, item.request);
+   facts.largestRequestTokens = Math.max(facts.largestRequestTokens, checked.input);
+   if (!checked.selectable) return { ...checked, ...facts };
+  }
+  return { selectable: true as const, ...facts };
+ }
+
  function capacity(model: Model<Api>, phase: string, request: SynthesisRequest): ModelEligibility & { input: number } {
   const safeRequest = services.scrubber.scrubValue(request.context).value;
   const input = estimateTokens(JSON.stringify(safeRequest), model.provider, model.id, services.tokenCalibration);
@@ -151,19 +197,21 @@ export async function createModelFeasibilityResolver(
  return (model, stage, modePreference = requestedMode) => {
   const invalid = modelRequestCapacityReason(model, 0, 0);
   if (invalid) return { selectable: false, reason: invalid };
+  if (blockEngineEnabled()) {
+   // The block engine sends its map calls on the segmentation model and one reducer call on the summary model.
+   if (stage === "verification") return { selectable: true, reason: "The block engine makes no verification call." };
+   const current = enginePlan(stage === "segmentation" ? model : selectedSummary, modePreference);
+   return checkRequests(model, stage === "segmentation" ? current.maps : [current.reducer]);
+  }
   if (stage === "summary") {
    const current = summaryPlan(model, modePreference);
-   const facts = { requests: current.requests.length, largestRequestTokens: 0 };
-   for (const item of current.requests) {
-    const checked = capacity(model, item.phase, item.request);
-    facts.largestRequestTokens = Math.max(facts.largestRequestTokens, checked.input);
-    if (!checked.selectable) return { ...checked, ...facts };
-   }
+   const checked = checkRequests(model, current.requests);
+   if (!checked.selectable) return checked;
    if (current.explore) {
     const explorationModel = resolveModels(ctx, model, config, true).segModel ?? model;
-    return { ...explorationCapacity(explorationModel, current.data), ...facts };
+    return { ...explorationCapacity(explorationModel, current.data), requests: checked.requests, largestRequestTokens: checked.largestRequestTokens };
    }
-   return { selectable: true, ...facts };
+   return checked;
   }
   if (stage === "segmentation") {
    const current = summaryPlan(selectedSummary, modePreference);

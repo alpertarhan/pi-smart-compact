@@ -49,7 +49,7 @@ function makePreparedRc(branch: SessionMessageEntry[], keepRecentTokens = 30_000
     config: { minContextPercent: 60 },
     flags: { verbose: false, dryRun: false, autoTriggered: false, skipCompact: true, force: true },
     notify: () => { },
-    _prepared: true,
+    stage: "prepared",
   } as unknown as PreparedRc;
 }
 

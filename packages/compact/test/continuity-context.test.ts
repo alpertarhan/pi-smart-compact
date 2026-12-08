@@ -29,3 +29,12 @@ describe("previous compaction continuity context", () => {
     expect(context.length).toBeLessThan(TRUNC.PREVIOUS_SUMMARY + 300);
   });
 });
+
+it("takes the last compaction on the branch when asked for branch order, whatever the timestamps", () => {
+  const skewed = [
+    { type: "compaction", timestamp: "2026-08-03T00:00:00Z", summary: "LATER_STAMP_EARLIER_ON_BRANCH" },
+    { type: "compaction", timestamp: "2026-08-01T00:00:00Z", summary: "LAST_ON_BRANCH" },
+  ];
+  expect(getPreviousCompactionContext(skewed)).toContain("LATER_STAMP_EARLIER_ON_BRANCH");
+  expect(getPreviousCompactionContext(skewed, "branch")).toContain("LAST_ON_BRANCH");
+});

@@ -206,7 +206,7 @@ export async function summarizeConversation(
   showProgressOverlay(rc.ctx, { phase: 3, phaseName: "Synthesize", detail, ...extra });
  const finishWithoutCalls = (fields: object): SynthesizedRc => {
   Object.assign(rc, { generationFallbacks: [], llmCalls: 0, ...fields });
-  const done = advance<ExtractedRc, SynthesizedRc>(rc, "_synthesized");
+  const done = advance<ExtractedRc, SynthesizedRc>(rc, "synthesized");
   markMeasuredPhase(done, "synthesize", synthPhaseStart);
   return done;
  };
@@ -669,7 +669,7 @@ export async function summarizeConversation(
   explorationRounds,
   chunkCount,
  });
- const out = advance<ExtractedRc, SynthesizedRc>(rc, "_synthesized");
+ const out = advance<ExtractedRc, SynthesizedRc>(rc, "synthesized");
  if (cacheable) {
   setCachedSynthesis(cacheKey, {
    finalSummary,

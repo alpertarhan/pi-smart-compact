@@ -40,12 +40,7 @@ function verifyAndPatch(
 		);
 	}
 	return runVerificationStep(Object.assign(input, {
-		_prepared: true,
-		_windowed: true,
-		_recovered: true,
-		_tiered: true,
-		_extracted: true,
-		_synthesized: true,
+		stage: "synthesized",
 	}));
 }
 

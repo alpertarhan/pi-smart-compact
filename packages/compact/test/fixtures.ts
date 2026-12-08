@@ -86,7 +86,7 @@ export function makeBuildStateRc(overrides: Record<string, any> = {}, staged = t
 		modelLabel: "openai/test",
 		notify: () => {},
 		...(staged
-			? { _prepared: true, _windowed: true, _recovered: true, _tiered: true, _extracted: true, _synthesized: true, _verified: true }
+			? { stage: "verified" }
 			: {}),
 		...overrides,
 		compactionPlan: {
@@ -180,6 +180,6 @@ export function makeTieredRc(
 			cacheStrategy: "none", timeoutMultiplier: 1.0,
 			singlePassTokenMultiplier: 1.0,
 		},
-		_prepared: true, _windowed: true, _recovered: true, _tiered: true,
+		stage: "tiered",
 	} as unknown as TieredRc;
 }

@@ -1,8 +1,8 @@
 /**
  * Per-run pipeline context as a typed stage chain: each step takes the previous stage type and
  * returns the next, so skipping or reordering a step is a compile error. Steps mutate and cast
- * the same object (no per-step copy of ~30 fields); advance() verifies the stage marker fields
- * (_prepared ... _stated) and each stage's required fields at runtime.
+ * the same object (no per-step copy of ~30 fields); advance() verifies the single stage
+ * field against the stage order and each stage's required fields at runtime.
  */
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -12,8 +12,9 @@ import type {
   ExplorationReport, ChunkSummary, SessionMessageEntry, PipelinePhaseTiming,
   CompactConfig, ProfileConfig, ProviderCapabilities, SmartCompactDetails,
   CompactionState, ContinuityOverride, ContinuityScope, OpenLoop, Cell, PreparedConversationBackup, GoalEvidence,
-  UsagePricing,
+  UsagePricing, TelemetryFailureKind,
 } from "../../../shared/src/types.ts";
+import type { EngineRunInfo } from "./steps/engine-metrics.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import type { PruningResult } from "../utils/pruning.ts";
 import type { CompactionTier } from "../utils/helpers.ts";
@@ -88,13 +89,17 @@ export interface RcBase {
   requestedMode: CompactionMode;
   mode: EffectiveCompactionMode;
   profile: CompressionProfile;
+  /** Set when the block engine ran: counters for the metrics row, in memory only. */
+  engineRun?: EngineRunInfo;
+  /** Why a run completed on a degraded path; recorded on its success row, which stays a success. */
+  failureKind?: TelemetryFailureKind;
 }
 
 // ── Stage 1: Prepared ────────────────────────────────────────────────────────
 
 interface PreparedExt {
-  /** Stage marker: set by advance(), which checks it before any later stage. */
-  readonly _prepared: true;
+  /** Latest stage reached; set by advance(), which checks the order at runtime. */
+  readonly stage: "prepared" | "windowed" | "recovered" | "tiered" | "extracted" | "synthesized" | "verified" | "reduced" | "stated";
   config: CompactConfig;
   readerSignature?: string;
   profileCfg: ProfileConfig;
@@ -146,7 +151,7 @@ export interface CompactionWindowPlan {
 }
 
 interface WindowedExt extends PreparedExt {
-  readonly _windowed: true;
+  readonly stage: "windowed" | "recovered" | "tiered" | "extracted" | "synthesized" | "verified" | "reduced" | "stated";
   sessionId: string;
   branch: unknown[];
   msgs: SessionMessageEntry[];
@@ -168,7 +173,7 @@ export type WindowedRc = RcBase & WindowedExt;
 // ── Stage 3: Recovered ───────────────────────────────────────────────────────
 
 interface RecoveredExt extends WindowedExt {
-  readonly _recovered: true;
+  readonly stage: "recovered" | "tiered" | "extracted" | "synthesized" | "verified" | "reduced" | "stated";
   llmMessages: LlmMessage[];
   /** Entry id aligned 1:1 with `llmMessages` after convertToLlm filtering. */
   llmEntryIds: string[];
@@ -184,7 +189,7 @@ export type RecoveredRc = RcBase & RecoveredExt;
 export type ActiveTier = Exclude<CompactionTier, "none">;
 
 interface TieredExt extends RecoveredExt {
-  readonly _tiered: true;
+  readonly stage: "tiered" | "extracted" | "synthesized" | "verified" | "reduced" | "stated";
   tier: ActiveTier;
 }
 export type TieredRc = RcBase & TieredExt;
@@ -192,7 +197,7 @@ export type TieredRc = RcBase & TieredExt;
 // ── Stage 5: Extracted ───────────────────────────────────────────────────────
 
 interface ExtractedExt extends TieredExt {
-  readonly _extracted: true;
+  readonly stage: "extracted" | "synthesized" | "verified" | "reduced" | "stated";
   pruning: PruningResult;
   currentEntryIds: string[];
   currentKeptEntryIds: string[];
@@ -232,7 +237,7 @@ export type ExtractedRc = RcBase & ExtractedExt;
 // ── Stage 6: Synthesized ─────────────────────────────────────────────────────
 
 interface SynthesizedExt extends ExtractedExt {
-  readonly _synthesized: true;
+  readonly stage: "synthesized" | "verified" | "reduced" | "stated";
   finalSummary: string;
   method: "eesv" | "single-pass" | "heuristic";
   methodForMetrics: string;
@@ -248,7 +253,7 @@ export type SynthesizedRc = RcBase & SynthesizedExt;
 // ── Stage 7: Verified ────────────────────────────────────────────────────────
 
 interface VerifiedExt extends SynthesizedExt {
-  readonly _verified: true;
+  readonly stage: "verified" | "reduced" | "stated";
   verificationScore: number;
   verificationGaps: string[];
   verificationProvenance: import("../../../shared/src/types.ts").VerificationProvenance;
@@ -262,12 +267,29 @@ export type VerifiedRc = RcBase & VerifiedExt;
 // `recordSuccessMetrics` rely on these fields.
 
 interface StatedExt extends VerifiedExt {
-  readonly _stated: true;
+  readonly stage: "reduced" | "stated";
   openLoops: OpenLoop[];
   compactionState: CompactionState;
   details: SmartCompactDetails;
   tokensSaved: number;
 }
+/** The block engine's single stage after extract: the summary fields of synthesized and verified together. */
+interface ReducedExt extends Omit<ExtractedExt, "stage"> {
+  readonly stage: "reduced" | "stated";
+  finalSummary: string;
+  method: SynthesizedExt["method"];
+  methodForMetrics: string;
+  generationFallbacks: string[];
+  llmCalls: number;
+  summaries: ChunkSummary[];
+  explorationRounds: number;
+  chunkCount: number;
+  verificationScore: number;
+  verificationProvenance: import("../../../shared/src/types.ts").VerificationProvenance;
+  verified: boolean;
+}
+export type ReducedRc = RcBase & ReducedExt;
+
 export type StatedRc = RcBase & StatedExt;
 
 /** Alias for steps that only run after buildState (persist.ts, tests). */
@@ -289,40 +311,47 @@ export function markPhase(rc: RcBase, phase: PipelinePhaseTiming["phase"]): void
   markMeasuredPhase(rc, phase, rc.phaseStart);
 }
 
-const STAGE_ORDER = [
-  "_prepared", "_windowed", "_recovered", "_tiered",
-  "_extracted", "_synthesized", "_verified", "_stated",
+export const STAGE_ORDER = [
+  "prepared", "windowed", "recovered", "tiered",
+  "extracted", "synthesized", "verified", "reduced", "stated",
 ] as const;
-type StageMarker = (typeof STAGE_ORDER)[number];
-const STAGE_REQUIRED_FIELDS: Record<StageMarker, readonly string[]> = {
-  _prepared: ["config", "profileCfg", "providerCaps", "estimator"],
-  _windowed: ["sessionId", "branch", "msgs", "toCompact", "totalTokens", "contextPercent", "keepFrom", "firstKeptId"],
-  _recovered: ["llmMessages", "llmEntryIds"],
-  _tiered: ["tier"],
-  _extracted: ["pruning", "currentEntryIds", "currentKeptEntryIds", "extraction", "convText", "convTokens"],
-  _synthesized: ["finalSummary", "method", "methodForMetrics", "generationFallbacks", "llmCalls", "summaries", "explorationRounds", "chunkCount"],
-  _verified: ["verificationScore", "verificationGaps", "verificationProvenance", "verified"],
-  _stated: ["openLoops", "compactionState", "details", "tokensSaved"],
+/** The stage each one may follow; the block engine replaces synthesized and verified with one reduced stage. */
+const STAGE_AFTER: Record<StageName, readonly StageName[]> = {
+  prepared: [], windowed: ["prepared"], recovered: ["windowed"], tiered: ["recovered"], extracted: ["tiered"],
+  synthesized: ["extracted"], verified: ["synthesized"], reduced: ["extracted"], stated: ["verified", "reduced"],
+};
+const STAGE_REQUIRED_FIELDS: Record<StageName, readonly string[]> = {
+  prepared: ["config", "profileCfg", "providerCaps", "estimator"],
+  windowed: ["sessionId", "branch", "msgs", "toCompact", "totalTokens", "contextPercent", "keepFrom", "firstKeptId"],
+  recovered: ["llmMessages", "llmEntryIds"],
+  tiered: ["tier"],
+  extracted: ["pruning", "currentEntryIds", "currentKeptEntryIds", "extraction", "convText", "convTokens"],
+  synthesized: ["finalSummary", "method", "methodForMetrics", "generationFallbacks", "llmCalls", "summaries", "explorationRounds", "chunkCount"],
+  verified: ["verificationScore", "verificationGaps", "verificationProvenance", "verified"],
+  reduced: ["finalSummary", "method", "methodForMetrics", "generationFallbacks", "llmCalls", "summaries", "explorationRounds", "chunkCount", "verificationScore", "verificationProvenance", "verified"],
+  stated: ["openLoops", "compactionState", "details", "tokensSaved"],
 };
 
 /** Runtime-checked, in-place transition between adjacent pipeline stages. */
-export function advance<TIn extends RcBase, TOut extends TIn>(rc: TIn, stage: keyof TOut): TOut {
-  if (!STAGE_ORDER.includes(stage as StageMarker)) throw new Error("Unknown pipeline stage: " + String(stage));
-	const marker = stage as StageMarker;
-	const index = STAGE_ORDER.indexOf(marker);
-	// SAFETY: `record` is used only for runtime marker/field presence checks;
-	// no value is trusted as a typed stage until every invariant below passes.
-	const record = rc as unknown as Record<string, unknown>;
-	for (let prior = 0; prior < index; prior++) {
-		if (record[STAGE_ORDER[prior]] !== true) {
-			throw new Error("Pipeline stage out of order: " + marker + " requires " + STAGE_ORDER[prior]);
-		}
+export type StageName = (typeof STAGE_ORDER)[number];
+
+export function advance<TIn extends RcBase, TOut extends TIn>(rc: TIn, stage: StageName): TOut {
+	if (!STAGE_ORDER.includes(stage)) throw new Error("Unknown pipeline stage: " + String(stage));
+	const marker = stage;
+	const allowed = STAGE_AFTER[marker];
+	// SAFETY: the value of the stage field is read only to check the order; no
+	// field is trusted as a typed stage until every invariant below passes.
+	const current = (rc as { stage?: string }).stage;
+	// A fresh run has no stage yet; only the first stage may follow that.
+	const inOrder = allowed.length ? allowed.includes(current as StageName) : current === undefined;
+	if (!inOrder) {
+		throw new Error("Pipeline stage out of order: " + marker + " requires " + (allowed.join(" or ") || "an unstarted run") + ", not " + String(current));
 	}
   for (const field of STAGE_REQUIRED_FIELDS[marker]) {
     if (!(field in rc)) throw new Error("Pipeline stage " + marker + " missing field: " + field);
 	}
-	Object.defineProperty(rc, marker, { value: true, enumerable: true, configurable: false, writable: false });
-	// SAFETY: all preceding markers and every field required by this stage were
-	// checked above before installing the immutable discriminator.
+	Object.assign(rc, { stage: marker });
+	// SAFETY: the order and every field required by this stage were checked
+	// above before setting the stage name.
 	return rc as unknown as TOut;
 }

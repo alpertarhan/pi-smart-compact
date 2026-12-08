@@ -72,6 +72,22 @@ describe("summary fallback in metrics and telemetry", () => {
     });
   });
 
+  it("keeps the summary source the block engine states instead of deriving it from the method", () => {
+    const rc = {
+      runId: "run-block-metrics", services: createServices(), flags: { skipCompact: false, autoTriggered: true },
+      verificationGaps: [], phaseTimings: [], pipelineStart: Date.now(),
+      summaryModel: { provider: "minimax", id: "M3" }, modelLabel: "minimax/M3", profile: "balanced", mode: "fast",
+      tier: "full", contextPercent: 80, toolPercent: 60, totalTokens: 1_000, tokensSaved: 500, chunkCount: 1,
+      methodForMetrics: "eesv", generationFallbacks: ["notes only"],
+      details: { engine: "block/1", method: "eesv", summarySource: "fallback" },
+    } as any;
+    const notesOnly = buildSuccessMetrics(rc, "success");
+    expect(summarySourceOf(notesOnly)).toBe("fallback");
+    expect(summarySourceSplit([notesOnly])).toMatchObject({ llm: 0, fallback: 1 });
+    const fromModel = buildSuccessMetrics({ ...rc, generationFallbacks: [], details: { engine: "block/1", method: "eesv", summarySource: "llm" } }, "success");
+    expect(summarySourceOf(fromModel)).toBe("llm");
+  });
+
   it("shows the split in the metrics summary", () => {
     const entries = [
       ...Array.from({ length: 3 }, () => run({ method: "eesv" })),

@@ -11,6 +11,7 @@ import type { SessionRunLock } from "../../../shared/src/app/session-run-lock.ts
 import { acquireRunLock, releaseRunLock } from "../../../shared/src/app/session-run-lock.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
 import type { Model, Api } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/pi-ai";
 import type { CompactionMode } from "../../../shared/src/types.ts";
 import { MODE_POLICIES, modeFromLegacyProfile, resolveMode } from "./mode-policy.ts";
 import { clearCompactProgress, showProgressOverlay, showResultScreen } from "../ui/overlays.ts";
@@ -20,7 +21,7 @@ import { safeContextPercent } from "../../../shared/src/utils/tokens.ts";
 import type {
  Notifier, RcBase, StatedRc, WindowedRc,
 } from "./run-context.ts";
-import { markPhase } from "./run-context.ts";
+import { markPhase, type ExtractedRc } from "./run-context.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import { createProductionServices } from "../infra/services.ts";
 import { usesOAuth } from "../infra/llm-client.ts";
@@ -30,7 +31,14 @@ import { recoverSessionLog } from "./steps/recover.ts";
 import { selectTier } from "./steps/tier.ts";
 import { extractWithCache } from "./steps/extract.ts";
 import { summarizeConversation } from "./steps/synthesize.ts";
+import { blockEngineEnabled } from "./engine-flag.ts";
+import { runBlockEngine } from "../engine/run.ts";
+import { trackedComplete } from "../utils/cache.ts";
+import { branchAnchors } from "../../../shared/src/app/navigation-data.ts";
+import { loadConfig } from "../../../shared/src/utils/config.ts";
+import type { CacheAwareOptions, TelemetryFailureKind } from "../../../shared/src/types.ts";
 import { verifyAndPatch } from "./steps/verify.ts";
+import { resolveStageAuth } from "./stage-auth.ts";
 import { buildState } from "./steps/state.ts";
 import { runDamageDetection, stagePendingCompaction, applyCompaction } from "./steps/persist.ts";
 import { buildSuccessMetrics, recordSuccessMetrics, recordFailureMetrics } from "./steps/metrics.ts";
@@ -298,6 +306,65 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   }
  }
 
+/** The current engine's summarize, verify and state steps, as they ran inline before the block engine. */
+ async function runOldEngine(extracted: ExtractedRc): Promise<StatedRc> {
+  const synthesized = await summarizeConversation(extracted);
+  synthesized.cancellation.signal.throwIfAborted();
+  const verified = await verifyAndPatch(synthesized);
+  verified.cancellation.signal.throwIfAborted();
+  markPhase(verified, "verify");
+  const stated = buildState(verified);
+  stated.cancellation.signal.throwIfAborted();
+  return stated;
+ }
+
+ /** The block engine behind the internal flag: the stated context the rest of this run consumes. */
+ async function runBlockStep(extracted: ExtractedRc): Promise<StatedRc> {
+  // Both stages are resolved before the first call. A stage without credentials makes no call and the
+  // handoff says so, as the previous engine degraded, instead of spending calls that cannot succeed.
+  let failureKind: TelemetryFailureKind | undefined;
+  const resolves = async (stage: "summary" | "explore") => {
+   try {
+    await resolveStageAuth(extracted, stage);
+    return true;
+   } catch (error) {
+    extracted.cancellation.signal.throwIfAborted();
+    if (stage === "summary") failureKind = classifyTelemetryFailure(error);
+    return false;
+   }
+  };
+  const summaryCredentials = await resolves("summary");
+  const mapCredentials = summaryCredentials && (!extracted.segModel || await resolves("explore"));
+  const navigation = loadConfig().contextNavigationEnabled;
+  // Anchors come from the branch snapshot like every other engine input, never from the live session.
+  const anchors = navigation ? branchAnchors(extracted.branch) : [];
+  extracted.engineRun = {};
+  // The engine calls maps for batches and one reducer; the prompt tells them apart.
+  const stated = await runBlockEngine(extracted, {
+   summaryModel: extracted.summaryModel,
+   mapModel: extracted.segModel ?? extracted.summaryModel,
+   maxMaps: Math.max(1, extracted.services.budget.remainingCalls() - 1),
+   budgetTokens: extracted.profileCfg.summaryBudgetTokens,
+   batchMaxTokens: extracted.profileCfg.batchMaxTokens,
+   navigationEnabled: navigation,
+   pinned: new Set((extracted.previousState?.loopOverrides ?? []).filter((override) => override.pinned).map((override) => override.id)),
+   anchors,
+   focus: extracted.focus ?? null,
+   userNote: extracted.userNote ?? null,
+   allowRung2: () => Promise.resolve(extracted.services.budget.remainingCalls() >= 1),
+   summaryCredentialsUnavailable: !summaryCredentials,
+   mapCredentialsUnavailable: !mapCredentials,
+   signal: extracted.cancellation.signal,
+   mapThinkingLevel: extracted.services.thinkingLevels.segmentationThinkingLevel ?? undefined,
+   complete: (model, body, opts) => trackedComplete(opts.phase ?? "assemble", model, body as unknown as Context, opts as CacheAwareOptions, extracted.services),
+  });
+  stated.rc.engineRun = { counters: stated.counters };
+  stated.rc.failureKind = failureKind;
+  markPhase(stated.rc, "verify");
+  markPhase(stated.rc, "state");
+  return stated.rc;
+ }
+
  async function runEesvEngine(
   windowed: WindowedRc,
  ): Promise<CompactOutcome> {
@@ -315,22 +382,18 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   if (!tiered) return { kind: "skipped", reason: "tier-selection-failed" };
   failureSummaryFields = { ...failureSummaryFields, tier: tiered.tier, toolPercent: tiered.toolPercent };
 
-  const extracted = extractWithCache(tiered);
-
-  const synthesized = await summarizeConversation(extracted);
+  // Internal switch for the block engine (11.0.0-rc.2): not a setting, read in one place.
+  // From the stated context on, the run is the same (dry run, approval, staging).
+  const blockEngine = blockEngineEnabled();
+  // It reads the previous entry in branch order, the order its base selection uses.
+  const extracted = extractWithCache(tiered, blockEngine ? "branch" : "timestamp");
+  const stated = blockEngine ? await runBlockStep(extracted) : await runOldEngine(extracted);
   failureSummaryFields = {
    ...failureSummaryFields,
-   methodForMetrics: synthesized.methodForMetrics,
-   mode: synthesized.mode,
-   profile: synthesized.profile,
+   methodForMetrics: stated.methodForMetrics,
+   mode: stated.mode,
+   profile: stated.profile,
   };
-
-  synthesized.cancellation.signal.throwIfAborted();
-  const verified = await verifyAndPatch(synthesized);
-  verified.cancellation.signal.throwIfAborted();
-  markPhase(verified, "verify");
-
-  const stated = buildState(verified);
   finalRc = stated;
   stated.cancellation.signal.throwIfAborted();
 

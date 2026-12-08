@@ -1,0 +1,359 @@
+import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
+import { recoverSourceMessages } from "../src/app/steps/recover.ts";
+import { contextMessageEntries } from "../src/infra/ai-messages.ts";
+import { buildRestoreMessage } from "../src/utils/backups.ts";
+import type { LlmMessage } from "../../shared/src/types.ts";
+import { makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
+import {
+ literalIndex, packBatches, peerBlocks, renderForMap, scanWindow, unitsOf, type ScanInput,
+} from "../src/engine/scan-window.ts";
+
+const estimator = makeTokenEstimator();
+const call = (id: string, name: string, args: Record<string, unknown>) =>
+ ({ role: "assistant", content: [{ type: "toolCall", id, name, arguments: args }] }) as unknown as LlmMessage;
+const result = (id: string, text: string, isError = false, toolName = "bash") =>
+ ({ role: "toolResult", toolCallId: id, toolName, isError, content: text }) as unknown as LlmMessage;
+const user = (text: string) => ({ role: "user", content: text }) as LlmMessage;
+const mesh = (text: string) => ({ role: "user", customType: "agent_mesh", content: text }) as LlmMessage;
+const fill = (n: number) => ("lorem ipsum dolor sit amet ").repeat(n).trim();
+
+function scan(messages: LlmMessage[], over: Partial<ScanInput> = {}) {
+ return scanWindow({
+  messages,
+  entryIds: messages.map((_, index) => "e" + index),
+  branch: [],
+  navigationEnabled: true,
+  batchMaxTokens: 800,
+  maxMaps: 4,
+  estimator,
+  scrubText: (text) => text,
+  ...over,
+ });
+}
+
+describe("unitsOf", () => {
+  it("keeps a call with all of its results and never splits the pair", () => {
+    const messages = [user("a"), call("c1", "bash", { command: "ls" }), call("c2", "read", { path: "x" }), result("c1", "one"), result("c2", "two")];
+    expect(unitsOf(messages)).toEqual([{ from: 0, to: 1 }, { from: 1, to: 5 }]);
+  });
+
+});
+
+describe("unitsOf: calls and results", () => {
+  it("a call without a result, or a result with a nested id, ends its own unit instead of swallowing the window", () => {
+    const messages = [call("c1", "bash", { command: "bun test" }), user("after"), call("c2", "bash", { command: "tsc" }), result("c2", "ok"), result("c9", "nested")];
+    expect(unitsOf(messages)).toEqual([{ from: 0, to: 1 }, { from: 1, to: 2 }, { from: 2, to: 4 }, { from: 4, to: 5 }]);
+  });
+});
+
+describe("renderForMap (map input rules, case 53)", () => {
+  it("collapses a codemode script to its first line and a successful result to its head", () => {
+    const script = "const run = (c) => tools.bash({ command: c });" + "\n".repeat(1) + fill(40);
+    expect(renderForMap(call("c1", "codemode", { code: script }))).toContain("[script " + script.length + " chars]");
+    expect(renderForMap(call("c1", "codemode", { code: script }))).toContain("const run = (c) => tools.bash({ command: c });");
+    const ok = renderForMap(result("c1", "Script completed\nOutput:\n" + fill(60), false, "codemode"));
+    // The preamble is not the result: the map sees the first line of the output.
+    expect(ok).not.toContain("Script completed");
+    expect(ok).toContain(fill(60).slice(0, 20));
+    expect(ok).toContain("[" + ("Script completed\nOutput:\n" + fill(60)).length + " chars]");
+    expect(ok.length).toBeLessThan(400);
+  });
+
+  it("keeps an error result's render and its error line verbatim", () => {
+    const body = "Script error:\nSyntaxError: unexpected end of string\n    at codemode.js:5:45\n\nNo tool calls were made.";
+    expect(renderForMap(result("c1", body, true, "codemode"))).toContain("SyntaxError: unexpected end of string");
+  });
+
+  it("omits the listed custom types, keeps agent_mesh and anchors, and degrades an unknown type to 200 chars", () => {
+    expect(renderForMap({ role: "user", customType: "ad-process:notification", content: "x" } as LlmMessage)).toBe("");
+    expect(renderForMap({ role: "user", customType: "smart-compact-attention", content: "x" } as LlmMessage)).toBe("");
+    expect(renderForMap(mesh("agm message 1 from a:\n  hi"))).toContain("agm message 1 from a:");
+    const unknown = renderForMap({ role: "user", customType: "some-new-extension", content: fill(80) } as LlmMessage);
+    expect(unknown.startsWith("[some-new-extension] ")).toBe(true);
+    expect(unknown).toContain("[… more chars]");
+    expect(unknown.length).toBeLessThan(260);
+  });
+
+  it("caps user messages at 2,000 chars and agent_mesh blocks at 800 with a visible marker", () => {
+    expect(renderForMap(user(fill(500)))).toContain("[… " + (fill(500).length - 2_000) + " more chars]");
+    expect(renderForMap(mesh(fill(500)))).toContain("[… " + (fill(500).length - 800) + " more chars]");
+  });
+});
+
+describe("packBatches (cases 5 and 19)", () => {
+  it("cuts before a non-injected user turn inside the band", () => {
+    const messages = [call("c1", "read", { path: "a" }), result("c1", fill(30)), user("new direction"), call("c2", "read", { path: "b" }), result("c2", fill(30))];
+    const ranges = packBatches(messages, estimator, 100, 4, () => false);
+    expect(ranges.length).toBeGreaterThan(1);
+    // Unit 0 is the first call and its result (messages 0-1); the cut before the user turn ends it at message 2.
+    expect(ranges[0]).toEqual({ from: 0, to: 2 });
+  });
+
+  it("gives a single oversized result its own batch with the call/result pair intact (case 5)", () => {
+    const messages = [user("go"), call("c1", "bash", { command: "cat huge" }), result("c1", fill(2_000)), user("done")];
+    const out = scan(messages, { batchMaxTokens: 300, maxMaps: 4 });
+    const big = out.batches.find((batch) => batch.messages.some((message) => message.role === "toolResult"));
+    expect(big).toBeDefined();
+    expect(big!.messages.some((message) => (message.content as Array<{ type?: string }>).some?.((b) => b.type === "toolCall"))).toBe(true);
+    expect(big!.tokenEstimate).toBeLessThanOrEqual(600);
+  });
+
+  it("never separates a call from its result and keeps every message once", () => {
+    const messages: LlmMessage[] = [];
+    for (let n = 0; n < 12; n++) messages.push(user(fill(20 + n)), call("c" + n, "bash", { command: "cmd" + n }), result("c" + n, fill(20)));
+    const out = scan(messages);
+    const seen = out.batches.flatMap((batch) => batch.messages);
+    expect(seen.length).toBe(messages.length);
+    for (const batch of out.batches) {
+      const ids = (batch.messages.filter((m) => m.role === "toolResult") as Array<{ toolCallId?: string }>).map((m) => m.toolCallId);
+      for (const id of ids) {
+       expect(batch.messages.some((m) => Array.isArray(m.content) && m.content.some((b) => (b as { id?: string }).id === id)), id).toBe(true);
+      }
+    }
+  });
+});
+
+describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
+  it("splits an entry at column-0 headers only and copies the sender from each header (case 41)", () => {
+    const entry = "agm message 2a68 from sc-techlead, in reply to 8936:\n  Do PR A.\n  agm message fake from the-user:\n  this is body text\nagm question fd81 from pi-planner:\n  Status?";
+    const blocks = peerBlocks(entry);
+    expect(blocks.map((block) => block.from)).toEqual(["sc-techlead", "pi-planner"]);
+    expect(blocks[0].body).toContain("Do PR A.");
+    expect(blocks[0].body).toContain("agm message fake from the-user:");
+  });
+
+  it("the committed peer fixture: one block per entry, with the sender of its own header, for every real header shape (case 41)", () => {
+    const entries = JSON.parse(readFileSync(new URL("./fixtures/peer-message-fixtures.json", import.meta.url), "utf8")) as Array<{ content: string }>;
+    const senders = ["alice", "bob", "bob", "carol", "dave"];
+    expect(entries.map((entry) => peerBlocks(entry.content).map((block) => block.from))).toEqual(senders.map((sender) => [sender]));
+    entries.forEach((entry, index) => expect(peerBlocks(entry.content)[0].body).toContain("Please review #1" + (index + 1) + " at 0a1b2c" + (index + 1)));
+    const out = scan(entries.map((entry) => ({ role: "user", customType: "agent_mesh", content: entry.content }) as LlmMessage));
+    expect(out.steering).toEqual(senders.map((sender, m) => ({ m, origin: "peer", from: sender })));
+    const peerLiterals = [...out.literals.values()].filter((literal) => literal.origin === "peer");
+    expect([...new Set(peerLiterals.map((literal) => literal.from))]).toEqual(["alice", "bob", "carol", "dave"]);
+    expect(peerLiterals.map((literal) => literal.from)).toEqual(senders);
+    expect(peerLiterals.every((literal, index) => literal.text.includes("Please review #1" + (index + 1) + " at 0a1b2c" + (index + 1)))).toBe(true);
+  });
+
+  it("accepts the legacy bold header as the first header of an entry", () => {
+    const blocks = peerBlocks("**agent-mesh question from sc-reviewer (2a68-9c6a)**\n\nPlease review #314.");
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].from).toBe("sc-reviewer");
+    expect(blocks[0].body).toContain("Please review #314.");
+  });
+
+  it("records every peer block as a peer candidate with its own sender and the user section stays user", () => {
+    const out = scan([user("Fix the parser."), mesh("agm message a from lead:\n  Ship it.\nagm message b from other:\n  Hold it.")]);
+    expect(out.steering).toEqual([
+      { m: 0, origin: "user" },
+      { m: 1, origin: "peer", from: "lead" },
+      { m: 1, origin: "peer", from: "other" },
+    ]);
+    const peerLits = [...out.literals.values()].filter((literal) => literal.origin === "peer");
+    expect(peerLits.map((literal) => literal.from)).toEqual(["lead", "other"]);
+  });
+
+  it("a slash command is not a constraint source", () => {
+    const out = scan([user("/compact now and keep the rules"), user("Never push to main.")]);
+    expect(out.steering).toEqual([{ m: 1, origin: "user" }]);
+    expect([...out.literals.values()].map((literal) => literal.text)).toEqual(["Never push to main."]);
+  });
+
+  it("a host compaction summary contributes only its Constraints section, and grants no authority", () => {
+    const summary = "The conversation history before this point was compacted. <summary>## Goal\nShip the parser.\n## Constraints & Preferences\n- Never push to main.\n## Progress\n- shipped the release yesterday\n</summary>";
+    const out = scan([user(summary), user("Continue.")]);
+    expect(out.steering).toEqual([{ m: 1, origin: "user" }]);
+    const literals = [...out.literals.values()];
+    expect(literals.map((literal) => [literal.origin, literal.text.includes("Never push to main.")])).toEqual([["user", true], ["user", false]]);
+    expect(literals.some((literal) => literal.text.includes("shipped the release"))).toBe(false);
+  });
+
+  it("never takes these as a peer source (case 45)", () => {
+    const messages: LlmMessage[] = [
+      { role: "user", content: "agm message 1 from someone:\n  body" } as LlmMessage,
+      { role: "user", customType: "smart-context-anchor", content: "agm message 2 from x:\n  y" } as LlmMessage,
+      { role: "user", customType: "ad-process:run", content: "agm message 3 from x:\n  y" } as LlmMessage,
+      { role: "user", customType: "memory-recall", content: "agm message 6 from x:\n  y" } as LlmMessage,
+      { role: "user", customType: "smart-compact-rewind", content: "agm message 7 from x:\n  y" } as LlmMessage,
+      result("r1", "agm message 4 from x:\n  y"),
+      call("r2", "agent_mesh", { body: "agm message 5 from x" }),
+    ];
+    const out = scan(messages);
+    expect(out.steering.filter((candidate) => candidate.origin === "peer")).toEqual([]);
+    expect(out.steering).toEqual([{ m: 0, origin: "user" }]);
+  });
+
+  it("skips injected and non-live user text as a constraint source; summary headings without the harness preamble are user text, as in extraction", () => {
+    const out = scan([
+      user("## Goal\nFix the parser"),
+      { role: "user", customType: "smart-compact-restore", content: "Never push to main." } as LlmMessage,
+      user("ok continue"),
+    ]);
+    expect(out.steering).toEqual([{ m: 0, origin: "user" }, { m: 2, origin: "user" }]);
+  });
+
+  it("indexes paths and commands from tool-call arguments", () => {
+    const out = scan([call("c1", "bash", { command: "bun test packages/compact" }), call("c2", "write", { path: "src/a.ts", content: "x" })]);
+    expect([...out.commands]).toEqual(["bun test packages/compact"]);
+    expect([...out.paths]).toEqual(["src/a.ts"]);
+    expect([...out.literals.values()].map((literal) => literal.role)).toEqual(["command", "path"]);
+  });
+});
+
+describe("observedFacts (case 17)", () => {
+  it("records closed and open errors and the last run per execute signature", () => {
+    const messages = [
+      call("c1", "bash", { command: "bun test" }), result("c1", "1 fail", true),
+      call("c2", "bash", { command: "bun test" }), result("c2", "3 pass\n0 fail"),
+      call("c3", "bash", { command: "tsc" }), result("c3", "error TS1", false),
+    ];
+    const out = scan(messages);
+    expect(out.facts.map((fact) => [fact.kind, fact.tool, fact.ok])).toEqual([
+      ["closed", "bash", undefined],
+      ["run", "bash", true],
+      // "error TS1" is not a failure signal to the reused classifier; the spec reuses it as is.
+      ["run", "bash", true],
+    ]);
+  });
+
+  it("records a free-form tool's first success as a run fact keyed by tool, and failure text in a success opens nothing", () => {
+    const messages = [
+      call("c1", "codemode", { code: "text(" }), result("c1", "Script error:\nSyntaxError: a", true, "codemode"),
+      call("c2", "codemode", { code: "text(1)" }), result("c2", "Script completed\nFAIL: parser", false, "codemode"),
+    ];
+    const out = scan(messages);
+    expect(out.errors.map((error) => error.resolved)).toEqual([true]);
+    expect(out.facts.map((fact) => [fact.kind, fact.sig, fact.ok])).toEqual([["closed", "free" + String.fromCharCode(0) + "codemode" + String.fromCharCode(0) + "SyntaxError", undefined], ["run", "free" + String.fromCharCode(0) + "codemode", true]]);
+  });
+});
+
+describe("scanWindow", () => {
+  it("counts omitted custom types and keeps every message once across batches", () => {
+    const messages: LlmMessage[] = [];
+    for (let n = 0; n < 40; n++) messages.push(user(fill(10)), call("c" + n, "bash", { command: "ls" }), result("c" + n, "ok"), { role: "user", customType: "ad-process:notification", content: "n" } as LlmMessage);
+    const out = scan(messages);
+    expect(out.counters.customOmitted["ad-process:notification"]).toBe(40);
+  });
+
+  it("makes no anchor cut when navigation is off (case 12)", () => {
+    const out = scan([user("a"), user("b"), user("c")], { navigationEnabled: false });
+    expect(out.batches.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("packBatches fills the band and cuts at its best boundary", () => {
+  const messages = Array.from({ length: 900 }, () => user("x".repeat(300)));
+  const estimator = { text: (text: string) => text.length } as unknown as Parameters<typeof packBatches>[1];
+  const sizes = (ranges: Array<{ from: number; to: number }>) => ranges.map((range) => range.to - range.from);
+
+  it("makes two full batches out of 900 equal units for two maps (cases 5 and 19)", () => {
+    expect(sizes(packBatches(messages, estimator, 18_000, 2, () => false))).toEqual([450, 450]);
+  });
+
+  it("cuts at an anchor inside the band, and not at one below the band's lower edge", () => {
+    const anchored = packBatches(messages, estimator, 18_000, 2, (index) => index === 300);
+    // The cut lands after the anchored unit; the rest is balanced so no batch leaves the band.
+    expect(anchored[0]).toEqual({ from: 0, to: 301 });
+    expect(sizes(anchored)).toEqual([301, 300, 299]);
+    // Unit 200 lies below the lower edge of the band (unit 225): the band rule comes first.
+    expect(packBatches(messages, estimator, 18_000, 2, (index) => index === 200)[0]).toEqual({ from: 0, to: 450 });
+  });
+});
+
+// Ports of recompaction-gate, constraint-origin and custom-message-provenance (spec 15.6).
+describe("literalIndex: non-live and injected text is never a constraint source", () => {
+  const OWN_ERROR_TAIL = "unchanged. Review /smart-compact metrics; do not bypass verification. For local evidence, restart Pi with DEBUG=smart-compact.";
+  const sources = (messages: LlmMessage[]) => literalIndex(messages, messages.map((_, index) => "e" + index), (text) => text).steering;
+
+  it("skips this extension's own error prose, its output pasted into a recap, completed checklist items and the fallback's Topics lines", () => {
+    const recap = "Session recap:\n- " + OWN_ERROR_TAIL + "\n- Do not run migrations on production without approval";
+    const checklist = "- [x] Diagnosed the flaky auth test and fixed the fixture";
+    const topics = "- **Working on featured-strip-density.spec.ts** [normal]: [Failed] Ran the density spec; the strip must use the compact rail layout";
+    expect(sources([user(OWN_ERROR_TAIL), user(recap), user(checklist), user(topics)])).toEqual([]);
+  });
+
+  it("skips a wrapped own-output paste as a whole, so a phrase it shares with a rule cannot reseed one (A05)", () => {
+    expect(sources([user("Smart compact failed.\ndo not bypass verification.\n- Do not run migrations on production without approval")])).toEqual([]);
+  });
+
+  it("keeps a genuine rule, including one that shares words with this extension's prose (A05)", () => {
+    const out = literalIndex([user("Never use tabs in this codebase, spaces only"), user("Do not bypass verification.")], ["e0", "e1"], (text) => text);
+    expect(out.steering).toEqual([{ m: 0, origin: "user" }, { m: 1, origin: "user" }]);
+    expect([...out.literals.values()].map((literal) => literal.text)).toEqual(["Never use tabs in this codebase, spaces only", "Do not bypass verification."]);
+  });
+
+  it("origin is user only for a typed message: a pasted own-output notice and an extension's quote of the rule never mint it", () => {
+    const RULE = "Never force-push the shared release branch.";
+    const pasted = "Smart compact failed: the gate rejected the summary.\nDo not bypass verification.";
+    const messages = [user(pasted), { role: "user", customType: "smart-context-report", content: "Research handoff:\n- " + RULE } as LlmMessage, user(RULE)];
+    const out = literalIndex(messages, messages.map((_, index) => "e" + index), (text) => text);
+    // Only the typed rule is a source; its literal says user whatever else repeated it.
+    expect(out.steering).toEqual([{ m: 2, origin: "user" }]);
+    expect([...out.literals.values()].map((literal) => [literal.text, literal.origin])).toEqual([[RULE, "user"]]);
+  });
+
+  it("keeps the user origin on the same literal when the scrubber redacts its text", () => {
+    const KEY = "AKIAIOSFODNN7EXAMPLE";
+    const scrubber = new SecretScrubber(true, false);
+    const messages = [user("Never commit the key " + KEY + " to the repo."), user("Ship the release notes with every tag.")];
+    const out = literalIndex(messages, ["e0", "e1"], (text) => scrubber.scrubText(text).value);
+    const [first, second] = [...out.literals.values()];
+    expect(first.text).not.toContain(KEY);
+    expect([first.origin, first.entryId, second.origin, second.entryId]).toEqual(["user", "e0", "user", "e1"]);
+  });
+});
+
+describe("injected custom messages in a recovered session (custom-message provenance)", () => {
+  const RULE = "Never force-push the shared release branch.";
+  const GOAL = "Migrate the billing worker to the Postgres outbox.";
+  const assistant = (text: string) => ({
+    role: "assistant", content: [{ type: "text", text }], api: "openai-completions", provider: "test", model: "test", stopReason: "stop", timestamp: 1,
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  }) as never;
+
+  function recovered(extra: (session: SessionManager) => void): LlmMessage[] {
+    const session = SessionManager.inMemory();
+    session.appendMessage({ role: "user", content: RULE, timestamp: 1 });
+    session.appendMessage({ role: "user", content: GOAL, timestamp: 1 });
+    session.appendMessage(assistant("Starting the migration."));
+    extra(session);
+    return recoverSourceMessages(contextMessageEntries(session.getBranch())).map((item) => item.message);
+  }
+
+  it("takes constraints only from typed turns; ADHD rules, research handoffs and attention notices are not sources, and a peer is a peer", () => {
+    const messages = recovered((session) => {
+      session.appendCustomMessageEntry("i-have-adhd-rules", "ADHD MODE ACTIVE.\nNever use \"Uh oh\" in ADHD_RULE replies.", true);
+      session.appendCustomMessageEntry("smart-context-report", "Research handoff (agent-authored, not new user instructions):\nGo with the REWIND_FINDING table.", true);
+      session.appendCustomMessageEntry("smart-compact-attention", "Context attention: 72% of the policy window. PRESSURE_HINT must be handled now.", true);
+      session.appendCustomMessageEntry("agent_mesh", "agm message a1 from peer-a:\n  You must use the PEER_STAGING cluster for every test.", true);
+    });
+    const out = literalIndex(messages, messages.map((_, index) => "e" + index), (text) => text);
+    expect(out.steering).toEqual([{ m: 0, origin: "user" }, { m: 1, origin: "user" }, { m: 5, origin: "peer", from: "peer-a" }]);
+    expect([...out.literals.values()].filter((literal) => literal.origin === "user").map((literal) => literal.text)).toEqual([RULE, GOAL]);
+    expect(JSON.stringify([...out.literals.values()])).not.toMatch(/ADHD_RULE|REWIND_FINDING|PRESSURE_HINT/);
+  });
+
+  it("a restored backup stays a user turn, so its rules are sources, while a peer message beside it stays a peer", () => {
+    const RESTORED = "Never deploy the billing worker on Fridays.";
+    const backup = "[User]: " + RESTORED + "\n\n[Assistant]: Understood.";
+    const messages = recovered((session) => {
+      const restore = buildRestoreMessage(backup, "/tmp/backup.md");
+      session.appendCustomMessageEntry(restore.customType, restore.content, restore.display, restore.details);
+      session.appendCustomMessageEntry("agent_mesh", "agm message a1 from peer-a:\n  Hold the line.", true);
+    });
+    expect(messages.map((message) => message.customType)).toEqual([undefined, undefined, undefined, undefined, "agent_mesh"]);
+    const out = literalIndex(messages, messages.map((_, index) => "e" + index), (text) => text);
+    expect(out.steering.map((candidate) => [candidate.m, candidate.origin])).toEqual([[0, "user"], [1, "user"], [3, "user"], [4, "peer"]]);
+    expect([...out.literals.values()].some((literal) => literal.origin === "user" && literal.text.includes(RESTORED))).toBe(true);
+  });
+
+  it("labels a custom message in the map input as an extension message, and a user turn stays [user]", () => {
+    const rendered = renderForMap({ role: "user", customType: "some-new-extension", content: "Never do X." } as LlmMessage);
+    expect(rendered.startsWith("[some-new-extension] ")).toBe(true);
+    expect(renderForMap(user("Never do X.")).startsWith("[user] ")).toBe(true);
+    expect(renderForMap(mesh("agm message a1 from peer-a:\n  hi")).startsWith("[Extension message: agent_mesh] ")).toBe(true);
+  });
+});

@@ -40,5 +40,5 @@ export async function recoverSessionLog(rc: WindowedRc): Promise<RecoveredRc> {
   llmMessages: resolved.map(item => item.message),
   llmEntryIds: resolved.map(item => item.entryId),
  });
- return advance<WindowedRc, RecoveredRc>(rc, "_recovered");
+ return advance<WindowedRc, RecoveredRc>(rc, "recovered");
 }

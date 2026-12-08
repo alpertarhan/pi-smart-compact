@@ -1,0 +1,395 @@
+/**
+ * The window scan: one loop over the compacted messages builds closed tool
+ * groups, the batches, the observed facts and the literal index. The two
+ * reused primitives keep their own loops over the same tool-call index
+ * (trackFileOps, catalogErrors), so the window is read at most three times.
+ */
+
+import type { BlockLiteral, BlockOrigin, LlmChunk, LlmMessage } from "../../../shared/src/types.ts";
+import type { TokenEstimator } from "../../../shared/src/utils/tokens.ts";
+import { TRIM_RISK_LINE_RE, TRUNC } from "../../../shared/src/constants.ts";
+import { ANCHOR_CUSTOM_TYPE, anchorFromEntry } from "../../../shared/src/app/navigation-data.ts";
+import {
+ buildToolCallIndex, catalogErrors, extractText, hasCommandFailureSignal, isCleanCommandExitOne, isInjectedMessage,
+ isNonLiveConstraintText, trackFileOps, type ToolCallIndex, HISTORY_SUMMARY_RE,
+} from "../utils/extraction.ts";
+import { findSection } from "../domain/summary-parse.ts";
+import { toolOperationSignature, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
+import { transcriptRole } from "../infra/ai-messages.ts";
+import { estimateChunkTokens, fitChunkBudget } from "./scan.ts";
+
+const TOOL_ARGS_LIMITS = { string: TRUNC.DETAIL, array: 8, keys: 12, depth: 2 };
+const NL = String.fromCharCode(10);
+const NUL = String.fromCharCode(0);
+
+export interface ScanInput {
+ messages: LlmMessage[];
+ /** Branch entry id parallel to messages, or null where a message is not on the branch. */
+ entryIds: readonly (string | null)[];
+ /** The current branch, for anchor boundaries; anchors are read from it only. */
+ branch: readonly unknown[];
+ navigationEnabled: boolean;
+ batchMaxTokens: number;
+ /** Map calls the budget still allows; the band is sized so there are at most this many batches. */
+ maxMaps: number;
+ estimator: TokenEstimator;
+ scrubText: (text: string) => string;
+}
+
+export interface ObservedFact {
+ id: string;
+ kind: "closed" | "open" | "run";
+ tool: string;
+ sig?: string;
+ text: string;
+ m: number;
+ from?: number;
+ ok?: boolean;
+}
+
+export interface SteeringCandidate { m: number; origin: BlockOrigin; from?: string }
+
+export interface ScanResult {
+ batches: LlmChunk[];
+ facts: ObservedFact[];
+ literals: Map<string, BlockLiteral>;
+ steering: SteeringCandidate[];
+ paths: Set<string>;
+ commands: Set<string>;
+ fileOps: ReturnType<typeof trackFileOps>;
+ errors: ReturnType<typeof catalogErrors>;
+ mapInputTokens: number;
+ counters: { customOmitted: Record<string, number> };
+}
+
+type Block = { type?: string; id?: string; name?: string; arguments?: Record<string, unknown> };
+
+const toolCallsOf = (message: LlmMessage): Block[] =>
+ Array.isArray(message.content)
+  ? message.content.filter((block): block is Block => typeof block === "object" && block !== null && (block as Block).type === "toolCall")
+  : [];
+
+/** A unit: an assistant message with tool calls plus every result of those calls, and of any calls made while they were pending; every other message is one unit. */
+export function unitsOf(messages: LlmMessage[]): Array<{ from: number; to: number }> {
+ const out: Array<{ from: number; to: number }> = [];
+ const resultAt = new Map<string, number>();
+ messages.forEach((message, at) => { if (message.role === "toolResult" && message.toolCallId) resultAt.set(message.toolCallId, at); });
+ let index = 0;
+ while (index < messages.length) {
+  const calls = toolCallsOf(messages[index]);
+  if (messages[index].role !== "assistant" || !calls.length) {
+   out.push({ from: index, to: index + 1 });
+   index++;
+   continue;
+  }
+  // A call is never separated from its result: the unit runs to the last result
+  // of its calls and of the calls made in between. A call without a result, or
+  // one whose result carries a nested id, ends nothing, so no unit swallows the window.
+  const queue = calls.map((call) => call.id ?? "");
+  let end = index + 1;
+  for (let pending = 0; pending < queue.length; pending++) {
+   const at = resultAt.get(queue[pending]);
+   if (at === undefined || at < end) continue;
+   for (let j = end; j <= at; j++) {
+    if (messages[j].role === "assistant") for (const call of toolCallsOf(messages[j])) queue.push(call.id ?? "");
+   }
+   end = at + 1;
+  }
+  out.push({ from: index, to: end });
+  index = end;
+ }
+ return out;
+}
+
+// ── Map input (spec 4.1a) ───────────────────────────────────────────────────
+
+const CUSTOM_IN = new Set(["agent_mesh", "smart-context-anchor"]);
+const CUSTOM_OUT_RE = /^(?:ad-process:notification|subagent-notification|subagent-update|i-have-adhd-rules|smart-compact-|smart-context-)/;
+
+const firstLine = (text: string, max: number): string => {
+ const line = text.split(NL).find((candidate) => candidate.trim()) ?? "";
+ return line.length > max ? line.slice(0, max - 1).trimEnd() + "…" : line;
+};
+
+/** True when the map does not see this message at all; the caller counts it. */
+export function omittedFromMap(customType: string | undefined): boolean {
+ return customType !== undefined && !CUSTOM_IN.has(customType) && CUSTOM_OUT_RE.test(customType);
+}
+
+/**
+ * What the map sees of one message. Only the map input is shortened; stored
+ * data and the literal index always copy from the full scrubbed text.
+ */
+export function renderForMap(message: LlmMessage): string {
+ const text = extractText(message.content);
+ const custom = message.customType;
+ if (custom && omittedFromMap(custom)) return "";
+ if (custom && !CUSTOM_IN.has(custom)) {
+  return "[" + custom + "] " + firstLine(text, 200) + (text.length > 200 ? " [… more chars]" : "");
+ }
+ if (message.role === "toolResult" && message.toolName === "codemode" && !message.isError) {
+  // The preamble ("Script completed", the timing) is not the result: show the first line of the output.
+  const output = text.indexOf("Output:");
+  const head = firstLine(output === -1 ? text : text.slice(output + 7), 120);
+  const risk = text.split(NL).find((line) => TRIM_RISK_LINE_RE.test(line) && line.trim() !== head.trim());
+  return "[toolResult codemode] " + head + (risk ? NL + risk.slice(0, 160) : "") + " [" + text.length + " chars]";
+ }
+ const calls = toolCallsOf(message).map((call) => {
+  const args = call.arguments ?? {};
+  if (call.name === "codemode" && typeof args.code === "string") {
+   return "codemode " + JSON.stringify(firstLine(args.code, 100)) + " [script " + args.code.length + " chars]";
+  }
+  return call.name + " " + JSON.stringify(boundedJsonPreview(args, TOOL_ARGS_LIMITS)).slice(0, TRUNC.DETAIL);
+ }).join("; ");
+ const cap = custom === "agent_mesh" ? 800 : message.role === "user" ? 2_000 : TRUNC.PREVIEW_XL;
+ const shown = text.length > cap ? text.slice(0, cap) + " [… " + (text.length - cap) + " more chars]" : text;
+ return "[" + transcriptRole(message) + "] " + shown + (calls ? NL + "[tool_calls] " + calls : "");
+}
+
+// ── Packing (spec 4.1) ──────────────────────────────────────────────────────
+
+/** Anchor boundaries on the current branch, by branch entry id; empty when navigation is off. */
+function anchorEntryIds(branch: readonly unknown[], navigationEnabled: boolean): Set<string> {
+ const ids = new Set<string>();
+ if (!navigationEnabled) return ids;
+ for (const entry of branch) {
+  if (entry && typeof entry === "object" && anchorFromEntry(entry)) {
+   const id = (entry as { id?: string }).id;
+   if (id) ids.add(id);
+  }
+ }
+ return ids;
+}
+
+/**
+ * Pack the units into batches. The band is [0.5·bandMax, bandMax]; inside the
+ * band the cut goes to the best boundary seen (an anchor, then before a
+ * non-injected user turn, then after a closed tool group), ties to the latest.
+ */
+export function packBatches(
+ messages: LlmMessage[],
+ estimator: TokenEstimator,
+ batchMaxTokens: number,
+ maxMaps: number,
+ isAnchor: (index: number) => boolean,
+): Array<{ from: number; to: number }> {
+ const units = unitsOf(messages);
+ const cost = (from: number, to: number) => estimator.text(messages.slice(from, to).map(renderForMap).join(NL));
+ const unitCost = units.map((unit) => cost(unit.from, unit.to));
+ const total = unitCost.reduce((sum, n) => sum + n, 0);
+ const bandMax = Math.max(batchMaxTokens, Math.ceil(total / Math.max(1, maxMaps)));
+ const bandMin = 0.5 * bandMax;
+ const isUserTurn = (index: number) => messages[index].role === "user" && !isInjectedMessage(messages[index]);
+ const scoreAfter = (n: number): number => {
+  const next = units[n + 1].from;
+  if (isAnchor(next) || isAnchor(units[n].to - 1)) return 3;
+  if (isUserTurn(next)) return 2;
+  return messages[units[n].to - 1].role === "toolResult" ? 1 : 0;
+ };
+ const cuts: number[] = [];
+ let start = 0;
+ let sum = 0;
+ let best = -1;
+ let bestScore = -1;
+ for (let n = 0; n < units.length; n++) {
+  if (sum + unitCost[n] > bandMax && n > start) {
+   // The next unit would overshoot the band: cut at the best boundary inside it and take that unit again.
+   const cut = best > start ? best : n;
+   cuts.push(cut);
+   start = cut;
+   n = cut - 1;
+   sum = 0;
+   best = -1;
+   bestScore = -1;
+   continue;
+  }
+  sum += unitCost[n];
+  // From the band's lower edge up, the best boundary is kept; ties go to the latest.
+  if (sum >= bandMin && n < units.length - 1 && scoreAfter(n) >= bestScore) {
+   best = n + 1;
+   bestScore = scoreAfter(n);
+  }
+ }
+ const ranges: Array<{ from: number; to: number }> = [];
+ let from = 0;
+ for (const cut of [...cuts, units.length]) {
+  ranges.push({ from: units[from].from, to: units[cut - 1].to });
+  from = cut;
+ }
+ // A trailing batch below the minimum is balanced against the one before it, so both stay inside the band.
+ const last = ranges.at(-1)!;
+ if (ranges.length > 1 && cost(last.from, last.to) < bandMin) {
+  ranges.pop();
+  const previous = ranges.pop()!;
+  const half = unitCost.slice(previous.from, last.to).reduce((sum, cost) => sum + cost, 0) / 2;
+  let seen = 0;
+  const split = Math.min(last.to - 1, Math.max(previous.from + 1, units.findIndex((_unit, index) => index >= previous.from && (seen += unitCost[index]) >= half) + 1));
+  ranges.push({ from: previous.from, to: units[split - 1].to }, { from: units[split].from, to: last.to });
+ }
+ return ranges;
+}
+
+// ── Peer messages (spec 3.4 rule 8) ─────────────────────────────────────────
+
+const MESH_HEADER_RE = /^agm (?:message|question) ([0-9a-f]+) from (.+?)(?:, in reply to [0-9a-f]+)?:\s*$/;
+const LEGACY_MESH_HEADER_RE = /^\*\*agent-mesh (?:question|message|reply(?: to [0-9a-f]+)?) from (.+?) \([0-9a-f-]+\)\*\*(?: \[[^\]]+\])?$/;
+
+export interface PeerBlock { from: string; body: string }
+
+/** Split an agent_mesh entry into its messages: a header at column 0 opens a block and names the sender; an indented line never does. */
+export function peerBlocks(text: string): PeerBlock[] {
+ const out: PeerBlock[] = [];
+ let current: PeerBlock | null = null;
+ for (const raw of text.split(NL)) {
+  const header = MESH_HEADER_RE.exec(raw);
+  if (header) {
+   current = { from: header[2].trim(), body: "" };
+   out.push(current);
+   continue;
+  }
+  const legacy = LEGACY_MESH_HEADER_RE.exec(raw.trim());
+  if (legacy && !current) {
+   current = { from: legacy[1].trim(), body: "" };
+   out.push(current);
+   continue;
+  }
+  if (current) current.body += (raw.startsWith("  ") ? raw.slice(2) : raw) + NL;
+ }
+ return out.map((block) => ({
+  from: block.from.replace(/[^\w .@-]/g, "").slice(0, 64),
+  body: block.body.replace(/\n+$/, ""),
+ }));
+}
+
+// ── Observed facts (spec 4.3) ───────────────────────────────────────────────
+
+const RUN_PREFERRED_RE = /test|build|lint|tsc|check/;
+const FACT_CAP = 20;
+
+/** Closed and open errors from catalogErrors; for each execute signature the last run and whether it passed; each free-form tool's first success. */
+export function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalogErrors>, tcIdx: ToolCallIndex): ObservedFact[] {
+ const facts: ObservedFact[] = [];
+ const push = (fact: Omit<ObservedFact, "id">) => facts.push({ id: "o" + facts.length, ...fact });
+ for (const error of errors) {
+  const text = error.message.split(NL)[0].slice(0, 160);
+  push(error.resolved
+   ? { kind: "closed", tool: error.tool, sig: error.operationSignature, text, m: error.resolvedAt ?? error.index, from: error.index }
+   : { kind: "open", tool: error.tool, sig: error.operationSignature, text, m: error.index });
+ }
+ const lastRun = new Map<string, { m: number; ok: boolean; tool: string }>();
+ const firstFreeSuccess = new Map<string, number>();
+ for (let i = 0; i < messages.length; i++) {
+  const message = messages[i];
+  if (message.role !== "toolResult") continue;
+  const call = tcIdx.get(message.toolCallId ?? "");
+  if (!call) continue;
+  const text = extractText(message.content);
+  const operation = classifyToolOperation(call.arguments, call.name);
+  if (operation === "unknown") {
+   if (!message.isError && !firstFreeSuccess.has(call.name)) firstFreeSuccess.set(call.name, i);
+   continue;
+  }
+  if (operation !== "execute") continue;
+  const command = shellCommandArgument(call.arguments);
+  const ok = message.isError ? isCleanCommandExitOne(text, command) : !hasCommandFailureSignal(text, command);
+  lastRun.set(toolOperationSignature(call.name, call.arguments), { m: i, ok, tool: call.name });
+ }
+ for (const [tool, m] of firstFreeSuccess) {
+  if (facts.length >= FACT_CAP) break;
+  push({ kind: "run", tool, sig: "free" + NUL + tool, text: "first success", m, ok: true });
+ }
+ const runs = [...lastRun.entries()].sort((a, b) => Number(RUN_PREFERRED_RE.test(b[0])) - Number(RUN_PREFERRED_RE.test(a[0])));
+ for (const [sig, run] of runs) {
+  if (facts.length >= FACT_CAP) break;
+  push({ kind: "run", tool: run.tool, sig, text: run.ok ? "passed" : "failed", m: run.m, ok: run.ok });
+ }
+ return facts;
+}
+
+// ── Literal index and steering candidates (spec 4.1) ────────────────────────
+
+
+export interface LiteralIndex {
+ literals: Map<string, BlockLiteral>;
+ steering: SteeringCandidate[];
+ paths: Set<string>;
+ commands: Set<string>;
+}
+
+/** Every live user message and every agent_mesh block is a constraint source; paths and commands come from tool-call arguments. */
+export function literalIndex(messages: LlmMessage[], entryIds: readonly (string | null)[], scrubText: (text: string) => string): LiteralIndex {
+ const literals = new Map<string, BlockLiteral>();
+ const steering: SteeringCandidate[] = [];
+ const paths = new Set<string>();
+ const commands = new Set<string>();
+ // One literal per distinct text and role: two calls of the same command are one reference.
+ const seen = new Set<string>();
+ const add = (text: string, m: number, role: BlockLiteral["role"], origin: BlockOrigin, from?: string): void => {
+  const key = role + NUL + text;
+  if (seen.has(key)) return;
+  seen.add(key);
+  literals.set("L" + literals.size, { text, entryId: entryIds[m] ?? "", role, origin, ...(from ? { from } : {}) });
+ };
+ for (let i = 0; i < messages.length; i++) {
+  const message = messages[i];
+  if (message.customType === "agent_mesh") {
+   for (const block of peerBlocks(extractText(message.content))) {
+    steering.push({ m: i, origin: "peer", from: block.from });
+    add(scrubText(block.body), i, "constraint", "peer", block.from);
+   }
+   continue;
+  }
+  if (message.role === "user") {
+   const text = extractText(message.content);
+   // A host compaction summary is not a user turn: it grants no authority and contributes only its Constraints section.
+   if (HISTORY_SUMMARY_RE.test(text)) {
+    const carried = findSection(text, "constraints")?.body;
+    if (carried?.trim()) add(scrubText(carried), i, "constraint", "user");
+   } else if (!isInjectedMessage(message) && text.trim() && !text.startsWith("/") && !isNonLiveConstraintText(text)) {
+    steering.push({ m: i, origin: "user" });
+    add(scrubText(text), i, "constraint", "user");
+   }
+  }
+  for (const call of toolCallsOf(message)) {
+   const path = extractToolPath(call.arguments);
+   if (path) { paths.add(path); add(path, i, "path", "model"); }
+   const command = shellCommandArgument(call.arguments);
+   if (command) { commands.add(command); add(command, i, "command", "model"); }
+  }
+ }
+ return { literals, steering, paths, commands };
+}
+
+// ── The scan ────────────────────────────────────────────────────────────────
+
+export function scanWindow(input: ScanInput): ScanResult {
+ const { messages, entryIds, branch } = input;
+ const tcIdx = buildToolCallIndex(messages);
+ const fileOps = trackFileOps(messages, tcIdx);
+ const errors = catalogErrors(messages, tcIdx);
+ const index = literalIndex(messages, entryIds, input.scrubText);
+ const facts = observedFacts(messages, errors, tcIdx);
+ const anchors = anchorEntryIds(branch, input.navigationEnabled);
+ const anchorAt = new Set<number>();
+ messages.forEach((message, i) => {
+  const id = entryIds[i];
+  if (id && anchors.has(id)) anchorAt.add(i);
+  if (input.navigationEnabled && message.customType === ANCHOR_CUSTOM_TYPE) anchorAt.add(i);
+ });
+ const ranges = packBatches(messages, input.estimator, input.batchMaxTokens, input.maxMaps, (i) => anchorAt.has(i));
+ const batches: LlmChunk[] = ranges.map((range) => {
+  const slice = messages.slice(range.from, range.to);
+  const fitted = fitChunkBudget(slice, Math.max(input.batchMaxTokens, input.estimator.text(slice.map(renderForMap).join(NL))), input.estimator);
+  const kept = fitted.length ? fitted : slice;
+  return { startIndex: range.from, endIndex: range.to, tokenEstimate: estimateChunkTokens(kept, input.estimator), topic: "window", priority: "normal", messages: kept };
+ });
+ const customOmitted: Record<string, number> = {};
+ for (const message of messages) {
+  const custom = message.customType;
+  if (custom !== undefined && omittedFromMap(custom)) customOmitted[custom] = (customOmitted[custom] ?? 0) + 1;
+ }
+ return {
+  batches, facts, literals: index.literals, steering: index.steering, paths: index.paths, commands: index.commands,
+  fileOps, errors, mapInputTokens: batches.reduce((sum, batch) => sum + batch.tokenEstimate, 0), counters: { customOmitted },
+ };
+}

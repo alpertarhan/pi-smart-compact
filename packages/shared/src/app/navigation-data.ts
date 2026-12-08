@@ -96,6 +96,16 @@ export function getAnchors(sm: NavigationSession): AnchorRecord[] {
  return anchors;
 }
 
+/** The anchors a branch snapshot carries, oldest first: what getAnchors lists for the branch, read from the snapshot alone. */
+export function branchAnchors(branch: readonly unknown[]): Array<{ id: string; name: string }> {
+ const anchors: Array<{ id: string; name: string }> = [];
+ for (const entry of branch as Array<{ id: string }>) {
+  const data = anchorFromEntry(entry);
+  if (data) anchors.push({ id: entry.id, name: data.name });
+ }
+ return anchors;
+}
+
 /** On-branch anchors newest-first, then off-branch anchors newest-first. */
 /** In-session lists show at most this many newest synthetic (compaction) anchors; older ones stay as data. */
 export const SYNTHETIC_ANCHOR_VISIBLE_LIMIT = 2;

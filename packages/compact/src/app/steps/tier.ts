@@ -44,5 +44,5 @@ export function selectTier(rc: RecoveredRc): TieredRc | null {
 
  rc.toolPercent = toolPercent;
  Object.assign(rc, { tier });
- return advance<RecoveredRc, TieredRc>(rc, "_tiered");
+ return advance<RecoveredRc, TieredRc>(rc, "tiered");
 }
