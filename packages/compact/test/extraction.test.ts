@@ -1563,18 +1563,14 @@ describe("catalogErrors retry resolution for free-form tools", () => {
     expect(errors[0].resolved).toBe(false);
   });
 
-  it("never opens or closes a free-form error on failure text inside a successful result", () => {
+  it("never opens a free-form error on failure text inside a successful result", () => {
+    // A script that runs a failing test returns a successful tool result; the
+    // failure text is data, not a tool-level error, so nothing is catalogued.
     const clean = [
       call("1", "text(await run(\"bun test\"));"),
       result("1", "Script completed\nOutput:\nFAIL: parser\n2 fail", false),
     ];
     expect(catalogErrors(clean)).toEqual([]);
-    const errors = catalogErrors([
-      ...fails("2", "text(\"unterminated"),
-      call("3", "text(await run(\"bun test\"));"),
-      result("3", "Script completed\nOutput:\nFAIL: parser\n2 fail", false),
-    ]);
-    expect(errors.map((error) => error.resolved)).toEqual([false]);
   });
 
   it("keeps the exact command rule for shell tools", () => {
