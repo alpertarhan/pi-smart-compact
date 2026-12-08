@@ -6,6 +6,7 @@ import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
 import { branchEntryIds } from "../packages/shared/src/infra/session-identity.ts";
 import { resetLlmClient, setLlmClient } from "../packages/compact/src/infra/llm-client.ts";
+import { blockEngineEnabled } from "../packages/compact/src/app/engine-flag.ts";
 import { __resetProcessCalibrationForTests } from "../packages/compact/src/infra/services.ts";
 import { deriveProjectIdFromCwd, loadProjectFingerprint } from "../packages/shared/src/utils/fingerprint.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
@@ -433,7 +434,10 @@ describe("extension lifecycle end to end", () => {
       return response.compaction.details.runId as string;
     };
     const first = await compactOnce();
-    expect(readMetricsLog().find(entry => entry.runId === first)).toMatchObject({ summarySource: "fallback", verificationScore: expect.any(Number) });
+    // The block engine writes no verifier score.
+    expect(readMetricsLog().find(entry => entry.runId === first)).toMatchObject({
+      summarySource: "fallback", ...(blockEngineEnabled() ? {} : { verificationScore: expect.any(Number) }),
+    });
     const firstNotice = notices.find(([, message]) => message.includes("fell back to deterministic text"));
     expect(firstNotice?.[0]).toBe("info");
     expect(firstNotice?.[1]).toContain("summary model openai/lifecycle");

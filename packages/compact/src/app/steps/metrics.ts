@@ -144,7 +144,8 @@ export function buildSuccessMetrics(
    ]),
   ),
   method: rc.methodForMetrics,
-  summarySource: summarySourceOf({
+  // The block engine states its own source: a notes-only handoff is a fallback whatever the method says.
+  summarySource: details.engine ? details.summarySource : summarySourceOf({
    method: rc.methodForMetrics,
    qualityFloorUsed: rc.verificationProvenance?.qualityFloorUsed,
   }),
