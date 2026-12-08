@@ -54,11 +54,12 @@ export interface EngineCounters {
 }
 
 /** The base: the latest compaction entry on this branch whose details carry a block, and the newest legacy entry after it for import. */
-export function findBase(branch: readonly unknown[] | unknown[]): { base: ContinuityBlock | null; legacy: LegacyState | null; baseIsNewest: boolean } {
+export function findBase(branch: readonly unknown[] | unknown[]): { base: ContinuityBlock | null; baseEntryId: string | null; legacy: LegacyState | null; baseIsNewest: boolean } {
  let base: ContinuityBlock | null = null;
  let legacy: LegacyState | null = null;
  let newest = -1;
  let baseAt = -1;
+ let baseEntryId: string | null = null;
  for (let i = branch.length - 1; i >= 0; i--) {
   const entry = branch[i] as BranchEntry | null;
   if (!entry || entry.type !== "compaction") continue;
@@ -67,12 +68,13 @@ export function findBase(branch: readonly unknown[] | unknown[]): { base: Contin
   if (baseAt < 0 && details?.engine === "block/1" && details.block && typeof details.block === "object") {
    base = details.block as ContinuityBlock;
    baseAt = i;
+   baseEntryId = (entry as { id?: string }).id ?? null;
    continue;
   }
   if (baseAt < 0 && !legacy && details && isCompactionStateRecord(details.compactionState)) legacy = details.compactionState;
  }
  // Rung 3 carries the newest entry's prose only when that entry is not the base (a legacy or foreign compaction is newer).
- return { base, legacy, baseIsNewest: baseAt === newest };
+ return { base, baseEntryId, legacy, baseIsNewest: baseAt === newest };
 }
 
 function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: readonly (string | null)[], literals: Map<string, BlockLiteral>): EvidenceContext {

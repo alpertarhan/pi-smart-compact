@@ -364,6 +364,27 @@ describe("background preparation", () => {
     expect(pendingMatchesBranch(f.pending, f.manager.getBranch())).toBe(false);
   });
 
+  it("keeps a summary staged on a block base valid only while that base is the last block-bearing compaction (case 8)", () => {
+    const f = fixture();
+    const block = { v: 1, gen: 1, seq: 1, goal: null, cover: { from: "", to: "" }, entries: [] };
+    const base = { id: "base-1", type: "compaction", details: { engine: "block/1", block } };
+    const withBase = [...f.manager.getBranch(), base];
+    // Without a context snapshot the base rule is checked on its own.
+    const staged = { ...f.pending, contextSnapshot: undefined, blockBaseEntryId: "base-1" };
+    expect(pendingMatchesBranch(staged, withBase)).toBe(true);
+    // Staged on no base, then a block lands: not valid any more.
+    expect(pendingMatchesBranch({ ...staged, blockBaseEntryId: null }, withBase)).toBe(false);
+    // A legacy compaction after the base does not move the base.
+    const legacy = { id: "legacy", type: "compaction", details: {} };
+    expect(pendingMatchesBranch(staged, [...withBase, legacy])).toBe(true);
+    // A newer block-bearing compaction does.
+    expect(pendingMatchesBranch(staged, [...withBase, legacy, { ...base, id: "base-2" }])).toBe(false);
+    // Without the field (the old engine) the check is not made.
+    expect(pendingMatchesBranch({ ...f.pending, contextSnapshot: undefined }, [...withBase, legacy, { ...base, id: "base-2" }])).toBe(true);
+    // With a snapshot taken after the base landed, the staged summary still applies on the same branch.
+    expect(pendingMatchesBranch({ ...f.pending, contextSnapshot: fingerprintContext(contextMessageEntries(withBase)), blockBaseEntryId: "base-1" }, withBase)).toBe(true);
+  });
+
   it("records discarded preparation cost once, by reason, and reports status per session", async () => {
     const f = fixture();
     let now = 0;

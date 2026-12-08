@@ -18,6 +18,7 @@
  *    branch's previous compaction as a best-effort signal.
  */
 
+import { findBase } from "../../engine/run.ts";
 import type { RunContext } from "../run-context.ts";
 import type {
   MetricsSnapshot,
@@ -185,6 +186,8 @@ export function stagePendingCompaction(
     details: rc.details,
     metricsSnapshot,
     compactionState: rc.compactionState,
+    // The block engine stages on its base; the slot re-checks that base at apply time.
+    ...(rc.details.engine ? { blockBaseEntryId: findBase(rc.branch as readonly unknown[]).baseEntryId } : {}),
     projectId: rc.projectId,
     extraction: rc.extraction,
     sessionId: rc.sessionId,

@@ -210,6 +210,21 @@ describe("runBlockEngine", () => {
   expect(notCarried.rc.finalSummary).not.toContain("pppp");
 });
 
+ it("reads the base from its own branch; two paths that share a history each read their own (case 2)", async () => {
+  const blockOf = (goal: string, gen: number) => ({ v: 1, gen, seq: 1, goal, cover: { from: "", to: "" }, entries: [] });
+  const history = extractWithCache(makeTieredRc([user("Fix the parser.")])).branch as unknown[];
+  const genOn = async (last: unknown) => {
+   const rc = extractWithCache(makeTieredRc([user("Fix the parser.")]));
+   rc.branch = [...history, last];
+   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+   const out = await runBlockEngine(rc, options({ complete: async () => reply(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] })) }));
+   return out.rc.details.block?.gen;
+  };
+  expect(await genOn({ id: "own", type: "compaction", details: { engine: "block/1", block: blockOf("Own goal", 3) } })).toBe(4);
+  // The sibling carries a later timestamp; it is on another path, so it is never a base for this one.
+  expect(await genOn({ id: "sibling", type: "compaction", timestamp: "2999-01-01T00:00:00Z", details: { engine: "block/1", block: blockOf("Sibling goal", 9) } })).toBe(10);
+ });
+
 });
 
 function plan() {

@@ -20,6 +20,14 @@ export function fingerprintContext(messages: readonly SessionMessageEntry[]): No
 export function pendingMatchesBranch(pending: PendingCompaction, branch: readonly { id?: unknown }[]): boolean {
   const ids = new Set(branchEntryIds(branch));
   if (!ids.has(pending.originBranchHeadId) || !ids.has(pending.firstKeptEntryId)) return false;
+  // A summary staged on a block base stays valid only while that base is still the last block-bearing compaction (4.5).
+  if (pending.blockBaseEntryId !== undefined) {
+   const last = branch.findLast((entry) => {
+    const details = (entry as { type?: unknown; details?: { engine?: unknown; block?: unknown } }).details;
+    return (entry as { type?: unknown }).type === "compaction" && !!details?.engine && !!details.block;
+   });
+   if ((last?.id ?? null) !== pending.blockBaseEntryId) return false;
+  }
   if (!pending.contextSnapshot) return true;
   const messages = contextMessageEntries(branch).slice(0, pending.contextSnapshot.messageCount);
   const current = fingerprintContext(messages);

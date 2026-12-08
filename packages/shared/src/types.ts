@@ -436,6 +436,8 @@ export interface PreparedConversationBackup {
 }
 
 export interface PendingCompaction {
+ /** Entry id of the block base the summary was staged on (4.5); null when there was none, absent for the old engine. */
+ blockBaseEntryId?: string | null;
  /** Unique lifecycle correlation id persisted in compaction details. */
  runId: string;
  /** Set when the run itself asked Pi to apply it (manual run); a rejected candidate then cancels instead of falling back. */
