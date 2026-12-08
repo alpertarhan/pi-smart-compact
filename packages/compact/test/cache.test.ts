@@ -100,6 +100,18 @@ describe("mergeExtractions — cached error reconciliation parity (A07)", () => 
       [false, false],
     ],
     [
+      "reconciles a cached free-form tool error on the next success of that tool (parity)",
+      [
+        { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "codemode", arguments: { code: "text(\"unterminated" } }] },
+        { role: "toolResult", toolCallId: "c1", isError: true, content: "Script error:\nSyntaxError: unexpected end of string\n\nNo tool calls were made." },
+      ],
+      [
+        { role: "assistant", content: [{ type: "toolCall", id: "c2", name: "codemode", arguments: { code: "text(await run(\"git status\"));" } }] },
+        { role: "toolResult", toolCallId: "c2", content: "Script completed\nOutput:\nclean" },
+      ],
+      [true],
+    ],
+    [
       "does not reconcile a cached error from a retry whose result text still fails (A07)",
       [exec("1"), execResult("1", failure)],
       [exec("2"), execResult("2", failure)],
