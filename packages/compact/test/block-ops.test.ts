@@ -332,6 +332,15 @@ describe("applyOps: review findings", () => {
     expect(block.seq).toBe(4);
   });
 
+  it("a peer that quotes the user verbatim stays a peer entry (case 42)", () => {
+    const block = seeded();
+    const literals = new Map(ctx().literals as Map<string, BlockLiteral>);
+    literals.set("L9", { text: "Ask the lead first.", role: "constraint", entryId: "e6", origin: "peer", from: "someone-else" });
+    const counters = run(block, [{ op: "add", kind: "constraint", lit: "L9", ev: ["m3"] }], ctx({ literals }));
+    expect(block.entries.at(-1)).toMatchObject({ origin: "peer", from: "someone-else", text: "Ask the lead first." });
+    expect(counters.opsApplied).toBe(1);
+  });
+
   it("the user's own words outrank a peer's copy of them: the twin becomes a user constraint and the op is a counted no-op", () => {
     const block = seeded();
     const literals = new Map(ctx().literals as Map<string, BlockLiteral>);
