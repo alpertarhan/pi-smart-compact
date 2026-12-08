@@ -58,9 +58,10 @@ import {
  getDefaultServices,
  type SmartCompactServices,
 } from "../infra/services.ts";
-import { toolOperationSignature } from "../domain/tool-semantics.ts";
+import { normalizeToolName, toolOperationSignature } from "../domain/tool-semantics.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { classifyTelemetryFailure } from "../domain/telemetry.ts";
+import { toolCallForResult } from "./extraction.ts";
 import { clampCompletionMaxTokens, modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { ModelCapacityError } from "../domain/error-classes.ts";
 
@@ -396,6 +397,28 @@ function scheduleExtractionCacheCleanup(): void {
  });
 }
 
+/**
+ * A free-form tool error (key starts with "free", then tool and error class)
+ * closes on the next successful result of the same tool in the delta, as in
+ * fresh extraction (catalogErrors). A failing result in between is its own
+ * entry and does not stop the walk.
+ */
+function freeFormResolvedIn(
+ error: StructuredExtraction["errors"][number],
+ deltaMessages: LlmMessage[],
+ deltaToolCalls: ToolCallIndex,
+ baseMsgCount: number,
+): boolean {
+ const tool = error.operationSignature?.split("\0")[1];
+ for (let j = 0; j < deltaMessages.length; j++) {
+  const message = deltaMessages[j];
+  if (baseMsgCount + j <= error.index || message.role !== "toolResult" || message.isError) continue;
+  const call = toolCallForResult(deltaToolCalls, message.toolCallId ?? "", j);
+  if (call && normalizeToolName(call.name) === tool) return true;
+ }
+ return false;
+}
+
 /** Re-check cached unresolved errors against the delta messages for later same-signature retries. */
 function reconcileCachedErrors(
  errors: StructuredExtraction["errors"],
@@ -408,6 +431,7 @@ function reconcileCachedErrors(
   // Legacy cache entries lack the failed call's arguments. Preserve them as
   // unresolved rather than attributing an unrelated successful operation.
   if (!error.operationSignature) return { ...error };
+  if (error.operationSignature.startsWith("free\0")) return { ...error, retryAttempted: true, resolved: freeFormResolvedIn(error, deltaMessages, deltaToolCalls, baseMsgCount) };
   let retryAttempted = error.retryAttempted;
   let resolved = false;
   for (let j = 0; j < deltaMessages.length; j++) {
