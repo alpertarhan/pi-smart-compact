@@ -11,9 +11,7 @@ describe("selectTier overflow recovery", () => {
       totalTokens: 50_000,
       config: { minContextPercent: 60 },
       ctx: { ui: { notify: () => {} } },
-      _prepared: true,
-      _windowed: true,
-      _recovered: true,
+      stage: "recovered",
     } as any;
 
     expect(selectTier(rc)?.tier).toBe("full");
@@ -28,9 +26,7 @@ describe("selectTier overflow recovery", () => {
       totalTokens: 180_000,
       config: { minContextPercent: 60, maxContextTokens },
       ctx: { ui: { notify: () => {} }, model: { contextWindow: 1_000_000 } },
-      _prepared: true,
-      _windowed: true,
-      _recovered: true,
+      stage: "recovered",
     }) as unknown as Parameters<typeof selectTier>[0]; // partial RecoveredRc: only fields selectTier reads
 
     expect(selectTier(rc(0))).toBeNull();

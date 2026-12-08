@@ -370,5 +370,5 @@ export function extractWithCache(rc: TieredRc): ExtractedRc {
   preparedBackup,
  });
  markMeasuredPhase(rc, "extract", extractionStart);
- return advance<TieredRc, ExtractedRc>(rc, "_extracted");
+ return advance<TieredRc, ExtractedRc>(rc, "extracted");
 }

@@ -291,7 +291,7 @@ describe("cancellation during semantic repair", () => {
         cwd: home, hasUI: false, ui: { notify() { }, setWidget() { }, setStatus() { } },
         modelRegistry: { getApiKeyAndHeaders: async () => { controller.abort(); throw new DOMException("Compaction cancelled", "AbortError"); } },
       },
-      _prepared: true, _windowed: true, _recovered: true, _tiered: true, _extracted: true, _synthesized: true,
+      stage: "synthesized",
     };
     rc.verificationContinuity = previewMergedContinuity(extraction as any, previousState as any, []);
     const error = await verifyAndPatch(rc).then(() => undefined, (e: unknown) => e);

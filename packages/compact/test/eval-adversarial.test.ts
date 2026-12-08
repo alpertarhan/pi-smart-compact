@@ -290,7 +290,7 @@ describe("adversarial planning and safety", () => {
       flags: { force: true },
       config: { minContextPercent: 60 },
       notify: () => { },
-      _prepared: true,
+      stage: "prepared",
     } as any);
     expect(window!.accTokens).toBeGreaterThanOrEqual(20_000);
   });

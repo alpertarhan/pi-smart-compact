@@ -88,5 +88,5 @@ export async function prepareRun(rc: RcBase): Promise<PreparedRc> {
   readerEstimator,
   usagePricing,
  });
- return advance<RcBase, PreparedRc>(rc, "_prepared");
+ return advance<RcBase, PreparedRc>(rc, "prepared");
 }

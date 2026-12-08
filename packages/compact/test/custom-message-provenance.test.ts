@@ -173,7 +173,7 @@ describe("custom-message provenance", () => {
           singlePassTokenMultiplier: 1,
         },
         compactionPlan: { summaryBudgetTokens: 6_000, retainedTokens: 1_000, fixedContextTokens: 0, targetAfterTokens: 45_000, projectedAfterTokens: 10_000 },
-        _prepared: true, _windowed: true, _recovered: true, _tiered: true,
+        stage: "tiered",
       } as unknown as TieredRc;
     }
 

@@ -237,5 +237,5 @@ export async function verifyAndPatch(rc: SynthesizedRc): Promise<VerifiedRc> {
 		// Refresh the materialized count before the result/details stage consumes it.
 		llmCalls: rc.services.metrics.summary().totalCalls,
 	});
-	return advance<SynthesizedRc, VerifiedRc>(rc, "_verified");
+	return advance<SynthesizedRc, VerifiedRc>(rc, "verified");
 }

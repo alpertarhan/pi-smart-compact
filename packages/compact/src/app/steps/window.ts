@@ -432,5 +432,5 @@ export function resolveCompactionWindow(rc: PreparedRc): WindowedRc | null {
  out.compactTokens = plan.compactTokens;
  out.accTokens = plan.retainedTokens;
  out.compactionPlan = plan;
- return advance<PreparedRc, WindowedRc>(out, "_windowed");
+ return advance<PreparedRc, WindowedRc>(out, "windowed");
 }
