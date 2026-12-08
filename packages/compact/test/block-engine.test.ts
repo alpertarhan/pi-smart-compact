@@ -334,25 +334,19 @@ describe("runBlockEngine", () => {
 
  it("an issue opened from a failing run closes by code when the same command passes, and reopens when it fails again (cases 17 and 35, end to end)", async () => {
   const session = (outcome: string, failed: boolean) => [user("Fix the build."), call("c1", "bash", { command: "bun test" }), result("c1", outcome, failed)];
-  const run = async (messages: LlmMessage[], compactions: unknown[], reducer: string) => {
-   const rc = extractWithCache(makeTieredRc(messages));
-   rc.branch = [...(rc.branch as unknown[]), ...compactions];
-   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
-   return runBlockEngine(rc, options({ complete: async (_m, body) => /NOTES/.test(body[0].content) ? reply(reducer) : reply(mapNote) }));
-  };
   const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
   const opening = JSON.stringify({ ops: [{ op: "add", kind: "issue", text: "bun test fails", ev: ["m2"] }], done: [], inFlight: [], next: [] });
-  const one = await run(session("1 fail", true), [], opening);
+  const one = await runOn(session("1 fail", true), [], opening);
   const issue = one.rc.details.block!.entries.find((entry) => entry.kind === "issue")!;
   expect(issue).toMatchObject({ status: "open", sig: "execute\0bash\0bun test" });
   expect(one.counters.autoClosed).toBe(0);
   expect(one.rc.details.topics).toEqual(["bun test fails"]);
   const first = { id: "b1", type: "compaction", details: one.rc.details };
-  const two = await run(session("3 pass 0 fail", false), [first], nothing);
+  const two = await runOn(session("3 pass 0 fail", false), [first], nothing);
   expect(two.counters.autoClosed).toBe(1);
   expect(two.rc.details.block!.entries.find((current) => current.id === issue.id)?.status).toBe("closed");
   const second = { id: "b2", type: "compaction", details: two.rc.details };
-  const three = await run(session("1 fail", true), [first, second], nothing);
+  const three = await runOn(session("1 fail", true), [first, second], nothing);
   expect(three.counters.reopened).toBe(1);
   expect(three.rc.details.block!.entries.find((current) => current.id === issue.id)?.status).toBe("open");
  });
@@ -412,7 +406,29 @@ describe("runBlockEngine", () => {
   expect((error as Error | undefined)?.name).toBe("AbortError");
  });
 
+
+ it("counts the issues that stay open generation after generation, and the map input (3.6, 9.1)", async () => {
+  const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
+  const opening = JSON.stringify({ ops: [{ op: "add", kind: "issue", text: "codemode syntax", ev: ["m2"] }], done: [], inFlight: [], next: [] });
+  const one = await runOn([user("Fix it."), call("c1", "codemode", { code: "text(" }), result("c1", "Script error:\nSyntaxError: a", true, "codemode")], [], opening);
+  expect(one.counters.mapInputTokens).toBeGreaterThan(0);
+  expect(one.counters).toMatchObject({ neverClosedIssues: 0, freeFormIssuesCarried2: 0 });
+  const entry = (id: string, details: unknown) => ({ id, type: "compaction", details });
+  const quiet = [user("Continue."), call("c2", "bash", { command: "bun test" }), result("c2", "3 pass")];
+  const two = await runOn(quiet, [entry("b1", one.rc.details)], nothing);
+  const three = await runOn(quiet, [entry("b1", one.rc.details), entry("b2", two.rc.details)], nothing);
+  expect(three.counters).toMatchObject({ neverClosedIssues: 0, freeFormIssuesCarried2: 1 });
+  const four = await runOn(quiet, [entry("b1", one.rc.details), entry("b2", two.rc.details), entry("b3", three.rc.details)], nothing);
+  expect(four.counters).toMatchObject({ neverClosedIssues: 1, freeFormIssuesCarried2: 1 });
+ });
 });
+
+const runOn = async (messages: LlmMessage[], compactions: unknown[], reducer: string) => {
+ const rc = extractWithCache(makeTieredRc(messages));
+ rc.branch = [...(rc.branch as unknown[]), ...compactions];
+ rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+ return runBlockEngine(rc, options({ complete: async (_m, body) => /NOTES/.test(body[0].content) ? reply(reducer) : reply(mapNote) }));
+};
 
 function plan() {
  return { keepFrom: 0, compactTokens: 20_000, retainedTokens: 1_000, projectedAfterTokens: 10_000, projectedSavedTokens: 40_000, projectedYield: 0.8, fixedContextTokens: 0, retentionTargetTokens: 1_000, summaryBudgetTokens: 6_000, targetAfterTokens: 45_000, hardBoundaryAdjusted: false, viable: true, reason: "viable", relaxedSoftBoundaries: [] } as unknown as ReturnType<typeof extractWithCache>["compactionPlan"];

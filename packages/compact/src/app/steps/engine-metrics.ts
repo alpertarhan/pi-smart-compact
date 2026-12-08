@@ -8,15 +8,10 @@ import { compactionUsage } from "../../domain/compaction-usage.ts";
 /** What runBlockStep leaves on the rc; never persisted. */
 export interface EngineRunInfo {
  counters?: EngineCounters;
- proseUnverified?: number;
 }
 
-type EngineFields = Pick<CompactMetricsEntry, "engine" | "engineRung" | "mapCalls" | "mapFallbacks" | "parseFailures" | "opsApplied" | "opsRejected" | "literalsRejected" | "autoClosed" | "reopened" | "proseUnverified" | "costUsd" | "harm">;
+type EngineFields = Pick<CompactMetricsEntry, "engine" | "engineRung" | "mapCalls" | "mapFallbacks" | "parseFailures" | "opsApplied" | "opsRejected" | "literalsRejected" | "autoClosed" | "reopened" | "proseUnverified" | "costUsd" | "harm" | "mapInputTokens">;
 
-/** Path or command tokens marked in the rendered summary; the anchor and auto-close notes carry the same label and are not tokens. */
-export function countProseUnverified(summary: string): number {
- return summary.match(/(?<!Anchors|success) \(unverified\)/g)?.length ?? 0;
-}
 
 export function engineFields(info: EngineRunInfo | undefined, batchCalls: number): EngineFields | undefined {
  if (!info) return undefined;
@@ -31,6 +26,8 @@ export function engineFields(info: EngineRunInfo | undefined, batchCalls: number
   literalsRedacted: literals.redacted,
   constraintsLostToLiteral: literals.constraintsLost,
   danglingEv: counters.danglingEv,
+  neverClosedIssues: counters.neverClosedIssues, freeFormIssuesCarried2: counters.freeFormIssuesCarried2,
+  ...Object.fromEntries(Object.entries(counters.customOmitted).map(([type, count]) => ["customOmitted." + type, count])),
   ...(ops ? {
    validOpsDiscarded: ops.validOpsDiscarded,
    opsInvalid: ops.opsInvalid,
@@ -47,7 +44,7 @@ export function engineFields(info: EngineRunInfo | undefined, batchCalls: number
   parseFailures: counters.parseFailures, autoClosed: counters.autoClosed, reopened: counters.reopened,
   literalsRejected: literals.rejectedNoSource + literals.rejectedEmpty,
   ...(ops ? { opsApplied: ops.opsApplied, opsRejected: ops.opsRejected } : {}),
-  ...(info.proseUnverified !== undefined ? { proseUnverified: info.proseUnverified } : {}),
+  mapInputTokens: counters.mapInputTokens, proseUnverified: counters.proseUnverified,
   harm,
  };
 }

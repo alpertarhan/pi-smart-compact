@@ -6,7 +6,6 @@ import {
   buildSuccessMetrics,
   recordFailureMetrics,
 } from "../src/app/steps/metrics.ts";
-import { countProseUnverified } from "../src/app/steps/engine-metrics.ts";
 import { VERSION } from "../../shared/src/constants.ts";
 
 let cache: typeof import("../src/utils/cache.ts");
@@ -419,6 +418,7 @@ describe("metrics reporting", () => {
       },
       literals: { nearMisses: 1, wholeMessage: 2, rejectedNoSource: 3, rejectedEmpty: 1, redacted: 1, constraintsLost: 0 },
       autoClosed: 2, reopened: 1, danglingEv: 5, mapCalls: 3, mapFallbacks: 1, rung: 2 as const, parseFailures: 2,
+      mapInputTokens: 7_000, customOmitted: { compaction: 2 }, neverClosedIssues: 1, freeFormIssuesCarried2: 1, proseUnverified: 2,
     };
     const priced = { cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } };
     const run = (call: Record<string, unknown>, engineRun?: object) => {
@@ -436,18 +436,16 @@ describe("metrics reporting", () => {
     };
 
     it("writes the counters, the cost and the harm keys on a success", () => {
-      const row = buildSuccessMetrics(run({}, { counters, proseUnverified: 2 }), "success");
+      const row = buildSuccessMetrics(run({}, { counters }), "success");
       expect(row).toMatchObject({
         engine: "block/1", engineRung: 2, mapCalls: 3, mapFallbacks: 1, parseFailures: 2, opsApplied: 4, opsRejected: 1,
-        literalsRejected: 4, autoClosed: 2, reopened: 1, proseUnverified: 2, costUsd: 2,
+        literalsRejected: 4, autoClosed: 2, reopened: 1, proseUnverified: 2, mapInputTokens: 7_000, costUsd: 2,
       });
       expect(row.harm).toMatchObject({
         "literalsRejected.no-source": 3, literalsWholeMessage: 2, literalNearMisses: 1, literalsRedacted: 1,
         constraintsLostToLiteral: 0, validOpsDiscarded: 0, opsInvalid: 2, closeOpsRejectedNoEvidence: 1,
-        "peerOpsRejected.authority": 1, danglingEv: 5,
+        "peerOpsRejected.authority": 1, danglingEv: 5, neverClosedIssues: 1, freeFormIssuesCarried2: 1, "customOmitted.compaction": 2,
       });
-      expect(row.harm).not.toHaveProperty("neverClosedIssues");
-      expect(row.harm).not.toHaveProperty("customOmitted.compaction");
     });
 
     it("omits costUsd for estimated usage and for a subscription route", () => {
@@ -460,10 +458,6 @@ describe("metrics reporting", () => {
       expect(row.engine).toBeUndefined();
       expect(row.costUsd).toBeUndefined();
       expect(row.harm).toBeUndefined();
-    });
-
-    it("counts the path and command marks, not the anchor or auto-close notes", () => {
-      expect(countProseUnverified("Anchors (unverified): a1\nsrc/x.ts (unverified) and `bun test a (unverified)`\nclosed by a later success (unverified): i1")).toBe(2);
     });
 
     it("keeps engine and the counters a failed run has", async () => {

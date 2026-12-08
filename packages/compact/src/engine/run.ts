@@ -52,13 +52,19 @@ export interface EngineCounters {
  literals: LiteralCounters;
  autoClosed: number;
  reopened: number;
- /** maps dispatched, and maps that left a marker instead of a note (9.1) */
  /** evidence ids of the base that the branch no longer contains, dropped (4.5) */
  danglingEv: number;
+ /** maps dispatched, and maps that left a marker instead of a note (9.1) */
  mapCalls: number;
  mapFallbacks: number;
  rung: EngineRung;
  parseFailures: number;
+ /** Soak fields with no other home (9.1, 3.6): map input size, custom messages left out of it, issues open for generations, unverified tokens. */
+ mapInputTokens: number;
+ customOmitted: Record<string, number>;
+ neverClosedIssues: number;
+ freeFormIssuesCarried2: number;
+ proseUnverified: number;
 }
 
 /** The base: the latest compaction entry on this branch whose details carry a block, and the newest legacy entry after it for import. */
@@ -200,6 +206,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  if (output?.goal) imported.goal = "lit" in output.goal ? (literals.get(output.goal.lit)?.text ?? imported.goal) : scrub(output.goal.text);
  imported.cover = { from: entryIds[0] ?? "", to: entryIds[entryIds.length - 1] ?? "" };
  fitBlock(imported);
+ // Issues that stay open generation after generation (3.6): all open ones past three generations, free-form ones past two.
+ const carried = (generations: number, free: boolean) => imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open" && entry.born <= imported.gen - generations && (!free || Boolean(entry.sig?.startsWith("free")))).length;
  for (const entry of imported.entries) entry.text = scrub(entry.text);
 
  const notesOnly = ladder.notesOnly;
@@ -256,5 +264,6 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   openLoops, compactionState, details: safe.details, tokensSaved: yieldEstimate.estimatedSavedTokens,
  });
  advance<ExtractedRc, ReducedRc>(rc, "reduced");
- return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls, mapFallbacks, rung: ladder.rung, parseFailures: ladder.parseFailures } };
+ return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls, mapFallbacks, rung: ladder.rung, parseFailures: ladder.parseFailures,
+   mapInputTokens: scan.mapInputTokens, customOmitted: scan.counters.customOmitted, neverClosedIssues: carried(3, false), freeFormIssuesCarried2: carried(2, true), proseUnverified: rendered.proseUnverified } };
 }
