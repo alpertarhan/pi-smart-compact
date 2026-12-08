@@ -42,16 +42,18 @@ export interface OpCounters {
  textOnlyConstraintOpsRejected: number;
  supersedeOpsRejected: number;
  reopenOpsRejected: number;
- peerOpsRejected: { originChange: number; authority: number };
+ /** an update that would change an entry's origin (H5), and peer evidence over an entry it has no authority over (H5) */
+ originChangeOpsRejected: number;
+ peerAuthorityOpsRejected: number;
 }
 
-type CounterKey = keyof Omit<OpCounters, "peerOpsRejected">;
+type CounterKey = keyof OpCounters;
 
 export function emptyCounters(): OpCounters {
  return {
   opsApplied: 0, opsRejected: 0, opsInvalid: 0, opsSkipped: 0, validOpsDiscarded: 0,
   closeOpsRejectedNoEvidence: 0, textOnlyConstraintOpsRejected: 0, supersedeOpsRejected: 0, reopenOpsRejected: 0,
-  peerOpsRejected: { originChange: 0, authority: 0 },
+  originChangeOpsRejected: 0, peerAuthorityOpsRejected: 0,
  };
 }
 
@@ -73,14 +75,7 @@ export function messageIndex(ref: string): number | null {
 
 /** Branch entry ids for the evidence an op cites; ids off the window are dropped (spec 3.3). */
 function resolveEv(op: { ev?: string[] }, ctx: EvidenceContext): string[] {
- const refs = op.ev ?? [];
- const out: string[] = [];
- for (const ref of refs) {
-  const index = messageIndex(ref);
-  const id = index === null || index >= ctx.entryIds.length ? null : ctx.entryIds[index];
-  if (id && !out.includes(id)) out.push(id);
- }
- return out;
+ return [...new Set(evIndexesOf(op, ctx).map((index) => ctx.entryIds[index]))].filter((id): id is string => Boolean(id));
 }
 
 function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number[] {
@@ -128,25 +123,17 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   }
   return last;
  };
- /** True when some cited message has the authority over the entry (H4, H5). */
- const authorityFor = (entry: BlockEntry, indexes: number[]) =>
-  indexes.some((index) => {
+ /** H4: one cited message must be both later than the entry's last evidence and have the authority over it (H5). */
+ const laterAuthority = (entry: BlockEntry, indexes: number[]) => {
+  const last = lastIndex(entry);
+  return indexes.some((index) => {
+   if (index <= last) return false;
    if (ctx.isUser(index)) return true;
    const sender = ctx.peerSender(index);
    return entry.origin === "peer" && sender !== null && sender === entry.from;
   });
- /** H4: the evidence must be later in the window than the entry's last evidence. */
- const laterThan = (entry: BlockEntry, indexes: number[]) =>
-  indexes.length > 0 && Math.max(...indexes) > lastIndex(entry);
+ };
  const bump = (key: CounterKey) => { counters[key]++; };
- const reject = (reason: string) => {
-  bump("opsRejected");
-  (block.notes ??= []).push("op rejected: " + reason);
- };
- const skip = (reason: string) => {
-  bump("opsSkipped");
-  (block.notes ??= []).push("op skipped: " + reason);
- };
  const openEntries = (kind: BlockKind) => block.entries.filter((entry) => entry.kind === kind && entry.status === "open");
  const appendEv = (entry: BlockEntry, op: BlockOp) => {
   for (const id of resolveEv(op, ctx)) if (!entry.ev.includes(id)) entry.ev.push(id);
@@ -156,12 +143,24 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   if (op.kind === "constraint" && !literalOf(op, ctx)) {
    // H2: a constraint is a contained quote, never model text.
    bump("textOnlyConstraintOpsRejected");
-   return reject("constraint without a contained quote");
+   return bump("opsRejected");
   }
   const source = entryText(op, ctx);
-  if (!source) return reject("no text");
+  if (!source) return bump("opsRejected");
   const text = storedText(source.text, op.kind, ctx.scrub);
-  if (op.kind === "constraint" && openEntries("constraint").some((entry) => normalizeFactKey(entry.text) === normalizeFactKey(text))) return;
+  if (op.kind === "constraint") {
+   const twin = openEntries("constraint").find((entry) => normalizeFactKey(entry.text) === normalizeFactKey(text));
+   if (twin) {
+    bump("opsSkipped");
+    // The user's own words outrank a peer's copy of them.
+    if (source.origin === "user" && twin.origin === "peer") {
+     twin.origin = "user";
+     delete twin.from;
+     appendEv(twin, op);
+    }
+    return;
+   }
+  }
   const entry: BlockEntry = {
    id: KIND_LETTER[op.kind] + block.seq++,
    kind: op.kind,
@@ -183,26 +182,26 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  const authorisedEnd = (op: { id: string; ev: string[] }, verb: "close" | "supersede"): BlockEntry | null => {
   const entry = byId.get(op.id);
   if (!entry) {
-   reject("unknown id " + op.id);
+   bump("opsRejected");
    return null;
   }
   if (verb === "close" && entry.status === "closed") return null; // no-op, not a reject
   if (verb === "supersede" && entry.status !== "open") {
-   reject("supersede of a " + entry.status + " entry");
+   bump("opsRejected");
    return null;
   }
   const indexes = evIndexesOf(op, ctx);
   if (!resolveEv(op, ctx).length) {
    bump("closeOpsRejectedNoEvidence");
-   reject(verb + " without evidence");
+   bump("opsRejected");
    return null;
   }
   if (verb === "supersede" || entry.kind === "constraint" || entry.origin === "peer") {
-   if (!(laterThan(entry, indexes) && authorityFor(entry, indexes))) {
+   if (!laterAuthority(entry, indexes)) {
     bump("supersedeOpsRejected");
     // H5: evidence from an agent_mesh message acted on an entry it has no authority over.
-    if (indexes.some((index) => ctx.peerSender(index) !== null)) counters.peerOpsRejected.authority++;
-    reject("evidence without authority over " + entry.id);
+    if (indexes.some((index) => ctx.peerSender(index) !== null)) bump("peerAuthorityOpsRejected");
+    bump("opsRejected");
     return null;
    }
   }
@@ -224,6 +223,11 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   if (!entry) return;
   const source = entryText(op, ctx);
   const kind = op.kind ?? entry.kind;
+  // H2 holds for a supersede too: the new constraint is a contained quote, never model text.
+  if (kind === "constraint" && !literalOf(op, ctx)) {
+   bump("textOnlyConstraintOpsRejected");
+   return bump("opsRejected");
+  }
   const next: BlockEntry = {
    id: KIND_LETTER[kind] + block.seq++,
    kind,
@@ -250,10 +254,10 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   const eligible = entry && entry.status === "closed" && entry.closedGen === block.gen - 1;
   const evidenced = eligible && (entry!.kind === "issue"
    ? indexes.some((index) => ctx.isErrorResult(index))
-   : laterThan(entry!, indexes) && authorityFor(entry!, indexes));
+   : laterAuthority(entry!, indexes));
   if (!evidenced) {
    bump("reopenOpsRejected");
-   return reject("reopen of " + op.id + " without a tombstone of the previous generation or without qualifying evidence");
+   return bump("opsRejected");
   }
   entry!.status = "open";
   entry!.closedGen = undefined;
@@ -265,15 +269,13 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
 
  const update = (op: Extract<BlockOp, { op: "update" }>) => {
   const entry = byId.get(op.id);
-  if (!entry) return reject("unknown id " + op.id);
-  if (entry.status !== "open") return skip("update on a " + entry.status + " entry " + entry.id);
+  if (!entry) return bump("opsRejected");
+  if (entry.status !== "open") return bump("opsSkipped");
   const source = entryText(op, ctx);
   // H5: an update never changes the origin of an entry.
   if (source && (source.origin !== entry.origin || (entry.origin === "peer" && source.from !== entry.from))) {
-   counters.peerOpsRejected.originChange++;
-   counters.opsRejected++;
-   (block.notes ??= []).push("op rejected: origin change on " + entry.id);
-   return;
+   bump("originChangeOpsRejected");
+   return bump("opsRejected");
   }
   if (source) entry.text = storedText(source.text, entry.kind, ctx.scrub);
   if ("rejected" in op && op.rejected !== undefined) entry.rejected = storedText(op.rejected, "rejected", ctx.scrub);
@@ -283,15 +285,18 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  };
 
  for (const op of ops.slice(0, OPS_CAP)) {
+  // An unknown kind would store an entry no section shows and no rule closes.
+  const kind = (op as { kind?: unknown }).kind;
+  if (kind !== undefined && !KIND_LETTER[kind as BlockKind]) {
+   bump("opsInvalid");
+   continue;
+  }
   if (op.op === "add") add(op);
   else if (op.op === "close") close(op);
   else if (op.op === "reopen") reopen(op);
   else if (op.op === "update") update(op);
   else if (op.op === "supersede") supersede(op);
-  else {
-   bump("opsInvalid");
-   (block.notes ??= []).push("invalid op " + String((op as { op?: unknown }).op));
-  }
+  else bump("opsInvalid");
  }
  counters.validOpsDiscarded += Math.max(0, ops.length - OPS_CAP);
  if (ops.length > OPS_CAP) (block.notes ??= []).push("ops over cap: " + (ops.length - OPS_CAP) + " valid ops not applied");

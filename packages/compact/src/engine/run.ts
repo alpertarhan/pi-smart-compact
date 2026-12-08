@@ -99,19 +99,18 @@ function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: rea
 export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: ReadonlySet<string>): { autoClosed: number; reopened: number } {
  let autoClosed = 0;
  let reopened = 0;
- const openSigs = new Set(scan.facts.filter((fact) => fact.kind === "open").map((fact) => fact.sig));
- const passAt = new Map(scan.facts.filter((fact) => fact.kind === "run" && fact.ok).map((fact) => [fact.sig, fact.m]));
- const failSigs = new Set(scan.facts.filter((fact) => fact.kind === "run" && fact.ok === false).map((fact) => fact.sig));
- const closedSigs = new Set(scan.facts.filter((fact) => fact.kind === "closed").map((fact) => fact.sig));
+ const again = new Set(scan.facts.filter((fact) => fact.kind === "open" || fact.ok === false).map((fact) => fact.sig));
+ const passed = new Set(scan.facts.filter((fact) => fact.kind === "run" && fact.ok).map((fact) => fact.sig));
+ const closed = new Set(scan.facts.filter((fact) => fact.kind === "closed").map((fact) => fact.sig));
  const notes = () => (block.notes ??= []);
  for (const entry of block.entries) {
   // A pinned issue is never closed by code (Q-a).
-  if (!pinned.has(entry.id) && entry.status === "open" && entry.kind === "issue" && entry.sig && (closedSigs.has(entry.sig) || passAt.has(entry.sig))) {
+  if (!pinned.has(entry.id) && entry.status === "open" && entry.kind === "issue" && entry.sig && (closed.has(entry.sig) || passed.has(entry.sig))) {
    entry.status = "closed";
    entry.closedGen = block.gen;
    autoClosed++;
    notes().push("closed by a later success (unverified): " + entry.id);
-  } else if (entry.status === "closed" && entry.closedGen === block.gen - 1 && entry.sig && (openSigs.has(entry.sig) || failSigs.has(entry.sig))) {
+  } else if (entry.status === "closed" && entry.closedGen === block.gen - 1 && entry.sig && again.has(entry.sig)) {
    entry.status = "open";
    entry.closedGen = undefined;
    reopened++;
