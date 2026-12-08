@@ -36,6 +36,35 @@ describe("buildSummaryAnchor", () => {
     expect(anchorFromEntry(sm.getEntries().at(-1)!)?.synthetic).toBe(true);
   });
 
+  it("names the anchor after the goal line, not the section heading", () => {
+    const sm = seeded();
+    appendSummaryAnchor(sm, { summary: "## Goal\nFix the parser before the release\n\n## Constraints & Preferences\n- Never push to main.\n" });
+    expect(getAnchors(sm).at(-1)!.data.name).toBe("compaction: Fix the parser before the release");
+  });
+
+  it("names each compaction of a session differently", () => {
+    const sm = seeded();
+    appendSummaryAnchor(sm, { summary: "## Goal\nFix the parser\n" });
+    appendSummaryAnchor(sm, { summary: "## Goal\nShip the release\n" });
+    const names = getAnchors(sm).filter(record => record.data.synthetic).map(record => record.data.name);
+    expect(names).toEqual(["compaction: Fix the parser", "compaction: Ship the release"]);
+  });
+
+  it("still writes an anchor for the tenth compaction with the same goal", () => {
+    const sm = seeded();
+    for (let n = 0; n < 12; n++) appendSummaryAnchor(sm, { summary: "## Goal\nSame goal\n" });
+    const synthetic = getAnchors(sm).filter(record => record.data.synthetic);
+    expect(synthetic).toHaveLength(12);
+    expect(new Set(synthetic.map(record => record.data.name)).size).toBe(12);
+  });
+
+  it("uses the entry time as the name when the summary has no goal", () => {
+    const sm = seeded();
+    const build = buildSummaryAnchor as (sm: SessionManager, details: { summary: string }, at: { timestamp: string }) => ReturnType<typeof buildSummaryAnchor>;
+    const entry = build(sm, { summary: "## Constraints & Preferences\n- Keep it small.\n" }, { timestamp: "2026-12-10T09:30:00.000Z" })!;
+    expect(entry.details.anchor.name).toBe("compaction: 2026-12-10 09:30");
+  });
+
   it("keeps the summary in details only, so the model context does not carry it twice", () => {
     const sm = seeded();
     const entry = buildSummaryAnchor(sm, { summary: "Parser work done.\n- details follow" })!;
