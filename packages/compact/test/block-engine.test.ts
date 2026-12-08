@@ -161,6 +161,55 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.summarySource).toBe("fallback");
   expect(out.rc.details.block?.entries).toEqual([]);
  });
+ it("rung 3 adds nothing to the block and lists the newest 6 user messages unreduced (case 33)", async () => {
+  const rc = extractWithCache(makeTieredRc(Array.from({ length: 10 }, (_, index) => user(index < 9 ? "ok continue " + index : "yes"))));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ complete: async () => reply("no json") }));
+  expect(out.counters.rung).toBe(3);
+  expect(out.rc.details.block?.entries).toEqual([]);
+  const tail = out.rc.finalSummary.slice(out.rc.finalSummary.indexOf("### Unreduced notes"));
+  expect(tail.match(/user message, not a constraint: /g)).toHaveLength(6);
+  for (const shown of ["ok continue 4", "ok continue 8", "yes"]) expect(tail).toContain(shown);
+  expect(tail).not.toContain("ok continue 3");
+  expect(out.rc.generationFallbacks).toContain("reducer output invalid");
+ });
+
+ it("on rung 3 each failed map is listed unreduced by its range, and a failed call is labelled (cases 6 and 7)", async () => {
+  const rc = extractWithCache(makeTieredRc(session()));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ batchMaxTokens: 100, complete: async () => Promise.reject(new Error("down")) }));
+  expect(out.counters.rung).toBe(3);
+  expect(out.rc.generationFallbacks).toContain("reducer failed");
+  const tail = out.rc.finalSummary.slice(out.rc.finalSummary.indexOf("### Unreduced notes"));
+  expect(tail.match(/ not summarized: down/g)).toHaveLength(out.counters.mapFallbacks);
+ });
+
+ it("a truncated reducer output is labelled invalid on the generation fallback (case 7)", async () => {
+  const rc = extractWithCache(makeTieredRc([user("Fix the parser.")]));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ complete: async () => reply('{"ops":[]}', "length") }));
+  expect(out.counters.rung).toBe(3);
+  expect(out.rc.generationFallbacks).toContain("reducer output invalid");
+ });
+
+ it("on rung 3 the previous summary prose is carried, clipped, only when the base is not the newest entry (4.4)", async () => {
+  const legacy = { goal: "Fix the parser", constraints: [], decisions: [], unresolvedErrors: [], resolvedErrors: [], openLoops: [], criticalContext: [], modifiedFiles: [], readFiles: [], deletedFiles: [], topics: [] };
+  const run = async (branch: unknown[]) => {
+   const rc = extractWithCache(makeTieredRc([user("Fix the parser.")]));
+   rc.branch = branch;
+   Object.assign(rc, { prevContext: "p".repeat(13_000) });
+   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+   return runBlockEngine(rc, options({ complete: async () => reply("no json") }));
+  };
+  const carried = await run([{ type: "compaction", details: { compactionState: legacy } }]);
+  expect(carried.counters.rung).toBe(3);
+  expect(carried.rc.finalSummary).toMatch(/previous summary clipped, \d+ of 13000 chars/);
+  expect(carried.rc.finalSummary.match(/p+/)![0].length).toBeLessThan(12_000);
+  const base = { v: 1, gen: 1, seq: 1, goal: null, cover: { from: "", to: "" }, entries: [] } as ContinuityBlock;
+  const notCarried = await run([{ type: "compaction", details: { engine: "block/1", block: base } }]);
+  expect(notCarried.rc.finalSummary).not.toContain("pppp");
+});
+
 });
 
 function plan() {

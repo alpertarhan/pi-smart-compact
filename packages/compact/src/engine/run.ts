@@ -15,7 +15,7 @@ import { VERSION } from "../../../shared/src/constants.ts";
 import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
 import { isCompactionStateRecord } from "../utils/state.ts";
-import { applyOps, emptyBlock, fitBlock, importLegacyState, type EvidenceContext } from "./block.ts";
+import { applyOps, clipText, emptyBlock, fitBlock, importLegacyState, type EvidenceContext } from "./block.ts";
 import { renderHandoff, type RenderInput } from "./render.ts";
 import { renderForMap, scanWindow, type ScanInput, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LiteralCounters, type MapNote } from "./reduce.ts";
@@ -54,20 +54,25 @@ export interface EngineCounters {
 }
 
 /** The base: the latest compaction entry on this branch whose details carry a block, and the newest legacy entry after it for import. */
-export function findBase(branch: readonly unknown[] | unknown[]): { base: ContinuityBlock | null; legacy: LegacyState | null } {
+export function findBase(branch: readonly unknown[] | unknown[]): { base: ContinuityBlock | null; legacy: LegacyState | null; baseIsNewest: boolean } {
  let base: ContinuityBlock | null = null;
  let legacy: LegacyState | null = null;
+ let newest = -1;
+ let baseAt = -1;
  for (let i = branch.length - 1; i >= 0; i--) {
   const entry = branch[i] as BranchEntry | null;
   if (!entry || entry.type !== "compaction") continue;
+  if (newest < 0) newest = i;
   const details = entry.details;
-  if (!base && details?.engine === "block/1" && details.block && typeof details.block === "object") {
+  if (baseAt < 0 && details?.engine === "block/1" && details.block && typeof details.block === "object") {
    base = details.block as ContinuityBlock;
+   baseAt = i;
    continue;
   }
-  if (!base && !legacy && details && isCompactionStateRecord(details.compactionState)) legacy = details.compactionState;
+  if (baseAt < 0 && !legacy && details && isCompactionStateRecord(details.compactionState)) legacy = details.compactionState;
  }
- return { base, legacy };
+ // Rung 3 carries the newest entry's prose only when that entry is not the base (a legacy or foreign compaction is newer).
+ return { base, legacy, baseIsNewest: baseAt === newest };
 }
 
 function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: readonly (string | null)[], literals: Map<string, BlockLiteral>): EvidenceContext {
@@ -173,19 +178,27 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
 
  const notesOnly = ladder.notesOnly;
  const narrative: ReducerOutput = output ?? { ops: [], done: [], inFlight: [], next: [] };
+ // Rung 3 (4.4): batch notes newest first, the newest 6 user messages, then the previous summary prose.
+ // A single batch has no note: the reducer read the rendered batch directly, and it is not carried here.
+ const noteLines = (scan.batches.length > 1 ? notes : []).map((note, index) => (note.startsWith("batch ") ? note : "batch " + (index + 1) + ": " + note)).reverse();
+ const userLines = scan.steering.filter((candidate) => candidate.origin === "user").slice(-6).reverse()
+  .map((candidate) => "user message, not a constraint: " + clipText(scrub(textOf(rc.llmMessages[candidate.m])), 240));
+ const prose = found.baseIsNewest ? "" : rc.prevContext;
+ const unreduced = notesOnly ? { lines: [...noteLines, ...userLines].flatMap((line) => line.split(NL)), prose } : null;
  const rendered = renderHandoff(imported, {
   budgetTokens: options.budgetTokens, pinned: options.pinned, knownPaths: scan.paths, knownCommands: scan.commands,
   backup: rc.backupPath, anchors: options.anchors,
   files: { modified: scan.fileOps.modified.map((file) => file.path), read: scan.fileOps.read, deleted: scan.fileOps.deleted },
   done: narrative.done, inFlight: narrative.inFlight, next: narrative.next, blocker: narrative.blocker,
-  unreducedNotes: notesOnly ? rc.prevContext || notes.join(NL + NL) : null,
+  unreduced,
  });
  const summary = scrub((notesOnly ? "⚠ Handoff not updated by the model; previous state carried, notes below." + NL + NL : "") + rendered.summary);
  const yieldEstimate = verifyCompactionYield(rc.totalTokens, rc.readerEstimator.text(summary), rc.compactionPlan);
  const provenance = { initialScore: 100, deterministicPatched: [], llmPatched: false, qualityFloorUsed: false, finalScore: 100, remainingGaps: [] };
  const generationFallbacks = [
   ...(mapFallbacks ? [mapFallbacks + " map fallbacks"] : []),
-  ...(notesOnly ? [ladder.failure === "truncated" ? "reducer output invalid" : "reducer failed"] : []),
+  // The label names the cause of the last attempt (4.4).
+  ...(notesOnly ? [ladder.failure?.startsWith("reducer failed") ? "reducer failed" : ladder.failure ? "reducer output invalid" : "notes only"] : []),
  ];
  const openLoops: OpenLoop[] = imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open")
   .map((entry) => ({ id: entry.id, type: "follow-up", priority: "normal", status: "open", summary: entry.text, files: [] }));

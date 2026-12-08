@@ -66,8 +66,8 @@ export interface RenderInput {
  inFlight: ProgressItem[];
  next: string[];
  blocker?: string;
- /** the previous summary prose, fitted, for a rung-3 handoff */
- unreducedNotes: string | null;
+ /** rung 3 only: batch notes newest first and user messages as lines, then previous summary prose; fitted in that order into the tail */
+ unreduced: { lines: string[]; prose: string } | null;
 }
 
 export interface RenderResult { summary: string; proseUnverified: number; tokens: number }
@@ -86,6 +86,13 @@ export function fitLines(lines: string[], capTokens: number, keep: "newest" | "o
   used += cost;
  }
  return keep === "newest" ? kept.reverse() : kept;
+}
+
+/** Previous summary prose for rung 3: at most 12,000 chars, then cut from its end to the room left, saying how much was cut. */
+function clipProse(prose: string, roomTokens: number): string {
+ let kept = prose.slice(0, 12_000);
+ while (kept && tokens(kept) + 20 > roomTokens) kept = kept.slice(0, Math.floor(kept.length * 0.9)).trimEnd();
+ return kept.length < prose.length ? kept + "\nprevious summary clipped, " + kept.length + " of " + prose.length + " chars" : kept;
 }
 
 function omission(count: number, what: string, entries: BlockEntry[]): string {
@@ -155,11 +162,12 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
    ? fitLines(["Dropped: " + (block.notes ?? []).join("; ")], 0.06 * B, "oldest")
    : [];
   const narrativeCap = Math.max(0, B - blockCap - fixedCap);
-  const unreducedRoom = input.unreducedNotes
+  const unreducedRoom = input.unreduced
    ? Math.max(0, narrativeCap - tokens(done.join("\n")) - tokens(inFlight.join("\n")) - tokens(next.join("\n")) - 120)
    : 0;
-  const unreduced = input.unreducedNotes
-   ? ["### Unreduced notes (previous summary, not re-checked)", fitLines(input.unreducedNotes.split("\n"), unreducedRoom, "oldest").join("\n")]
+  const unreducedLines = input.unreduced ? fitLines(input.unreduced.lines, unreducedRoom, "oldest") : [];
+  const unreduced = input.unreduced
+   ? ["### Unreduced notes (not re-checked by the model)", unreducedLines.join("\n"), clipProse(input.unreduced.prose, unreducedRoom - tokens(unreducedLines.join("\n")))].filter(Boolean)
    : [];
   const criticalLines = [...fitLines(criticalFixed, 0.02 * B, "newest"), ...dropped, ...unreduced];
   const critical = criticalLines.join("\n") || "- None.";

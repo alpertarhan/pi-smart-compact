@@ -22,7 +22,7 @@ function input(over: Partial<RenderInput> = {}): RenderInput {
   inFlight: [{ t: "Reducer prompt tuning", s: "observed" }],
   next: ["Run bun test packages/compact"],
   blocker: undefined,
-  unreducedNotes: null,
+  unreduced: null,
   ...over,
  };
 }
@@ -140,8 +140,8 @@ describe("renderHandoff", () => {
   it("carries the previous prose under the marker for a rung-3 handoff and the drop notes", () => {
     const block = emptyBlock();
     block.notes = ["Dropped: 2 tombstones older than a generation"];
-    const out = renderHandoff(block, input({ unreducedNotes: "## Goal\nOld goal line\n## Constraints & Preferences\n- Old rule" }));
-    expect(out.summary).toContain("### Unreduced notes (previous summary, not re-checked)");
+    const out = renderHandoff(block, input({ unreduced: { lines: ["## Goal", "Old goal line", "## Constraints & Preferences", "- Old rule"], prose: "" } }));
+    expect(out.summary).toContain("### Unreduced notes (not re-checked by the model)");
     expect(out.summary).toContain("- Old rule");
     expect(out.summary).toContain("Dropped: 2 tombstones");
   });
