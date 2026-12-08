@@ -130,18 +130,26 @@ describe("runBlockEngine", () => {
   expect(prompts[0]).toContain("m0 ");
   expect(out.rc.details.block?.entries.map((entry) => entry.text)).toEqual(["Use the block engine"]);
   expect(out.rc.details.block?.goal).toBe("Fix the parser.");
-  expect(out.counters.mapsFailed).toBe(0);
+  expect(out.counters.mapCalls).toBe(0);
+  expect(prompts[0]).not.toContain("[object Object]");
  });
 
- it("all maps failing still runs the reducer on deterministic notes (case 6)", async () => {
+ it("all maps failing marks each batch by its range; the reducer still runs and the facts arrive as o<n> (case 6)", async () => {
   const rc = extractWithCache(makeTieredRc(session()));
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
   const noConstraint = JSON.stringify({ goal: { text: "Fix the publish script." }, ops: [{ op: "add", kind: "decision", text: "Use the block engine" }], done: [], inFlight: [], next: [] });
-  const out = await runBlockEngine(rc, options({ batchMaxTokens: 100, complete: async (_m, body) => /NOTES/.test(body[0].content) ? reply(noConstraint) : Promise.reject(new Error("map down")) }));
-  expect(out.counters.mapsFailed).toBeGreaterThan(0);
+  const prompts: string[] = [];
+  const out = await runBlockEngine(rc, options({ batchMaxTokens: 100, complete: async (_m, body) => { prompts.push(body[0].content); return /NOTES/.test(body[0].content) ? reply(noConstraint) : Promise.reject(new Error("map down")); } }));
+  expect(out.counters.mapCalls).toBeGreaterThan(0);
+  expect(out.counters.mapFallbacks).toBe(out.counters.mapCalls);
+  const reducerPrompt = prompts.find((prompt) => /NOTES/.test(prompt))!;
+  // One marker per failed batch, naming its range; the facts of the window still arrive.
+  expect(reducerPrompt.match(/ not summarized: map down/g)).toHaveLength(out.counters.mapFallbacks);
+  expect(reducerPrompt).toContain("(m0-m");
+  expect(reducerPrompt).toContain("o0 closed bash ");
   expect(out.counters.rung).toBe(1);
   expect(out.rc.details.summarySource).toBe("llm");
-  expect(out.rc.generationFallbacks).toContain(out.counters.mapsFailed + " map fallbacks");
+  expect(out.rc.generationFallbacks).toContain(out.counters.mapFallbacks + " map fallbacks");
  });
 
  it("reducer failing on both rungs hands off notes only with the marker (case 7)", async () => {

@@ -149,9 +149,9 @@ export interface MapCall {
  maxTokens: number;
 }
 
+/** A parsed note, or null with the reason when the call failed or its output did not parse; the caller marks the batch by its range. */
 export interface MapOutcome {
  note: MapNote | null;
- fallback: string | null;
  error?: string;
 }
 
@@ -163,7 +163,7 @@ function factsInRange(facts: ObservedFact[], from: number, to: number): string {
  return facts.filter((fact) => fact.m >= from && fact.m < to).map((fact) => fact.id + " " + fact.text + " (" + fact.tool + (fact.ok === undefined ? "" : fact.ok ? ", ok" : ", failed") + ")").join(NL);
 }
 
-/** One map call; a failure or unparsable output yields a deterministic note from the batch's observed facts. */
+/** One map call; a failure or unparsable output is reported with its reason and the caller marks the batch by its range. */
 export async function runMap(
  batch: LlmChunk,
  call: MapCall,
@@ -176,31 +176,11 @@ export async function runMap(
   const response = await complete(call.model, [{ role: "user", content: MAP_PROMPT + NL + NL + input }], { maxTokens: call.maxTokens, phase: "batch" });
   const text = response.content.filter((block) => block.type === "text").map((block) => (block as { text: string }).text).join("");
   const parsed = parseLooseJson(text) as MapNote | undefined;
-  if (!parsed || typeof parsed !== "object") return { note: null, fallback: deterministicNote(batch, facts), error: "unparsable" };
-  return { note: parsed, fallback: null };
+  if (!parsed || typeof parsed !== "object") return { note: null, error: "unparsable" };
+  return { note: parsed };
  } catch (error) {
-  return { note: null, fallback: deterministicNote(batch, facts), error: error instanceof Error ? error.message : String(error) };
+  return { note: null, error: error instanceof Error ? error.message : String(error) };
  }
-}
-
-/** The deterministic note of a batch whose map failed: its observed facts and file operations, in the note shape. */
-export function deterministicNote(batch: LlmChunk, facts: ObservedFact[]): string {
- const inRange = facts.filter((fact) => fact.m >= batch.startIndex && fact.m < batch.endIndex);
- const files = new Set<string>();
- for (const message of batch.messages) {
-  if (!Array.isArray(message.content)) continue;
-  for (const block of message.content) {
-   if (typeof block === "object" && block !== null && (block as { type?: string }).type === "toolCall") {
-    const path = (block as { arguments?: { path?: unknown } }).arguments?.path;
-    if (typeof path === "string") files.add(path);
-   }
-  }
- }
- return [
-  "(deterministic note; the map call did not produce one)",
-  ...inRange.map((fact) => fact.id + " " + fact.kind + " " + fact.tool + ": " + fact.text),
-  ...files.size ? ["Files: " + [...files].join(", ")] : [],
- ].join(NL);
 }
 
 // ── Reducer input and output (spec 4.4) ─────────────────────────────────────
@@ -208,6 +188,7 @@ export function deterministicNote(batch: LlmChunk, facts: ObservedFact[]): strin
 export const REDUCER_PROMPT = [
  "You update the previous handoff; you are not writing a new summary. Do not re-summarize old content; emit ops only for what the new notes change.",
  "Resolve events chronologically: an error opened and later closed by a fix or a later success is closed; a decision reversed later is superseded. Facts o<n> override notes.",
+ "A batch marked not summarized has facts only: nothing is known about that range beyond its o<n> facts.",
  "Every close and supersede needs evidence ids from the notes. If you cannot cite evidence, leave the entry open.",
  "Constraints come from user messages and from peer requests (a literal carries its origin; you never choose or change an origin): select a literal L<n>; merge near-duplicates with update instead of adding. A newer user message that reverses a constraint supersedes it.",
  "The compaction focus is a subject pointer, not a rule; the compaction note is the user's directive, quoted.",
@@ -250,7 +231,7 @@ export function renderReducerInput(input: ReducerInput): string {
   ...[...input.literals.entries()].slice(0, 40).map(([id, literal]) => id + " [" + literal.role + "/" + literal.origin + (literal.from ? "/" + literal.from : "") + "] " + literal.text.slice(0, 300)),
   "OBSERVED FACTS (o<n>; ground truth):",
   ...input.facts.slice(0, 40).map((fact) => fact.id + " " + fact.kind + " " + fact.tool + " " + fact.text + (fact.ok === undefined ? "" : fact.ok ? " ok" : " failed") + " at m" + fact.m),
-  "NOTES (newest batch first):",
+  "NOTES (in window order):",
   ...input.notes.map((note, index) => "Batch " + (index + 1) + ":" + NL + note),
   input.lastUserMessage ? "LAST USER MESSAGE (for the goal): " + JSON.stringify(input.lastUserMessage.slice(0, 600)) : "",
   input.focus ? "COMPACTION FOCUS (a subject pointer, not a rule): " + input.focus : "",

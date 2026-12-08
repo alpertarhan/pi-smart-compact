@@ -3,7 +3,7 @@ import type { Api, Model, AssistantMessage } from "@earendil-works/pi-ai";
 import type { LlmMessage } from "../../shared/src/types.ts";
 import type { ObservedFact } from "../src/engine/scan-window.ts";
 import {
- MAP_PROMPT, deterministicNote, emptyLiteralCounters, normalizeForMatch, parseLooseJson, renderReducerInput,
+ MAP_PROMPT, emptyLiteralCounters, normalizeForMatch, parseLooseJson, renderReducerInput,
  resolveLiterals, runLadder, runMap, validateReducerOutput, type MapNote, type ReducerInput,
 } from "../src/engine/reduce.ts";
 import { emptyBlock } from "../src/engine/block.ts";
@@ -91,16 +91,13 @@ describe("runMap", () => {
   it("returns the parsed note (case 18 input)", async () => {
     const out = await runMap(batch, { model: model("gpt"), maxTokens: 350 }, facts, async () => reply('{"done":["x"],"decided":[],"fixes":[],"files":[],"lits":[]}'));
     expect(out.note?.done).toEqual(["x"]);
-    expect(out.fallback).toBeNull();
   });
 
-  it("yields a deterministic note from the facts when the map throws or is unparsable (cases 6 and 26)", async () => {
+  it("reports a failed or unparsable map with its reason and no note (cases 6 and 26)", async () => {
     const failing = await runMap(batch, { model: model("gpt"), maxTokens: 350 }, facts, async () => { throw new Error("deadline"); });
-    expect(failing.note).toBeNull();
-    expect(failing.fallback).toContain("o0 open bash: 1 fail");
+    expect(failing).toEqual({ note: null, error: "deadline" });
     const unparsable = await runMap(batch, { model: model("gpt"), maxTokens: 350 }, facts, async () => reply("I cannot"));
-    expect(unparsable.error).toBe("unparsable");
-    expect(deterministicNote(batch, facts)).toContain("(deterministic note");
+    expect(unparsable).toEqual({ note: null, error: "unparsable" });
   });
 });
 

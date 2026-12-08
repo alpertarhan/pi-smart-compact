@@ -17,7 +17,7 @@ import { extractText } from "../utils/extraction.ts";
 import { isCompactionStateRecord } from "../utils/state.ts";
 import { applyOps, emptyBlock, fitBlock, importLegacyState, type EvidenceContext } from "./block.ts";
 import { renderHandoff, type RenderInput } from "./render.ts";
-import { scanWindow, type ScanInput, type ScanResult } from "./scan-window.ts";
+import { renderForMap, scanWindow, type ScanInput, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LiteralCounters, type MapNote } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
@@ -46,7 +46,9 @@ export interface EngineCounters {
  literals: LiteralCounters;
  autoClosed: number;
  reopened: number;
- mapsFailed: number;
+ /** maps dispatched, and maps that left a marker instead of a note (9.1) */
+ mapCalls: number;
+ mapFallbacks: number;
  rung: EngineRung;
  parseFailures: number;
 }
@@ -132,16 +134,22 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const literalCounters = emptyLiteralCounters();
  const mapNotes: MapNote[] = [];
  let notes: string[];
- let mapsFailed = 0;
+ let mapCalls = 0;
+ let mapFallbacks = 0;
  if (scan.batches.length <= 1) {
-  notes = [scan.batches[0]?.messages.map((message, offset) => "m" + (scan.batches[0].startIndex + offset) + " " + message).join(NL) ?? ""];
+  notes = [scan.batches[0] ? scan.batches[0].messages.map((message, offset) => "m" + (scan.batches[0].startIndex + offset) + " " + renderForMap(message)).join(NL) : ""];
  } else {
   const anchors = options.anchors.map((anchor) => anchor.id + " " + anchor.name);
   const outcomes = await Promise.all(scan.batches.map((batch) =>
    runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, 350) }, scan.facts, options.complete, anchors)));
-  const fallbacks: string[] = [];
-  for (const outcome of outcomes) outcome.note ? mapNotes.push(outcome.note) : (mapsFailed++, fallbacks.push(outcome.fallback ?? ""));
-  notes = [...mapNotes.map((note) => JSON.stringify(note)), ...fallbacks];
+  mapCalls = outcomes.length;
+  // A failed map leaves one marker naming its range; the facts of that range still reach the reducer.
+  notes = outcomes.map((outcome, index) => {
+   if (outcome.note) { mapNotes.push(outcome.note); return JSON.stringify(outcome.note); }
+   mapFallbacks++;
+   const batch = scan.batches[index];
+   return "batch " + (index + 1) + " (m" + batch.startIndex + "-m" + (batch.endIndex - 1) + ") not summarized: " + outcome.error;
+  });
  }
  // One literal table for the prompt and the applier: the scan's index first, then every
  // literal the maps found that the scan did not (their ids continue the scan's numbering).
@@ -176,7 +184,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const yieldEstimate = verifyCompactionYield(rc.totalTokens, rc.readerEstimator.text(summary), rc.compactionPlan);
  const provenance = { initialScore: 100, deterministicPatched: [], llmPatched: false, qualityFloorUsed: false, finalScore: 100, remainingGaps: [] };
  const generationFallbacks = [
-  ...(mapsFailed ? [mapsFailed + " map fallbacks"] : []),
+  ...(mapFallbacks ? [mapFallbacks + " map fallbacks"] : []),
   ...(notesOnly ? [ladder.failure === "truncated" ? "reducer output invalid" : "reducer failed"] : []),
  ];
  const openLoops: OpenLoop[] = imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open")
@@ -202,5 +210,5 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   openLoops, compactionState: null, details, tokensSaved: yieldEstimate.estimatedSavedTokens,
  });
  advance<ExtractedRc, ReducedRc>(rc, "reduced");
- return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, mapsFailed, rung: ladder.rung, parseFailures: ladder.parseFailures } };
+ return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, mapCalls, mapFallbacks, rung: ladder.rung, parseFailures: ladder.parseFailures } };
 }
