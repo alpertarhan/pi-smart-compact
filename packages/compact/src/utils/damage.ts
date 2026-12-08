@@ -13,6 +13,7 @@ import {
 import { errorDetail, recordIssue } from "../../../shared/src/utils/issues.ts";
 import { isSharedProjectId } from "../../../shared/src/utils/fingerprint.ts";
 import { damageReportsFile, remediationHintsFile } from "../../../shared/src/infra/paths.ts";
+import fs from "node:fs";
 import path from "node:path";
 import {
   appendLineLockedAsync,
@@ -178,6 +179,32 @@ export function detectDamage(
       : "No regression signals detected (score: 0)",
     reReadFiles,
   };
+}
+
+/** The newest damage reports (the last RUNTIME_LOG_MAX_BYTES of the log); a line that does not parse is skipped. */
+export function readDamageReports(): { runId: string; damageScore: number }[] {
+  try {
+    const file = damageReportsFile();
+    const size = fs.statSync(file).size;
+    const length = Math.min(size, RUNTIME_LOG_MAX_BYTES);
+    const buf = Buffer.alloc(length);
+    const fd = fs.openSync(file, "r");
+    let read: number;
+    try { read = fs.readSync(fd, buf, 0, length, size - length); } finally { fs.closeSync(fd); }
+    let text = buf.subarray(0, read).toString("utf8");
+    // Started inside a line: drop the partial first one.
+    if (size > length) text = text.slice(text.indexOf("\n") + 1);
+    const rows: { runId: string; damageScore: number }[] = [];
+    for (const line of text.split("\n")) {
+      try {
+        const row = JSON.parse(line) as { runId?: unknown; damageScore?: unknown };
+        if (typeof row.runId === "string" && typeof row.damageScore === "number") rows.push({ runId: row.runId, damageScore: row.damageScore });
+      } catch { /* bad line */ }
+    }
+    return rows;
+  } catch {
+    return [];
+  }
 }
 
 /**
