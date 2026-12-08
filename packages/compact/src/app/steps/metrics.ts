@@ -18,6 +18,7 @@ import type {
 import type { CompactionYieldEstimate, VerificationGateError } from "../../domain/error-classes.ts";
 import { aggregateProviderRoutes } from "../../domain/provider-evaluation.ts";
 import { classifyTelemetryFailure, summarySourceOf } from "../../domain/telemetry.ts";
+import { engineFields, runCostUsd } from "./engine-metrics.ts";
 import { VERSION } from "../../../../shared/src/constants.ts";
 import {
  appendMetricsLog,
@@ -75,6 +76,18 @@ function providerRoutesWithQuality(rc: StatedRc) {
  );
 }
 
+/** Engine fields of a run, with the cost priced from the run's own usage. */
+function engineExtras(rc: RcBase, totals: Parameters<typeof runCostUsd>[0]) {
+ const fields = engineFields(
+  rc.engineRun,
+  rc.services.metrics.snapshot().filter((call) => call.phase === "batch").length,
+ );
+ if (!fields) return {};
+ const modelRegistry = rc.ctx?.modelRegistry;
+ const costUsd = runCostUsd(totals, (provider, model) => modelRegistry?.find(provider, model));
+ return { ...fields, ...(costUsd !== undefined ? { costUsd } : {}) };
+}
+
 export function buildSuccessMetrics(
  rc: StatedRc,
  status: "success" | "dry-run" | "cancelled",
@@ -83,6 +96,7 @@ export function buildSuccessMetrics(
  const details = rc.details ?? ({} as StatedRc["details"]);
  return {
   ...getMetricsSummary(rc.services),
+  ...engineExtras(rc, { ...getMetricsSummary(rc.services), providerRoutes: aggregateProviderRoutes(rc.services.metrics.snapshot()), provider: rc.summaryModel.provider, model: rc.modelLabel }),
   runId: rc.runId,
   metricsSchemaVersion: 2,
   version: VERSION,
@@ -266,6 +280,7 @@ export async function recordFailureMetrics(
    version: VERSION,
    failureKind,
    providerRoutes: aggregateProviderRoutes(rc.services.metrics.snapshot()),
+   ...engineExtras(rc, { ...getMetricsSummary(rc.services), providerRoutes: aggregateProviderRoutes(rc.services.metrics.snapshot()) }),
    profile: fields.profile,
    mode: fields.mode,
    tier: fields.tier,

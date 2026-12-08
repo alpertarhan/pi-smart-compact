@@ -41,6 +41,7 @@ import type { CacheAwareOptions } from "../../../shared/src/types.ts";
 import { verifyAndPatch } from "./steps/verify.ts";
 import { buildState } from "./steps/state.ts";
 import { runDamageDetection, stagePendingCompaction, applyCompaction } from "./steps/persist.ts";
+import { countProseUnverified } from "./steps/engine-metrics.ts";
 import { buildSuccessMetrics, recordSuccessMetrics, recordFailureMetrics } from "./steps/metrics.ts";
 import { errorDetail, notifyUser, recordIssue, reportIssue } from "../../../shared/src/utils/issues.ts";
 import { formatCompactErrorForUi } from "../ui/error-format.ts";
@@ -325,6 +326,7 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   const anchors = navigation && sessionManager
    ? getAnchors(sessionManager).filter((record) => record.onBranch).map((record) => ({ id: record.id, name: record.data.name }))
    : [];
+  extracted.engineRun = {};
   // The engine calls maps for batches and one reducer; the prompt tells them apart.
   const stated = await runBlockEngine(extracted, {
    summaryModel: extracted.summaryModel,
@@ -342,6 +344,7 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
    mapThinkingLevel: extracted.services.thinkingLevels.segmentationThinkingLevel ?? undefined,
    complete: (model, body, opts) => trackedComplete(opts.phase ?? "assemble", model, body as unknown as Context, opts as CacheAwareOptions, extracted.services),
   });
+  stated.rc.engineRun = { counters: stated.counters, proseUnverified: countProseUnverified(stated.rc.finalSummary) };
   markPhase(stated.rc, "verify");
   markPhase(stated.rc, "state");
   return stated.rc;

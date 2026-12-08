@@ -337,6 +337,25 @@ export interface CompactMetricsEntry extends YieldEvidence {
  /** Durable post-apply side effects; compaction itself may still have succeeded. */
  persistenceStatus?: "complete" | "partial";
  persistenceFailures?: string[];
+ /** Block engine runs only; every field below is absent on older rows. */
+ engine?: "block/1";
+ /** 1 reducer on the summary model, 2 retried on the map model, 3 notes only. */
+ engineRung?: 1 | 2 | 3;
+ mapCalls?: number;
+ mapFallbacks?: number;
+ parseFailures?: number;
+ opsApplied?: number;
+ opsRejected?: number;
+ literalsRejected?: number;
+ autoClosed?: number;
+ reopened?: number;
+ /** Path or command tokens the render marked " (unverified)". */
+ proseUnverified?: number;
+ /** Absent when usage was estimated, a route is a subscription or a model has no price. */
+ costUsd?: number;
+ /** Flat, content-free counters of the strict rules (spec 3.6), keyed by name. */
+ harm?: Record<string, number>;
+ mapInputTokens?: number;
 }
 
 /** Content-free reasons speculative preparation can be dropped unused. */

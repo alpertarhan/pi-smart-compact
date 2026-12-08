@@ -14,6 +14,7 @@ import type {
   CompactionState, ContinuityOverride, ContinuityScope, OpenLoop, Cell, PreparedConversationBackup, GoalEvidence,
   UsagePricing,
 } from "../../../shared/src/types.ts";
+import type { EngineRunInfo } from "./steps/engine-metrics.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import type { PruningResult } from "../utils/pruning.ts";
 import type { CompactionTier } from "../utils/helpers.ts";
@@ -88,6 +89,8 @@ export interface RcBase {
   requestedMode: CompactionMode;
   mode: EffectiveCompactionMode;
   profile: CompressionProfile;
+  /** Set when the block engine ran: counters for the metrics row, in memory only. */
+  engineRun?: EngineRunInfo;
 }
 
 // ── Stage 1: Prepared ────────────────────────────────────────────────────────

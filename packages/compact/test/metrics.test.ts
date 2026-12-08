@@ -6,6 +6,7 @@ import {
   buildSuccessMetrics,
   recordFailureMetrics,
 } from "../src/app/steps/metrics.ts";
+import { countProseUnverified } from "../src/app/steps/engine-metrics.ts";
 import { VERSION } from "../../shared/src/constants.ts";
 
 let cache: typeof import("../src/utils/cache.ts");
@@ -407,6 +408,83 @@ describe("metrics reporting", () => {
           value: originalReadSync,
         });
     }
+  });
+
+  describe("block engine fields", () => {
+    const counters = {
+      ops: {
+        opsApplied: 4, opsRejected: 1, opsInvalid: 2, opsSkipped: 1, validOpsDiscarded: 0,
+        closeOpsRejectedNoEvidence: 1, textOnlyConstraintOpsRejected: 0, supersedeOpsRejected: 0, reopenOpsRejected: 0,
+        originChangeOpsRejected: 0, peerAuthorityOpsRejected: 1,
+      },
+      literals: { nearMisses: 1, wholeMessage: 2, rejectedNoSource: 3, rejectedEmpty: 1, redacted: 1, constraintsLost: 0 },
+      autoClosed: 2, reopened: 1, danglingEv: 5, mapCalls: 3, mapFallbacks: 1, rung: 2 as const, parseFailures: 2,
+    };
+    const priced = { cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } };
+    const run = (call: Record<string, unknown>, engineRun?: object) => {
+      const svc = services.createServices();
+      svc.metrics.record({
+        phase: "batch", model: "gpt", provider: "openai", inputTokens: 1_000_000, outputTokens: 500_000,
+        cacheHitTokens: 0, cacheWriteTokens: 0, latencyMs: 5, success: true, billing: "api", ...call,
+      } as any);
+      return {
+        services: svc, runId: "run-engine", cancellation: { timedOut: false }, flags: { autoTriggered: false },
+        ctx: { modelRegistry: { find: () => priced } }, summaryModel: { provider: "openai", id: "gpt" },
+        profile: "balanced", mode: "balanced", modelLabel: "openai/gpt", pipelineStart: Date.now(),
+        verificationGaps: [], phaseTimings: [], engineRun,
+      } as any;
+    };
+
+    it("writes the counters, the cost and the harm keys on a success", () => {
+      const row = buildSuccessMetrics(run({}, { counters, proseUnverified: 2 }), "success");
+      expect(row).toMatchObject({
+        engine: "block/1", engineRung: 2, mapCalls: 3, mapFallbacks: 1, parseFailures: 2, opsApplied: 4, opsRejected: 1,
+        literalsRejected: 4, autoClosed: 2, reopened: 1, proseUnverified: 2, costUsd: 2,
+      });
+      expect(row.harm).toMatchObject({
+        "literalsRejected.no-source": 3, literalsWholeMessage: 2, literalNearMisses: 1, literalsRedacted: 1,
+        constraintsLostToLiteral: 0, validOpsDiscarded: 0, opsInvalid: 2, closeOpsRejectedNoEvidence: 1,
+        "peerOpsRejected.authority": 1, danglingEv: 5,
+      });
+      expect(row.harm).not.toHaveProperty("neverClosedIssues");
+      expect(row.harm).not.toHaveProperty("customOmitted.compaction");
+    });
+
+    it("omits costUsd for estimated usage and for a subscription route", () => {
+      expect(buildSuccessMetrics(run({ usageEstimated: true }, { counters }), "success").costUsd).toBeUndefined();
+      expect(buildSuccessMetrics(run({ billing: "subscription" }, { counters }), "success").costUsd).toBeUndefined();
+    });
+
+    it("writes no engine field for a run of the old engine", () => {
+      const row = buildSuccessMetrics(run({}), "success");
+      expect(row.engine).toBeUndefined();
+      expect(row.costUsd).toBeUndefined();
+      expect(row.harm).toBeUndefined();
+    });
+
+    it("counts the path and command marks, not the anchor or auto-close notes", () => {
+      expect(countProseUnverified("Anchors (unverified): a1\nsrc/x.ts (unverified) and `bun test a (unverified)`\nclosed by a later success (unverified): i1")).toBe(2);
+    });
+
+    it("keeps engine and the counters a failed run has", async () => {
+      await recordFailureMetrics(run({}, {}), new Error("boom"), { sessionId: "f1", profile: "balanced" });
+      await recordFailureMetrics(run({}, { counters }), new Error("boom"), { sessionId: "f2", profile: "balanced" });
+      const [early, late] = cache.readMetricsLog().slice(-2);
+      expect(early).toMatchObject({ engine: "block/1", mapCalls: 1, costUsd: 2 });
+      expect(early.engineRung).toBeUndefined();
+      expect(late).toMatchObject({ engine: "block/1", engineRung: 2, opsApplied: 4, mapFallbacks: 1 });
+      expect(late.status).toBe("error");
+    });
+
+    it("loads old and engine rows from one log", async () => {
+      const base = { totalCalls: 1, totalInput: 0, totalOutput: 0, totalCacheHit: 0, avgLatency: 0, cacheHitRate: 0 };
+      await cache.appendMetricsSnapshot("s-old", { ...base, runId: "old", verificationScore: 90, method: "eesv" });
+      await cache.appendMetricsSnapshot("s-new", { ...base, runId: "new", engine: "block/1", engineRung: 1, harm: { opsInvalid: 1 } });
+      const [old, fresh] = cache.readMetricsLog().slice(-2);
+      expect(old).toMatchObject({ runId: "old", verificationScore: 90 });
+      expect(old.engine).toBeUndefined();
+      expect(fresh).toMatchObject({ runId: "new", engine: "block/1", harm: { opsInvalid: 1 } });
+    });
   });
 
   it("reports nearest-rank p95 latency instead of the slowest run", () => {
