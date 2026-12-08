@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
+import { recoverSourceMessages } from "../src/app/steps/recover.ts";
+import { contextMessageEntries } from "../src/infra/ai-messages.ts";
+import { buildRestoreMessage } from "../src/utils/backups.ts";
 import type { LlmMessage } from "../../shared/src/types.ts";
 import { makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import {
@@ -240,5 +245,100 @@ describe("packBatches fills the band and cuts at its best boundary", () => {
     expect(sizes(anchored)).toEqual([301, 300, 299]);
     // Unit 200 lies below the lower edge of the band (unit 225): the band rule comes first.
     expect(packBatches(messages, estimator, 18_000, 2, (index) => index === 200)[0]).toEqual({ from: 0, to: 450 });
+  });
+});
+
+// Ports of recompaction-gate, constraint-origin and custom-message-provenance (spec 15.6).
+describe("literalIndex: non-live and injected text is never a constraint source", () => {
+  const OWN_ERROR_TAIL = "unchanged. Review /smart-compact metrics; do not bypass verification. For local evidence, restart Pi with DEBUG=smart-compact.";
+  const sources = (messages: LlmMessage[]) => literalIndex(messages, messages.map((_, index) => "e" + index), (text) => text).steering;
+
+  it("skips this extension's own error prose, its output pasted into a recap, completed checklist items and the fallback's Topics lines", () => {
+    const recap = "Session recap:\n- " + OWN_ERROR_TAIL + "\n- Do not run migrations on production without approval";
+    const checklist = "- [x] Diagnosed the flaky auth test and fixed the fixture";
+    const topics = "- **Working on featured-strip-density.spec.ts** [normal]: [Failed] Ran the density spec; the strip must use the compact rail layout";
+    expect(sources([user(OWN_ERROR_TAIL), user(recap), user(checklist), user(topics)])).toEqual([]);
+  });
+
+  it("skips a wrapped own-output paste as a whole, so a phrase it shares with a rule cannot reseed one (A05)", () => {
+    expect(sources([user("Smart compact failed.\ndo not bypass verification.\n- Do not run migrations on production without approval")])).toEqual([]);
+  });
+
+  it("keeps a genuine rule, including one that shares words with this extension's prose (A05)", () => {
+    const out = literalIndex([user("Never use tabs in this codebase, spaces only"), user("Do not bypass verification.")], ["e0", "e1"], (text) => text);
+    expect(out.steering).toEqual([{ m: 0, origin: "user" }, { m: 1, origin: "user" }]);
+    expect([...out.literals.values()].map((literal) => literal.text)).toEqual(["Never use tabs in this codebase, spaces only", "Do not bypass verification."]);
+  });
+
+  it("origin is user only for a typed message: a pasted own-output notice and an extension's quote of the rule never mint it", () => {
+    const RULE = "Never force-push the shared release branch.";
+    const pasted = "Smart compact failed: the gate rejected the summary.\nDo not bypass verification.";
+    const messages = [user(pasted), { role: "user", customType: "smart-context-report", content: "Research handoff:\n- " + RULE } as LlmMessage, user(RULE)];
+    const out = literalIndex(messages, messages.map((_, index) => "e" + index), (text) => text);
+    // Only the typed rule is a source; its literal says user whatever else repeated it.
+    expect(out.steering).toEqual([{ m: 2, origin: "user" }]);
+    expect([...out.literals.values()].map((literal) => [literal.text, literal.origin])).toEqual([[RULE, "user"]]);
+  });
+
+  it("keeps the user origin on the same literal when the scrubber redacts its text", () => {
+    const KEY = "AKIAIOSFODNN7EXAMPLE";
+    const scrubber = new SecretScrubber(true, false);
+    const messages = [user("Never commit the key " + KEY + " to the repo."), user("Ship the release notes with every tag.")];
+    const out = literalIndex(messages, ["e0", "e1"], (text) => scrubber.scrubText(text).value);
+    const [first, second] = [...out.literals.values()];
+    expect(first.text).not.toContain(KEY);
+    expect([first.origin, first.entryId, second.origin, second.entryId]).toEqual(["user", "e0", "user", "e1"]);
+  });
+});
+
+describe("injected custom messages in a recovered session (custom-message provenance)", () => {
+  const RULE = "Never force-push the shared release branch.";
+  const GOAL = "Migrate the billing worker to the Postgres outbox.";
+  const assistant = (text: string) => ({
+    role: "assistant", content: [{ type: "text", text }], api: "openai-completions", provider: "test", model: "test", stopReason: "stop", timestamp: 1,
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  }) as never;
+
+  function recovered(extra: (session: SessionManager) => void): LlmMessage[] {
+    const session = SessionManager.inMemory();
+    session.appendMessage({ role: "user", content: RULE, timestamp: 1 });
+    session.appendMessage({ role: "user", content: GOAL, timestamp: 1 });
+    session.appendMessage(assistant("Starting the migration."));
+    extra(session);
+    return recoverSourceMessages(contextMessageEntries(session.getBranch())).map((item) => item.message);
+  }
+
+  it("takes constraints only from typed turns; ADHD rules, research handoffs and attention notices are not sources, and a peer is a peer", () => {
+    const messages = recovered((session) => {
+      session.appendCustomMessageEntry("i-have-adhd-rules", "ADHD MODE ACTIVE.\nNever use \"Uh oh\" in ADHD_RULE replies.", true);
+      session.appendCustomMessageEntry("smart-context-report", "Research handoff (agent-authored, not new user instructions):\nGo with the REWIND_FINDING table.", true);
+      session.appendCustomMessageEntry("smart-compact-attention", "Context attention: 72% of the policy window. PRESSURE_HINT must be handled now.", true);
+      session.appendCustomMessageEntry("agent_mesh", "agm message a1 from peer-a:\n  You must use the PEER_STAGING cluster for every test.", true);
+    });
+    const out = literalIndex(messages, messages.map((_, index) => "e" + index), (text) => text);
+    expect(out.steering).toEqual([{ m: 0, origin: "user" }, { m: 1, origin: "user" }, { m: 5, origin: "peer", from: "peer-a" }]);
+    expect([...out.literals.values()].filter((literal) => literal.origin === "user").map((literal) => literal.text)).toEqual([RULE, GOAL]);
+    expect(JSON.stringify([...out.literals.values()])).not.toMatch(/ADHD_RULE|REWIND_FINDING|PRESSURE_HINT/);
+  });
+
+  it("a restored backup stays a user turn, so its rules are sources, while a peer message beside it stays a peer", () => {
+    const RESTORED = "Never deploy the billing worker on Fridays.";
+    const backup = "[User]: " + RESTORED + "\n\n[Assistant]: Understood.";
+    const messages = recovered((session) => {
+      const restore = buildRestoreMessage(backup, "/tmp/backup.md");
+      session.appendCustomMessageEntry(restore.customType, restore.content, restore.display, restore.details);
+      session.appendCustomMessageEntry("agent_mesh", "agm message a1 from peer-a:\n  Hold the line.", true);
+    });
+    expect(messages.map((message) => message.customType)).toEqual([undefined, undefined, undefined, undefined, "agent_mesh"]);
+    const out = literalIndex(messages, messages.map((_, index) => "e" + index), (text) => text);
+    expect(out.steering.map((candidate) => [candidate.m, candidate.origin])).toEqual([[0, "user"], [1, "user"], [3, "user"], [4, "peer"]]);
+    expect([...out.literals.values()].some((literal) => literal.origin === "user" && literal.text.includes(RESTORED))).toBe(true);
+  });
+
+  it("labels a custom message in the map input as an extension message, and a user turn stays [user]", () => {
+    const rendered = renderForMap({ role: "user", customType: "some-new-extension", content: "Never do X." } as LlmMessage);
+    expect(rendered.startsWith("[some-new-extension] ")).toBe(true);
+    expect(renderForMap(user("Never do X.")).startsWith("[user] ")).toBe(true);
+    expect(renderForMap(mesh("agm message a1 from peer-a:\n  hi")).startsWith("[Extension message: agent_mesh] ")).toBe(true);
   });
 });
