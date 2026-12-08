@@ -38,6 +38,7 @@ import { branchAnchors } from "../../../shared/src/app/navigation-data.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
 import type { CacheAwareOptions } from "../../../shared/src/types.ts";
 import { verifyAndPatch } from "./steps/verify.ts";
+import { resolveStageAuth } from "./stage-auth.ts";
 import { buildState } from "./steps/state.ts";
 import { runDamageDetection, stagePendingCompaction, applyCompaction } from "./steps/persist.ts";
 import { buildSuccessMetrics, recordSuccessMetrics, recordFailureMetrics } from "./steps/metrics.ts";
@@ -319,6 +320,10 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
 
  /** The block engine behind the internal flag: the stated context the rest of this run consumes. */
  async function runBlockStep(extracted: ExtractedRc): Promise<StatedRc> {
+  // Credentials are resolved before the first call: a missing login then fails the run as an
+  // authentication failure instead of feeding the degrade ladder.
+  await resolveStageAuth(extracted, "summary");
+  if (extracted.segModel) await resolveStageAuth(extracted, "explore");
   const navigation = loadConfig().contextNavigationEnabled;
   // Anchors come from the branch snapshot like every other engine input, never from the live session.
   const anchors = navigation ? branchAnchors(extracted.branch) : [];

@@ -12,7 +12,7 @@ import { resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
 import { readMetricsLog } from "../src/utils/cache.ts";
 import { resetConfigCache } from "../../shared/src/utils/config.ts";
 import { verifyAndPatch } from "../src/app/steps/verify.ts";
-import { createServices } from "../src/infra/services.ts";
+import { __resetProcessCalibrationForTests, createServices } from "../src/infra/services.ts";
 import { writeVerificationGapHints } from "../src/utils/damage.ts";
 import { remediationHintsFile } from "../../shared/src/infra/paths.ts";
 import { previewMergedContinuity } from "../src/utils/state.ts";
@@ -33,6 +33,19 @@ afterEach(() => {
 
 const model = { id: "cancellation", provider: "openai", api: "openai-responses", contextWindow: 100_000, maxTokens: 8_192 } as Model<Api>;
 
+/** Long alternating turns: enough for a full-tier run. */
+function evidenceSession(): SessionManager {
+  const manager = SessionManager.inMemory(home);
+  for (let i = 0; i < 12; i++) {
+    manager.appendMessage({ role: "user", content: "Preserve cancellation evidence. " + "Detail about this task. ".repeat(600), timestamp: i * 2 });
+    manager.appendMessage({
+      role: "assistant", content: [{ type: "text", text: "Recorded evidence. ".repeat(600) }], api: model.api, provider: model.provider, model: model.id, stopReason: "stop", timestamp: i * 2 + 1,
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
+    });
+  }
+  return manager;
+}
+
 describe("auth-wait cancellation (A10)", () => {
   it.each([
     { source: "host" as const },
@@ -40,14 +53,7 @@ describe("auth-wait cancellation (A10)", () => {
   ])(
     "settles the run and frees the lock when $source abort lands during deferred auth",
     async ({ source }) => {
-      const manager = SessionManager.inMemory(home);
-      for (let i = 0; i < 12; i++) {
-        manager.appendMessage({ role: "user", content: "Preserve cancellation evidence. " + "Detail about this task. ".repeat(600), timestamp: i * 2 });
-        manager.appendMessage({
-          role: "assistant", content: [{ type: "text", text: "Recorded evidence. ".repeat(600) }], api: model.api, provider: model.provider, model: model.id, stopReason: "stop", timestamp: i * 2 + 1,
-          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
-        });
-      }
+      const manager = evidenceSession();
       const before = manager.getBranch();
       let releaseAuth!: (value: { ok: true; apiKey: string }) => void;
       let authStarted!: () => void;
@@ -384,5 +390,39 @@ describe("run slot contention", () => {
     expect(await foreground.run).toEqual({ kind: "skipped", reason: "already-running" });
     expect(notices.join(" ")).toContain("other sessions");
     expect(foreground.authCalls()).toBe(0);
+  });
+});
+
+describe("block engine credentials", () => {
+  const originalFlag = process.env.SMART_COMPACT_ENGINE;
+  afterEach(() => {
+    if (originalFlag === undefined) delete process.env.SMART_COMPACT_ENGINE;
+    else process.env.SMART_COMPACT_ENGINE = originalFlag;
+  });
+
+  it("fails the run as an authentication failure before any model call when the registry has no credentials", async () => {
+    process.env.SMART_COMPACT_ENGINE = "block";
+    // Earlier tests train the process-wide token estimate; the pre-run feasibility check reads it.
+    __resetProcessCalibrationForTests();
+    const manager = evidenceSession();
+    let providerCalls = 0;
+    setLlmClient({ complete: async () => { providerCalls++; throw new Error("Provider must not be reached"); } });
+    let applies = 0;
+    const ctx = {
+      cwd: home, hasUI: false, model, sessionManager: manager,
+      ui: { notify() { }, setWidget() { }, setStatus() { } },
+      modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: false }) },
+      getContextUsage: () => ({ tokens: 75_000, contextWindow: 100_000, percent: 75 }),
+      compact: () => { applies++; },
+    } as unknown as ExtensionContext;
+    const running = runSmartCompact({
+      ctx, summaryModel: model, segModel: model, mode: "fast", dryRun: true,
+      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
+      pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false }, cancellationOut: { value: null }, abortSignal: new AbortController().signal,
+    });
+    await expect(running).rejects.toThrow(/Authentication unavailable/);
+    expect(providerCalls).toBe(0);
+    expect(applies).toBe(0);
+    expect(readMetricsLog().find(entry => entry.status === "error")?.failureKind).toBe("authentication");
   });
 });
