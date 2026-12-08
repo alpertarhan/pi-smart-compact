@@ -198,3 +198,22 @@ describe("scanWindow", () => {
     expect(out.batches.length).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe("packBatches fills the band and cuts at its best boundary", () => {
+  const messages = Array.from({ length: 900 }, () => user("x".repeat(300)));
+  const estimator = { text: (text: string) => text.length } as unknown as Parameters<typeof packBatches>[1];
+  const sizes = (ranges: Array<{ from: number; to: number }>) => ranges.map((range) => range.to - range.from);
+
+  it("makes two full batches out of 900 equal units for two maps (cases 5 and 19)", () => {
+    expect(sizes(packBatches(messages, estimator, 18_000, 2, () => false))).toEqual([450, 450]);
+  });
+
+  it("cuts at an anchor inside the band, and not at one below the band's lower edge", () => {
+    const anchored = packBatches(messages, estimator, 18_000, 2, (index) => index === 300);
+    // The cut lands after the anchored unit; the rest is balanced so no batch leaves the band.
+    expect(anchored[0]).toEqual({ from: 0, to: 301 });
+    expect(sizes(anchored)).toEqual([301, 300, 299]);
+    // Unit 200 lies below the lower edge of the band (unit 225): the band rule comes first.
+    expect(packBatches(messages, estimator, 18_000, 2, (index) => index === 200)[0]).toEqual({ from: 0, to: 450 });
+  });
+});

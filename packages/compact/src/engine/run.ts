@@ -22,6 +22,7 @@ import { renderForMap, scanWindow, type ScanInput, type ScanResult } from "./sca
 import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LiteralCounters, type MapNote } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
+const NUL = String.fromCharCode(0);
 type Complete = (model: Model<Api>, body: Array<{ role: string; content: string }>, opts: { maxTokens: number; reasoning?: string; phase?: "batch" | "assemble" }) => Promise<AssistantMessage>;
 type BranchEntry = { type?: unknown; details?: { engine?: unknown; block?: unknown; compactionState?: unknown } };
 type LegacyState = Parameters<typeof importLegacyState>[1];
@@ -86,6 +87,7 @@ function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: rea
   isUser: (index) => scan.steering.some((candidate) => candidate.m === index && candidate.origin === "user"),
   peerSender: (index) => scan.steering.find((candidate) => candidate.m === index && candidate.origin === "peer")?.from ?? null,
   isErrorResult: (index) => messages[index]?.role === "toolResult" && Boolean(messages[index].isError),
+  facts: scan.facts,
   literals,
   scrub: (text) => text,
  };
@@ -99,18 +101,20 @@ function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: rea
 export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: ReadonlySet<string>): { autoClosed: number; reopened: number } {
  let autoClosed = 0;
  let reopened = 0;
- const again = new Set(scan.facts.filter((fact) => fact.kind === "open" || fact.ok === false).map((fact) => fact.sig));
- const passed = new Set(scan.facts.filter((fact) => fact.kind === "run" && fact.ok).map((fact) => fact.sig));
- const closed = new Set(scan.facts.filter((fact) => fact.kind === "closed").map((fact) => fact.sig));
+ const again = new Set(scan.facts.filter((fact) => fact.kind === "open" || fact.ok === false).flatMap((fact) => (fact.sig ? [fact.sig] : [])));
+ const passed = new Set(scan.facts.filter((fact) => fact.kind === "run" && fact.ok).flatMap((fact) => (fact.sig ? [fact.sig] : [])));
+ const closed = new Set(scan.facts.filter((fact) => fact.kind === "closed").flatMap((fact) => (fact.sig ? [fact.sig] : [])));
+ // A free-form tool's signature is the prefix of its error classes: a success of the tool closes each of them.
+ const resolves = (sig: string, sigs: ReadonlySet<string>) => [...sigs].some((candidate) => candidate === sig || (candidate.startsWith("free" + NUL) && sig.startsWith(candidate + NUL)));
  const notes = () => (block.notes ??= []);
  for (const entry of block.entries) {
   // A pinned issue is never closed by code (Q-a).
-  if (!pinned.has(entry.id) && entry.status === "open" && entry.kind === "issue" && entry.sig && (closed.has(entry.sig) || passed.has(entry.sig))) {
+  if (!pinned.has(entry.id) && entry.status === "open" && entry.kind === "issue" && entry.sig && (resolves(entry.sig, closed) || resolves(entry.sig, passed))) {
    entry.status = "closed";
    entry.closedGen = block.gen;
    autoClosed++;
    notes().push("closed by a later success (unverified): " + entry.id);
-  } else if (entry.status === "closed" && entry.closedGen === block.gen - 1 && entry.sig && again.has(entry.sig)) {
+  } else if (entry.status === "closed" && entry.closedGen === block.gen - 1 && entry.sig && resolves(entry.sig, again)) {
    entry.status = "open";
    entry.closedGen = undefined;
    reopened++;

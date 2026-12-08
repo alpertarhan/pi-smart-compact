@@ -18,6 +18,7 @@ function ctx(over: Partial<EvidenceContext> = {}): EvidenceContext {
   isUser: (index) => index === 1 || index === 4 || index === 5,
   peerSender: (index) => (index === 2 ? "sc-techlead" : index === 3 ? "someone-else" : null),
   isErrorResult: (index) => index === 2 && false,
+  facts: [],
   literals,
   scrub: (text) => text,
   ...over,

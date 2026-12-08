@@ -1,3 +1,4 @@
+import type { ObservedFact } from "./scan-window.ts";
 /**
  * The continuity block: code-owned state the reducer edits through ops.
  *
@@ -28,6 +29,8 @@ export interface EvidenceContext {
  /** True for a tool result at an index that carries isError. */
  isErrorResult: (index: number) => boolean;
  literals: ReadonlyMap<string, BlockLiteral>;
+ /** the window's observed facts: an issue opened from one of them carries its signature, so code can close it */
+ facts: readonly ObservedFact[];
  scrub: (text: string) => string;
 }
 
@@ -168,6 +171,8 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    status: "open",
    origin: source.origin,
    ev: resolveEv(op, ctx),
+   // An issue opened from an observed failing run carries that run's signature.
+   ...(op.kind === "issue" ? { sig: ctx.facts.find((fact) => fact.sig && fact.ok !== true && evIndexesOf(op, ctx).includes(fact.m))?.sig } : {}),
    gen: block.gen,
    born: block.gen,
    ...(source.from ? { from: source.from } : {}),

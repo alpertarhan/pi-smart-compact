@@ -145,7 +145,7 @@ describe("runBlockEngine", () => {
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
   const noConstraint = JSON.stringify({ goal: { text: "Fix the publish script." }, ops: [{ op: "add", kind: "decision", text: "Use the block engine" }], done: [], inFlight: [], next: [] });
   const prompts: string[] = [];
-  const out = await runBlockEngine(rc, options({ batchMaxTokens: 100, complete: async (_m, body) => { prompts.push(body[0].content); return /NOTES/.test(body[0].content) ? reply(noConstraint) : Promise.reject(new Error("map down")); } }));
+  const out = await runBlockEngine(rc, options({ batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body) => { prompts.push(body[0].content); return /NOTES/.test(body[0].content) ? reply(noConstraint) : Promise.reject(new Error("map down")); } }));
   expect(out.counters.mapCalls).toBeGreaterThan(0);
   expect(out.counters.mapFallbacks).toBe(out.counters.mapCalls);
   const reducerPrompt = prompts.find((prompt) => /NOTES/.test(prompt))!;
@@ -183,7 +183,7 @@ describe("runBlockEngine", () => {
  it("on rung 3 each failed map is listed unreduced by its range, and a failed call is labelled (cases 6 and 7)", async () => {
   const rc = extractWithCache(makeTieredRc(session()));
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
-  const out = await runBlockEngine(rc, options({ batchMaxTokens: 100, complete: async () => Promise.reject(new Error("down")) }));
+  const out = await runBlockEngine(rc, options({ batchMaxTokens: 40, maxMaps: 50, complete: async () => Promise.reject(new Error("down")) }));
   expect(out.counters.rung).toBe(3);
   expect(out.rc.generationFallbacks).toContain("reducer failed");
   const tail = out.rc.finalSummary.slice(out.rc.finalSummary.indexOf("### Unreduced notes"));
@@ -281,7 +281,7 @@ describe("runBlockEngine", () => {
   rc.branch = [{ id: "old", type: "compaction", details: { compactionState: legacy } }, ...(rc.branch as unknown[])];
   Object.assign(rc, { prevContext: "Legacy prose from the earlier version." });
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
-  const out = await runBlockEngine(rc, options({ mapModel: { provider: "openai", id: "gpt-mini", contextWindow: 200_000 } as Model<Api>, batchMaxTokens: 100, complete: async (_m, body) => /NOTES/.test(body[0].content) ? Promise.reject(new Error("reducer down")) : reply(mapNote) }));
+  const out = await runBlockEngine(rc, options({ mapModel: { provider: "openai", id: "gpt-mini", contextWindow: 200_000 } as Model<Api>, batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body) => /NOTES/.test(body[0].content) ? Promise.reject(new Error("reducer down")) : reply(mapNote) }));
   expect(out.counters.rung).toBe(3);
   expect(out.rc.details.block?.entries.map((entry) => entry.id + ":" + entry.status)).toEqual(["c1:open", "i2:open"]);
   const summary = out.rc.finalSummary;
@@ -330,6 +330,30 @@ describe("runBlockEngine", () => {
   ] } as unknown as ScanResult;
   expect(applyObserved(block, scan, new Set(["i5"]))).toEqual({ autoClosed: 2, reopened: 1 });
   expect(block.entries.map((current) => current.id + ":" + current.status)).toEqual(["i1:closed", "i2:closed", "i3:open", "i4:closed", "i5:open"]);
+ });
+
+ it("an issue opened from a failing run closes by code when the same command passes, and reopens when it fails again (cases 17 and 35, end to end)", async () => {
+  const session = (outcome: string, failed: boolean) => [user("Fix the build."), call("c1", "bash", { command: "bun test" }), result("c1", outcome, failed)];
+  const run = async (messages: LlmMessage[], compactions: unknown[], reducer: string) => {
+   const rc = extractWithCache(makeTieredRc(messages));
+   rc.branch = [...(rc.branch as unknown[]), ...compactions];
+   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+   return runBlockEngine(rc, options({ complete: async (_m, body) => /NOTES/.test(body[0].content) ? reply(reducer) : reply(mapNote) }));
+  };
+  const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
+  const opening = JSON.stringify({ ops: [{ op: "add", kind: "issue", text: "bun test fails", ev: ["m2"] }], done: [], inFlight: [], next: [] });
+  const one = await run(session("1 fail", true), [], opening);
+  const issue = one.rc.details.block!.entries.find((entry) => entry.kind === "issue")!;
+  expect(issue).toMatchObject({ status: "open", sig: "execute\0bash\0bun test" });
+  expect(one.counters.autoClosed).toBe(0);
+  const first = { id: "b1", type: "compaction", details: one.rc.details };
+  const two = await run(session("3 pass 0 fail", false), [first], nothing);
+  expect(two.counters.autoClosed).toBe(1);
+  expect(two.rc.details.block!.entries.find((current) => current.id === issue.id)?.status).toBe("closed");
+  const second = { id: "b2", type: "compaction", details: two.rc.details };
+  const three = await run(session("1 fail", true), [first, second], nothing);
+  expect(three.counters.reopened).toBe(1);
+  expect(three.rc.details.block!.entries.find((current) => current.id === issue.id)?.status).toBe("open");
  });
 
 });

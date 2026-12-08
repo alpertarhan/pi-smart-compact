@@ -13,7 +13,7 @@ import {
  buildToolCallIndex, catalogErrors, extractText, hasCommandFailureSignal, isCleanCommandExitOne, isInjectedMessage,
  isNonLiveConstraintText, trackFileOps, type ToolCallIndex,
 } from "../utils/extraction.ts";
-import { boundedJsonPreview, classifyToolOperation, commandIdentity, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
+import { toolOperationSignature,  boundedJsonPreview, classifyToolOperation, commandIdentity, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";
 import { estimateChunkTokens, fitChunkBudget } from "./scan.ts";
 
@@ -183,29 +183,27 @@ export function packBatches(
  };
  const cuts: number[] = [];
  let start = 0;
- for (let n = 0; n < units.length - 1; n++) {
-  const sum = unitCost.slice(start, n + 1).reduce((a, b) => a + b, 0);
-  if (sum < bandMin) continue;
-  if (sum <= bandMax) {
-   // In the band: the best boundary seen in it so far, ties to the latest.
-   let best = -1;
-   let bestScore = -1;
-   for (let k = start; k <= n; k++) {
-    const partial = unitCost.slice(start, k + 1).reduce((a, b) => a + b, 0);
-    const score = scoreAfter(k);
-    if (partial >= bandMin && score >= bestScore) { best = k + 1; bestScore = score; }
-   }
-   if (best > start) {
-    cuts.push(best);
-    start = best;
-   }
+ let sum = 0;
+ let best = -1;
+ let bestScore = -1;
+ for (let n = 0; n < units.length; n++) {
+  if (sum + unitCost[n] > bandMax && n > start) {
+   // The next unit would overshoot the band: cut at the best boundary inside it and take that unit again.
+   const cut = best > start ? best : n;
+   cuts.push(cut);
+   start = cut;
+   n = cut - 1;
+   sum = 0;
+   best = -1;
+   bestScore = -1;
    continue;
   }
-  // Overshot the band without a cut: cut at the last closed group before it.
-  const back = Math.max(start + 1, n);
-  cuts.push(back);
-  start = back;
-  n = back - 1;
+  sum += unitCost[n];
+  // From the band's lower edge up, the best boundary is kept; ties go to the latest.
+  if (sum >= bandMin && n < units.length - 1 && scoreAfter(n) >= bestScore) {
+   best = n + 1;
+   bestScore = scoreAfter(n);
+  }
  }
  const ranges: Array<{ from: number; to: number }> = [];
  let from = 0;
@@ -213,10 +211,15 @@ export function packBatches(
   ranges.push({ from: units[from].from, to: units[cut - 1].to });
   from = cut;
  }
- // A trailing batch below the minimum merges into the previous one.
- if (ranges.length > 1 && cost(ranges.at(-1)!.from, ranges.at(-1)!.to) < bandMin) {
-  const last = ranges.pop()!;
-  ranges.at(-1)!.to = last.to;
+ // A trailing batch below the minimum is balanced against the one before it, so both stay inside the band.
+ const last = ranges.at(-1)!;
+ if (ranges.length > 1 && cost(last.from, last.to) < bandMin) {
+  ranges.pop();
+  const previous = ranges.pop()!;
+  const half = unitCost.slice(previous.from, last.to).reduce((sum, cost) => sum + cost, 0) / 2;
+  let seen = 0;
+  const split = Math.min(last.to - 1, Math.max(previous.from + 1, units.findIndex((_unit, index) => index >= previous.from && (seen += unitCost[index]) >= half) + 1));
+  ranges.push({ from: previous.from, to: units[split - 1].to }, { from: units[split].from, to: last.to });
  }
  return ranges;
 }
@@ -284,7 +287,7 @@ export function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof 
   if (operation !== "execute") continue;
   const command = shellCommandArgument(call.arguments);
   const ok = message.isError ? isCleanCommandExitOne(text, command) : !hasCommandFailureSignal(text, command);
-  lastRun.set(call.name + NUL + commandIdentity(call.arguments), { m: i, ok, tool: call.name });
+  lastRun.set(toolOperationSignature(call.name, call.arguments), { m: i, ok, tool: call.name });
  }
  for (const [tool, m] of firstFreeSuccess) {
   if (facts.length >= FACT_CAP) break;
