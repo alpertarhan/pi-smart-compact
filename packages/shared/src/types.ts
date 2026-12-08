@@ -739,6 +739,75 @@ export interface ContinuityScope {
  branchAncestryIds?: string[];
 }
 
+/** The continuity block: the only state the block engine carries between compactions (engine "block/1"). */
+export type BlockKind = "constraint" | "decision" | "issue";
+export type BlockOrigin = "user" | "peer" | "model" | "observed";
+
+export interface BlockEntry {
+ /** kind letter + block.seq, assigned by code and never reused: "c3", "d2", "i7" */
+ id: string;
+ kind: BlockKind;
+ /** decision / issue: at most 300 chars; constraint: a contained, scrubbed user or peer quote, stored whole */
+ text: string;
+ status: "open" | "closed" | "superseded";
+ /** peer = an agent_mesh request; never promoted to user */
+ origin: BlockOrigin;
+ /** branch entry ids inside block.cover: opening evidence first, closing evidence appended */
+ ev: string[];
+ rejected?: string;
+ /** issue only: signature of the failing call */
+ sig?: string;
+ by?: string;
+ gen: number;
+ born: number;
+ /** peer only: sender name copied from the message header */
+ from?: string;
+ closedGen?: number;
+}
+
+export interface ContinuityBlock {
+ v: 1;
+ /** +1 per compaction */
+ gen: number;
+ /** next id counter */
+ seq: number;
+ /** latest user direction (a code-copied quote or a reducer line) */
+ goal: string | null;
+ /** first and last branch entry id this generation compacted */
+ cover: { from: string; to: string };
+ entries: BlockEntry[];
+ /** this generation's drop / reject notices, rendered into the handoff, then cleared */
+ notes?: string[];
+}
+
+export type BlockOp =
+ | { op: "add"; kind: BlockKind; lit?: string; text?: string; rejected?: string; ev?: string[] }
+ | { op: "update"; id: string; lit?: string; text?: string; rejected?: string; ev?: string[] }
+ | { op: "close"; id: string; ev: string[] }
+ | { op: "reopen"; id: string; ev: string[] }
+ | { op: "supersede"; id: string; kind?: BlockKind; lit?: string; text?: string; ev: string[] };
+
+export interface ProgressItem { t: string; s: "observed" | "planned"; ev?: string[] }
+
+export interface ReducerOutput {
+ goal?: { lit: string } | { text: string };
+ ops: BlockOp[];
+ done: ProgressItem[];
+ inFlight: ProgressItem[];
+ /** the first item is the single next action */
+ next: string[];
+ blocker?: string;
+}
+
+/** A contained literal of the scan's index: { m, s, role } from a map note, resolved by code. */
+export interface BlockLiteral {
+ text: string;
+ entryId: string;
+ role: "constraint" | "path" | "command" | "error";
+ origin: BlockOrigin;
+ from?: string;
+}
+
 /** Structured machine-readable compaction state */
 export interface CompactionState {
  goal: string | null;
