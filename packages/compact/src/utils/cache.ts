@@ -431,7 +431,11 @@ function reconcileCachedErrors(
   // Legacy cache entries lack the failed call's arguments. Preserve them as
   // unresolved rather than attributing an unrelated successful operation.
   if (!error.operationSignature) return { ...error };
-  if (error.operationSignature.startsWith("free\0")) return { ...error, retryAttempted: true, resolved: freeFormResolvedIn(error, deltaMessages, deltaToolCalls, baseMsgCount) };
+  if (error.operationSignature.startsWith("free\0")) {
+   const resolved = freeFormResolvedIn(error, deltaMessages, deltaToolCalls, baseMsgCount);
+   // Same flag as fresh extraction: a retry counts only once a success was found.
+   return { ...error, retryAttempted: error.retryAttempted || resolved, resolved };
+  }
   let retryAttempted = error.retryAttempted;
   let resolved = false;
   for (let j = 0; j < deltaMessages.length; j++) {
