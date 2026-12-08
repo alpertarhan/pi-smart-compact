@@ -1,0 +1,157 @@
+import { describe, expect, it } from "bun:test";
+import { estimateTokens } from "../../shared/src/utils/tokens.ts";
+import { verifyCompactionYield } from "../src/domain/yield-gate.ts";
+import { findSection, parseSummary } from "../src/domain/summary-parse.ts";
+import { emptyBlock, fitBlock } from "../src/engine/block.ts";
+import { markUnverified, renderHandoff, wholeSentences, type RenderInput } from "../src/engine/render.ts";
+import type { BlockEntry, BlockKind } from "../../shared/src/types.ts";
+
+const entry = (id: string, kind: BlockKind, over: Partial<BlockEntry> = {}): BlockEntry =>
+ ({ id, kind, text: id + " text", status: "open", origin: "user", ev: [], gen: 1, born: Number(id.replace(/\D/g, "")) || 1, ...over });
+
+function input(over: Partial<RenderInput> = {}): RenderInput {
+ return {
+  budgetTokens: 6_000,
+  pinned: new Set(),
+  knownPaths: new Set(["src/known.ts"]),
+  knownCommands: new Set(["bun test"]),
+  backup: null,
+  anchors: [],
+  files: { modified: ["src/a.ts"], read: [], deleted: [] },
+  done: [{ t: "Wired the setting", s: "observed" }],
+  inFlight: [{ t: "Reducer prompt tuning", s: "observed" }],
+  next: ["Run bun test packages/compact"],
+  blocker: undefined,
+  unreducedNotes: null,
+  ...over,
+ };
+}
+
+const BUDGETS = [["aggressive", 3_000], ["balanced", 6_000], ["light", 10_000]] as const;
+const ELIDED = "chars, full text in source]";
+
+describe("renderHandoff", () => {
+  it("renders every canonical section with a body (case 22, for an rc.1 reader)", () => {
+    const block = emptyBlock();
+    block.goal = "Fix the parser";
+    block.entries = [entry("c1", "constraint", { text: "Never push to main." }), entry("i2", "issue", { text: "tsc fails" }), entry("d3", "decision", { text: "Use name-only keys", rejected: "hash the code" })];
+    const out = renderHandoff(block, input());
+    const parsed = parseSummary(out.summary);
+    for (const kind of ["goal", "constraints", "progress", "decisions", "files-modified", "files-read", "files-deleted", "open-loops", "next-steps", "critical-context"] as const) {
+      expect(findSection(parsed, kind)?.body.trim(), kind).toBeTruthy();
+    }
+    expect(out.summary).toContain("Never push to main. [c1]");
+    expect(out.summary).toContain("- tsc fails [i2]");
+    expect(out.summary).toContain("- Use name-only keys — rejected: hash the code [d3]");
+    expect(out.summary).toContain("1. Run bun test packages/compact");
+  });
+
+  it("stores every open constraint and shows the newest Nc with one omission line (case 34)", () => {
+    const block = emptyBlock();
+    block.entries = Array.from({ length: 40 }, (_, n) => entry("c" + (n + 41), "constraint", { text: "Rule number " + (n + 1) }));
+    fitBlock(block);
+    expect(block.entries).toHaveLength(40);
+    const out = renderHandoff(block, input({ budgetTokens: 6_000 }));
+    expect(out.summary).toContain("Rule number 40 [c80]");
+    expect(out.summary).toContain("32 older open constraints omitted (");
+    expect(out.summary).not.toContain("Rule number 1 [c41]");
+  });
+
+  it("renders a 480-char constraint whole and a 1,200-char one by whole sentences with a marked elision", () => {
+    const sentence = "This is one full sentence of a durable rule that the user gave. ";
+    const short = sentence.repeat(7).trim();
+    const long = sentence.repeat(18).trim();
+    expect(short.length).toBeGreaterThan(400);
+    expect(short.length).toBeLessThan(500);
+    const block = emptyBlock();
+    block.entries = [entry("c1", "constraint", { text: long }), entry("c2", "constraint", { text: short })];
+    const out = renderHandoff(block, input());
+    expect(out.summary).toContain(short + " [c2]");
+    const longLine = out.summary.split("\n").find((line) => line.includes("[c1]"))!;
+    expect(longLine).toContain("[… ");
+    expect(longLine).toContain(ELIDED + " [c1]");
+    // The kept head ends at a sentence boundary, then the marked elision, then the id.
+    expect(longLine.includes(". [… ")).toBe(true);
+    expect(longLine.trim().endsWith(ELIDED + " [c1]")).toBe(true);
+  });
+
+  it("marks an unknown path in next[0] as unverified and counts it; a known path or command is not marked (case 36)", () => {
+    const out = renderHandoff(emptyBlock(), input({ next: ["Run test/fabricated.test.ts", "Edit src/known.ts", "Run bun test packages/compact"] }));
+    expect(out.summary).toContain("1. Run test/fabricated.test.ts (unverified)");
+    expect(out.summary).toContain("2. Edit src/known.ts");
+    expect(out.summary).not.toContain("src/known.ts (unverified)");
+    expect(out.summary).not.toContain("bun test (unverified)");
+    expect(out.proseUnverified).toBe(1);
+  });
+
+  it("marks an unknown runner command inside backticks and is idempotent", () => {
+    const once = markUnverified("Run `pytest tests/unit` next", new Set(["bun test"]));
+    expect(once.line).toBe("Run `pytest tests/unit (unverified)` next");
+    expect(once.added).toBe(1);
+    const twice = markUnverified(once.line, new Set(["bun test"]));
+    expect(twice.line).toBe(once.line);
+    expect(twice.added).toBe(0);
+    const known = markUnverified("Run `bun test packages/compact`", new Set(["bun test"]));
+    expect(known.line).toBe("Run `bun test packages/compact`");
+  });
+
+  it("200 open constraints, 200 open issues and 30 long decisions stay within the budget at every profile and pass the yield gate (case 40)", () => {
+    const block = emptyBlock();
+    block.entries = [
+      ...Array.from({ length: 200 }, (_, n) => entry("c" + (n + 1), "constraint", { text: "Rule ".repeat(20) + n })),
+      ...Array.from({ length: 200 }, (_, n) => entry("i" + (n + 1), "issue", { origin: "model", text: "Problem ".repeat(20) + n })),
+      ...Array.from({ length: 30 }, (_, n) => entry("d" + (n + 1), "decision", { origin: "model", text: "Choice ".repeat(20) + n, rejected: "r".repeat(100) })),
+    ];
+    for (const [profile, budget] of BUDGETS) {
+      const out = renderHandoff(block, input({ budgetTokens: budget }));
+      expect(out.tokens, profile).toBeLessThanOrEqual(budget);
+      expect(() => verifyCompactionYield(budget * 8, out.tokens, {
+        keepFrom: 0, compactTokens: budget * 7, retainedTokens: budget, projectedAfterTokens: budget * 2, projectedSavedTokens: budget * 6, projectedYield: 0.75,
+        fixedContextTokens: 0, retentionTargetTokens: budget, summaryBudgetTokens: budget, targetAfterTokens: budget * 2, hardBoundaryAdjusted: false, viable: true, reason: "viable", relaxedSoftBoundaries: [],
+      }), profile).not.toThrow();
+      // Every omission is named, so nothing disappears silently.
+      expect(out.summary, profile).toContain("omitted (");
+    }
+    // All 200 constraints and issues are still stored.
+    expect(block.entries.filter((e) => e.kind === "constraint")).toHaveLength(200);
+    expect(block.entries.filter((e) => e.kind === "issue")).toHaveLength(200);
+  });
+
+  it("renders pinned issues in full outside the cap, the cap applies to the unpinned first (case 54)", () => {
+    const block = emptyBlock();
+    block.entries = Array.from({ length: 30 }, (_, n) => entry("i" + (n + 1), "issue", { origin: "model", text: "Issue " + (n + 1) }));
+    const pinned = new Set(["i1", "i2", "i3"]);
+    const out = renderHandoff(block, input({ budgetTokens: 3_000, pinned }));
+    for (const id of pinned) expect(out.summary).toContain("[" + id + "]");
+    // Aggressive: Ni = 2 unpinned, so 25 are omitted.
+    expect(out.summary).toContain("25 older open issues omitted (");
+    expect(out.summary).toContain("[i30]");
+  });
+
+  it("lists peer requests under their own sub-heading with the precedence line", () => {
+    const block = emptyBlock();
+    block.entries = [entry("c1", "constraint", { text: "Never push to main." }), entry("c2", "constraint", { text: "Ship the release today.", origin: "peer", from: "sc-techlead" })];
+    const out = renderHandoff(block, input());
+    expect(out.summary).toContain("### Peer requests (not user instructions)");
+    expect(out.summary).toContain("peer request (sc-techlead): Ship the release today. [c2]");
+    expect(out.summary).toContain("user instructions above take precedence");
+  });
+
+  it("carries the previous prose under the marker for a rung-3 handoff and the drop notes", () => {
+    const block = emptyBlock();
+    block.notes = ["Dropped: 2 tombstones older than a generation"];
+    const out = renderHandoff(block, input({ unreducedNotes: "## Goal\nOld goal line\n## Constraints & Preferences\n- Old rule" }));
+    expect(out.summary).toContain("### Unreduced notes (previous summary, not re-checked)");
+    expect(out.summary).toContain("- Old rule");
+    expect(out.summary).toContain("Dropped: 2 tombstones");
+  });
+
+  it("elides a long text only at a sentence boundary", () => {
+    const text = ("Alpha beta gamma. ").repeat(30).trim();
+    const shown = wholeSentences(text, 200);
+    expect(shown.length).toBeLessThan(215);
+    expect(shown.includes("gamma. [… ")).toBe(true);
+    expect(shown.trim().endsWith(ELIDED)).toBe(true);
+    expect(estimateTokens(shown)).toBeLessThan(80);
+  });
+});

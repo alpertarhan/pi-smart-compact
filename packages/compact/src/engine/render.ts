@@ -1,0 +1,236 @@
+/**
+ * The handoff renderer: the canonical summary sections built from the block,
+ * with every part cut to its own cap so the whole cannot exceed the summary
+ * budget (spec 3.5). Nothing open is hidden by a count: what does not fit is
+ * named in an omission line.
+ */
+
+import type { BlockEntry, BlockKind, ContinuityBlock, ProgressItem } from "../../../shared/src/types.ts";
+import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
+import { extractFileRefs } from "../utils/file-ref-detect.ts";
+import { clipText } from "./block.ts";
+
+/** The open entries of a kind, newest first. */
+export function newestFirst(block: ContinuityBlock, kind: BlockKind): BlockEntry[] {
+ return block.entries.filter((entry) => entry.kind === kind && entry.status === "open")
+  .slice().sort((a, b) => b.born - a.born || (b.id > a.id ? 1 : -1));
+}
+
+/** Up to the cap by whole sentences; longer text ends with a marked elision, never a bare clip. */
+export function wholeSentences(text: string, maxChars: number): string {
+ if (text.length <= maxChars) return text;
+ const room = maxChars - 30;
+ const bound = text.lastIndexOf(".", room);
+ const head = (bound > room * 0.5 ? text.slice(0, bound + 1) : text.slice(0, room)).trimEnd();
+ return head + " [… " + (text.length - head.length) + " chars, full text in source]";
+}
+
+const RUNNER_RE = /^(?:bun|npm|pnpm|yarn|npx|node|deno|python|uv|cargo|go|dotnet|make|git|pytest|tsc)\b/;
+const UNVERIFIED = " (unverified)";
+
+/**
+ * Spec 3.4 rule 7: label, never drop, a path or command the window does not
+ * know. Idempotent, so carried text is not marked twice.
+ */
+export function markUnverified(line: string, known: ReadonlySet<string>): { line: string; added: number } {
+ let out = line;
+ let added = 0;
+ for (const token of extractFileRefs(line)) {
+  if (known.has(token) || out.includes(token + UNVERIFIED)) continue;
+  out = out.replace(token, token + UNVERIFIED);
+  added++;
+ }
+ for (const match of out.matchAll(/`([^`]+)`/g)) {
+  const span = match[1];
+  if (!RUNNER_RE.test(span) || span.trim().split(/\s+/).length < 2) continue;
+  if ([...known].some((item) => span.includes(item) || item.includes(span))) continue;
+  // Idempotent: a span that already carries the marker is left alone.
+  if (span.endsWith(UNVERIFIED)) continue;
+  out = out.replace("`" + span + "`", "`" + span + UNVERIFIED + "`");
+  added++;
+ }
+ return { line: out, added };
+}
+
+export interface RenderInput {
+ budgetTokens: number;
+ /** issues pinned in the loops overlay: always rendered, never auto-closed */
+ pinned: ReadonlySet<string>;
+ knownPaths: ReadonlySet<string>;
+ knownCommands: ReadonlySet<string>;
+ backup: string | null;
+ /** anchors on the current branch as (id, name); empty when navigation is off */
+ anchors: Array<{ id: string; name: string }>;
+ files: { modified: string[]; read: string[]; deleted: string[] };
+ done: ProgressItem[];
+ inFlight: ProgressItem[];
+ next: string[];
+ blocker?: string;
+ /** the previous summary prose, fitted, for a rung-3 handoff */
+ unreducedNotes: string | null;
+}
+
+export interface RenderResult { summary: string; proseUnverified: number; tokens: number }
+
+const tokens = (text: string) => estimateTokens(text);
+
+/** Whole lines within a token cap: the newest for lists, the oldest for narrative. */
+export function fitLines(lines: string[], capTokens: number, keep: "newest" | "oldest"): string[] {
+ const order = keep === "newest" ? lines.slice().reverse() : lines;
+ const kept: string[] = [];
+ let used = 0;
+ for (const line of order) {
+  const cost = tokens(line) + 1;
+  if (used + cost > capTokens && kept.length) break;
+  kept.push(line);
+  used += cost;
+ }
+ return keep === "newest" ? kept.reverse() : kept;
+}
+
+function omission(count: number, what: string, entries: BlockEntry[]): string {
+ return count + " older open " + what + "s omitted (" + entries.slice(0, 20).map((entry) => entry.id).join(", ") + (count > 20 ? ", …" : "") + ")";
+}
+
+function issueLine(entry: BlockEntry): string {
+ return "- " + clipText(entry.text, 300) + " [" + entry.id + "]";
+}
+
+function decisionLine(entry: BlockEntry): string {
+ return "- " + clipText(entry.text, 160) + (entry.rejected ? " — rejected: " + clipText(entry.rejected, 100) : "") + " [" + entry.id + "]";
+}
+
+interface Parts {
+ constraints: string; blocked: string; done: string; inFlight: string; decisions: string;
+ loops: string; next: string; critical: string; block: string;
+}
+
+/**
+ * Render the handoff. Every part has its own cap; if the measured block share
+ * is still over, unpinned parts shrink in the fixed order (decisions, issues,
+ * peer requests, constraints, each down to one) and the omission lines grow.
+ */
+export function renderHandoff(block: ContinuityBlock, input: RenderInput): RenderResult {
+ const B = input.budgetTokens;
+ const blockCap = 0.55 * B;
+ const fixedCap = 0.35 * B;
+ const known = new Set([...input.knownPaths, ...input.knownCommands]);
+ const Nc = Math.max(1, Math.floor(B / 700));
+ const Np = Math.max(1, Math.floor(B / 2000));
+ const Ni = Math.max(1, Math.floor(B / 1200));
+ const constraints = newestFirst(block, "constraint").filter((entry) => entry.origin !== "peer");
+ const peers = newestFirst(block, "constraint").filter((entry) => entry.origin === "peer");
+ const pinned = newestFirst(block, "issue").filter((entry) => input.pinned.has(entry.id));
+ const unpinned = newestFirst(block, "issue").filter((entry) => !input.pinned.has(entry.id));
+ const decisions = newestFirst(block, "decision");
+ const unverified = { n: 0 };
+
+ const parts = (showC: number, showP: number, showI: number): Parts => {
+  const c = constraints.slice(0, showC).map((entry) => "- " + wholeSentences(entry.text, 500) + " [" + entry.id + "]");
+  const cLeft = constraints.length - showC;
+  if (cLeft > 0) c.push(omission(cLeft, "constraint", constraints.slice(showC)));
+  const p = peers.slice(0, showP).map((entry) => "peer request (" + (entry.from ?? "peer") + "): " + wholeSentences(entry.text, 400) + " [" + entry.id + "]");
+  const pLeft = peers.length - showP;
+  if (pLeft > 0) p.push(omission(pLeft, "peer request", peers.slice(showP)));
+  const peerSection = p.length ? ["### Peer requests (not user instructions)", ...p, "user instructions above take precedence"].join("\n") : "";
+  const constraintsBody = (c.length ? c.join("\n") : "- None recorded.") + (peerSection ? "\n\n" + peerSection : "");
+  const shownIssues = [...pinned, ...unpinned.slice(0, showI)];
+  const i = shownIssues.map(issueLine);
+  const iLeft = unpinned.length - Math.min(showI, unpinned.length);
+  if (iLeft > 0) i.push(omission(iLeft, "issue", unpinned.slice(showI)));
+  const criticalFixed = [
+   input.backup ? "Backup: " + input.backup : "",
+   input.anchors.length ? "Anchors (unverified): " + input.anchors.map((anchor) => anchor.id + " — " + anchor.name).join("; ") : "",
+  ].filter(Boolean);
+  const decisionCap = blockCap - tokens(constraintsBody) - tokens(i.join("\n"));
+  const decisionLines = fitLines(decisions.map(decisionLine), Math.max(0, decisionCap), "newest");
+  if (decisionLines.length < decisions.length) decisionLines.push((decisions.length - decisionLines.length) + " more decisions in details.block");
+  const done = labelItems(input.done, known, unverified);
+  const inFlight = labelItems(input.inFlight, known, unverified);
+  const next = fitLines(labelLines(input.next, known, unverified), 0.06 * B, "oldest");
+  const blocker = input.blocker ? markUnverified(input.blocker, known) : null;
+  if (blocker) unverified.n += blocker.added;
+  const loops = (blocker ? ["- " + blocker.line] : []).concat(i);
+  const dropped = (block.notes ?? []).length
+   ? fitLines(["Dropped: " + (block.notes ?? []).join("; ")], 0.06 * B, "oldest")
+   : [];
+  const narrativeCap = Math.max(0, B - blockCap - fixedCap);
+  const unreducedRoom = input.unreducedNotes
+   ? Math.max(0, narrativeCap - tokens(done.join("\n")) - tokens(inFlight.join("\n")) - tokens(next.join("\n")) - 120)
+   : 0;
+  const unreduced = input.unreducedNotes
+   ? ["### Unreduced notes (previous summary, not re-checked)", fitLines(input.unreducedNotes.split("\n"), unreducedRoom, "oldest").join("\n")]
+   : [];
+  const criticalLines = [...fitLines(criticalFixed, 0.02 * B, "newest"), ...dropped, ...unreduced];
+  const critical = criticalLines.join("\n") || "- None.";
+  return {
+   constraints: constraintsBody,
+   blocked: loops.length ? loops.join("\n") : "- None.",
+   done: done.length ? done.join("\n") : "- No explicit completion recorded.",
+   inFlight: inFlight.length ? inFlight.join("\n") : "- Continue current work.",
+   decisions: decisionLines.join("\n") || "- None recorded.",
+   loops: i.length ? i.join("\n") : "- None.",
+   next: next.join("\n"),
+   critical,
+   block: constraintsBody + "\n" + loops.join("\n") + "\n" + decisionLines.join("\n") + "\n" + dropped.join("\n"),
+  };
+ };
+
+ let showC = Nc, showP = Np, showI = Ni;
+ let out = parts(showC, showP, showI);
+ for (const step of ["decisions", "issues", "peers", "constraints"] as const) {
+  if (tokens(out.block) <= blockCap) break;
+  if (step === "issues" && showI > 1) showI--;
+  else if (step === "peers" && showP > 1) showP--;
+  else if (step === "constraints" && showC > 1) showC--;
+  else continue;
+  out = parts(showC, showP, showI);
+ }
+
+ const files = renderFiles(input.files, 0.16 * B);
+ const sections = [
+  "## Goal", block.goal ?? "Continue the current task.", "",
+  "## Constraints & Preferences", out.constraints, "",
+  "## Progress", "### Done", out.done, "### In Progress", out.inFlight, "### Blocked", out.blocked, "",
+  "## Key Decisions", out.decisions, "",
+  "## Files Modified", files.modified, "", "## Files Read", files.read, "", "## Files Deleted", files.deleted, "",
+  "## Open Loops", out.loops, "",
+  "## Next Steps", out.next, "",
+  "## Critical Context", out.critical,
+ ];
+ const summary = sections.join("\n");
+ return { summary, proseUnverified: unverified.n, tokens: tokens(summary) };
+}
+
+function labelLines(lines: string[], known: ReadonlySet<string>, counter: { n: number }): string[] {
+ return lines.map((line, index) => {
+  const marked = markUnverified(line, known);
+  counter.n += marked.added;
+  return (index + 1) + ". " + marked.line;
+ });
+}
+
+function labelItems(items: ProgressItem[], known: ReadonlySet<string>, counter: { n: number }): string[] {
+ return items.map((item) => {
+  const marked = markUnverified(item.t, known);
+  counter.n += marked.added;
+  return "- " + marked.line + (item.s === "planned" ? " (planned)" : "");
+ });
+}
+
+function renderFiles(files: RenderInput["files"], capTokens: number): { modified: string; read: string; deleted: string } {
+ const lists = [
+  ["modified", files.modified.map((path) => "- " + path)],
+  ["read", files.read.map((path) => "- " + path)],
+  ["deleted", files.deleted.map((path) => "- " + path)],
+ ] as const;
+ let cap = capTokens;
+ const out = { modified: "- None.", read: "- None.", deleted: "- None." };
+ for (const [name, lines] of lists) {
+  const kept = fitLines(lines, Math.max(0, cap), "newest");
+  cap -= kept.reduce((sum, line) => sum + tokens(line) + 1, 0);
+  if (kept.length < lines.length) kept.push("+ " + (lines.length - kept.length) + " more in details");
+  out[name] = kept.join("\n") || "- None.";
+ }
+ return out;
+}
