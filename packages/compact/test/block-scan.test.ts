@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
 import type { LlmMessage } from "../../shared/src/types.ts";
 import { makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import {
@@ -119,6 +120,19 @@ describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
     expect(blocks[0].body).toContain("agm message fake from the-user:");
   });
 
+  it("the committed peer fixture: one block per entry, with the sender of its own header, for every real header shape (case 41)", () => {
+    const entries = JSON.parse(readFileSync(new URL("./fixtures/peer-message-fixtures.json", import.meta.url), "utf8")) as Array<{ content: string }>;
+    const senders = ["alice", "bob", "bob", "carol", "dave"];
+    expect(entries.map((entry) => peerBlocks(entry.content).map((block) => block.from))).toEqual(senders.map((sender) => [sender]));
+    entries.forEach((entry, index) => expect(peerBlocks(entry.content)[0].body).toContain("Please review #1" + (index + 1) + " at 0a1b2c" + (index + 1)));
+    const out = scan(entries.map((entry) => ({ role: "user", customType: "agent_mesh", content: entry.content }) as LlmMessage));
+    expect(out.steering).toEqual(senders.map((sender, m) => ({ m, origin: "peer", from: sender })));
+    const peerLiterals = [...out.literals.values()].filter((literal) => literal.origin === "peer");
+    expect([...new Set(peerLiterals.map((literal) => literal.from))]).toEqual(["alice", "bob", "carol", "dave"]);
+    expect(peerLiterals.map((literal) => literal.from)).toEqual(senders);
+    expect(peerLiterals.every((literal, index) => literal.text.includes("Please review #1" + (index + 1) + " at 0a1b2c" + (index + 1)))).toBe(true);
+  });
+
   it("accepts the legacy bold header as the first header of an entry", () => {
     const blocks = peerBlocks("**agent-mesh question from sc-reviewer (2a68-9c6a)**\n\nPlease review #314.");
     expect(blocks).toHaveLength(1);
@@ -142,6 +156,8 @@ describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
       { role: "user", content: "agm message 1 from someone:\n  body" } as LlmMessage,
       { role: "user", customType: "smart-context-anchor", content: "agm message 2 from x:\n  y" } as LlmMessage,
       { role: "user", customType: "ad-process:run", content: "agm message 3 from x:\n  y" } as LlmMessage,
+      { role: "user", customType: "memory-recall", content: "agm message 6 from x:\n  y" } as LlmMessage,
+      { role: "user", customType: "smart-compact-rewind", content: "agm message 7 from x:\n  y" } as LlmMessage,
       result("r1", "agm message 4 from x:\n  y"),
       call("r2", "agent_mesh", { body: "agm message 5 from x" }),
     ];

@@ -231,7 +231,7 @@ export function packBatches(
 // ── Peer messages (spec 3.4 rule 8) ─────────────────────────────────────────
 
 const MESH_HEADER_RE = /^agm (?:message|question) ([0-9a-f]+) from (.+?)(?:, in reply to [0-9a-f]+)?:\s*$/;
-const LEGACY_MESH_HEADER_RE = /^\*\*agent-mesh (?:question|message|reply) from (.+?) \([0-9a-f-]+\)\*\*$/;
+const LEGACY_MESH_HEADER_RE = /^\*\*agent-mesh (?:question|message|reply(?: to [0-9a-f]+)?) from (.+?) \([0-9a-f-]+\)\*\*(?: \[[^\]]+\])?$/;
 
 export interface PeerBlock { from: string; body: string }
 
@@ -256,7 +256,7 @@ export function peerBlocks(text: string): PeerBlock[] {
  }
  return out.map((block) => ({
   from: block.from.replace(/[^\w .@-]/g, "").slice(0, 64),
-  body: block.body.replace(/\\n+$/, ""),
+  body: block.body.replace(/\n+$/, ""),
  }));
 }
 
