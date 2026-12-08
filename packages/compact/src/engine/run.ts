@@ -81,7 +81,7 @@ export function findBase(branch: readonly unknown[] | unknown[]): { base: Contin
  return { base, baseEntryId, legacy, baseIsNewest: baseAt === newest };
 }
 
-function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: readonly (string | null)[], literals: Map<string, BlockLiteral>): EvidenceContext {
+function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: readonly (string | null)[], literals: Map<string, BlockLiteral>, scrub: (text: string) => string): EvidenceContext {
  return {
   entryIds,
   isUser: (index) => scan.steering.some((candidate) => candidate.m === index && candidate.origin === "user"),
@@ -89,7 +89,7 @@ function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: rea
   isErrorResult: (index) => messages[index]?.role === "toolResult" && Boolean(messages[index].isError),
   facts: scan.facts,
   literals,
-  scrub: (text) => text,
+  scrub,
  };
 }
 
@@ -182,7 +182,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   if (!known.has(literal.text)) { literals.set("L" + literals.size, literal); known.add(literal.text); }
   void id;
  }
- const ctx = evidenceContext(scan, rc.llmMessages, entryIds, literals);
+ const ctx = evidenceContext(scan, rc.llmMessages, entryIds, literals, scrub);
 
  const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
  const prose = found.baseIsNewest ? "" : rc.prevContext;
@@ -222,7 +222,9 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   .map((entry) => ({ id: entry.id, type: "follow-up", priority: "normal", status: "open", summary: entry.text, files: [] }));
  const details: SmartCompactDetails = {
   runId: rc.runId, method: "eesv", generationFallbacks, summarySource: notesOnly ? "fallback" : "llm",
-  chunkCount: scan.batches.length, topics: scan.batches.map((_, index) => "batch-" + (index + 1)),
+  chunkCount: scan.batches.length,
+  // Topics are the goal and the open entries (5.2): they feed the damage signal, not the batch layout.
+  topics: [imported.goal ?? "", ...imported.entries.filter((entry) => entry.status === "open").map((entry) => entry.text.slice(0, 60))].filter(Boolean).slice(0, 10),
   readFiles: scan.fileOps.read, modifiedFiles: scan.fileOps.modified.map((file) => file.path),
   totalMessages: rc.toCompact.length, totalTokensSummarized: rc.convTokens,
   llmCalls: Math.min(scan.batches.length, options.maxMaps) + (ladder.rung > 1 && ladder.rung < 3 ? 2 : 1),
@@ -233,15 +235,18 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   provenance, openLoops, redactions: rc.services.scrubber.count(),
   engine: "block/1", block: imported, engineRung: ladder.rung,
  };
+ // Last gate before the session file (E4): the block and its details are scrubbed as one value.
+ const safe = rc.services.scrubber.scrubValue({ block: imported, details }).value as { block: ContinuityBlock; details: SmartCompactDetails };
+ safe.details.redactions = rc.services.scrubber.count();
  // The sidecar carries only the pins of entries that still exist, padded (5.3).
- const pins = imported.entries.filter((entry) => options.pinned.has(entry.id)).map((entry) => ({ id: entry.id, summaryKey: normalizeFactKey(entry.text), pinned: true }));
+ const pins = safe.block.entries.filter((entry) => options.pinned.has(entry.id)).map((entry) => ({ id: entry.id, summaryKey: normalizeFactKey(entry.text), pinned: true }));
  const compactionState = paddedOverrideState(rc.continuityScope, pins, rc.extraction);
  Object.assign(rc, {
   finalSummary: summary, method: "eesv", methodForMetrics: "eesv", generationFallbacks, llmCalls: details.llmCalls,
-  summaries: scan.batches.map((batch, index): ChunkSummary => ({ topic: "batch-" + (index + 1), startIndex: batch.startIndex, endIndex: batch.endIndex, summary: notes[index] ?? "", keyDecisions: [], filesModified: [], filesRead: [], filesDeleted: [], priority: batch.priority })),
+  summaries: scan.batches.map((batch, index): ChunkSummary => ({ topic: "batch-" + (index + 1), startIndex: batch.startIndex, endIndex: batch.endIndex, summary: scrub(notes[index] ?? ""), keyDecisions: [], filesModified: [], filesRead: [], filesDeleted: [], priority: batch.priority })),
   explorationReport: null, explorationRounds: 0, chunkCount: scan.batches.length,
   verificationScore: 100, verificationGaps: [], verificationProvenance: provenance, verified: true,
-  openLoops, compactionState, details, tokensSaved: yieldEstimate.estimatedSavedTokens,
+  openLoops, compactionState, details: safe.details, tokensSaved: yieldEstimate.estimatedSavedTokens,
  });
  advance<ExtractedRc, ReducedRc>(rc, "reduced");
  return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls, mapFallbacks, rung: ladder.rung, parseFailures: ladder.parseFailures } };

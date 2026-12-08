@@ -337,9 +337,14 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
    anchors,
    focus: extracted.focus ?? null,
    userNote: extracted.userNote ?? null,
-   allowRung2: () => Promise.resolve(extracted.services.budget.remainingCalls() >= 1),
-   complete: (model, body, { phase, ...opts }) => trackedComplete(phase ?? "assemble", model, body as unknown as Context, opts as CacheAwareOptions, extracted.services),
+   allowRung2: () => Promise.resolve(extracted.services.budget.remainingCalls() >= 1 && !extracted.cancellation.signal.aborted),
+   complete: (model, body, { phase, ...opts }) => trackedComplete(phase ?? "assemble", model, body as unknown as Context, {
+    ...opts, signal: extracted.cancellation.signal,
+    // Maps are the cheap model's work and take the segmentation thinking level (E7).
+    ...(phase === "batch" && extracted.services.thinkingLevels.segmentationThinkingLevel ? { reasoning: extracted.services.thinkingLevels.segmentationThinkingLevel as CacheAwareOptions["reasoning"] } : {}),
+   } as CacheAwareOptions, extracted.services),
   });
+  stated.rc.cancellation.signal.throwIfAborted();
   markPhase(stated.rc, "verify");
   markPhase(stated.rc, "state");
   return stated.rc;

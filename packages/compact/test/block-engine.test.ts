@@ -346,6 +346,7 @@ describe("runBlockEngine", () => {
   const issue = one.rc.details.block!.entries.find((entry) => entry.kind === "issue")!;
   expect(issue).toMatchObject({ status: "open", sig: "execute\0bash\0bun test" });
   expect(one.counters.autoClosed).toBe(0);
+  expect(one.rc.details.topics).toEqual(["bun test fails"]);
   const first = { id: "b1", type: "compaction", details: one.rc.details };
   const two = await run(session("3 pass 0 fail", false), [first], nothing);
   expect(two.counters.autoClosed).toBe(1);
@@ -365,6 +366,17 @@ describe("runBlockEngine", () => {
   const out = await runBlockEngine(rc, options({ complete: async (_m, body) => reply(/NOTES/.test(body[0].content) ? reducer : mapNote) }));
   expect(out.rc.details.block!.entries.some((entry) => entry.kind === "constraint" && entry.origin === "user")).toBe(false);
   expect(out.rc.details.block!.entries.some((entry) => entry.kind === "constraint")).toBe(false);
+ });
+
+ it("a secret quoted by a map or a reducer never reaches the stored summaries, block or details (E4)", async () => {
+  const secret = "sk-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnop";
+  const rc = extractWithCache(makeTieredRc(session()));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const note = JSON.stringify({ done: ["deployed with " + secret], decided: [], fixes: [], files: [], lits: [] });
+  const reducer = JSON.stringify({ ops: [{ op: "add", kind: "decision", text: "Use name-only signatures.", rejected: "hash the code " + secret }], done: [], inFlight: [], next: [] });
+  const out = await runBlockEngine(rc, options({ batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body) => reply(/NOTES/.test(body[0].content) ? reducer : note) }));
+  expect(JSON.stringify({ summaries: out.rc.summaries, details: out.rc.details, summary: out.rc.finalSummary })).not.toContain(secret);
+  expect(out.rc.details.redactions).toBeGreaterThan(0);
  });
 
 });
