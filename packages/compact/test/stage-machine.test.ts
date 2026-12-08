@@ -54,14 +54,17 @@ describe("stage machine type chain", () => {
 
   it("rejects skipped runtime stages and missing stage fields", () => {
     expect(() => advance({ stage: "prepared" } as any, "recovered"))
-      .toThrow("requires windowed");
+      .toThrow("recovered requires windowed, not prepared");
     // A run that never advanced reports the stage it is missing, not the first one.
     expect(() => advance({ tier: "light" } as any, "tiered"))
-      .toThrow("tiered requires recovered");
+      .toThrow("tiered requires recovered, not undefined");
     expect(() => advance({} as any, "prepared"))
       .toThrow("missing field: config");
-    // Advancing past the last stage, or to an unknown one, is rejected.
-    expect(() => advance({} as any, "reduced" as any)).toThrow("Unknown pipeline stage");
+    // The block engine's one stage follows extract; stated accepts either predecessor.
+    expect(() => advance({ stage: "extracted" } as any, "reduced"))
+      .toThrow("missing field: finalSummary");
+    expect(() => advance({ stage: "verified" } as any, "stated")).toThrow("missing field: openLoops");
+    expect(() => advance({ stage: "synthesized" } as any, "stated")).toThrow("stated requires verified or reduced, not synthesized");
     expect(STAGE_ORDER.at(-1)).toBe("stated");
   });
 });

@@ -11,6 +11,7 @@ import type { SessionRunLock } from "../../../shared/src/app/session-run-lock.ts
 import { acquireRunLock, releaseRunLock } from "../../../shared/src/app/session-run-lock.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
 import type { Model, Api } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/pi-ai";
 import type { CompactionMode } from "../../../shared/src/types.ts";
 import { MODE_POLICIES, modeFromLegacyProfile, resolveMode } from "./mode-policy.ts";
 import { clearCompactProgress, showProgressOverlay, showResultScreen } from "../ui/overlays.ts";
@@ -20,7 +21,7 @@ import { safeContextPercent } from "../../../shared/src/utils/tokens.ts";
 import type {
  Notifier, RcBase, StatedRc, WindowedRc,
 } from "./run-context.ts";
-import { markPhase } from "./run-context.ts";
+import { markPhase, type ExtractedRc } from "./run-context.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import { createProductionServices } from "../infra/services.ts";
 import { usesOAuth } from "../infra/llm-client.ts";
@@ -30,6 +31,12 @@ import { recoverSessionLog } from "./steps/recover.ts";
 import { selectTier } from "./steps/tier.ts";
 import { extractWithCache } from "./steps/extract.ts";
 import { summarizeConversation } from "./steps/synthesize.ts";
+import { runBlockEngine } from "../engine/run.ts";
+import { trackedComplete } from "../utils/cache.ts";
+import { getLlmClient } from "../infra/llm-client.ts";
+import { getAnchors } from "../../../shared/src/app/navigation-data.ts";
+import { loadConfig } from "../../../shared/src/utils/config.ts";
+import type { CacheAwareOptions } from "../../../shared/src/types.ts";
 import { verifyAndPatch } from "./steps/verify.ts";
 import { buildState } from "./steps/state.ts";
 import { runDamageDetection, stagePendingCompaction, applyCompaction } from "./steps/persist.ts";
@@ -298,6 +305,45 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   }
  }
 
+/** The current engine's summarize, verify and state steps, as they ran inline before the block engine. */
+ async function runOldEngine(extracted: ExtractedRc): Promise<StatedRc> {
+  const synthesized = await summarizeConversation(extracted);
+  synthesized.cancellation.signal.throwIfAborted();
+  const verified = await verifyAndPatch(synthesized);
+  verified.cancellation.signal.throwIfAborted();
+  markPhase(verified, "verify");
+  const stated = buildState(verified);
+  stated.cancellation.signal.throwIfAborted();
+  return stated;
+ }
+
+ /** The block engine behind the internal flag: the stated context the rest of this run consumes. */
+ async function runBlockStep(extracted: ExtractedRc): Promise<StatedRc> {
+  const navigation = loadConfig().contextNavigationEnabled;
+  const sessionManager = (extracted.ctx as { sessionManager?: Parameters<typeof getAnchors>[0] }).sessionManager;
+  const anchors = navigation && sessionManager
+   ? getAnchors(sessionManager).filter((record) => record.onBranch).map((record) => ({ id: record.id, name: record.data.name }))
+   : [];
+  // The engine calls maps for batches and one reducer; the prompt tells them apart.
+  const stated = await runBlockEngine(extracted, {
+   summaryModel: extracted.summaryModel,
+   mapModel: extracted.segModel ?? extracted.summaryModel,
+   maxMaps: Math.max(1, extracted.services.budget.remainingCalls() - 1),
+   budgetTokens: extracted.profileCfg.summaryBudgetTokens,
+   batchMaxTokens: extracted.profileCfg.batchMaxTokens,
+   navigationEnabled: navigation,
+   pinned: new Set((extracted.previousState?.loopOverrides ?? []).filter((override) => override.pinned).map((override) => override.id)),
+   anchors,
+   focus: extracted.focus ?? null,
+   userNote: extracted.userNote ?? null,
+   allowRung2: () => Promise.resolve(extracted.services.budget.remainingCalls() >= 1),
+   complete: (model, body, { phase, ...opts }) => trackedComplete(phase ?? "assemble", model, body as unknown as Context, opts as CacheAwareOptions, extracted.services),
+  });
+  markPhase(stated.rc, "verify");
+  markPhase(stated.rc, "state");
+  return stated.rc;
+ }
+
  async function runEesvEngine(
   windowed: WindowedRc,
  ): Promise<CompactOutcome> {
@@ -317,20 +363,17 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
 
   const extracted = extractWithCache(tiered);
 
-  const synthesized = await summarizeConversation(extracted);
+  // Internal switch for the block engine (11.0.0-rc.2): read nowhere else and not a
+  // setting. From the stated context on, the run is the same (dry run, approval, staging).
+  const stated = process.env.SMART_COMPACT_ENGINE === "block"
+   ? await runBlockStep(extracted)
+   : await runOldEngine(extracted);
   failureSummaryFields = {
    ...failureSummaryFields,
-   methodForMetrics: synthesized.methodForMetrics,
-   mode: synthesized.mode,
-   profile: synthesized.profile,
+   methodForMetrics: stated.methodForMetrics,
+   mode: stated.mode,
+   profile: stated.profile,
   };
-
-  synthesized.cancellation.signal.throwIfAborted();
-  const verified = await verifyAndPatch(synthesized);
-  verified.cancellation.signal.throwIfAborted();
-  markPhase(verified, "verify");
-
-  const stated = buildState(verified);
   finalRc = stated;
   stated.cancellation.signal.throwIfAborted();
 

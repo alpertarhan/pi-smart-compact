@@ -1,0 +1,160 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { extractWithCache } from "../src/app/steps/extract.ts";
+import { findBase, runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
+import { makeTieredRc } from "./fixtures.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const NL = String.fromCharCode(10);
+const call = (id: string, name: string, args: Record<string, unknown>) =>
+ ({ role: "assistant", content: [{ type: "toolCall", id, name, arguments: args }] }) as unknown as LlmMessage;
+const result = (id: string, text: string, isError = false, toolName = "bash") =>
+ ({ role: "toolResult", toolCallId: id, toolName, isError, content: text }) as unknown as LlmMessage;
+const user = (text: string) => ({ role: "user", content: text }) as LlmMessage;
+const reply = (text: string, stopReason: "stop" | "length" = "stop") =>
+ ({ role: "assistant", content: [{ type: "text", text }], stopReason, usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) as unknown as AssistantMessage;
+
+/** A session of three closed tool groups: enough for more than one batch at a small band. */
+function session(): LlmMessage[] {
+ return [
+  user("Fix the publish script."),
+  call("c1", "bash", { command: "bun test" }), result("c1", "1 fail", true),
+  call("c2", "bash", { command: "bun test" }), result("c2", "3 pass 0 fail"),
+  call("c3", "write", { path: "CHANGELOG.md", content: "# Changelog" }), result("c3", "ok"),
+  user("Never push to main."),
+  call("c4", "bash", { command: "ls" }), result("c4", "CHANGELOG.md"),
+ ];
+}
+
+// The scan numbers literals over the whole window, one per distinct text: L0 "Fix the publish script.",
+// L1 "bun test", L2 "CHANGELOG.md", L3 "Never push to main."; the second user message is window index 8.
+const mapNote = JSON.stringify({ done: ["ran tests"], decided: [], fixes: [], files: ["CHANGELOG.md"], lits: [{ m: "m8", q: "Never push to main", role: "constraint" }] });
+const reducer = JSON.stringify({
+ goal: { lit: "L0" },
+ ops: [{ op: "add", kind: "constraint", lit: "L3" }, { op: "add", kind: "decision", text: "Use the block engine" }],
+ done: [{ t: "Fixed the publish script", s: "observed" }],
+ inFlight: [], next: ["Open the PR"],
+});
+
+function options(over: Partial<EngineOptions> = {}): EngineOptions {
+ return {
+  summaryModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
+  mapModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
+  maxMaps: 4, budgetTokens: 6_000, batchMaxTokens: 200, navigationEnabled: false,
+  pinned: new Set(), anchors: [], focus: null, userNote: null,
+  allowRung2: async () => true,
+  complete: async () => reply(mapNote),
+  ...over,
+ };
+}
+
+describe("runBlockEngine", () => {
+ let home: string;
+ const previousHome = process.env.HOME;
+ beforeEach(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), "smart-compact-block-")); process.env.HOME = home; });
+ afterEach(() => { process.env.HOME = previousHome; fs.rmSync(home, { recursive: true, force: true }); });
+
+ it("first compaction: empty base, gen 1, a block in details and the engine id (cases 1 and 23)", async () => {
+  const rc = extractWithCache(makeTieredRc(session()));
+  rc.compactionPlan = { keepFrom: 0, compactTokens: 20_000, retainedTokens: 1_000, projectedAfterTokens: 10_000, projectedSavedTokens: 40_000, projectedYield: 0.8, fixedContextTokens: 0, retentionTargetTokens: 1_000, summaryBudgetTokens: 6_000, targetAfterTokens: 45_000, hardBoundaryAdjusted: false, viable: true, reason: "viable", relaxedSoftBoundaries: [] } as unknown as typeof rc.compactionPlan;
+  rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ complete: async (_model, body) => /NOTES/.test(body[0].content) ? reply(reducer) : reply(mapNote) }));
+  expect(out.counters.rung).toBe(1);
+  expect(out.rc.details.engine).toBe("block/1");
+  expect(out.rc.details.engineRung).toBe(1);
+  expect(out.rc.details.block?.gen).toBe(1);
+  expect(out.rc.details.block?.entries.map((entry) => entry.id + ":" + entry.text)).toEqual(["c1:Never push to main.", "d2:Use the block engine"]);
+  expect(out.rc.finalSummary).toContain("Never push to main. [c1]");
+  expect(out.rc.finalSummary).toContain("1. Open the PR");
+  expect(out.rc.method).toBe("eesv");
+  expect(out.rc.details.summarySource).toBe("llm");
+  expect(out.rc.stage).toBe("stated");
+ });
+
+ it("the second run reads gen 1 from the branch and increments by exactly one (case 9)", async () => {
+  const first = extractWithCache(makeTieredRc(session()));
+  first.compactionPlan = plan(); first.totalTokens = 50_000;
+  const one = await runBlockEngine(first, options({ complete: async (_m, body) => /NOTES/.test(body[0].content) ? reply(reducer) : reply(mapNote) }));
+  const second = extractWithCache(makeTieredRc([...session(), user("Ship it.")]));
+  second.branch = [{ type: "compaction", details: one.rc.details }, ...(second.branch as unknown[])];
+  second.compactionPlan = plan(); second.totalTokens = 50_000;
+  const two = await runBlockEngine(second, options({ complete: async (_m, body) => /NOTES/.test(body[0].content) ? reply(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] })) : reply(mapNote) }));
+  expect(two.rc.details.block?.gen).toBe(2);
+  expect(two.rc.details.block?.entries.some((entry) => entry.text === "Never push to main.")).toBe(true);
+ });
+
+ it("a legacy rc.1 entry is imported by code before any model call (case 16)", async () => {
+  // The shape rc.1 writes (shared/src/types.ts CompactionState); isCompactionStateRecord checks every array.
+  const legacy = {
+   goal: "Fix the parser", constraints: [{ text: "Never rebase.", origin: "human" }, { text: "Keep diffs small." }, { text: "[x] Shipped the release" }],
+   decisions: [{ summary: "Use blocks" }], unresolvedErrors: [{ message: "tsc fails", tool: "bash" }], resolvedErrors: [],
+   openLoops: [{ type: "follow-up", status: "open", summary: "Write the docs" }, { type: "bugfix", status: "open", summary: "tsc fails" }],
+   criticalContext: [], modifiedFiles: [], readFiles: [], deletedFiles: [], topics: [],
+  };
+  const rc = extractWithCache(makeTieredRc(session()));
+  rc.branch = [{ type: "compaction", details: { compactionState: legacy } }, ...(rc.branch as unknown[])];
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  let saw = "";
+  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => { saw = body[0].content; return reply(/NOTES/.test(body[0].content) ? JSON.stringify({ ops: [], done: [], inFlight: [], next: [] }) : mapNote); } }));
+  const block = out.rc.details.block!;
+  expect(block.goal).toBe("Fix the parser");
+  // The completed checklist item is non-live text and is not imported; a bugfix loop duplicates its error.
+  expect(block.entries.map((entry) => entry.id + ":" + entry.origin)).toEqual(["c1:user", "c2:model", "i3:observed", "i4:model", "d5:model"]);
+  // The reducer's input already held the imported entries.
+  expect(saw).toContain("c1 [constraint/user]");
+  expect(findBase(rc.branch).legacy).toEqual(legacy as never);
+ });
+
+ it("downgrade then upgrade: the base is the block, the newer legacy state lands on top (case 37)", () => {
+  const block: ContinuityBlock = { v: 1, gen: 3, seq: 2, goal: "G1", cover: { from: "", to: "" }, entries: [{ id: "c1", kind: "constraint", text: "Keep c1.", status: "open", origin: "user", ev: [], gen: 3, born: 3 }] };
+  const branch = [
+   { type: "compaction", details: { engine: "block/1", block } },
+   { type: "compaction", details: { compactionState: { goal: "G2", constraints: [], decisions: [], unresolvedErrors: [], resolvedErrors: [], openLoops: [], criticalContext: [], modifiedFiles: [], readFiles: [], deletedFiles: [], topics: [] } } },
+  ];
+  const found = findBase(branch as unknown as readonly unknown[]);
+  expect(found.base).toBe(block);
+  expect(found.legacy && { goal: found.legacy.goal }).toEqual({ goal: "G2" });
+ });
+
+ it("a window of one batch makes exactly one call, the reducer (cases 18 and 31)", async () => {
+  const rc = extractWithCache(makeTieredRc([user("Fix the parser."), call("c1", "bash", { command: "bun test" }), result("c1", "3 pass")]));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const prompts: string[] = [];
+  const single = JSON.stringify({ goal: { text: "Fix the parser." }, ops: [{ op: "add", kind: "decision", text: "Use the block engine" }], done: [], inFlight: [], next: [] });
+  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => { prompts.push(body[0].content); return reply(single); } }));
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain("m0 ");
+  expect(out.rc.details.block?.entries.map((entry) => entry.text)).toEqual(["Use the block engine"]);
+  expect(out.rc.details.block?.goal).toBe("Fix the parser.");
+  expect(out.counters.mapsFailed).toBe(0);
+ });
+
+ it("all maps failing still runs the reducer on deterministic notes (case 6)", async () => {
+  const rc = extractWithCache(makeTieredRc(session()));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const noConstraint = JSON.stringify({ goal: { text: "Fix the publish script." }, ops: [{ op: "add", kind: "decision", text: "Use the block engine" }], done: [], inFlight: [], next: [] });
+  const out = await runBlockEngine(rc, options({ batchMaxTokens: 100, complete: async (_m, body) => /NOTES/.test(body[0].content) ? reply(noConstraint) : Promise.reject(new Error("map down")) }));
+  expect(out.counters.mapsFailed).toBeGreaterThan(0);
+  expect(out.counters.rung).toBe(1);
+  expect(out.rc.details.summarySource).toBe("llm");
+  expect(out.rc.generationFallbacks).toContain(out.counters.mapsFailed + " map fallbacks");
+ });
+
+ it("reducer failing on both rungs hands off notes only with the marker (case 7)", async () => {
+  const rc = extractWithCache(makeTieredRc(session()));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => /NOTES/.test(body[0].content) ? Promise.reject(new Error("reducer down")) : reply(mapNote) }));
+  expect(out.counters.rung).toBe(3);
+  expect(out.rc.finalSummary.startsWith("⚠ Handoff not updated by the model; previous state carried, notes below.")).toBe(true);
+  expect(out.rc.details.summarySource).toBe("fallback");
+  expect(out.rc.details.block?.entries).toEqual([]);
+ });
+});
+
+function plan() {
+ return { keepFrom: 0, compactTokens: 20_000, retainedTokens: 1_000, projectedAfterTokens: 10_000, projectedSavedTokens: 40_000, projectedYield: 0.8, fixedContextTokens: 0, retentionTargetTokens: 1_000, summaryBudgetTokens: 6_000, targetAfterTokens: 45_000, hardBoundaryAdjusted: false, viable: true, reason: "viable", relaxedSoftBoundaries: [] } as unknown as ReturnType<typeof extractWithCache>["compactionPlan"];
+}

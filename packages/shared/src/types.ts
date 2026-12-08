@@ -398,6 +398,10 @@ export interface SmartCompactDetails extends YieldEvidence {
  redactions?: number;
  compactionState?: CompactionState;
  openLoops?: OpenLoop[];
+ /** Set by the block engine (11.0.0-rc.2); absent on every earlier entry. */
+ engine?: "block/1";
+ block?: ContinuityBlock;
+ engineRung?: 1 | 2 | 3;
 }
 
 

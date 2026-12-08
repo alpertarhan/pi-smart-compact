@@ -315,7 +315,12 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
  const steering: SteeringCandidate[] = [];
  const paths = new Set<string>();
  const commands = new Set<string>();
+ // One literal per distinct text and role: two calls of the same command are one reference.
+ const seen = new Set<string>();
  const add = (text: string, m: number, role: BlockLiteral["role"], origin: BlockOrigin, from?: string): void => {
+  const key = role + NUL + text;
+  if (seen.has(key)) return;
+  seen.add(key);
   literals.set("L" + literals.size, { text, entryId: entryIds[m] ?? "", role, origin, ...(from ? { from } : {}) });
  };
  for (let i = 0; i < messages.length; i++) {

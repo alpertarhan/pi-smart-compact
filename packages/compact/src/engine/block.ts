@@ -9,6 +9,7 @@
 
 import type { BlockEntry, BlockKind, BlockLiteral, BlockOp, BlockOrigin, ContinuityBlock, ReducerOutput } from "../../../shared/src/types.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
+import { isNonLiveConstraintText } from "../utils/extraction.ts";
 
 export const OPS_CAP = 40;
 const DECISIONS_KEPT = 30;
@@ -303,4 +304,47 @@ export function fitBlock(block: ContinuityBlock): void {
   for (const entry of decisions.slice(0, excess)) block.entries.splice(block.entries.indexOf(entry), 1);
   (block.notes ??= []).push("Dropped: " + excess + " oldest decisions beyond " + DECISIONS_KEPT);
  }
+}
+
+// ── Legacy import (spec 4.5) ────────────────────────────────────────────────
+// legacy-import: remove in 11.1.0
+
+/** Import the structured state of an rc.1 or 10.9.0 entry into a copy of the base block, before any model call. */
+export function importLegacyState(base: ContinuityBlock, state: {
+ goal: string | null;
+ constraints: Array<{ text: string; origin?: "human" }>;
+ decisions: Array<{ summary: string }>;
+ unresolvedErrors: Array<{ message: string; tool: string }>;
+ openLoops: Array<{ type: string; status: string; summary: string }>;
+}): ContinuityBlock {
+ const block: ContinuityBlock = { ...base, entries: base.entries.map((entry) => ({ ...entry })) };
+ if (state.goal) block.goal = state.goal;
+ const openKeys = new Set(block.entries.filter((entry) => entry.status === "open").map((entry) => normalizeFactKey(entry.text)));
+ const add = (kind: BlockKind, text: string, origin: BlockOrigin): void => {
+  const key = normalizeFactKey(text);
+  if (openKeys.has(key)) return;
+  openKeys.add(key);
+  block.entries.push({
+   id: KIND_LETTER[kind] + block.seq++, kind, text, status: "open", origin, ev: [],
+   gen: block.gen, born: block.gen,
+  });
+ };
+ for (const constraint of state.constraints) {
+  // Human-origin constraints become user constraints; everything else is model text
+  // and never a user quote. Non-live text (status and label lines) is skipped.
+  if (isNonLiveConstraintText(constraint.text)) continue;
+  add("constraint", constraint.text, constraint.origin === "human" ? "user" : "model");
+ }
+ for (const error of state.unresolvedErrors) {
+  add("issue", clipText(error.tool + ": " + error.message, ENTRY_TEXT_CAP), "observed");
+ }
+ for (const loop of state.openLoops) {
+  // A bugfix loop restates an error that is already imported as an issue.
+  if (loop.status === "resolved" || loop.type === "bugfix") continue;
+  add("issue", clipText(loop.summary, ENTRY_TEXT_CAP), "model");
+ }
+ for (const decision of state.decisions.slice(-DECISIONS_KEPT)) {
+  add("decision", clipText(decision.summary, ENTRY_TEXT_CAP), "model");
+ }
+ return block;
 }

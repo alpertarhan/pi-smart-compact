@@ -168,12 +168,12 @@ export async function runMap(
  batch: LlmChunk,
  call: MapCall,
  facts: ObservedFact[],
- complete: (model: Model<Api>, body: Array<{ role: string; content: string }>, opts: { maxTokens: number; reasoning?: string }) => Promise<AssistantMessage>,
+ complete: (model: Model<Api>, body: Array<{ role: string; content: string }>, opts: { maxTokens: number; reasoning?: string; phase?: "batch" | "assemble" }) => Promise<AssistantMessage>,
  anchors: string[] = [],
 ): Promise<MapOutcome> {
  const input = [taggedBatch(batch, 0), factsInRange(facts, batch.startIndex, batch.endIndex), anchors.length ? "Anchors: " + anchors.join("; ") : ""].filter(Boolean).join(NL);
  try {
-  const response = await complete(call.model, [{ role: "user", content: MAP_PROMPT + NL + NL + input }], { maxTokens: call.maxTokens });
+  const response = await complete(call.model, [{ role: "user", content: MAP_PROMPT + NL + NL + input }], { maxTokens: call.maxTokens, phase: "batch" });
   const text = response.content.filter((block) => block.type === "text").map((block) => (block as { text: string }).text).join("");
   const parsed = parseLooseJson(text) as MapNote | undefined;
   if (!parsed || typeof parsed !== "object") return { note: null, fallback: deterministicNote(batch, facts), error: "unparsable" };
@@ -301,13 +301,13 @@ export async function runLadder(
  primary: Model<Api>,
  secondary: Model<Api> | null,
  maxTokens: number,
- complete: (model: Model<Api>, body: Array<{ role: string; content: string }>, opts: { maxTokens: number; reasoning?: string }) => Promise<AssistantMessage>,
+ complete: (model: Model<Api>, body: Array<{ role: string; content: string }>, opts: { maxTokens: number; reasoning?: string; phase?: "batch" | "assemble" }) => Promise<AssistantMessage>,
  onRung?: (rung: EngineRung) => Promise<boolean>,
 ): Promise<LadderResult> {
  let parseFailures = 0;
  const attempt = async (model: Model<Api>): Promise<{ output: ReducerOutput | null; failure?: string }> => {
   try {
-   const response = await complete(model, [{ role: "user", content: REDUCER_PROMPT + NL + NL + input }], { maxTokens });
+   const response = await complete(model, [{ role: "user", content: REDUCER_PROMPT + NL + NL + input }], { maxTokens, phase: "assemble" });
    const text = response.content.filter((block) => block.type === "text").map((block) => (block as { text: string }).text).join("");
    if (response.stopReason === "length") return { output: null, failure: "truncated" };
    const validated = validateReducerOutput(parseLooseJson(text));
