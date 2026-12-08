@@ -11,6 +11,9 @@ import { getPreviousCompactionContext } from "../src/utils/helpers.ts";
 import { makeTieredRc } from "./fixtures.ts";
 import { isCompactionStateRecord, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
 import { normalizeFactKey } from "../../shared/src/utils/text.ts";
+import { REASONING_OUTPUT_HEADROOM_TOKENS, MAX_TOOL_OUTPUT_CHARS } from "../../shared/src/constants.ts";
+import { resetConfigCache } from "../../shared/src/utils/config.ts";
+import { commitPreparedConversationBackup } from "../src/utils/backups.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -469,3 +472,128 @@ const runOn = async (messages: LlmMessage[], compactions: unknown[], reducer: st
 function plan() {
  return { keepFrom: 0, compactTokens: 20_000, retainedTokens: 1_000, projectedAfterTokens: 10_000, projectedSavedTokens: 40_000, projectedYield: 0.8, fixedContextTokens: 0, retentionTargetTokens: 1_000, summaryBudgetTokens: 6_000, targetAfterTokens: 45_000, hardBoundaryAdjusted: false, viable: true, reason: "viable", relaxedSoftBoundaries: [] } as unknown as ReturnType<typeof extractWithCache>["compactionPlan"];
 }
+
+describe("generations and the extract step (goal-continuity, constraint-origin, pipeline-integration ports)", () => {
+ let home: string;
+ const previousHome = process.env.HOME;
+ beforeEach(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), "smart-compact-block-")); process.env.HOME = home; resetConfigCache(); });
+ afterEach(() => { process.env.HOME = previousHome; resetConfigCache(); fs.rmSync(home, { recursive: true, force: true }); });
+ const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
+ const entry = (id: string, details: unknown) => ({ id, type: "compaction", details });
+
+ it("keeps the user's rule through two compactions while an extension repeats it and the authoring turn is gone", async () => {
+  const RULE = "Never force-push the shared release branch.";
+  const adding = JSON.stringify({ ops: [{ op: "add", kind: "constraint", lit: "L0" }], done: [], inFlight: [], next: [] });
+  const one = await runOn([user(RULE), call("c1", "bash", { command: "bun test" }), result("c1", "3 pass")], [], adding);
+  expect(one.rc.details.block!.entries.map((current) => [current.text, current.origin])).toEqual([[RULE, "user"]]);
+  const repeated = (extra: string) => [{ role: "user", customType: "i-have-adhd-rules", content: RULE } as LlmMessage, user(extra)];
+  const two = await runOn(repeated("Continue."), [entry("b1", one.rc.details)], nothing);
+  const three = await runOn(repeated("Continue again."), [entry("b1", one.rc.details), entry("b2", two.rc.details)], nothing);
+  for (const out of [two, three]) {
+   expect(out.rc.details.block!.entries.map((current) => [current.id, current.status, current.origin])).toEqual([["c1", "open", "user"]]);
+   expect(out.rc.finalSummary).toContain(RULE + " [c1]");
+  }
+  expect(three.rc.details.block!.gen).toBe(3);
+ });
+
+ it("keeps size and generation steady over repeated generations: the base is the newest block, no sidecar is read", async () => {
+  const opening = JSON.stringify({ ops: [{ op: "add", kind: "decision", text: "Use the block engine" }], done: [], inFlight: [], next: ["Open the PR"] });
+  const compactions: unknown[] = [];
+  let first: Awaited<ReturnType<typeof runOn>> | undefined;
+  const sizes: number[] = [];
+  for (let generation = 1; generation <= 5; generation++) {
+   const out = await runOn([user("Fix the parser."), call("c1", "bash", { command: "bun test" }), result("c1", "3 pass")], [...compactions], generation === 1 ? opening : nothing);
+   first ??= out;
+   expect(out.rc.details.block!.gen).toBe(generation);
+   sizes.push(JSON.stringify(out.rc.details.block).length + out.rc.finalSummary.length);
+   compactions.push(entry("b" + generation, out.rc.details));
+  }
+  // A repeated run adds nothing: after the first generation the block and the render stop growing.
+  expect(new Set(sizes.slice(1)).size).toBe(1);
+ });
+
+ it("bounds a long lineage and keeps the pre-compaction heads", () => {
+  const lineage = Array.from({ length: 1_001 }, (_, index) => ({ id: "entry-" + (index + 1), ...(index === 100 ? { type: "compaction", parentId: "entry-100" } : {}) }));
+  const tiered = makeTieredRc([user("continue the long lineage")]);
+  (tiered.ctx as unknown as { sessionManager: unknown }).sessionManager = { getBranch: () => lineage };
+  const ancestry = extractWithCache(tiered).continuityScope.branchAncestryIds!;
+  expect(ancestry.length).toBeLessThanOrEqual(512);
+  expect(ancestry).toContain("entry-100");
+  expect(ancestry.at(-1)).toBe("entry-1001");
+ });
+
+ it("backs up the full selected span while the model sees the capped view; scrubbing still runs when the backup is skipped", async () => {
+  const settingsDir = path.join(home, ".pi", "agent");
+  fs.mkdirSync(settingsDir, { recursive: true });
+  fs.writeFileSync(path.join(settingsDir, "settings.json"), JSON.stringify({ smartCompact: { backupEnabled: true, backupDir: path.join(home, "backups") } }));
+  resetConfigCache();
+  const truncated = "TRUNCATED-MIDDLE-BACKUP-EVIDENCE";
+  const long = { role: "toolResult", toolCallId: "long-output", isError: false, content: [{ type: "text", text: "a".repeat(4_000) + truncated + "b".repeat(MAX_TOOL_OUTPUT_CHARS) }] } as unknown as LlmMessage;
+  const tiered = makeTieredRc([user("Preserve the selected span"), long, user("Continue"), user("Finish")]);
+  tiered.config.backupEnabled = true;
+  const extracted = extractWithCache(tiered);
+  expect(fs.existsSync(extracted.backupPath!)).toBe(false);
+  await commitPreparedConversationBackup(extracted.preparedBackup!);
+  expect(fs.readFileSync(extracted.backupPath!, "utf8")).toContain(truncated);
+  extracted.compactionPlan = plan(); extracted.totalTokens = 50_000;
+  const prompts: string[] = [];
+  await runBlockEngine(extracted, options({ complete: async (_m, body) => { prompts.push(body[0].content); return reply(nothing); } }));
+  expect(prompts.join(NL)).not.toContain(truncated);
+
+  const skipped = makeTieredRc([user("Start"), user("Continue"), user("Finish")]);
+  const scrubber = skipped.services.scrubber;
+  let textScrubs = 0;
+  skipped.services.scrubber = { scrubText: (text: string) => { textScrubs++; return scrubber.scrubText(text); }, scrubValue: <T,>(value: T) => scrubber.scrubValue(value), count: () => scrubber.count() } as unknown as typeof skipped.services.scrubber;
+  expect(extractWithCache(skipped).backupPath).toBeNull();
+  expect(textScrubs).toBeGreaterThanOrEqual(1);
+ });
+
+ it("gives each call the output ceiling of its own model: visible budget plus thinking headroom, capped at the model limit or the provider table", async () => {
+  const seen: Array<{ map: boolean; maxTokens: number }> = [];
+  const rc = extractWithCache(makeTieredRc(session()));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const thinking = { provider: "openai", id: "gpt-5", contextWindow: 200_000, reasoning: true, maxTokens: 64_000 } as Model<Api>;
+  const plain = { provider: "openai", id: "gpt-mini", contextWindow: 200_000, reasoning: false, maxTokens: 64_000 } as Model<Api>;
+  await runBlockEngine(rc, options({ summaryModel: thinking, mapModel: plain, batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body, opts) => { const map = !/NOTES/.test(body[0].content); seen.push({ map, maxTokens: opts.maxTokens }); return reply(map ? mapNote : reducer); } }));
+  expect(seen.filter((call) => call.map).every((call) => call.maxTokens === 350)).toBe(true);
+  expect(seen.filter((call) => !call.map).map((call) => call.maxTokens)).toEqual([6_000 + REASONING_OUTPUT_HEADROOM_TOKENS]);
+  const capped: number[] = [];
+  const small = { ...thinking, maxTokens: 12_000 } as Model<Api>;
+  const again = extractWithCache(makeTieredRc(session()));
+  again.compactionPlan = plan(); again.totalTokens = 50_000;
+  await runBlockEngine(again, options({ summaryModel: small, mapModel: small, complete: async (_m, body, opts) => { if (/NOTES/.test(body[0].content)) capped.push(opts.maxTokens); return reply(/NOTES/.test(body[0].content) ? reducer : mapNote); } }));
+  expect(capped.length).toBeGreaterThan(0);
+  // The provider table (openai: 16,384) is a floor under a lower model limit.
+  expect(capped).toEqual([16_384]);
+  // An unlisted provider takes the default table of 8,192, still above this model's 6,000.
+  const unlimited: number[] = [];
+  const unknown = { provider: "unlisted", id: "m", contextWindow: 200_000, reasoning: true, maxTokens: 6_000 } as Model<Api>;
+  const third = extractWithCache(makeTieredRc(session()));
+  third.compactionPlan = plan(); third.totalTokens = 50_000;
+  await runBlockEngine(third, options({ summaryModel: unknown, mapModel: unknown, complete: async (_m, body, opts) => { if (/NOTES/.test(body[0].content)) unlimited.push(opts.maxTokens); return reply(/NOTES/.test(body[0].content) ? reducer : mapNote); } }));
+  expect(unlimited).toEqual([8_192]);
+ });
+
+ it("hands a notes-only reader the deterministic facts and file operations of every batch whose map failed", async () => {
+  const rc = extractWithCache(makeTieredRc(session()));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const prompts: string[] = [];
+  const out = await runBlockEngine(rc, options({ batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body) => { prompts.push(body[0].content); return Promise.reject(new Error("down")); } }));
+  expect(out.counters.rung).toBe(3);
+  const summary = out.rc.finalSummary;
+  // The file operation comes from the tool calls, not from any model.
+  expect(summary.slice(summary.indexOf("## Files Modified"))).toContain("CHANGELOG.md");
+  expect(prompts.find((prompt) => /NOTES/.test(prompt))).toContain("o0 closed bash");
+ });
+ it("the goal is the reducer's pick of the latest direction; a literal that does not exist keeps the carried goal", async () => {
+  const carried = [{ id: "b1", type: "compaction", details: { engine: "block/1", block: { v: 1, gen: 1, seq: 1, goal: "Carried goal", cover: { from: "", to: "" }, entries: [] } } }];
+  const withGoal = (goal: unknown) => JSON.stringify({ goal, ops: [], done: [], inFlight: [], next: ["Continue"] });
+  const messages = [user("Fix the parser."), call("c1", "bash", { command: "bun test" }), result("c1", "3 pass"), user("Now ship the release notes.")];
+  // The scan numbers literals in window order: L0 the first user message, L1 the command, L2 the latest user message.
+  const latest = await runOn(messages, carried, withGoal({ lit: "L2" }));
+  expect(latest.rc.details.block!.goal).toBe("Now ship the release notes.");
+  expect(latest.rc.finalSummary).toContain("## Goal" + NL + "Now ship the release notes.");
+  const unknown = await runOn(messages, carried, withGoal({ lit: "L99" }));
+  expect(unknown.rc.details.block!.goal).toBe("Carried goal");
+ });
+});
