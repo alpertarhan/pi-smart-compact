@@ -8,6 +8,8 @@ import {
   ANCHOR_CUSTOM_TYPE,
   anchorFromEntry,
   anchorFromMessage,
+  branchAnchors,
+  getAnchors,
   getEditorInjectionFor,
   listAnchors,
   recallAnchors,
@@ -52,6 +54,25 @@ describe("anchor recognition", () => {
     expect(anchorFromEntry({ type: "custom", customType: ANCHOR_CUSTOM_TYPE, data: { anchor } })).toBeNull();
   });
 });
+
+describe("branchAnchors", () => {
+  it("lists the anchors of a branch snapshot, oldest first, and none from a path the session left", () => {
+    const sm = SessionManager.inMemory();
+    sm.appendMessage({ role: "user", content: "start", timestamp: 1 });
+    addAnchor(sm, "first", "first summary");
+    const fork = sm.getLeafId()!;
+    addAnchor(sm, "left behind", "abandoned summary");
+    sm.branch(fork);
+    sm.appendMessage({ role: "user", content: "another turn", timestamp: 3 });
+
+    const snapshot = sm.getBranch();
+    const onBranch = getAnchors(sm).filter((record) => record.onBranch).map((record) => ({ id: record.id, name: record.data.name }));
+    expect(getAnchors(sm).map((record) => [record.data.name, record.onBranch])).toEqual([["first", true], ["left behind", false]]);
+    expect(branchAnchors(snapshot)).toEqual(onBranch);
+    expect(branchAnchors(snapshot).map((anchor) => anchor.name)).toEqual(["first"]);
+  });
+});
+
 
 describe("resolveAnchorTarget", () => {
   it("lands on the entry that carries the anchor summary", () => {

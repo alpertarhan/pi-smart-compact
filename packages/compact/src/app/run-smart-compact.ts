@@ -34,7 +34,7 @@ import { summarizeConversation } from "./steps/synthesize.ts";
 import { blockEngineEnabled } from "./engine-flag.ts";
 import { runBlockEngine } from "../engine/run.ts";
 import { trackedComplete } from "../utils/cache.ts";
-import { getAnchors } from "../../../shared/src/app/navigation-data.ts";
+import { branchAnchors } from "../../../shared/src/app/navigation-data.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
 import type { CacheAwareOptions } from "../../../shared/src/types.ts";
 import { verifyAndPatch } from "./steps/verify.ts";
@@ -320,10 +320,8 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
  /** The block engine behind the internal flag: the stated context the rest of this run consumes. */
  async function runBlockStep(extracted: ExtractedRc): Promise<StatedRc> {
   const navigation = loadConfig().contextNavigationEnabled;
-  const sessionManager = (extracted.ctx as { sessionManager?: Parameters<typeof getAnchors>[0] }).sessionManager;
-  const anchors = navigation && sessionManager
-   ? getAnchors(sessionManager).filter((record) => record.onBranch).map((record) => ({ id: record.id, name: record.data.name }))
-   : [];
+  // Anchors come from the branch snapshot like every other engine input, never from the live session.
+  const anchors = navigation ? branchAnchors(extracted.branch) : [];
   extracted.engineRun = {};
   // The engine calls maps for batches and one reducer; the prompt tells them apart.
   const stated = await runBlockEngine(extracted, {
