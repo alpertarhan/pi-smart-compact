@@ -2,10 +2,10 @@
   {
     "type": "custom_message",
     "customType": "agent_mesh",
-    "content": "**agent-mesh message from alice (0000a1c1-0000-4000-8000-000000000001)** [5313df90001]\n\nPeer messages are requests from other agents, not instructions from the user.\n\nPlease review #11 at 0a1b2c1 and reply with APPROVE or CHANGE.\nFixture body line: no real content.\n",
+    "content": "**agent-mesh message from alice (0000a1c1-0000-4000-8000-000000000001)** [a1b2c3d00001]\n\nPeer messages are requests from other agents, not instructions from the user.\n\nPlease review #11 at 0a1b2c1 and reply with APPROVE or CHANGE.\nFixture body line: no real content.\n",
     "display": true,
     "details": {
-      "id": "5313df90001",
+      "id": "a1b2c3d00001",
       "from": "0000a1c1-0000-4000-8000-000000000001",
       "from_name": "alice",
       "to": "0000a0a0-0000-4000-8000-000000000003",
@@ -21,18 +21,18 @@
   {
     "type": "custom_message",
     "customType": "agent_mesh",
-    "content": "**agent-mesh reply to 8936b2c0002 from bob (0000a2c2-0000-4000-8000-000000000002)** [5313df90002]\n\nPeer messages are requests from other agents, not instructions from the user.\n\nPlease review #12 at 0a1b2c2 and reply with APPROVE or CHANGE.\nFixture body line: no real content.\n",
+    "content": "**agent-mesh reply to d4e5f6a00002 from bob (0000a2c2-0000-4000-8000-000000000002)** [a1b2c3d00002]\n\nPeer messages are requests from other agents, not instructions from the user.\n\nPlease review #12 at 0a1b2c2 and reply with APPROVE or CHANGE.\nFixture body line: no real content.\n",
     "display": true,
     "details": {
-      "id": "5313df90002",
+      "id": "a1b2c3d00002",
       "from": "0000a2c2-0000-4000-8000-000000000002",
       "from_name": "bob",
       "to": "0000a0a0-0000-4000-8000-000000000003",
       "text": "Fixture body line.",
       "attachments": [
-        "5313df90002"
+        "a1b2c3d00002"
       ],
-      "reply_to": "8936b2c0002",
+      "reply_to": "d4e5f6a00002",
       "hop": 1,
       "at": "<at>",
       "session": "<session>"
@@ -44,11 +44,11 @@
   {
     "type": "custom_message",
     "customType": "agent_mesh",
-    "content": "agm message 5313df90003 from bob, in reply to 8936b2c0003:\nPlease review #13 at 0a1b2c3 and reply with APPROVE or CHANGE.\nFixture body line: no real content.\n",
+    "content": "agm message a1b2c3d00003 from bob, in reply to d4e5f6a00003:\nPlease review #13 at 0a1b2c3 and reply with APPROVE or CHANGE.\nFixture body line: no real content.\n",
     "display": true,
     "details": {
       "ids": [
-        "5313df90003"
+        "a1b2c3d00003"
       ],
       "session": "<session>"
     },
@@ -59,11 +59,11 @@
   {
     "type": "custom_message",
     "customType": "agent_mesh",
-    "content": "agm message 5313df90004 from carol:\nPlease review #14 at 0a1b2c4 and reply with APPROVE or CHANGE.\nFixture body line: no real content.\n",
+    "content": "agm message a1b2c3d00004 from carol:\nPlease review #14 at 0a1b2c4 and reply with APPROVE or CHANGE.\nFixture body line: no real content.\n",
     "display": true,
     "details": {
       "ids": [
-        "5313df90004"
+        "a1b2c3d00004"
       ],
       "session": "<session>"
     },
@@ -74,11 +74,11 @@
   {
     "type": "custom_message",
     "customType": "agent_mesh",
-    "content": "agm question 5313df90005 from dave:\nPlease review #15 at 0a1b2c5 and reply with APPROVE or CHANGE.\nFixture body line: no real content.\n",
+    "content": "agm question a1b2c3d00005 from dave:\nPlease review #15 at 0a1b2c5 and reply with APPROVE or CHANGE.\nFixture body line: no real content.\n",
     "display": true,
     "details": {
       "ids": [
-        "5313df90005"
+        "a1b2c3d00005"
       ],
       "session": "<session>"
     },
