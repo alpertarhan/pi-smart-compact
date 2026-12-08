@@ -354,15 +354,23 @@ describe("runBlockEngine", () => {
   expect(three.rc.details.block!.entries.find((current) => current.id === issue.id)?.status).toBe("open");
  });
 
- it("the host's compacted history is not the user: no evidence authority and not the last user message", async () => {
-  const history = "The conversation history before this point was compacted. <summary>## Goal\nShip it.</summary>";
+ it("the host's compacted history is not a user turn: it grants no authority, is not the last user message, and only its Constraints section is a source", async () => {
+  const history = "The conversation history before this point was compacted. <summary>## Goal\nShip it.\n## Constraints & Preferences\n- Never push to main.\n</summary>";
   const rc = extractWithCache(makeTieredRc([user("Fix the parser."), call("c1", "bash", { command: "bun test" }), result("c1", "3 pass"), user(history)]));
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
   expect(rc.llmMessages.some((message) => message.content === history)).toBe(true);
-  const reducer = JSON.stringify({ ops: [{ op: "add", kind: "constraint", text: "Never push to main.", ev: ["m3"] }], done: [], inFlight: [], next: [] });
-  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => reply(/NOTES/.test(body[0].content) ? reducer : mapNote) }));
-  expect(out.rc.details.block!.entries.some((entry) => entry.kind === "constraint" && entry.origin === "user")).toBe(false);
-  expect(out.rc.details.block!.entries.some((entry) => entry.kind === "constraint")).toBe(false);
+  const block = { ...emptyBlock(), gen: 1, seq: 2, entries: [{ id: "c1", kind: "constraint", text: "Never push to main.", status: "open", origin: "user", ev: [], gen: 1, born: 1 }] };
+  rc.branch = [{ id: "b1", type: "compaction", details: { engine: "block/1", block } }, ...(rc.branch as unknown[])];
+  const prompts: string[] = [];
+  const closing = JSON.stringify({ ops: [{ op: "close", id: "c1", ev: ["m3"] }], done: [], inFlight: [], next: [] });
+  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => { prompts.push(body[0].content); return reply(/NOTES/.test(body[0].content) ? closing : mapNote); } }));
+  expect(out.counters.ops?.opsRejected).toBe(1);
+  expect(out.rc.details.block!.entries.map((entry) => entry.id + ":" + entry.status)).toEqual(["c1:open"]);
+  const prompt = prompts.find((p) => /NOTES/.test(p))!;
+  expect(prompt).toContain('LAST USER MESSAGE (for the goal): "Fix the parser."');
+  const table = prompt.split("\n").filter((line) => /^L[0-9]+ /.test(line));
+  expect(table.some((line) => line.includes("Never push to main."))).toBe(true);
+  expect(table.some((line) => line.includes("conversation history"))).toBe(false);
  });
 
  it("a secret quoted by a map or a reducer never reaches the stored summaries, block or details (E4)", async () => {
@@ -423,6 +431,17 @@ describe("runBlockEngine", () => {
   expect(three.counters).toMatchObject({ neverClosedIssues: 0, freeFormIssuesCarried2: 1 });
   const four = await runOn(quiet, [entry("b1", one.rc.details), entry("b2", two.rc.details), entry("b3", three.rc.details)], nothing);
   expect(four.counters).toMatchObject({ neverClosedIssues: 1, freeFormIssuesCarried2: 1 });
+ });
+
+ it("bounds the goal once and clears a goal that scrubs to nothing instead of resurrecting the old one", async () => {
+  const carried = [{ id: "b1", type: "compaction", details: { engine: "block/1", block: { ...emptyBlock(), goal: "Old goal." } } }];
+  const quiet = [user("Continue."), call("c1", "bash", { command: "bun test" }), result("c1", "3 pass")];
+  const huge = await runOn(quiet, carried, JSON.stringify({ goal: { text: "G".repeat(200_000) }, ops: [], done: [], inFlight: [], next: [] }));
+  expect(huge.rc.details.block!.goal).toHaveLength(480);
+  expect(huge.rc.finalSummary).toContain("## Goal\n" + "G".repeat(480));
+  const cleared = await runOn(quiet, [{ id: "b2", type: "compaction", details: huge.rc.details }, ...carried], JSON.stringify({ goal: { text: "   " }, ops: [], done: [], inFlight: [], next: [] }));
+  expect(cleared.rc.details.block!.goal).toBeNull();
+  expect(cleared.rc.finalSummary).toContain("## Goal\nContinue the current task.");
  });
 
  it("a peer-only session yields peer requests only, and a notes-only handoff adds no user line (case 41)", async () => {
