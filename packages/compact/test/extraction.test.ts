@@ -1521,7 +1521,7 @@ describe("catalogErrors retry resolution for free-form tools", () => {
     expect(errors[0].resolved).toBe(true);
   });
 
-  it("keeps one issue for repeated errors of the same class and closes it on the next success", () => {
+  it("closes each of repeated errors of the same class on the next success of the tool", () => {
     const errors = catalogErrors([
       ...fails("1", "text(\"unterminated"),
       ...fails("2", "text(await run(\"git log\");"),
