@@ -4,7 +4,7 @@ import type { LlmMessage } from "../../shared/src/types.ts";
 import type { ObservedFact } from "../src/engine/scan-window.ts";
 import {
  MAP_PROMPT, emptyLiteralCounters, normalizeForMatch, parseLooseJson, renderReducerInput,
- resolveLiterals, runLadder, runMap, validateReducerOutput, type MapNote, type ReducerInput,
+ resolveLiterals, runLadder, runMap, validateReducerOutput, type MapNote,
 } from "../src/engine/reduce.ts";
 import { emptyBlock } from "../src/engine/block.ts";
 import { prepareRun } from "../src/app/steps/prepare.ts";
@@ -23,7 +23,6 @@ const assistant = (text: string) => ({ role: "assistant", content: [{ type: "tex
 const NL = String.fromCharCode(10);
 
 const sourceOf = (index: number) => (index === 2 ? "peer" : index === 0 || index === 3 ? "user" : null);
-const id = (text: string) => text;
 
 describe("parseLooseJson", () => {
   it("reads a fenced object, trailing commas and a prose preamble (case 14)", () => {

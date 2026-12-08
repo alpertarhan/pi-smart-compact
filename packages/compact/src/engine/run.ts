@@ -17,8 +17,8 @@ import { extractText } from "../utils/extraction.ts";
 import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { applyOps, clipText, emptyBlock, fitBlock, importLegacyState, type EvidenceContext } from "./block.ts";
-import { renderHandoff, type RenderInput } from "./render.ts";
-import { renderForMap, scanWindow, type ScanInput, type ScanResult } from "./scan-window.ts";
+import { renderHandoff } from "./render.ts";
+import { renderForMap, scanWindow, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LiteralCounters, type MapNote } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);

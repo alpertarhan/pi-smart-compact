@@ -14,7 +14,7 @@ import {
  isNonLiveConstraintText, trackFileOps, type ToolCallIndex, HISTORY_SUMMARY_RE,
 } from "../utils/extraction.ts";
 import { findSection } from "../domain/summary-parse.ts";
-import { toolOperationSignature,  boundedJsonPreview, classifyToolOperation, commandIdentity, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
+import { toolOperationSignature, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";
 import { estimateChunkTokens, fitChunkBudget } from "./scan.ts";
 

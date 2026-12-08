@@ -34,7 +34,6 @@ import { summarizeConversation } from "./steps/synthesize.ts";
 import { blockEngineEnabled } from "./engine-flag.ts";
 import { runBlockEngine } from "../engine/run.ts";
 import { trackedComplete } from "../utils/cache.ts";
-import { getLlmClient } from "../infra/llm-client.ts";
 import { getAnchors } from "../../../shared/src/app/navigation-data.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
 import type { CacheAwareOptions } from "../../../shared/src/types.ts";

@@ -8,7 +8,7 @@ import { buildRestoreMessage } from "../src/utils/backups.ts";
 import type { LlmMessage } from "../../shared/src/types.ts";
 import { makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import {
- literalIndex, observedFacts, packBatches, peerBlocks, renderForMap, scanWindow, unitsOf, type ScanInput,
+ literalIndex, packBatches, peerBlocks, renderForMap, scanWindow, unitsOf, type ScanInput,
 } from "../src/engine/scan-window.ts";
 
 const estimator = makeTokenEstimator();

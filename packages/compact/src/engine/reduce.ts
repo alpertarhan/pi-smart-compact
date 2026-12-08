@@ -8,8 +8,6 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { BlockLiteral, BlockOp, ContinuityBlock, LlmChunk, LlmMessage, ReducerOutput } from "../../../shared/src/types.ts";
-import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
-import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
 import { peerBlocks, renderForMap, type ObservedFact } from "./scan-window.ts";
 
@@ -155,7 +153,7 @@ export interface MapOutcome {
  error?: string;
 }
 
-function taggedBatch(batch: LlmChunk, from: number): string {
+function taggedBatch(batch: LlmChunk): string {
  return batch.messages.map((message, offset) => "m" + (batch.startIndex + offset) + " " + renderForMap(message)).join(NL);
 }
 
@@ -171,7 +169,7 @@ export async function runMap(
  complete: (model: Model<Api>, body: Array<{ role: string; content: string }>, opts: { maxTokens: number; reasoning?: string; phase?: "batch" | "assemble" }) => Promise<AssistantMessage>,
  anchors: string[] = [],
 ): Promise<MapOutcome> {
- const input = [taggedBatch(batch, 0), factsInRange(facts, batch.startIndex, batch.endIndex), anchors.length ? "Anchors: " + anchors.join("; ") : ""].filter(Boolean).join(NL);
+ const input = [taggedBatch(batch), factsInRange(facts, batch.startIndex, batch.endIndex), anchors.length ? "Anchors: " + anchors.join("; ") : ""].filter(Boolean).join(NL);
  try {
   const response = await complete(call.model, [{ role: "user", content: MAP_PROMPT + NL + NL + input }], { maxTokens: call.maxTokens, phase: "batch" });
   const text = response.content.filter((block) => block.type === "text").map((block) => (block as { text: string }).text).join("");
