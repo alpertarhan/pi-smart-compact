@@ -663,3 +663,10 @@ describe("extractShellFileOperations git mv", () => {
     expect(isReadOnlyShellCommand("git mv a b")).toBe(false);
   });
 });
+
+describe("classifyToolOperation: MCP snake-case edits", () => {
+  it("recognizes an MCP str_replace as a mutation without treating path + text universally as one", () => {
+    expect(classifyToolOperation({ path: "src/a.ts", old_str: "a", new_str: "b" }, "mcp__fs__str_replace")).toBe("mutate");
+    expect(classifyToolOperation({ path: "src/a.ts", text: "find x" }, "search")).not.toBe("mutate");
+  });
+});

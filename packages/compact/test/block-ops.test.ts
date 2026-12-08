@@ -374,3 +374,27 @@ describe("issue signatures, as reviewed", () => {
   expect(block.entries.filter((entry) => entry.kind === "issue").map((entry) => [entry.text, entry.sig])).toEqual([["bash: tsc fails", undefined]]);
  });
 });
+
+describe("legacy import origins (constraint-origin, spec 15.6)", () => {
+ const legacy = (constraints: Array<{ text: string; origin?: unknown }>) => importLegacyState(emptyBlock(), { goal: null, constraints: constraints as never, decisions: [], unresolvedErrors: [], openLoops: [] });
+
+ it("imports origin human as user; no origin and every unknown or forged value as model, never a user quote", () => {
+  const block = legacy([
+   { text: "Never rebase.", origin: "human" },
+   { text: "Keep diffs small." },
+   { text: "Run the linter.", origin: "user" },
+   { text: "Ship on Friday.", origin: "peer" },
+   { text: "Never amend.", origin: "HUMAN" },
+   { text: "Always squash.", origin: { forged: true } },
+  ]);
+  expect(block.entries.map((entry) => [entry.text, entry.origin])).toEqual([
+   ["Never rebase.", "user"], ["Keep diffs small.", "model"], ["Run the linter.", "model"],
+   ["Ship on Friday.", "model"], ["Never amend.", "model"], ["Always squash.", "model"],
+  ]);
+ });
+
+ it("skips non-live constraint text instead of importing it as a rule", () => {
+  const block = legacy([{ text: "[x] Shipped the release", origin: "human" }, { text: "- **Working on a.ts** [high]: must use tabs" }, { text: "Never rebase.", origin: "human" }]);
+  expect(block.entries.map((entry) => entry.text)).toEqual(["Never rebase."]);
+ });
+});

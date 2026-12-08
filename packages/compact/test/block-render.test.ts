@@ -27,6 +27,7 @@ function input(over: Partial<RenderInput> = {}): RenderInput {
  };
 }
 
+const NL = String.fromCharCode(10);
 const BUDGETS = [["aggressive", 3_000], ["balanced", 6_000], ["light", 10_000]] as const;
 const ELIDED = "chars, full text in source]";
 
@@ -171,4 +172,27 @@ describe("review findings", () => {
     expect(out.summary).toContain("Notes: reopened i4; 2 tombstones older than a generation dropped");
     expect(out.summary).not.toContain("Dropped: Dropped:");
   });
+});
+
+describe("handoff shapes (eval-adversarial, verify-file-path-adversarial)", () => {
+ it("parses an H3-only summary, collapses 200 duplicate canonical sections, and keeps the tail of a one-megabyte section", () => {
+  const h3 = parseSummary("### Goal\nBuild auth\n### Progress\n### Done\n- schema\n### Critical Context\n- rotate tokens");
+  expect(findSection(h3, "goal")?.body).toContain("Build auth");
+  expect(findSection(h3, "critical-context")?.body).toContain("rotate tokens");
+  const duplicated = parseSummary(Array.from({ length: 200 }, () => "## Goal\n- Build auth").join("\n"));
+  expect(duplicated.sections).toHaveLength(1);
+  expect(parseSummary("## Goal\n" + "x".repeat(1_000_000)).sections[0].body.length).toBe(1_000_000);
+ });
+
+ it("does not let a known path vouch for a different path with the same basename (monorepo)", () => {
+  const known = new Set(["packages/a/src/index.ts", "/repo/" + "Company.Platform.Infrastructure/".repeat(30) + "A.cs"]);
+  const out = renderHandoff(emptyBlock(), input({
+   knownPaths: known,
+   next: ["Edit packages/a/src/index.ts", "Edit packages/b/src/index.ts", "Edit /repo/" + "Company.Platform.Infrastructure/".repeat(30) + "B.cs"],
+  }));
+  expect(out.summary).toContain("1. Edit packages/a/src/index.ts" + NL);
+  expect(out.summary).toContain("2. Edit packages/b/src/index.ts (unverified)");
+  expect(out.summary).toContain("B.cs (unverified)");
+  expect(out.proseUnverified).toBe(2);
+ });
 });
