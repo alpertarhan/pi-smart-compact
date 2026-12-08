@@ -90,6 +90,16 @@ describe("resolveLiterals (cases 43, 46, 47)", () => {
   expect(literal?.text).toMatch(/^Beta text\.?$/);
  });
 
+ it("a peer quote whose locator matches no block takes the first message whole, with its sender (case 43)", () => {
+  const twoSenders = [mesh("agm message a from Alice:\n  Alpha text.\nagm message b from Bob:\n  Beta text.")];
+  const counters = emptyLiteralCounters();
+  const literals = resolveLiterals([note([{ m: "m0", s: [0, 5], q: "nothing like this", role: "constraint" }])], twoSenders, ["e0"], () => "peer", scrub, counters);
+  const [literal] = [...literals.values()];
+  expect(literal).toMatchObject({ origin: "peer", from: "Alice" });
+  expect(literal?.text.trim()).toBe("Alpha text.");
+  expect(counters.wholeMessage).toBe(1);
+ });
+
  it("drops a candidate without a user or peer source, whatever its role", () => {
   const counters = emptyLiteralCounters();
   const literals = resolveLiterals([note([{ m: "m1", s: [0, 2], role: "path" }])], messages, entryIds, sourceOf, scrub, counters);

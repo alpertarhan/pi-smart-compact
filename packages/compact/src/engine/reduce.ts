@@ -105,9 +105,11 @@ export function resolveLiterals(
     if (candidate.role === "constraint") counters.constraintsLost++;
     continue;
    }
-   // A peer quote is resolved inside its own block, so its sender is the block's, not the card's first.
+   // A peer quote is resolved inside its own block, so its sender is the block's, not the card's first;
+   // a quote that matches no block takes the first message whole, with its sender (case 43).
    const locator = candidate.q ? normalizeForMatch(candidate.q) : "";
-   const block = origin === "peer" ? peerBlocks(textOf(index)).find((peer) => !locator || normalizeForMatch(peer.body).includes(locator)) : undefined;
+   const blocks = origin === "peer" ? peerBlocks(textOf(index)) : [];
+   const block = blocks.find((peer) => !locator || normalizeForMatch(peer.body).includes(locator)) ?? blocks[0];
    const full = block?.body ?? textOf(index);
    const from = block?.from;
    let text: string | null = null;
