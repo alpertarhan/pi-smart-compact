@@ -149,6 +149,7 @@ export function buildSuccessMetrics(
    method: rc.methodForMetrics,
    qualityFloorUsed: rc.verificationProvenance?.qualityFloorUsed,
   }),
+  ...(rc.failureKind ? { failureKind: rc.failureKind } : {}),
   generationFallbacks: rc.generationFallbacks?.length ? [...rc.generationFallbacks] : undefined,
   model: rc.modelLabel,
   provider: rc.summaryModel.provider,

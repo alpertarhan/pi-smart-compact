@@ -12,7 +12,7 @@ import type {
   ExplorationReport, ChunkSummary, SessionMessageEntry, PipelinePhaseTiming,
   CompactConfig, ProfileConfig, ProviderCapabilities, SmartCompactDetails,
   CompactionState, ContinuityOverride, ContinuityScope, OpenLoop, Cell, PreparedConversationBackup, GoalEvidence,
-  UsagePricing,
+  UsagePricing, TelemetryFailureKind,
 } from "../../../shared/src/types.ts";
 import type { EngineRunInfo } from "./steps/engine-metrics.ts";
 import type { PendingSlot } from "./pending-slot.ts";
@@ -91,6 +91,8 @@ export interface RcBase {
   profile: CompressionProfile;
   /** Set when the block engine ran: counters for the metrics row, in memory only. */
   engineRun?: EngineRunInfo;
+  /** Why a run completed on a degraded path; recorded on its success row, which stays a success. */
+  failureKind?: TelemetryFailureKind;
 }
 
 // ── Stage 1: Prepared ────────────────────────────────────────────────────────

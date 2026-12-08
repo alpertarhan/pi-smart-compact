@@ -36,7 +36,7 @@ import { runBlockEngine } from "../engine/run.ts";
 import { trackedComplete } from "../utils/cache.ts";
 import { branchAnchors } from "../../../shared/src/app/navigation-data.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
-import type { CacheAwareOptions } from "../../../shared/src/types.ts";
+import type { CacheAwareOptions, TelemetryFailureKind } from "../../../shared/src/types.ts";
 import { verifyAndPatch } from "./steps/verify.ts";
 import { resolveStageAuth } from "./stage-auth.ts";
 import { buildState } from "./steps/state.ts";
@@ -320,10 +320,21 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
 
  /** The block engine behind the internal flag: the stated context the rest of this run consumes. */
  async function runBlockStep(extracted: ExtractedRc): Promise<StatedRc> {
-  // Credentials are resolved before the first call: a missing login then fails the run as an
-  // authentication failure instead of feeding the degrade ladder.
-  await resolveStageAuth(extracted, "summary");
-  if (extracted.segModel) await resolveStageAuth(extracted, "explore");
+  // Both stages are resolved before the first call. A stage without credentials makes no call and the
+  // handoff says so, as the previous engine degraded, instead of spending calls that cannot succeed.
+  let failureKind: TelemetryFailureKind | undefined;
+  const resolves = async (stage: "summary" | "explore") => {
+   try {
+    await resolveStageAuth(extracted, stage);
+    return true;
+   } catch (error) {
+    extracted.cancellation.signal.throwIfAborted();
+    if (stage === "summary") failureKind = classifyTelemetryFailure(error);
+    return false;
+   }
+  };
+  const summaryCredentials = await resolves("summary");
+  const mapCredentials = summaryCredentials && (!extracted.segModel || await resolves("explore"));
   const navigation = loadConfig().contextNavigationEnabled;
   // Anchors come from the branch snapshot like every other engine input, never from the live session.
   const anchors = navigation ? branchAnchors(extracted.branch) : [];
@@ -341,11 +352,14 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
    focus: extracted.focus ?? null,
    userNote: extracted.userNote ?? null,
    allowRung2: () => Promise.resolve(extracted.services.budget.remainingCalls() >= 1),
+   summaryCredentialsUnavailable: !summaryCredentials,
+   mapCredentialsUnavailable: !mapCredentials,
    signal: extracted.cancellation.signal,
    mapThinkingLevel: extracted.services.thinkingLevels.segmentationThinkingLevel ?? undefined,
    complete: (model, body, opts) => trackedComplete(opts.phase ?? "assemble", model, body as unknown as Context, opts as CacheAwareOptions, extracted.services),
   });
   stated.rc.engineRun = { counters: stated.counters };
+  stated.rc.failureKind = failureKind;
   markPhase(stated.rc, "verify");
   markPhase(stated.rc, "state");
   return stated.rc;

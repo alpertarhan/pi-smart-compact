@@ -19,7 +19,7 @@ import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { applyOps, clipText, emptyBlock, fitBlock, importLegacyState, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
 import { renderForMap, scanWindow, type ScanResult } from "./scan-window.ts";
-import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LiteralCounters, type MapNote } from "./reduce.ts";
+import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
 const NUL = String.fromCharCode(0);
@@ -44,6 +44,9 @@ export interface EngineOptions {
  signal?: AbortSignal;
  /** The segmentation thinking level, given to map calls only. */
  mapThinkingLevel?: string;
+ /** A stage whose credentials could not be resolved makes no call; the handoff says so. */
+ summaryCredentialsUnavailable?: boolean;
+ mapCredentialsUnavailable?: boolean;
  complete: Complete;
 }
 
@@ -162,6 +165,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  });
  const observed = applyObserved(imported, scan, options.pinned);
 
+ // Without summary credentials nothing is called: the carried block and the unreduced notes are the handoff.
+ const noSummary = options.summaryCredentialsUnavailable === true;
  // Maps: one batch is read by the reducer directly; otherwise one call per batch in parallel.
  const literalCounters = emptyLiteralCounters();
  const mapNotes: MapNote[] = [];
@@ -174,8 +179,11 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   notes = [scan.batches[0] ? scan.batches[0].messages.map((message, offset) => "m" + (scan.batches[0].startIndex + offset) + " " + renderForMap(message)).join(NL) : ""];
  } else {
   const anchors = options.anchors.map((anchor) => anchor.id + " " + anchor.name);
-  const outcomes = await Promise.all(scan.batches.map((batch) =>
-   runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, 350) }, scan.facts, complete, anchors)));
+  // Without map credentials no map is tried: every batch keeps a marker naming the cause.
+  const outcomes: MapOutcome[] = noSummary ? []
+   : options.mapCredentialsUnavailable ? scan.batches.map(() => ({ note: null, error: "map credentials unavailable" }))
+   : await Promise.all(scan.batches.map((batch) =>
+    runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, 350) }, scan.facts, complete, anchors)));
   mapCalls = outcomes.length;
   // A failed map leaves one marker naming its range; the facts of that range still reach the reducer.
   notes = outcomes.map((outcome, index) => {
@@ -199,7 +207,9 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
  const prose = found.baseIsNewest ? "" : rc.prevContext;
  const input = renderReducerInput({ block: imported, notes, literals, facts: scan.facts, prose, lastUserMessage: lastUserIndex === undefined ? null : textOf(rc.llmMessages[lastUserIndex]), focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
- const ladder = await runLadder(input, options.summaryModel, options.mapModel, outputCeiling(options.summaryModel, options.budgetTokens), complete, async () => !options.signal?.aborted && options.allowRung2());
+ const ladder: LadderResult = noSummary
+  ? { output: null, rung: 3, notesOnly: true, parseFailures: 0 }
+  : await runLadder(input, options.summaryModel, options.mapModel, outputCeiling(options.summaryModel, options.budgetTokens), complete, async () => !options.signal?.aborted && options.allowRung2());
  options.signal?.throwIfAborted();
  const output: ReducerOutput | null = ladder.output;
  const ops = output ? applyOps(imported, output, ctx) : null;
@@ -229,7 +239,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const summary = scrub((notesOnly ? "⚠ Handoff not updated by the model; previous state carried, notes below." + NL + NL : "") + rendered.summary);
  const yieldEstimate = verifyCompactionYield(rc.totalTokens, rc.readerEstimator.text(summary), rc.compactionPlan);
  const provenance = { initialScore: 100, deterministicPatched: [], llmPatched: false, qualityFloorUsed: false, finalScore: 100, remainingGaps: [] };
- const generationFallbacks = [
+ const generationFallbacks = noSummary ? ["summary credentials unavailable"] : [
   ...(mapFallbacks ? [mapFallbacks + " map fallbacks"] : []),
   // The label names the cause of the last attempt (4.4).
   ...(notesOnly ? [ladder.failure?.startsWith("reducer failed") ? "reducer failed" : ladder.failure ? "reducer output invalid" : "notes only"] : []),
@@ -243,7 +253,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   topics: [imported.goal ?? "", ...imported.entries.filter((entry) => entry.status === "open").map((entry) => entry.text.slice(0, 60))].filter(Boolean).slice(0, 10),
   readFiles: scan.fileOps.read, modifiedFiles: scan.fileOps.modified.map((file) => file.path),
   totalMessages: rc.toCompact.length, totalTokensSummarized: rc.convTokens,
-  llmCalls: Math.min(scan.batches.length, options.maxMaps) + (ladder.rung > 1 && ladder.rung < 3 ? 2 : 1),
+  llmCalls: noSummary ? 0 : (options.mapCredentialsUnavailable ? 0 : Math.min(scan.batches.length, options.maxMaps)) + (ladder.rung > 1 && ladder.rung < 3 ? 2 : 1),
   profile: rc.profile, mode: rc.mode, backupPath: rc.backupPath, tokensSaved: yieldEstimate.estimatedSavedTokens,
   verified: true, gaps: [], explorationRounds: 0, explorationBoundaries: 0, model: rc.modelLabel,
   providerRoutes: { explore: route(options.mapModel), synthesize: route(options.summaryModel), verify: route(options.summaryModel) },

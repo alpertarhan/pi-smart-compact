@@ -8,8 +8,11 @@ import { runSmartCompact, type ExternalCancellation } from "../src/app/run-smart
 import { createPendingSlot } from "../src/app/pending-slot.ts";
 import { createSessionRunLock } from "../../shared/src/app/session-run-lock.ts";
 import { DEFAULT_CONFIG } from "../../shared/src/constants.ts";
+import type { CompactConfig } from "../../shared/src/types.ts";
 import { resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
 import { readMetricsLog } from "../src/utils/cache.ts";
+import { countFailures } from "../src/domain/telemetry.ts";
+import { buildMetricsReport } from "../src/ui/metrics-report.ts";
 import { resetConfigCache } from "../../shared/src/utils/config.ts";
 import { verifyAndPatch } from "../src/app/steps/verify.ts";
 import { __resetProcessCalibrationForTests, createServices } from "../src/infra/services.ts";
@@ -395,34 +398,60 @@ describe("run slot contention", () => {
 
 describe("block engine credentials", () => {
   const originalFlag = process.env.SMART_COMPACT_ENGINE;
+  /** Earlier tests train the process-wide token estimate; the pre-run feasibility check reads it. */
+  beforeEach(() => {
+    process.env.SMART_COMPACT_ENGINE = "block";
+    __resetProcessCalibrationForTests();
+  });
   afterEach(() => {
     if (originalFlag === undefined) delete process.env.SMART_COMPACT_ENGINE;
     else process.env.SMART_COMPACT_ENGINE = originalFlag;
   });
 
-  it("fails the run as an authentication failure before any model call when the registry has no credentials", async () => {
-    process.env.SMART_COMPACT_ENGINE = "block";
-    // Earlier tests train the process-wide token estimate; the pre-run feasibility check reads it.
-    __resetProcessCalibrationForTests();
-    const manager = evidenceSession();
+  /** The registry answers per model, so the map stage can fail alone. */
+  const context = (denied: string[], compact: (...args: unknown[]) => void = () => {}) => ({
+    cwd: home, hasUI: false, model, sessionManager: evidenceSession(),
+    ui: { notify() { }, setWidget() { }, setStatus() { } },
+    modelRegistry: { getApiKeyAndHeaders: async (asked: Model<Api>) => denied.includes(asked.id) ? { ok: false } : { ok: true as const, apiKey: "offline", headers: {} } },
+    getContextUsage: () => ({ tokens: 75_000, contextWindow: 100_000, percent: 75 }),
+    compact,
+  } as unknown as ExtensionContext);
+  const run = (ctx: ExtensionContext, segModel: Model<Api>, config: Partial<CompactConfig> = {}) => runSmartCompact({
+    ctx, summaryModel: model, segModel, mode: "fast", dryRun: true,
+    config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false, ...config },
+    pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false }, cancellationOut: { value: null }, abortSignal: new AbortController().signal,
+  });
+
+  it("hands over the carried block and notes with no model call when the summary credentials are missing", async () => {
     let providerCalls = 0;
     setLlmClient({ complete: async () => { providerCalls++; throw new Error("Provider must not be reached"); } });
-    let applies = 0;
-    const ctx = {
-      cwd: home, hasUI: false, model, sessionManager: manager,
-      ui: { notify() { }, setWidget() { }, setStatus() { } },
-      modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: false }) },
-      getContextUsage: () => ({ tokens: 75_000, contextWindow: 100_000, percent: 75 }),
-      compact: () => { applies++; },
-    } as unknown as ExtensionContext;
-    const running = runSmartCompact({
-      ctx, summaryModel: model, segModel: model, mode: "fast", dryRun: true,
-      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
-      pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false }, cancellationOut: { value: null }, abortSignal: new AbortController().signal,
-    });
-    await expect(running).rejects.toThrow(/Authentication unavailable/);
+    const outcome = await run(context([model.id]), model);
+    if (outcome.kind !== "dry-run") throw new Error("run did not reach a dry run: " + outcome.kind);
+    expect(outcome.details).toMatchObject({ summarySource: "fallback", engineRung: 3, llmCalls: 0, generationFallbacks: ["summary credentials unavailable"] });
     expect(providerCalls).toBe(0);
-    expect(applies).toBe(0);
-    expect(readMetricsLog().find(entry => entry.status === "error")?.failureKind).toBe("authentication");
+    // The row names the cause. A success row like it is listed with the failures and never among the blocked ones.
+    const row = readMetricsLog().find(entry => entry.status === "dry-run")!;
+    expect(row).toMatchObject({ failureKind: "authentication", summarySource: "fallback", totalCalls: 0 });
+    expect(countFailures([{ ...row, status: "success" }])).toEqual({ authentication: 1 });
+    expect(buildMetricsReport([{ ...row, status: "success" }])).toContain("- Blocked: none");
+  });
+
+  it("marks every batch and runs only the reducer when just the map credentials are missing", async () => {
+    const mapModel = { ...model, id: "cancellation-map" } as Model<Api>;
+    const reducerReply = JSON.stringify({ ops: [], done: [{ t: "The release checklist is kept", s: "observed" }], inFlight: [], next: [] });
+    const requests: string[] = [];
+    setLlmClient({
+      complete: async (_model: Model<Api>, request: unknown) => {
+        requests.push(JSON.stringify(request));
+        return { role: "assistant", content: [{ type: "text", text: reducerReply }], stopReason: "stop" } as never;
+      },
+    });
+    // Small batches: more than one, so the maps are needed and their markers can be counted.
+    const outcome = await run(context([mapModel.id]), mapModel, { profiles: { ...DEFAULT_CONFIG.profiles, aggressive: { ...DEFAULT_CONFIG.profiles.aggressive, minChunkTokens: 500, maxChunkTokens: 3_000, batchMaxTokens: 4_000 } } });
+    if (outcome.kind !== "dry-run") throw new Error("run did not reach a dry run: " + outcome.kind);
+    const { details } = outcome;
+    expect(requests).toHaveLength(1);
+    expect(details).toMatchObject({ summarySource: "llm", engineRung: 1, llmCalls: 1, generationFallbacks: [details.chunkCount + " map fallbacks"] });
+    expect(requests[0]!.match(/not summarized: map credentials unavailable/g)).toHaveLength(details.chunkCount);
   });
 });
