@@ -133,7 +133,8 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
  const unverified = { n: 0 };
 
  const parts = (showC: number, showP: number, showI: number): Parts => {
-  const c = constraints.slice(0, showC).map((entry) => "- " + wholeSentences(entry.text, 500) + " [" + entry.id + "]");
+  // A constraint carried from an earlier version by inference is not a user quote, and says so.
+  const c = constraints.slice(0, showC).map((entry) => "- " + wholeSentences(entry.text, 500) + (entry.origin === "model" ? " (carried from an earlier version, not a user quote)" : "") + " [" + entry.id + "]");
   const cLeft = constraints.length - showC;
   if (cLeft > 0) c.push(omission(cLeft, "constraint", constraints.slice(showC)));
   const p = peers.slice(0, showP).map((entry) => "peer request (" + (entry.from ?? "peer") + "): " + wholeSentences(entry.text, 400) + " [" + entry.id + "]");
@@ -159,7 +160,7 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
   if (blocker) unverified.n += blocker.added;
   const loops = (blocker ? ["- " + blocker.line] : []).concat(i);
   const dropped = (block.notes ?? []).length
-   ? fitLines(["Dropped: " + (block.notes ?? []).join("; ")], 0.06 * B, "oldest")
+   ? fitLines(["Notes: " + (block.notes ?? []).join("; ")], 0.06 * B, "oldest")
    : [];
   const narrativeCap = Math.max(0, B - blockCap - fixedCap);
   const unreducedRoom = input.unreduced

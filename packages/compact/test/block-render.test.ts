@@ -155,3 +155,20 @@ describe("renderHandoff", () => {
     expect(estimateTokens(shown)).toBeLessThan(80);
   });
 });
+
+describe("review findings", () => {
+  it("labels a constraint carried from an earlier version as not a user quote", () => {
+    const block = emptyBlock();
+    block.entries = [{ id: "c1", kind: "constraint", text: "Never rebase.", status: "open", origin: "model", ev: [], gen: 1, born: 1 }];
+    const out = renderHandoff(block, input());
+    expect(out.summary).toContain("- Never rebase. (carried from an earlier version, not a user quote) [c1]");
+  });
+
+  it("lists block notes under Notes, once", () => {
+    const block = emptyBlock();
+    block.notes = ["reopened i4", "2 tombstones older than a generation dropped"];
+    const out = renderHandoff(block, input());
+    expect(out.summary).toContain("Notes: reopened i4; 2 tombstones older than a generation dropped");
+    expect(out.summary).not.toContain("Dropped: Dropped:");
+  });
+});
