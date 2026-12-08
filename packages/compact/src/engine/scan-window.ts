@@ -71,6 +71,8 @@ const toolCallsOf = (message: LlmMessage): Block[] =>
 /** A unit: an assistant message with tool calls plus every result of those calls, and of any calls made while they were pending; every other message is one unit. */
 export function unitsOf(messages: LlmMessage[]): Array<{ from: number; to: number }> {
  const out: Array<{ from: number; to: number }> = [];
+ const resultAt = new Map<string, number>();
+ messages.forEach((message, at) => { if (message.role === "toolResult" && message.toolCallId) resultAt.set(message.toolCallId, at); });
  let index = 0;
  while (index < messages.length) {
   const calls = toolCallsOf(messages[index]);
@@ -79,18 +81,18 @@ export function unitsOf(messages: LlmMessage[]): Array<{ from: number; to: numbe
    index++;
    continue;
   }
-  // A call is never separated from its result: while any call made inside this
-  // unit is still waiting, the unit grows, and a call made in between joins it.
-  const pending = new Set(calls.map((call) => call.id ?? ""));
+  // A call is never separated from its result: the unit runs to the last result
+  // of its calls and of the calls made in between. A call without a result, or
+  // one whose result carries a nested id, ends nothing, so no unit swallows the window.
+  const queue = calls.map((call) => call.id ?? "");
   let end = index + 1;
-  while (end < messages.length && pending.size) {
-   const message = messages[end];
-   if (message.role === "toolResult" && pending.delete(message.toolCallId ?? "")) {
-    // resolved
-   } else if (message.role === "assistant") {
-    for (const call of toolCallsOf(message)) pending.add(call.id ?? "");
+  for (let pending = 0; pending < queue.length; pending++) {
+   const at = resultAt.get(queue[pending]);
+   if (at === undefined || at < end) continue;
+   for (let j = end; j <= at; j++) {
+    if (messages[j].role === "assistant") for (const call of toolCallsOf(messages[j])) queue.push(call.id ?? "");
    }
-   end++;
+   end = at + 1;
   }
   out.push({ from: index, to: end });
   index = end;
@@ -125,7 +127,9 @@ export function renderForMap(message: LlmMessage): string {
   return "[" + custom + "] " + firstLine(text, 200) + (text.length > 200 ? " [… more chars]" : "");
  }
  if (message.role === "toolResult" && message.toolName === "codemode" && !message.isError) {
-  const head = firstLine(text, 120);
+  // The preamble ("Script completed", the timing) is not the result: show the first line of the output.
+  const output = text.indexOf("Output:");
+  const head = firstLine(output === -1 ? text : text.slice(output + 7), 120);
   const risk = text.split(NL).find((line) => TRIM_RISK_LINE_RE.test(line) && line.trim() !== head.trim());
   return "[toolResult codemode] " + head + (risk ? NL + risk.slice(0, 160) : "") + " [" + text.length + " chars]";
  }
@@ -303,7 +307,6 @@ export function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof 
 
 // ── Literal index and steering candidates (spec 4.1) ────────────────────────
 
-const HISTORY_SUMMARY_RE = /^(?:## Goal|## Constraints|## Progress|## Key Decisions|## Files Modified)/;
 
 export interface LiteralIndex {
  literals: Map<string, BlockLiteral>;
@@ -337,7 +340,7 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
   }
   if (message.role === "user" && !isInjectedMessage(message)) {
    const text = extractText(message.content);
-   if (text.trim() && !isNonLiveConstraintText(text) && !HISTORY_SUMMARY_RE.test(text.trim())) {
+   if (text.trim() && !isNonLiveConstraintText(text)) {
     steering.push({ m: i, origin: "user" });
     add(scrubText(text), i, "constraint", "user");
    }

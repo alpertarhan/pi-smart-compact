@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { applyOps, emptyBlock, fitBlock, type EvidenceContext } from "../src/engine/block.ts";
+import { applyOps, emptyBlock, fitBlock, importLegacyState, type EvidenceContext } from "../src/engine/block.ts";
 import type { BlockEntry, BlockLiteral, BlockOp, ContinuityBlock, ReducerOutput } from "../../shared/src/types.ts";
 
 /** m0 … m5 are on the branch; m2 is a tool result; m4 and m5 are user messages. */
@@ -342,4 +342,26 @@ describe("applyOps: review findings", () => {
     expect(block.entries[1].from).toBeUndefined();
     expect(counters).toMatchObject({ opsSkipped: 1, opsApplied: 0 });
   });
+});
+
+describe("issue signatures, as reviewed", () => {
+ const fact = { id: "o0", kind: "open", tool: "bash", text: "1 fail", sig: "execute bash bun test", m: 2 } as EvidenceContext["facts"][number];
+ const opening = (ev: string[]): BlockOp => ({ op: "add", kind: "issue", text: "bun test fails", ev });
+
+ it("an issue copies the signature of a failing fact its evidence cites by the result message", () => {
+  const cited = seeded();
+  run(cited, [opening(["m2"])], ctx({ facts: [fact] }));
+  expect(cited.entries.at(-1)?.sig).toBe("execute bash bun test");
+ });
+
+ it("citing the call instead leaves the issue without a signature: only a reducer op can close it", () => {
+  const uncited = seeded();
+  run(uncited, [opening(["m1"])], ctx({ facts: [fact] }));
+  expect(uncited.entries.at(-1)?.sig).toBeUndefined();
+ });
+
+ it("an issue imported from the earlier version has no signature: after the upgrade only a reducer op closes it", () => {
+  const block = importLegacyState(emptyBlock(), { goal: null, constraints: [], decisions: [], unresolvedErrors: [{ message: "tsc fails", tool: "bash" }], openLoops: [] });
+  expect(block.entries.filter((entry) => entry.kind === "issue").map((entry) => [entry.text, entry.sig])).toEqual([["bash: tsc fails", undefined]]);
+ });
 });

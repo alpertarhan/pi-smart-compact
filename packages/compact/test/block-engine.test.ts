@@ -356,6 +356,17 @@ describe("runBlockEngine", () => {
   expect(three.rc.details.block!.entries.find((current) => current.id === issue.id)?.status).toBe("open");
  });
 
+ it("the host's compacted history is not the user: no evidence authority and not the last user message", async () => {
+  const history = "The conversation history before this point was compacted. <summary>## Goal\nShip it.</summary>";
+  const rc = extractWithCache(makeTieredRc([user("Fix the parser."), call("c1", "bash", { command: "bun test" }), result("c1", "3 pass"), user(history)]));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  expect(rc.llmMessages.some((message) => message.content === history)).toBe(true);
+  const reducer = JSON.stringify({ ops: [{ op: "add", kind: "constraint", text: "Never push to main.", ev: ["m3"] }], done: [], inFlight: [], next: [] });
+  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => reply(/NOTES/.test(body[0].content) ? reducer : mapNote) }));
+  expect(out.rc.details.block!.entries.some((entry) => entry.kind === "constraint" && entry.origin === "user")).toBe(false);
+  expect(out.rc.details.block!.entries.some((entry) => entry.kind === "constraint")).toBe(false);
+ });
+
 });
 
 function plan() {

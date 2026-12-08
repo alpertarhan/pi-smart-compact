@@ -16,7 +16,7 @@ const mesh = (text: string) => ({ role: "user", customType: "agent_mesh", conten
 const assistant = (text: string) => ({ role: "assistant", content: [{ type: "text", text }] }) as unknown as LlmMessage;
 const NL = String.fromCharCode(10);
 
-const peerSource = (index: number) => (index === 2 ? "sc-techlead" : null);
+const sourceOf = (index: number) => (index === 2 ? "peer" : index === 0 || index === 3 ? "user" : null);
 const id = (text: string) => text;
 
 describe("parseLooseJson", () => {
@@ -40,14 +40,14 @@ describe("resolveLiterals (cases 43, 46, 47)", () => {
 
   it("stores the slice when the locator is inside it, formatting differences counted as near misses", () => {
     const counters = emptyLiteralCounters();
-    const literals = resolveLiterals([note([{ m: "m0", s: [0, 20], q: "never push to main", role: "constraint" }])], messages, entryIds, peerSource, scrub, counters);
+    const literals = resolveLiterals([note([{ m: "m0", s: [0, 20], q: "never push to main", role: "constraint" }])], messages, entryIds, sourceOf, scrub, counters);
     expect(literals.get("L0")).toMatchObject({ text: "Never push to main. ", role: "constraint", origin: "user", entryId: "e0" });
     expect(counters.nearMisses).toBe(1);
   });
 
   it("falls back to the whole user message when the locator is not in the span (case 47)", () => {
     const counters = emptyLiteralCounters();
-    const literals = resolveLiterals([note([{ m: "m0", s: [0, 5], q: "totally absent words", role: "constraint" }])], messages, entryIds, peerSource, scrub, counters);
+    const literals = resolveLiterals([note([{ m: "m0", s: [0, 5], q: "totally absent words", role: "constraint" }])], messages, entryIds, sourceOf, scrub, counters);
     expect(literals.get("L0")?.text).toBe("Never push to main. Ever.");
     expect(counters.wholeMessage).toBe(1);
     expect(counters.constraintsLost).toBe(0);
@@ -55,7 +55,7 @@ describe("resolveLiterals (cases 43, 46, 47)", () => {
 
   it("drops a candidate whose id is an assistant message and counts it (no source)", () => {
     const counters = emptyLiteralCounters();
-    const literals = resolveLiterals([note([{ m: "m1", s: [0, 2], role: "constraint" }])], messages, entryIds, peerSource, scrub, counters);
+    const literals = resolveLiterals([note([{ m: "m1", s: [0, 2], role: "constraint" }])], messages, entryIds, sourceOf, scrub, counters);
     expect(literals.size).toBe(0);
     expect(counters.rejectedNoSource).toBe(1);
     expect(counters.constraintsLost).toBe(1);
@@ -66,7 +66,7 @@ describe("resolveLiterals (cases 43, 46, 47)", () => {
     const literals = resolveLiterals([
       note([{ m: "m2", s: [0, 8], q: "ship it", role: "constraint" }]),
       note([{ m: "m0", s: [0, 20], q: "Never push to main", role: "constraint" }]),
-    ], messages, entryIds, peerSource, scrub, counters);
+    ], messages, entryIds, sourceOf, scrub, counters);
     const peer = [...literals.values()].find((literal) => literal.origin === "peer");
     expect(peer).toMatchObject({ from: "sc-techlead" });
     expect([...literals.values()].filter((literal) => literal.origin === "user")).toHaveLength(1);
@@ -74,7 +74,7 @@ describe("resolveLiterals (cases 43, 46, 47)", () => {
 
   it("scrubs the copy and counts a redaction in place (case 25)", () => {
     const counters = emptyLiteralCounters();
-    const literals = resolveLiterals([note([{ m: "m3", s: [0, 50], role: "constraint" }])], messages, entryIds, peerSource, () => "[redacted]", counters);
+    const literals = resolveLiterals([note([{ m: "m3", s: [0, 50], role: "constraint" }])], messages, entryIds, sourceOf, () => "[redacted]", counters);
     expect(literals.get("L0")?.text).toBe("[redacted]");
     expect(counters.redacted).toBe(1);
   });
@@ -82,6 +82,21 @@ describe("resolveLiterals (cases 43, 46, 47)", () => {
   it("normalizes curly quotes, dashes and whitespace for comparison only", () => {
     expect(normalizeForMatch("  “hi” —\t there ")).toBe('"hi" - there');
   });
+ it("resolves a quote inside a two-sender card with the sender of its own block", () => {
+  const twoSenders = [mesh("agm message a from Alice:\n  Alpha text.\nagm message b from Bob:\n  Beta text.")];
+  const literals = resolveLiterals([note([{ m: "m0", s: [0, 9], q: "beta text", role: "constraint" }])], twoSenders, ["e0"], () => "peer", scrub, emptyLiteralCounters());
+  const [literal] = [...literals.values()];
+  expect(literal).toMatchObject({ origin: "peer", from: "Bob" });
+  expect(literal?.text).toMatch(/^Beta text\.?$/);
+ });
+
+ it("drops a candidate without a user or peer source, whatever its role", () => {
+  const counters = emptyLiteralCounters();
+  const literals = resolveLiterals([note([{ m: "m1", s: [0, 2], role: "path" }])], messages, entryIds, sourceOf, scrub, counters);
+  expect(literals.size).toBe(0);
+  expect(counters.rejectedNoSource).toBe(1);
+  expect(counters.constraintsLost).toBe(0);
+ });
 });
 
 describe("runMap", () => {
@@ -167,4 +182,13 @@ describe("renderReducerInput", () => {
     expect(text).toContain("COMPACTION NOTE (the user's directive, quoted): \"be brief\"");
     expect(MAP_PROMPT).toContain("Never quote text yourself");
   });
+ it("lists constraint literals before paths and commands, ahead of the table cap", () => {
+  const literals = new Map<string, { text: string; entryId: string; role: string; origin: string }>();
+  for (let n = 0; n < 45; n++) literals.set("L" + n, { text: "p" + n, entryId: "", role: "path", origin: "model" });
+  literals.set("L45", { text: "Never push.", entryId: "", role: "constraint", origin: "user" });
+  const text = renderReducerInput({ block: emptyBlock(), notes: [], literals, facts: [], lastUserMessage: null, focus: null, userNote: null, budgetTokens: 6_000, pinned: new Set() } as unknown as Parameters<typeof renderReducerInput>[0]);
+  const lines = text.split("\n").filter((line) => /^L[0-9]+ \[/.test(line));
+  expect(lines[0]).toContain("Never push.");
+  expect(lines).toHaveLength(40);
+ });
 });

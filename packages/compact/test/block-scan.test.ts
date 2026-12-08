@@ -36,13 +36,22 @@ describe("unitsOf", () => {
 
 });
 
+describe("unitsOf: calls and results", () => {
+  it("a call without a result, or a result with a nested id, ends its own unit instead of swallowing the window", () => {
+    const messages = [call("c1", "bash", { command: "bun test" }), user("after"), call("c2", "bash", { command: "tsc" }), result("c2", "ok"), result("c9", "nested")];
+    expect(unitsOf(messages)).toEqual([{ from: 0, to: 1 }, { from: 1, to: 2 }, { from: 2, to: 4 }, { from: 4, to: 5 }]);
+  });
+});
+
 describe("renderForMap (map input rules, case 53)", () => {
   it("collapses a codemode script to its first line and a successful result to its head", () => {
     const script = "const run = (c) => tools.bash({ command: c });" + "\n".repeat(1) + fill(40);
     expect(renderForMap(call("c1", "codemode", { code: script }))).toContain("[script " + script.length + " chars]");
     expect(renderForMap(call("c1", "codemode", { code: script }))).toContain("const run = (c) => tools.bash({ command: c });");
     const ok = renderForMap(result("c1", "Script completed\nOutput:\n" + fill(60), false, "codemode"));
-    expect(ok).toContain("Script completed");
+    // The preamble is not the result: the map sees the first line of the output.
+    expect(ok).not.toContain("Script completed");
+    expect(ok).toContain(fill(60).slice(0, 20));
     expect(ok).toContain("[" + ("Script completed\nOutput:\n" + fill(60)).length + " chars]");
     expect(ok.length).toBeLessThan(400);
   });
@@ -141,13 +150,13 @@ describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
     expect(out.steering).toEqual([{ m: 0, origin: "user" }]);
   });
 
-  it("skips injected, non-live and carried-summary user text as a constraint source", () => {
+  it("skips injected and non-live user text as a constraint source; summary headings without the harness preamble are user text, as in extraction", () => {
     const out = scan([
       user("## Goal\nFix the parser"),
       { role: "user", customType: "smart-compact-restore", content: "Never push to main." } as LlmMessage,
       user("ok continue"),
     ]);
-    expect(out.steering).toEqual([{ m: 2, origin: "user" }]);
+    expect(out.steering).toEqual([{ m: 0, origin: "user" }, { m: 2, origin: "user" }]);
   });
 
   it("indexes paths and commands from tool-call arguments", () => {

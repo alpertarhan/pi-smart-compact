@@ -11,7 +11,7 @@ import type { BlockLiteral, BlockOp, ContinuityBlock, LlmChunk, LlmMessage, Redu
 import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
-import { renderForMap, type ObservedFact } from "./scan-window.ts";
+import { peerBlocks, renderForMap, type ObservedFact } from "./scan-window.ts";
 
 const NL = String.fromCharCode(10);
 const NUL = String.fromCharCode(0);
@@ -64,7 +64,8 @@ export function normalizeForMatch(text: string): string {
   .replace(/\s+/g, " ").trim();
 }
 
-type PeerSource = (index: number) => string | null;
+/** The scan's verdict on a window index: a user turn, a peer block, or neither (harness text is never a user). */
+type SourceOf = (index: number) => "user" | "peer" | null;
 
 
 /**
@@ -77,7 +78,7 @@ export function resolveLiterals(
  notes: MapNote[],
  messages: LlmMessage[],
  entryIds: readonly (string | null)[],
- peerSource: PeerSource,
+ sourceOf: SourceOf,
  scrubText: (text: string) => string,
  counters: LiteralCounters = emptyLiteralCounters(),
 ): Map<string, BlockLiteral> {
@@ -97,21 +98,22 @@ export function resolveLiterals(
    const match = /^m(\d+)$/.exec(candidate.m ?? "");
    const index = match ? Number(match[1]) : NaN;
    const message = messages[index];
-   const origin: BlockLiteral["origin"] | null = !message ? null
-    : message.customType === "agent_mesh" ? "peer"
-    : message.role === "user" && !message.customType ? "user" : null;
-   if (!message || (candidate.role === "constraint" && !origin)) {
+   // Paths and commands come from the scan's own index: a candidate without a user or peer source is dropped, whatever its role.
+   const origin = message ? sourceOf(index) : null;
+   if (!origin) {
     counters.rejectedNoSource++;
     if (candidate.role === "constraint") counters.constraintsLost++;
     continue;
    }
-   const full = textOf(index);
-   const from = origin === "peer" ? peerSource(index) ?? undefined : undefined;
+   // A peer quote is resolved inside its own block, so its sender is the block's, not the card's first.
+   const locator = candidate.q ? normalizeForMatch(candidate.q) : "";
+   const block = origin === "peer" ? peerBlocks(textOf(index)).find((peer) => !locator || normalizeForMatch(peer.body).includes(locator)) : undefined;
+   const full = block?.body ?? textOf(index);
+   const from = block?.from;
    let text: string | null = null;
    const [spanFrom, spanTo] = Array.isArray(candidate.s) ? candidate.s : [];
    if (typeof spanFrom === "number" && typeof spanTo === "number" && spanFrom >= 0 && spanTo <= full.length && spanTo > spanFrom) {
     const slice = full.slice(spanFrom, spanTo);
-    const locator = candidate.q ? normalizeForMatch(candidate.q) : "";
     // The locator must be inside the span: a span that merely sits in the message proves nothing.
     if (locator && !normalizeForMatch(slice).includes(locator)) text = null;
     else text = slice;
@@ -120,15 +122,11 @@ export function resolveLiterals(
    }
    if (text === null || text === undefined) {
     // Degrade: the whole message is the quote when the id is a user or peer message.
-    if (origin) {
-     counters.wholeMessage++;
-     push(full, index, candidate.role, origin, from);
-    } else {
-     counters.rejectedNoSource++;
-    }
+    counters.wholeMessage++;
+    push(full, index, candidate.role, origin, from);
     continue;
    }
-   push(candidate.role === "constraint" ? text : text.slice(0, 300), index, candidate.role, origin ?? "model", from);
+   push(candidate.role === "constraint" ? text : text.slice(0, 300), index, candidate.role, origin, from);
   }
  }
  return literals;
@@ -230,7 +228,8 @@ export function renderReducerInput(input: ReducerInput): string {
   older.length ? older.slice(0, 40).map(entryLine).join(NL) + (older.length > 40 ? NL + (older.length - 40) + " more older open entries" : "") : "",
   tombstones.length ? "Closed last generation (reopen if this window shows the problem again):" + NL + tombstones.map(entryLine).join(NL) : "",
   "LITERALS (reference as L<n>; never write their text):",
-  ...[...input.literals.entries()].slice(0, 40).map(([id, literal]) => id + " [" + literal.role + "/" + literal.origin + (literal.from ? "/" + literal.from : "") + "] " + literal.text.slice(0, 300)),
+  // Constraints reach the table first: the cap must not drop them behind paths and commands.
+  ...[...input.literals.entries()].sort((a, b) => Number(b[1].role === "constraint") - Number(a[1].role === "constraint")).slice(0, 40).map(([id, literal]) => id + " [" + literal.role + "/" + literal.origin + (literal.from ? "/" + literal.from : "") + "] " + literal.text.slice(0, 300)),
   "OBSERVED FACTS (o<n>; ground truth):",
   ...input.facts.slice(0, 40).map((fact) => fact.id + " " + fact.kind + " " + fact.tool + " " + fact.text + (fact.ok === undefined ? "" : fact.ok ? " ok" : " failed") + " at m" + fact.m),
   "NOTES (in window order):",

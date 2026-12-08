@@ -173,19 +173,20 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
    return "batch " + (index + 1) + " (m" + batch.startIndex + "-m" + (batch.endIndex - 1) + ") not summarized: " + outcome.error;
   });
  }
+ const sourceOf = (index: number) => (scan.steering.find((candidate) => candidate.m === index)?.origin ?? null) as "user" | "peer" | null;
  // One literal table for the prompt and the applier: the scan's index first, then every
  // literal the maps found that the scan did not (their ids continue the scan's numbering).
  const literals: Map<string, BlockLiteral> = new Map(scan.literals);
  const known = new Set([...scan.literals.values()].map((literal) => literal.text));
- for (const [id, literal] of resolveLiterals(mapNotes, rc.llmMessages, entryIds, (index) => scan.steering.find((c) => c.m === index && c.origin === "peer")?.from ?? null, scrub, literalCounters)) {
+ for (const [id, literal] of resolveLiterals(mapNotes, rc.llmMessages, entryIds, sourceOf, scrub, literalCounters)) {
   if (!known.has(literal.text)) { literals.set("L" + literals.size, literal); known.add(literal.text); }
   void id;
  }
  const ctx = evidenceContext(scan, rc.llmMessages, entryIds, literals);
 
- const lastUser = [...rc.llmMessages].reverse().find((message) => message.role === "user" && !message.customType);
+ const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
  const prose = found.baseIsNewest ? "" : rc.prevContext;
- const input = renderReducerInput({ block: imported, notes, literals, facts: scan.facts, prose, lastUserMessage: lastUser ? textOf(lastUser) : null, focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
+ const input = renderReducerInput({ block: imported, notes, literals, facts: scan.facts, prose, lastUserMessage: lastUserIndex === undefined ? null : textOf(rc.llmMessages[lastUserIndex]), focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
  const ladder = await runLadder(input, options.summaryModel, options.mapModel, outputCeiling(options.summaryModel, options.budgetTokens), options.complete, () => options.allowRung2());
  const output: ReducerOutput | null = ladder.output;
  const ops = output ? applyOps(imported, output, ctx) : null;
