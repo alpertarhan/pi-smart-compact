@@ -78,6 +78,29 @@ function fixture(turns = 64) {
 }
 
 describe("planned-request model eligibility", () => {
+  it("checks the block engine's map batches on the segmentation model and one reducer request on the summary model", async () => {
+    const f = fixture();
+    process.env.SMART_COMPACT_ENGINE = "block";
+    try {
+      const eligible = await createModelFeasibilityResolver(f.ctx, f.config);
+      const maps = eligible(f.small, "segmentation");
+      expect(maps.selectable).toBe(true);
+      expect(maps.requests).toBeGreaterThan(1);
+      const reducer = eligible(f.small, "summary");
+      expect(reducer.selectable).toBe(true);
+      expect(reducer.requests).toBe(1);
+      expect(reducer.largestRequestTokens).toBeGreaterThan(0);
+      // A window that cannot hold a request is refused, naming which one.
+      // Valid for the SDK headroom, but smaller than either request.
+      const narrow = { provider: "openai", id: "narrow", contextWindow: 8_000 } as Model<Api>;
+      expect(eligible(narrow, "summary")).toMatchObject({ selectable: false, reason: expect.stringMatching(/^Reducer: /) });
+      expect(eligible(narrow, "segmentation")).toMatchObject({ selectable: false, reason: expect.stringMatching(/^Map batch 1\//) });
+      expect(eligible(f.small, "verification")).toMatchObject({ selectable: true, reason: "The block engine makes no verification call." });
+    } finally {
+      delete process.env.SMART_COMPACT_ENGINE;
+    }
+  });
+
   it("accepts a chunk-capable model smaller than the chat, but rejects requests that exceed its window", async () => {
     const f = fixture();
     expect(f.ctx.getContextUsage()!.tokens!).toBeGreaterThan(f.small.contextWindow);

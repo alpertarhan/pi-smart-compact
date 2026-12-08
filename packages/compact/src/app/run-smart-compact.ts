@@ -31,6 +31,7 @@ import { recoverSessionLog } from "./steps/recover.ts";
 import { selectTier } from "./steps/tier.ts";
 import { extractWithCache } from "./steps/extract.ts";
 import { summarizeConversation } from "./steps/synthesize.ts";
+import { blockEngineEnabled } from "./engine-flag.ts";
 import { runBlockEngine } from "../engine/run.ts";
 import { trackedComplete } from "../utils/cache.ts";
 import { getLlmClient } from "../infra/llm-client.ts";
@@ -361,9 +362,9 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
   if (!tiered) return { kind: "skipped", reason: "tier-selection-failed" };
   failureSummaryFields = { ...failureSummaryFields, tier: tiered.tier, toolPercent: tiered.toolPercent };
 
-  // Internal switch for the block engine (11.0.0-rc.2): read nowhere else and not a
-  // setting. From the stated context on, the run is the same (dry run, approval, staging).
-  const blockEngine = process.env.SMART_COMPACT_ENGINE === "block";
+  // Internal switch for the block engine (11.0.0-rc.2): not a setting, read in one place.
+  // From the stated context on, the run is the same (dry run, approval, staging).
+  const blockEngine = blockEngineEnabled();
   // It reads the previous entry in branch order, the order its base selection uses.
   const extracted = extractWithCache(tiered, blockEngine ? "branch" : "timestamp");
   const stated = blockEngine ? await runBlockStep(extracted) : await runOldEngine(extracted);
