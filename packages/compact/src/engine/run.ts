@@ -48,6 +48,8 @@ export interface EngineCounters {
  autoClosed: number;
  reopened: number;
  /** maps dispatched, and maps that left a marker instead of a note (9.1) */
+ /** evidence ids of the base that the branch no longer contains, dropped (4.5) */
+ danglingEv: number;
  mapCalls: number;
  mapFallbacks: number;
  rung: EngineRung;
@@ -94,7 +96,7 @@ function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: rea
  * closed in this window or whose command passed; reopen a tombstone of the
  * previous generation whose problem this window shows again.
  */
-export function applyObserved(block: ContinuityBlock, scan: ScanResult): { autoClosed: number; reopened: number } {
+export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: ReadonlySet<string>): { autoClosed: number; reopened: number } {
  let autoClosed = 0;
  let reopened = 0;
  const openSigs = new Set(scan.facts.filter((fact) => fact.kind === "open").map((fact) => fact.sig));
@@ -103,7 +105,8 @@ export function applyObserved(block: ContinuityBlock, scan: ScanResult): { autoC
  const closedSigs = new Set(scan.facts.filter((fact) => fact.kind === "closed").map((fact) => fact.sig));
  const notes = () => (block.notes ??= []);
  for (const entry of block.entries) {
-  if (entry.status === "open" && entry.kind === "issue" && entry.sig && (closedSigs.has(entry.sig) || passAt.has(entry.sig))) {
+  // A pinned issue is never closed by code (Q-a).
+  if (!pinned.has(entry.id) && entry.status === "open" && entry.kind === "issue" && entry.sig && (closedSigs.has(entry.sig) || passAt.has(entry.sig))) {
    entry.status = "closed";
    entry.closedGen = block.gen;
    autoClosed++;
@@ -128,6 +131,14 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const base = found.base ?? emptyBlock();
  // This generation: the base plus one; a legacy state lands on it before any model call.
  const block: ContinuityBlock = { ...base, entries: base.entries.map((entry) => ({ ...entry })), gen: base.gen + 1, notes: [] };
+ // Ids the branch still contains: evidence and anchors that left the path are dropped, never refused (4.5).
+ const branchIds = new Set((branch as Array<{ id?: string }>).map((entry) => entry?.id));
+ let danglingEv = 0;
+ for (const entry of block.entries) {
+  const kept = entry.ev.filter((id) => branchIds.has(id));
+  danglingEv += entry.ev.length - kept.length;
+  entry.ev = kept;
+ }
  const imported = found.legacy ? importLegacyState(block, found.legacy) : block;
  const scrub = (text: string) => rc.services.scrubber.scrubText(text).value;
  const entryIds = rc.currentKeptEntryIds as readonly (string | null)[];
@@ -136,7 +147,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   batchMaxTokens: options.batchMaxTokens, maxMaps: options.maxMaps,
   estimator: rc.readerEstimator, scrubText: scrub,
  });
- const observed = applyObserved(imported, scan);
+ const observed = applyObserved(imported, scan, options.pinned);
 
  // Maps: one batch is read by the reducer directly; otherwise one call per batch in parallel.
  const literalCounters = emptyLiteralCounters();
@@ -170,7 +181,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const ctx = evidenceContext(scan, rc.llmMessages, entryIds, literals);
 
  const lastUser = [...rc.llmMessages].reverse().find((message) => message.role === "user" && !message.customType);
- const input = renderReducerInput({ block: imported, notes, literals, facts: scan.facts, lastUserMessage: lastUser ? textOf(lastUser) : null, focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
+ const prose = found.baseIsNewest ? "" : rc.prevContext;
+ const input = renderReducerInput({ block: imported, notes, literals, facts: scan.facts, prose, lastUserMessage: lastUser ? textOf(lastUser) : null, focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
  const ladder = await runLadder(input, options.summaryModel, options.mapModel, outputCeiling(options.summaryModel, options.budgetTokens), options.complete, () => options.allowRung2());
  const output: ReducerOutput | null = ladder.output;
  const ops = output ? applyOps(imported, output, ctx) : null;
@@ -186,11 +198,10 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const noteLines = (scan.batches.length > 1 ? notes : []).map((note, index) => (note.startsWith("batch ") ? note : "batch " + (index + 1) + ": " + note)).reverse();
  const userLines = scan.steering.filter((candidate) => candidate.origin === "user").slice(-6).reverse()
   .map((candidate) => "user message, not a constraint: " + clipText(scrub(textOf(rc.llmMessages[candidate.m])), 240));
- const prose = found.baseIsNewest ? "" : rc.prevContext;
  const unreduced = notesOnly ? { lines: [...noteLines, ...userLines].flatMap((line) => line.split(NL)), prose } : null;
  const rendered = renderHandoff(imported, {
   budgetTokens: options.budgetTokens, pinned: options.pinned, knownPaths: scan.paths, knownCommands: scan.commands,
-  backup: rc.backupPath, anchors: options.anchors,
+  backup: rc.backupPath, anchors: options.anchors.filter((anchor) => branchIds.has(anchor.id)),
   files: { modified: scan.fileOps.modified.map((file) => file.path), read: scan.fileOps.read, deleted: scan.fileOps.deleted },
   done: narrative.done, inFlight: narrative.inFlight, next: narrative.next, blocker: narrative.blocker,
   unreduced,
@@ -229,5 +240,5 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   openLoops, compactionState, details, tokensSaved: yieldEstimate.estimatedSavedTokens,
  });
  advance<ExtractedRc, ReducedRc>(rc, "reduced");
- return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, mapCalls, mapFallbacks, rung: ladder.rung, parseFailures: ladder.parseFailures } };
+ return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls, mapFallbacks, rung: ladder.rung, parseFailures: ladder.parseFailures } };
 }

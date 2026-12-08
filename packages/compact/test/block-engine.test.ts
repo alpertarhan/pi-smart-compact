@@ -3,7 +3,11 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { extractWithCache } from "../src/app/steps/extract.ts";
-import { findBase, runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
+import { applyObserved, findBase, runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
+import { emptyBlock } from "../src/engine/block.ts";
+import type { ScanResult } from "../src/engine/scan-window.ts";
+import { YieldGateError } from "../src/domain/error-classes.ts";
+import { getPreviousCompactionContext } from "../src/utils/helpers.ts";
 import { makeTieredRc } from "./fixtures.ts";
 import { isCompactionStateRecord, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
 import { normalizeFactKey } from "../../shared/src/utils/text.ts";
@@ -244,6 +248,88 @@ describe("runBlockEngine", () => {
   expect(saveCompactionState("padded-project", state)).toBe(true);
   // The schema-2 reader of this build, like rc.1 and 10.9.0, skips it.
   expect(loadScopedCompactionState({ projectId: "padded-project", sessionId: "s1", branchHeadId: "h1" }, ["h1"])).toBeNull();
+ });
+
+ it("drops evidence ids the branch no longer contains and omits an anchor that left it (case 13)", async () => {
+  const base = { v: 1, gen: 1, seq: 2, goal: null, cover: { from: "", to: "" }, entries: [{ id: "c1", kind: "constraint", text: "Keep this.", status: "open", origin: "user", ev: ["still-here", "left-the-branch"], gen: 1, born: 1 }] };
+  const rc = extractWithCache(makeTieredRc([user("Fix the parser.")]));
+  const onBranch = (rc.branch[0] as { id: string }).id;
+  rc.branch = [{ id: "b1", type: "compaction", details: { engine: "block/1", block: base } }, ...(rc.branch as unknown[])];
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ anchors: [{ id: onBranch, name: "Kept anchor" }, { id: "left-the-branch", name: "Dangling anchor" }], complete: async () => reply(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] })) }));
+  expect(out.counters.danglingEv).toBe(2);
+  expect(out.rc.details.block?.entries[0]?.ev).toEqual([]);
+  expect(out.rc.finalSummary).toContain("Kept anchor");
+  expect(out.rc.finalSummary).not.toContain("Dangling anchor");
+ });
+
+ it("keeps the latest block as base when a native compaction follows it; that summary reaches the reducer as prose (case 27)", async () => {
+  const rc = extractWithCache(makeTieredRc([user("Fix the parser.")]));
+  rc.branch = [...(rc.branch as unknown[]), { id: "b1", type: "compaction", details: { engine: "block/1", block: { v: 1, gen: 3, seq: 1, goal: "Own goal", cover: { from: "", to: "" }, entries: [] } } }, { id: "native", type: "compaction", summary: "Native prose after the base" }];
+  Object.assign(rc, { prevContext: getPreviousCompactionContext(rc.branch, "branch") });
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  let prompt = "";
+  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => { prompt = body[0].content; return reply(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] })); } }));
+  expect(out.rc.details.block?.gen).toBe(4);
+  expect(out.rc.details.block?.goal).toBe("Own goal");
+  expect(prompt).toContain("Native prose after the base");
+ });
+
+ it("legacy base and a reducer that fails both lower rungs: imported constraints and errors, prose and batch notes are all carried (case 32)", async () => {
+  const legacy = { goal: "Fix the parser", constraints: [{ text: "Never rebase.", origin: "human" }], decisions: [], unresolvedErrors: [{ id: "e1", message: "tsc fails", tool: "bash", files: [] }], resolvedErrors: [], openLoops: [], criticalContext: [], modifiedFiles: [], readFiles: [], deletedFiles: [], topics: [] };
+  const rc = extractWithCache(makeTieredRc(session()));
+  rc.branch = [{ id: "old", type: "compaction", details: { compactionState: legacy } }, ...(rc.branch as unknown[])];
+  Object.assign(rc, { prevContext: "Legacy prose from the earlier version." });
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ mapModel: { provider: "openai", id: "gpt-mini", contextWindow: 200_000 } as Model<Api>, batchMaxTokens: 100, complete: async (_m, body) => /NOTES/.test(body[0].content) ? Promise.reject(new Error("reducer down")) : reply(mapNote) }));
+  expect(out.counters.rung).toBe(3);
+  expect(out.rc.details.block?.entries.map((entry) => entry.id + ":" + entry.status)).toEqual(["c1:open", "i2:open"]);
+  const summary = out.rc.finalSummary;
+  expect(summary).toContain("Never rebase. [c1]");
+  expect(summary).toContain("bash: tsc fails [i2]");
+  expect(summary).toContain("previous state carried, notes below.");
+  const tail = summary.slice(summary.indexOf("### Unreduced notes"));
+  expect(tail).toContain("batch 1:");
+  expect(tail).toContain("ran tests");
+  expect(tail).toContain("Legacy prose from the earlier version.");
+  expect(out.rc.generationFallbacks).toContain("reducer failed");
+ });
+
+ it("a stale legacy error the window fixed closes on reducer evidence: LLM source, no quality floor, no gap (the 1(b) scenario)", async () => {
+  const legacy = { goal: null, constraints: [], decisions: [], unresolvedErrors: [{ id: "e1", message: "error TS2307: Cannot find module './src/a.ts'.", tool: "tsc", files: ["src/a.ts"] }], resolvedErrors: [], openLoops: [], criticalContext: [], modifiedFiles: [], readFiles: [], deletedFiles: [], topics: [] };
+  const rc = extractWithCache(makeTieredRc([user("Fix the build."), call("c1", "bash", { command: "tsc" }), result("c1", "error TS2307: Cannot find module './src/a.ts'.", true), call("c2", "write", { path: "src/a.ts", content: "export {}" }), result("c2", "ok"), call("c3", "bash", { command: "tsc" }), result("c3", "ok")]));
+  rc.branch = [{ id: "old", type: "compaction", details: { compactionState: legacy } }, ...(rc.branch as unknown[])];
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => {
+   if (!/NOTES/.test(body[0].content)) return reply(mapNote);
+   return reply(JSON.stringify({ ops: [{ op: "close", id: "i1", ev: ["m" + (rc.llmMessages.length - 1)] }], done: [{ t: "Added the missing module", s: "observed" }], inFlight: [], next: [] }));
+  } }));
+  expect(out.counters.ops?.opsApplied).toBe(1);
+  expect(out.rc.details.block?.entries.find((entry) => entry.id === "i1")?.status).toBe("closed");
+  expect(out.rc.details.summarySource).toBe("llm");
+  expect(out.rc.details.provenance?.qualityFloorUsed).toBe(false);
+  expect(out.rc.details.gaps).toEqual([]);
+ });
+
+ it("the yield gate is the one thing that can still stop a compaction, before details exist", async () => {
+  const rc = extractWithCache(makeTieredRc([user("Fix the parser.")]));
+  rc.compactionPlan = { ...plan(), targetAfterTokens: 100 };
+  rc.totalTokens = 50_000;
+  await expect(runBlockEngine(rc, options({ complete: async () => reply(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] })) }))).rejects.toThrow(YieldGateError);
+  expect((rc as { details?: unknown }).details).toBeUndefined();
+ });
+
+ it("code closes an open issue whose error is closed or whose command passed, reopens a tombstone that fails again, and never closes a pinned one (cases 17 and 35)", () => {
+  const entry = (id: string, status: "open" | "closed", sig: string, closedGen?: number) =>
+   ({ id, kind: "issue", text: id, status, origin: "observed", sig, ev: [], gen: 3, born: 3, ...(closedGen ? { closedGen } : {}) }) as ContinuityBlock["entries"][number];
+  const block: ContinuityBlock = { ...emptyBlock(), gen: 4, entries: [entry("i1", "open", "s1"), entry("i2", "open", "s2"), entry("i3", "closed", "s3", 3), entry("i4", "closed", "s4", 2), entry("i5", "open", "s1")] };
+  const scan = { facts: [
+   { id: "o0", kind: "closed", tool: "bash", text: "1 fail", sig: "s1", m: 2 },
+   { id: "o1", kind: "run", tool: "bash", text: "ok", sig: "s2", m: 4, ok: true },
+   { id: "o2", kind: "open", tool: "bash", text: "boom", sig: "s3", m: 6 },
+  ] } as unknown as ScanResult;
+  expect(applyObserved(block, scan, new Set(["i5"]))).toEqual({ autoClosed: 2, reopened: 1 });
+  expect(block.entries.map((current) => current.id + ":" + current.status)).toEqual(["i1:closed", "i2:closed", "i3:open", "i4:closed", "i5:open"]);
  });
 
 });

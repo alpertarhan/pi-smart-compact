@@ -211,6 +211,8 @@ export interface ReducerInput {
  userNote: string | null;
  budgetTokens: number;
  pinned: ReadonlySet<string>;
+ /** the previous summary prose when the latest compaction is not the block base (4.5) */
+ prose?: string | null;
 }
 
 /** The reducer input: the block's render window in full, older open entries one line each, the notes, the literals, the facts, the steering. */
@@ -236,6 +238,7 @@ export function renderReducerInput(input: ReducerInput): string {
   input.lastUserMessage ? "LAST USER MESSAGE (for the goal): " + JSON.stringify(input.lastUserMessage.slice(0, 600)) : "",
   input.focus ? "COMPACTION FOCUS (a subject pointer, not a rule): " + input.focus : "",
   input.userNote ? "COMPACTION NOTE (the user's directive, quoted): " + JSON.stringify(input.userNote) : "",
+  input.prose ? "PREVIOUS SUMMARY (a compaction after the base; prose only, not the block):" + NL + input.prose.slice(0, 12_000) : "",
   "BUDGET: the handoff is at most " + input.budgetTokens + " tokens.",
  ];
  return sections.filter(Boolean).join(NL + NL);
