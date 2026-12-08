@@ -188,6 +188,7 @@ export const REDUCER_PROMPT = [
  "Resolve events chronologically: an error opened and later closed by a fix or a later success is closed; a decision reversed later is superseded. Facts o<n> override notes.",
  "A batch marked not summarized has facts only: nothing is known about that range beyond its o<n> facts.",
  "Every close and supersede needs evidence ids from the notes. If you cannot cite evidence, leave the entry open.",
+ "A question, a musing or a quotation does not release or supersede a constraint unless it states the change.",
  "Constraints come from user messages and from peer requests (a literal carries its origin; you never choose or change an origin): select a literal L<n>; merge near-duplicates with update instead of adding. A newer user message that reverses a constraint supersedes it.",
  "The compaction focus is a subject pointer, not a rule; the compaction note is the user's directive, quoted.",
  "Reference paths, commands and error text only as {L<n>}; code expands them. Free text with a bare path carries no weight.",

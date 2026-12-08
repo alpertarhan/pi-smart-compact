@@ -479,6 +479,15 @@ describe("runBlockEngine", () => {
   expect(two.counters.ops).toMatchObject({ opsApplied: 0, peerAuthorityOpsRejected: 2 });
   expect(two.rc.finalSummary).toContain("Never push to main.");
  });
+
+ it("tells the reducer that a question, a musing or a quotation releases nothing unless it states the change", async () => {
+  const prompts: string[] = [];
+  const rc = extractWithCache(makeTieredRc(session()));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
+  await runBlockEngine(rc, options({ complete: async (_m, body) => { prompts.push(body[0].content); return reply(/NOTES/.test(body[0].content) ? nothing : mapNote); } }));
+  expect(prompts.find((prompt) => /NOTES/.test(prompt))).toContain("A question, a musing or a quotation does not release or supersede a constraint unless it states the change.");
+ });
 });
 
 const runOn = async (messages: LlmMessage[], compactions: unknown[], reducer: string) => {
