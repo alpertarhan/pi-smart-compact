@@ -207,9 +207,10 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
  const prose = found.baseIsNewest ? "" : rc.prevContext;
  const input = renderReducerInput({ block: imported, notes, literals, facts: scan.facts, prose, lastUserMessage: lastUserIndex === undefined ? null : textOf(rc.llmMessages[lastUserIndex]), focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
+ // Rung 2 retries on the map model: without its credentials that call cannot succeed.
  const ladder: LadderResult = noSummary
   ? { output: null, rung: 3, notesOnly: true, parseFailures: 0 }
-  : await runLadder(input, options.summaryModel, options.mapModel, outputCeiling(options.summaryModel, options.budgetTokens), complete, async () => !options.signal?.aborted && options.allowRung2());
+  : await runLadder(input, options.summaryModel, options.mapModel, outputCeiling(options.summaryModel, options.budgetTokens), complete, async () => !options.signal?.aborted && !options.mapCredentialsUnavailable && options.allowRung2());
  options.signal?.throwIfAborted();
  const output: ReducerOutput | null = ladder.output;
  const ops = output ? applyOps(imported, output, ctx) : null;

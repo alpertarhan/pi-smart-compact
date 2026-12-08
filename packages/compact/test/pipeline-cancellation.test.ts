@@ -436,6 +436,9 @@ describe("block engine credentials", () => {
     expect(buildMetricsReport([{ ...row, status: "success" }])).toContain("- Blocked: none");
   });
 
+  /** Small batches: more than one, so the maps are needed. */
+  const smallBatches: Partial<CompactConfig> = { profiles: { ...DEFAULT_CONFIG.profiles, aggressive: { ...DEFAULT_CONFIG.profiles.aggressive, minChunkTokens: 500, maxChunkTokens: 3_000, batchMaxTokens: 4_000 } } };
+
   it("marks every batch and runs only the reducer when just the map credentials are missing", async () => {
     const mapModel = { ...model, id: "cancellation-map" } as Model<Api>;
     const reducerReply = JSON.stringify({ ops: [], done: [{ t: "The release checklist is kept", s: "observed" }], inFlight: [], next: [] });
@@ -447,11 +450,26 @@ describe("block engine credentials", () => {
       },
     });
     // Small batches: more than one, so the maps are needed and their markers can be counted.
-    const outcome = await run(context([mapModel.id]), mapModel, { profiles: { ...DEFAULT_CONFIG.profiles, aggressive: { ...DEFAULT_CONFIG.profiles.aggressive, minChunkTokens: 500, maxChunkTokens: 3_000, batchMaxTokens: 4_000 } } });
+    const outcome = await run(context([mapModel.id]), mapModel, smallBatches);
     if (outcome.kind !== "dry-run") throw new Error("run did not reach a dry run: " + outcome.kind);
     const { details } = outcome;
     expect(requests).toHaveLength(1);
     expect(details).toMatchObject({ summarySource: "llm", engineRung: 1, llmCalls: 1, generationFallbacks: [details.chunkCount + " map fallbacks"] });
     expect(requests[0]!.match(/not summarized: map credentials unavailable/g)).toHaveLength(details.chunkCount);
+  });
+  it("goes straight to the notes when the map credentials are missing and the reducer fails", async () => {
+    const mapModel = { ...model, id: "cancellation-map" } as Model<Api>;
+    const requests: unknown[] = [];
+    setLlmClient({
+      complete: async (_model: Model<Api>, request: unknown) => {
+        requests.push(request);
+        throw new Error("Provider must not be reached");
+      },
+    });
+    // The second rung retries on the map model, which has no credentials: that call cannot succeed.
+    const outcome = await run(context([mapModel.id]), mapModel, smallBatches);
+    if (outcome.kind !== "dry-run") throw new Error("run did not reach a dry run: " + outcome.kind);
+    expect(requests).toHaveLength(1);
+    expect(outcome.details).toMatchObject({ summarySource: "fallback", engineRung: 3, llmCalls: 1 });
   });
 });
