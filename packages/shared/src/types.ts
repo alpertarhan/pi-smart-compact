@@ -592,6 +592,8 @@ export interface StructuredExtraction {
   resolved: boolean;
   /** Stable failed-operation identity used to reconcile incremental retries without source messages. */
   operationSignature?: string;
+  /** Window index of the result that resolved it, when one did. */
+  resolvedAt?: number;
  }>;
  decisions: Array<{
   index: number;

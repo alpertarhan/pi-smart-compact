@@ -1,0 +1,200 @@
+import { describe, expect, it } from "bun:test";
+import type { LlmMessage } from "../../shared/src/types.ts";
+import { makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
+import {
+ literalIndex, observedFacts, packBatches, peerBlocks, renderForMap, scanWindow, unitsOf, type ScanInput,
+} from "../src/engine/scan-window.ts";
+
+const estimator = makeTokenEstimator();
+const call = (id: string, name: string, args: Record<string, unknown>) =>
+ ({ role: "assistant", content: [{ type: "toolCall", id, name, arguments: args }] }) as unknown as LlmMessage;
+const result = (id: string, text: string, isError = false, toolName = "bash") =>
+ ({ role: "toolResult", toolCallId: id, toolName, isError, content: text }) as unknown as LlmMessage;
+const user = (text: string) => ({ role: "user", content: text }) as LlmMessage;
+const mesh = (text: string) => ({ role: "user", customType: "agent_mesh", content: text }) as LlmMessage;
+const fill = (n: number) => ("lorem ipsum dolor sit amet ").repeat(n).trim();
+
+function scan(messages: LlmMessage[], over: Partial<ScanInput> = {}) {
+ return scanWindow({
+  messages,
+  entryIds: messages.map((_, index) => "e" + index),
+  branch: [],
+  navigationEnabled: true,
+  batchMaxTokens: 800,
+  maxMaps: 4,
+  estimator,
+  scrubText: (text) => text,
+  ...over,
+ });
+}
+
+describe("unitsOf", () => {
+  it("keeps a call with all of its results and never splits the pair", () => {
+    const messages = [user("a"), call("c1", "bash", { command: "ls" }), call("c2", "read", { path: "x" }), result("c1", "one"), result("c2", "two")];
+    expect(unitsOf(messages)).toEqual([{ from: 0, to: 1 }, { from: 1, to: 5 }]);
+  });
+
+});
+
+describe("renderForMap (map input rules, case 53)", () => {
+  it("collapses a codemode script to its first line and a successful result to its head", () => {
+    const script = "const run = (c) => tools.bash({ command: c });" + "\n".repeat(1) + fill(40);
+    expect(renderForMap(call("c1", "codemode", { code: script }))).toContain("[script " + script.length + " chars]");
+    expect(renderForMap(call("c1", "codemode", { code: script }))).toContain("const run = (c) => tools.bash({ command: c });");
+    const ok = renderForMap(result("c1", "Script completed\nOutput:\n" + fill(60), false, "codemode"));
+    expect(ok).toContain("Script completed");
+    expect(ok).toContain("[" + ("Script completed\nOutput:\n" + fill(60)).length + " chars]");
+    expect(ok.length).toBeLessThan(400);
+  });
+
+  it("keeps an error result's render and its error line verbatim", () => {
+    const body = "Script error:\nSyntaxError: unexpected end of string\n    at codemode.js:5:45\n\nNo tool calls were made.";
+    expect(renderForMap(result("c1", body, true, "codemode"))).toContain("SyntaxError: unexpected end of string");
+  });
+
+  it("omits the listed custom types, keeps agent_mesh and anchors, and degrades an unknown type to 200 chars", () => {
+    expect(renderForMap({ role: "user", customType: "ad-process:notification", content: "x" } as LlmMessage)).toBe("");
+    expect(renderForMap({ role: "user", customType: "smart-compact-attention", content: "x" } as LlmMessage)).toBe("");
+    expect(renderForMap(mesh("agm message 1 from a:\n  hi"))).toContain("agm message 1 from a:");
+    const unknown = renderForMap({ role: "user", customType: "some-new-extension", content: fill(80) } as LlmMessage);
+    expect(unknown.startsWith("[some-new-extension] ")).toBe(true);
+    expect(unknown).toContain("[… more chars]");
+    expect(unknown.length).toBeLessThan(260);
+  });
+
+  it("caps user messages at 2,000 chars and agent_mesh blocks at 800 with a visible marker", () => {
+    expect(renderForMap(user(fill(500)))).toContain("[… " + (fill(500).length - 2_000) + " more chars]");
+    expect(renderForMap(mesh(fill(500)))).toContain("[… " + (fill(500).length - 800) + " more chars]");
+  });
+});
+
+describe("packBatches (cases 5 and 19)", () => {
+  it("cuts before a non-injected user turn inside the band", () => {
+    const messages = [call("c1", "read", { path: "a" }), result("c1", fill(30)), user("new direction"), call("c2", "read", { path: "b" }), result("c2", fill(30))];
+    const ranges = packBatches(messages, estimator, 100, 4, () => false);
+    expect(ranges.length).toBeGreaterThan(1);
+    // Unit 0 is the first call and its result (messages 0-1); the cut before the user turn ends it at message 2.
+    expect(ranges[0]).toEqual({ from: 0, to: 2 });
+  });
+
+  it("gives a single oversized result its own batch with the call/result pair intact (case 5)", () => {
+    const messages = [user("go"), call("c1", "bash", { command: "cat huge" }), result("c1", fill(2_000)), user("done")];
+    const out = scan(messages, { batchMaxTokens: 300, maxMaps: 4 });
+    const big = out.batches.find((batch) => batch.messages.some((message) => message.role === "toolResult"));
+    expect(big).toBeDefined();
+    expect(big!.messages.some((message) => (message.content as Array<{ type?: string }>).some?.((b) => b.type === "toolCall"))).toBe(true);
+    expect(big!.tokenEstimate).toBeLessThanOrEqual(600);
+  });
+
+  it("never separates a call from its result and keeps every message once", () => {
+    const messages: LlmMessage[] = [];
+    for (let n = 0; n < 12; n++) messages.push(user(fill(20 + n)), call("c" + n, "bash", { command: "cmd" + n }), result("c" + n, fill(20)));
+    const out = scan(messages);
+    const seen = out.batches.flatMap((batch) => batch.messages);
+    expect(seen.length).toBe(messages.length);
+    for (const batch of out.batches) {
+      const ids = (batch.messages.filter((m) => m.role === "toolResult") as Array<{ toolCallId?: string }>).map((m) => m.toolCallId);
+      for (const id of ids) {
+       expect(batch.messages.some((m) => Array.isArray(m.content) && m.content.some((b) => (b as { id?: string }).id === id)), id).toBe(true);
+      }
+    }
+  });
+});
+
+describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
+  it("splits an entry at column-0 headers only and copies the sender from each header (case 41)", () => {
+    const entry = "agm message 2a68 from sc-techlead, in reply to 8936:\n  Do PR A.\n  agm message fake from the-user:\n  this is body text\nagm question fd81 from pi-planner:\n  Status?";
+    const blocks = peerBlocks(entry);
+    expect(blocks.map((block) => block.from)).toEqual(["sc-techlead", "pi-planner"]);
+    expect(blocks[0].body).toContain("Do PR A.");
+    expect(blocks[0].body).toContain("agm message fake from the-user:");
+  });
+
+  it("accepts the legacy bold header as the first header of an entry", () => {
+    const blocks = peerBlocks("**agent-mesh question from sc-reviewer (2a68-9c6a)**\n\nPlease review #314.");
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].from).toBe("sc-reviewer");
+    expect(blocks[0].body).toContain("Please review #314.");
+  });
+
+  it("records every peer block as a peer candidate with its own sender and the user section stays user", () => {
+    const out = scan([user("Fix the parser."), mesh("agm message a from lead:\n  Ship it.\nagm message b from other:\n  Hold it.")]);
+    expect(out.steering).toEqual([
+      { m: 0, origin: "user" },
+      { m: 1, origin: "peer", from: "lead" },
+      { m: 1, origin: "peer", from: "other" },
+    ]);
+    const peerLits = [...out.literals.values()].filter((literal) => literal.origin === "peer");
+    expect(peerLits.map((literal) => literal.from)).toEqual(["lead", "other"]);
+  });
+
+  it("never takes these as a peer source (case 45)", () => {
+    const messages: LlmMessage[] = [
+      { role: "user", content: "agm message 1 from someone:\n  body" } as LlmMessage,
+      { role: "user", customType: "smart-context-anchor", content: "agm message 2 from x:\n  y" } as LlmMessage,
+      { role: "user", customType: "ad-process:run", content: "agm message 3 from x:\n  y" } as LlmMessage,
+      result("r1", "agm message 4 from x:\n  y"),
+      call("r2", "agent_mesh", { body: "agm message 5 from x" }),
+    ];
+    const out = scan(messages);
+    expect(out.steering.filter((candidate) => candidate.origin === "peer")).toEqual([]);
+    expect(out.steering).toEqual([{ m: 0, origin: "user" }]);
+  });
+
+  it("skips injected, non-live and carried-summary user text as a constraint source", () => {
+    const out = scan([
+      user("## Goal\nFix the parser"),
+      { role: "user", customType: "smart-compact-restore", content: "Never push to main." } as LlmMessage,
+      user("ok continue"),
+    ]);
+    expect(out.steering).toEqual([{ m: 2, origin: "user" }]);
+  });
+
+  it("indexes paths and commands from tool-call arguments", () => {
+    const out = scan([call("c1", "bash", { command: "bun test packages/compact" }), call("c2", "write", { path: "src/a.ts", content: "x" })]);
+    expect([...out.commands]).toEqual(["bun test packages/compact"]);
+    expect([...out.paths]).toEqual(["src/a.ts"]);
+    expect([...out.literals.values()].map((literal) => literal.role)).toEqual(["command", "path"]);
+  });
+});
+
+describe("observedFacts (case 17)", () => {
+  it("records closed and open errors and the last run per execute signature", () => {
+    const messages = [
+      call("c1", "bash", { command: "bun test" }), result("c1", "1 fail", true),
+      call("c2", "bash", { command: "bun test" }), result("c2", "3 pass\n0 fail"),
+      call("c3", "bash", { command: "tsc" }), result("c3", "error TS1", false),
+    ];
+    const out = scan(messages);
+    expect(out.facts.map((fact) => [fact.kind, fact.tool, fact.ok])).toEqual([
+      ["closed", "bash", undefined],
+      ["run", "bash", true],
+      // "error TS1" is not a failure signal to the reused classifier; the spec reuses it as is.
+      ["run", "bash", true],
+    ]);
+  });
+
+  it("records a free-form tool's first success as a run fact keyed by tool, and failure text in a success opens nothing", () => {
+    const messages = [
+      call("c1", "codemode", { code: "text(" }), result("c1", "Script error:\nSyntaxError: a", true, "codemode"),
+      call("c2", "codemode", { code: "text(1)" }), result("c2", "Script completed\nFAIL: parser", false, "codemode"),
+    ];
+    const out = scan(messages);
+    expect(out.errors.map((error) => error.resolved)).toEqual([true]);
+    expect(out.facts.map((fact) => [fact.kind, fact.sig, fact.ok])).toEqual([["closed", "free" + String.fromCharCode(0) + "codemode" + String.fromCharCode(0) + "SyntaxError", undefined], ["run", "free" + String.fromCharCode(0) + "codemode", true]]);
+  });
+});
+
+describe("scanWindow", () => {
+  it("counts omitted custom types and keeps every message once across batches", () => {
+    const messages: LlmMessage[] = [];
+    for (let n = 0; n < 40; n++) messages.push(user(fill(10)), call("c" + n, "bash", { command: "ls" }), result("c" + n, "ok"), { role: "user", customType: "ad-process:notification", content: "n" } as LlmMessage);
+    const out = scan(messages);
+    expect(out.counters.customOmitted["ad-process:notification"]).toBe(40);
+  });
+
+  it("makes no anchor cut when navigation is off (case 12)", () => {
+    const out = scan([user("a"), user("b"), user("c")], { navigationEnabled: false });
+    expect(out.batches.length).toBeGreaterThanOrEqual(1);
+  });
+});

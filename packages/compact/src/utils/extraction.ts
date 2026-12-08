@@ -362,7 +362,7 @@ function isBenignSearchResult(
  * fail counts, error TS*, npm error/fatal:/Traceback). Unknown commands and
  * scripts stay failures: quiet stdout alone proves nothing.
  */
-function isCleanCommandExitOne(text: string, command?: string): boolean {
+export function isCleanCommandExitOne(text: string, command?: string): boolean {
   const exit = text.match(/Command exited with code (\d+)\s*$/i)?.[1];
   if (exit !== "1") return false;
   if (command === undefined) return false;
@@ -389,7 +389,7 @@ function isCleanCommandExitOne(text: string, command?: string): boolean {
   );
 }
 
-function hasCommandFailureSignal(text: string, command?: string): boolean {
+export function hasCommandFailureSignal(text: string, command?: string): boolean {
   const exit = text.match(/Command exited with code ([1-9]\d*)\s*$/i)?.[1];
   if (exit !== undefined && exit !== "1") return true;
   if (exit === "1") return !isCleanCommandExitOne(text, command);
@@ -540,6 +540,7 @@ export function catalogErrors(
         const laterCall = toolCallForResult(tcIdx, later.toolCallId ?? "", k);
         if (!laterCall || normalizeToolName(laterCall.name) !== name) continue;
         err.resolved = true;
+        err.resolvedAt = k;
         err.retryAttempted = true;
         break;
       }
@@ -568,6 +569,7 @@ export function catalogErrors(
         ) {
           if (resolvesErrorResult(msgs[k], retryTool, tcIdx, k)) {
             err.resolved = true;
+            err.resolvedAt = k;
             break;
           }
         }
