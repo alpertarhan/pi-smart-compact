@@ -30,6 +30,7 @@ import {
   classifyToolOperation,
   extractShellFileOperations,
   extractToolPath,
+  normalizeToolName,
   sameToolOperation,
   toolOperationSignature,
   exitOneIsExpectedNoMatch,
@@ -502,7 +503,7 @@ export function catalogErrors(
         retryAttempted: false,
         resolved: false,
         operationSignature: tc
-          ? toolOperationSignature(tc.name, tc.arguments)
+          ? freeFormErrorKey(tc.name, tc.arguments, text) ?? toolOperationSignature(tc.name, tc.arguments)
           : undefined,
       });
       continue;
@@ -528,6 +529,22 @@ export function catalogErrors(
   for (const err of errors) {
     const failedCall = toolCallForResult(tcIdx, msgs[err.index]?.toolCallId ?? "", err.index);
     if (!failedCall) continue;
+    if (err.operationSignature?.startsWith("free\0")) {
+      // The next success of the same tool decides every open error of that
+      // tool, whatever its class: a corrected script has different arguments,
+      // and a failing result in between is its own entry and does not stop the walk.
+      const name = normalizeToolName(failedCall.name);
+      for (let k = err.index + 1; k < msgs.length; k++) {
+        const later = msgs[k];
+        if (later.role !== "toolResult" || later.isError) continue;
+        const laterCall = toolCallForResult(tcIdx, later.toolCallId ?? "", k);
+        if (!laterCall || normalizeToolName(laterCall.name) !== name) continue;
+        err.resolved = true;
+        err.retryAttempted = true;
+        break;
+      }
+      continue;
+    }
     for (
       let j = err.index + 1;
       j < Math.min(msgs.length, err.index + ERROR_RETRY_WINDOW);
@@ -560,6 +577,24 @@ export function catalogErrors(
     }
   }
   return errors;
+}
+
+/**
+ * The class of a tool-level error: the first `Error` or `Exception` name in the
+ * result text, else `error`. Free-form tools (codemode, scripts) are keyed by
+ * the full argument JSON, so a corrected retry is a different operation and its
+ * success never resolves the first failure. Those errors are keyed by tool and
+ * class instead: repeated failures of one class are one problem, and the next
+ * success of the tool closes it.
+ */
+const ERROR_CLASS_RE = /\b[A-Z][A-Za-z]*(?:Error|Exception)\b/;
+export function freeFormErrorKey(
+  toolName: string,
+  args: Record<string, unknown>,
+  resultText: string,
+): string | null {
+ if (classifyToolOperation(args, toolName) !== "unknown") return null;
+ return "free\0" + normalizeToolName(toolName) + "\0" + (ERROR_CLASS_RE.exec(resultText)?.[0] ?? "error");
 }
 
 /**
