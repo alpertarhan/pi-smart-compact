@@ -14,7 +14,8 @@ import { verifyCompactionYield } from "../domain/yield-gate.ts";
 import { VERSION } from "../../../shared/src/constants.ts";
 import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
-import { isCompactionStateRecord } from "../utils/state.ts";
+import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts";
+import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { applyOps, clipText, emptyBlock, fitBlock, importLegacyState, type EvidenceContext } from "./block.ts";
 import { renderHandoff, type RenderInput } from "./render.ts";
 import { renderForMap, scanWindow, type ScanInput, type ScanResult } from "./scan-window.ts";
@@ -217,12 +218,15 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   provenance, openLoops, redactions: rc.services.scrubber.count(),
   engine: "block/1", block: imported, engineRung: ladder.rung,
  };
+ // The sidecar carries only the pins of entries that still exist, padded (5.3).
+ const pins = imported.entries.filter((entry) => options.pinned.has(entry.id)).map((entry) => ({ id: entry.id, summaryKey: normalizeFactKey(entry.text), pinned: true }));
+ const compactionState = paddedOverrideState(rc.continuityScope, pins, rc.extraction);
  Object.assign(rc, {
   finalSummary: summary, method: "eesv", methodForMetrics: "eesv", generationFallbacks, llmCalls: details.llmCalls,
   summaries: scan.batches.map((batch, index): ChunkSummary => ({ topic: "batch-" + (index + 1), startIndex: batch.startIndex, endIndex: batch.endIndex, summary: notes[index] ?? "", keyDecisions: [], filesModified: [], filesRead: [], filesDeleted: [], priority: batch.priority })),
   explorationReport: null, explorationRounds: 0, chunkCount: scan.batches.length,
   verificationScore: 100, verificationGaps: [], verificationProvenance: provenance, verified: true,
-  openLoops, compactionState: null, details, tokensSaved: yieldEstimate.estimatedSavedTokens,
+  openLoops, compactionState, details, tokensSaved: yieldEstimate.estimatedSavedTokens,
  });
  advance<ExtractedRc, ReducedRc>(rc, "reduced");
  return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, mapCalls, mapFallbacks, rung: ladder.rung, parseFailures: ladder.parseFailures } };

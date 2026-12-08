@@ -5,6 +5,8 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { extractWithCache } from "../src/app/steps/extract.ts";
 import { findBase, runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
 import { makeTieredRc } from "./fixtures.ts";
+import { isCompactionStateRecord, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
+import { normalizeFactKey } from "../../shared/src/utils/text.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -223,6 +225,25 @@ describe("runBlockEngine", () => {
   expect(await genOn({ id: "own", type: "compaction", details: { engine: "block/1", block: blockOf("Own goal", 3) } })).toBe(4);
   // The sibling carries a later timestamp; it is on another path, so it is never a base for this one.
   expect(await genOn({ id: "sibling", type: "compaction", timestamp: "2999-01-01T00:00:00Z", details: { engine: "block/1", block: blockOf("Sibling goal", 9) } })).toBe(10);
+ });
+
+ it("writes a padded sidecar holding only the pins, under scope schema 3, which the schema-2 reader skips (case 38)", async () => {
+  const base = { v: 1, gen: 1, seq: 2, goal: null, cover: { from: "", to: "" }, entries: [{ id: "i1", kind: "issue", text: "tsc fails", status: "open", origin: "observed", ev: [], gen: 1, born: 1 }] };
+  const rc = extractWithCache(makeTieredRc([user("Fix the parser.")]));
+  rc.branch = [{ id: "b1", type: "compaction", details: { engine: "block/1", block: base } }, ...(rc.branch as unknown[])];
+  Object.assign(rc, { continuityScope: { schemaVersion: 2, projectId: "padded-project", sessionId: "s1", branchHeadId: "h1" } });
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ pinned: new Set(["i1", "gone"]), complete: async () => reply(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] })) }));
+  const state = out.rc.compactionState!;
+  expect(isCompactionStateRecord(state)).toBe(true);
+  for (const key of ["constraints", "decisions", "unresolvedErrors", "resolvedErrors", "openLoops", "criticalContext", "modifiedFiles", "readFiles", "deletedFiles", "topics", "nextActions"] as const) expect(state[key]).toEqual([]);
+  expect(state.goal).toBeNull();
+  // Only the pins of entries that still exist are carried.
+  expect(state.loopOverrides).toEqual([{ id: "i1", summaryKey: normalizeFactKey("tsc fails"), pinned: true }]);
+  expect(state.scope).toMatchObject({ schemaVersion: 3, projectId: "padded-project", sessionId: "s1", branchHeadId: "h1" });
+  expect(saveCompactionState("padded-project", state)).toBe(true);
+  // The schema-2 reader of this build, like rc.1 and 10.9.0, skips it.
+  expect(loadScopedCompactionState({ projectId: "padded-project", sessionId: "s1", branchHeadId: "h1" }, ["h1"])).toBeNull();
  });
 
 });

@@ -739,7 +739,8 @@ export interface ContinuityOverride {
 
 /** Durable scope for state reuse: project identity + session + branch ancestry. */
 export interface ContinuityScope {
- schemaVersion: 2;
+ /** 2: the legacy state. 3: the block engine's padded override payload (5.3), which every reader of 2 skips by this check. */
+ schemaVersion: 2 | 3;
  projectId: string;
  sessionId: string;
  branchHeadId?: string;
