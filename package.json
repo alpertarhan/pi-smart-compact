@@ -111,7 +111,6 @@
 	"devDependencies": {
 		"@earendil-works/pi-ai": "1.6.1",
 		"@earendil-works/pi-coding-agent": "1.6.1",
-		"@earendil-works/pi-server": "1.1.0",
 		"@earendil-works/pi-tui": "1.6.1",
 		"@oh-my-pi/pi-mnemopi": "19.2.0",
 		"@resvg/resvg-js": "2.6.2",
