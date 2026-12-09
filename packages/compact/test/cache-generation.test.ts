@@ -6,6 +6,7 @@
  * acceptance; current-generation caches keep working; legacy JSON still loads.
  */
 import { describe, it, expect } from "bun:test";
+import { makeExtraction } from "./fixtures.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { selectCachedExtraction } from "../src/app/steps/extract.ts";
@@ -31,14 +32,6 @@ function sedWindow(extra: LlmMessage[] = []): LlmMessage[] {
   ] as unknown as LlmMessage[];
 }
 
-function makeExtraction(partial: Partial<StructuredExtraction> = {}): StructuredExtraction {
-  return {
-    modifiedFiles: [], readFiles: [], deletedFiles: [], mediaAttachments: [],
-    errors: [], decisions: [], constraints: [], topics: [], timeline: [],
-    mainGoal: null, lastUserMessages: [], lastErrors: [], messageCount: 0,
-    ...partial,
-  };
-}
 
 /** What the pre-fix extractor produced for the sed window (fake path included). */
 function staleSedExtraction(messageCount: number): StructuredExtraction {

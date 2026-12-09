@@ -9,6 +9,7 @@ export function makeExtraction(partial: Partial<StructuredExtraction> = {}): Str
 		modifiedFiles: [],
 		readFiles: [],
 		deletedFiles: [],
+		mediaAttachments: [],
 		errors: [],
 		decisions: [],
 		constraints: [],
