@@ -3,7 +3,7 @@ import type { Api, Model, AssistantMessage } from "@earendil-works/pi-ai";
 import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
 import type { ObservedFact } from "../src/engine/scan-window.ts";
 import {
- MAP_PROMPT, emptyLiteralCounters, normalizeForMatch, parseLooseJson, renderReducerInput,
+ MAP_PROMPT, REDUCER_PROMPT, emptyLiteralCounters, normalizeForMatch, parseLooseJson, renderReducerInput,
  resolveLiterals, runLadder, runMap, validateReducerOutput, type MapNote,
 } from "../src/engine/reduce.ts";
 import { emptyBlock } from "../src/engine/block.ts";
@@ -283,6 +283,22 @@ describe("renderReducerInput", () => {
   const lines = text.split("\n").filter((line) => /^L[0-9]+ \[/.test(line));
   expect(lines[0]).toContain("Never push.");
   expect(lines).toHaveLength(40);
+ });
+});
+
+describe("the prompts state what the code reads", () => {
+ it("the reducer prompt names the kinds, what an issue is, and what counts as evidence", () => {
+  expect(REDUCER_PROMPT).toContain('kind: "constraint"|"decision"|"issue"');
+  expect(REDUCER_PROMPT).toContain("An issue is an open problem: an error, a failing check, a blocker.");
+  expect(REDUCER_PROMPT).toContain("ev lists message ids m<i> or facts o<n>; nothing else counts.");
+ });
+
+ it("the map prompt gives the literal shape with message ids, quotes and character offsets, and a size cap", () => {
+  expect(MAP_PROMPT).toContain('"lits": [{m: "m<i>", role: "constraint"|"path"|"command"|"error", q: string, s?: [charFrom, charTo]}]');
+  expect(MAP_PROMPT).toContain('"decided": [{t, rejected?, m: "m<i>"}]');
+  expect(MAP_PROMPT).toContain('failM: "m<i>", okM: "m<i>"');
+  expect(MAP_PROMPT).toContain("Omit s when unsure; q locates it.");
+  expect(MAP_PROMPT).toContain("of at most about 250 tokens; empty arrays are fine; when the size cap bites, drop done items first, never lits.");
  });
 });
 
