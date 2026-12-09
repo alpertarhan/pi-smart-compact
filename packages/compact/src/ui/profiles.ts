@@ -5,7 +5,6 @@
  * default". Any other flag combination is "custom" and is never overwritten
  * implicitly.
  */
-import type { Api, Model } from "@earendil-works/pi-ai";
 import type { CompactConfig } from "../../../shared/src/types.ts";
 import { DEFAULT_CONFIG } from "../../../shared/src/constants.ts";
 import type { GlobalConfigPath, GlobalConfigValue } from "../../../shared/src/utils/config.ts";
