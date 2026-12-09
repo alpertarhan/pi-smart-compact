@@ -243,31 +243,33 @@ export interface ReducerInput {
  prose?: string | null;
 }
 
-/** Older open entries beyond the first forty get one short line each, so their ids stay addressable whatever the count. */
+/** Older open entries get one short line each, so their ids stay addressable whatever the count. */
 const SHORT_TEXT = 80;
-const SHORT_LINES_CAP = 200;
+const SHORT_LINES_CAP = 240;
+
+/** One stored entry is one line of the input: a text line that looks like another entry would mislead the model. */
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** The reducer input: the block's render window in full, older open entries one line each, the notes, the literals, the facts, the steering. */
 export function renderReducerInput(input: ReducerInput): string {
  const open = input.block.entries.filter((entry) => entry.status === "open");
  const windowSize = Math.max(1, Math.floor(input.budgetTokens / 700));
  const newest = open.slice(-windowSize * 2);
- const older = open.slice(0, Math.max(0, open.length - newest.length));
+ // Every older open entry keeps one addressable line: constraints, then issues, then decisions, in stored order.
+ const kindOrder: Record<ContinuityBlock["entries"][number]["kind"], number> = { constraint: 0, issue: 1, decision: 2 };
+ const older = open.slice(0, Math.max(0, open.length - newest.length)).sort((a, b) => kindOrder[a.kind] - kindOrder[b.kind]);
  const entryLine = (entry: ContinuityBlock["entries"][number]) =>
-  entry.id + " [" + entry.kind + "/" + entry.origin + (entry.from ? "/" + entry.from : "") + (entry.sig ? " sig " + entry.sig.split(NUL).join(" ") : "") + "] " + entry.text.slice(0, 300) + (entry.rejected ? " — rejected: " + entry.rejected : "") + " ev " + entry.ev.join(",");
- const shortLine = (entry: ContinuityBlock["entries"][number]) => entry.id + " [" + entry.kind + "/" + entry.origin + "] " + clipText(entry.text, SHORT_TEXT);
+  entry.id + " [" + entry.kind + "/" + entry.origin + (entry.from ? "/" + entry.from : "") + (entry.sig ? " sig " + entry.sig.split(NUL).join(" ") : "") + "] " + oneLine(entry.text).slice(0, 300) + (entry.rejected ? " — rejected: " + oneLine(entry.rejected) : "") + " ev " + entry.ev.join(",");
+ const shortLine = (entry: ContinuityBlock["entries"][number]) => entry.id + " [" + entry.kind + "/" + entry.origin + "] " + clipText(oneLine(entry.text), SHORT_TEXT);
  const tombstones = input.block.entries.filter((entry) => entry.status !== "open" && entry.closedGen === input.block.gen - 1);
- // Constraints and issues come first: decisions are capped in storage and matter less to the next step.
- const rest = older.slice(40);
- const tail = [...rest.filter((entry) => entry.kind !== "decision"), ...rest.filter((entry) => entry.kind === "decision")];
  // The lines are bounded, never the entries: past the cap one count line names the rest and the stored total.
- const shortLines = tail.length > SHORT_LINES_CAP
-  ? tail.slice(0, SHORT_LINES_CAP).map(shortLine).join(NL) + NL + (tail.length - SHORT_LINES_CAP) + " more open entries not listed; " + open.length + " open in all"
-  : tail.map(shortLine).join(NL);
+ const olderLines = older.length > SHORT_LINES_CAP
+  ? older.slice(0, SHORT_LINES_CAP).map(shortLine).join(NL) + NL + (older.length - SHORT_LINES_CAP) + " more open entries not listed; " + open.length + " open in all"
+  : older.map(shortLine).join(NL);
  const sections = [
   "PREVIOUS HANDOFF (gen " + input.block.gen + ", goal: " + (input.block.goal ?? "none") + ")",
   ...newest.map(entryLine),
-  older.length ? older.slice(0, 40).map(entryLine).join(NL) + (rest.length ? NL + shortLines : "") : "",
+  older.length ? olderLines : "",
   tombstones.length ? "Closed last generation (reopen if this window shows the problem again):" + NL + tombstones.map(entryLine).join(NL) : "",
   "LITERALS (reference as L<n>; never write their text):",
   // Constraints reach the table first: the cap must not drop them behind paths and commands.
