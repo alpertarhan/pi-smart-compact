@@ -16,7 +16,7 @@ import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
 import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
-import { applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, isBlockRecord, type EvidenceContext } from "./block.ts";
+import { applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, isBlockRecord, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
 import { meshReplies, renderForMap, scanWindow, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
@@ -206,7 +206,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   const outcomes: MapOutcome[] = noSummary ? []
    : options.mapCredentialsUnavailable ? scan.batches.map(() => ({ note: null, error: "map credentials unavailable" }))
    : await Promise.all(scan.batches.map((batch) =>
-    runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, 350), estimate: (value) => rc.readerEstimator.text(value) }, scan.facts, complete, anchors)));
+    runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, MAP_NOTE_MAX_TOKENS), estimate: (value) => rc.readerEstimator.text(value) }, scan.facts, complete, anchors)));
   mapsSkipped = outcomes.filter((outcome) => outcome.skipped).length;
   mapCalls = outcomes.length - mapsSkipped;
   // A failed map leaves one marker naming its range; the facts of that range still reach the reducer.

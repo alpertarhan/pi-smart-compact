@@ -15,13 +15,19 @@ import { isNonLiveConstraintText } from "../utils/extraction.ts";
 const OPS_CAP = 40;
 /** The goal is one line of the handoff: longer text is the previous summary's prose, not a direction. */
 export const GOAL_CHARS = 300;
+/** Share of the summary budget the goal may take; the blocker and the backup line get the same share. */
+export const GOAL_SHARE = 0.08;
+/** Share of the summary budget that each of the three short sections (done, in progress, fixed critical lines) may take. */
+export const SECTION_SHARE = 0.02;
+/** Output ceiling of one map call: each batch's notes stay short. */
+export const MAP_NOTE_MAX_TOKENS = 350;
 
 /** One stored text is one line wherever it is shown: a text line that looks like another entry would mislead the model. */
 export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** The goal as it is stored or shown: one line of at most GOAL_CHARS characters, and of at most an eighth of the budget in characters where the budget is known. */
+/** The goal as it is stored or shown: one line of at most GOAL_CHARS characters, and of at most GOAL_SHARE of the budget in characters where the budget is known. */
 export const boundGoal = (text: string, budgetTokens = Number.POSITIVE_INFINITY) =>
- oneLine(text).slice(0, Math.min(GOAL_CHARS, Math.floor(0.08 * budgetTokens))) || null;
+ oneLine(text).slice(0, Math.min(GOAL_CHARS, Math.floor(GOAL_SHARE * budgetTokens))) || null;
 const DECISIONS_KEPT = 30;
 const ENTRY_TEXT_CAP = 300;
 const CONSTRAINT_STORE_CAP = 2_000;
