@@ -387,6 +387,14 @@ describe("issue signatures, as reviewed", () => {
   expect(block.entries.slice(3)).toEqual([{ id: "i4", kind: "issue", text: "bun test fails on the new file", status: "open", origin: "model", ev: ["e2", "e4"], sig: "execute bash bun test", gen: 3, born: 3 }]);
  });
 
+ it("an issue refreshed by a later add is dated to this generation and keeps the one it was born in", () => {
+  const block = seeded();
+  block.entries.push({ id: "i4", kind: "issue", text: "bun test fails", status: "open", origin: "model", sig: "execute bash bun test", ev: ["e2"], gen: 2, born: 2 });
+  block.seq = 5;
+  run(block, [{ op: "add", kind: "issue", text: "bun test fails again", ev: ["m2"] }], ctx({ facts: [fact] }));
+  expect(block.entries.at(-1)).toMatchObject({ id: "i4", text: "bun test fails again", gen: 3, born: 2 });
+ });
+
  it("a peer entry carries the id of the message it quotes, and drops it with the sender when the user's own words replace it", () => {
   const block = seeded();
   const context = { ...ctx(), literals: new Map([...ctx().literals, ["L9", { text: "Report at review-ready.", entryId: "e4", role: "constraint", origin: "user" }]]) };
