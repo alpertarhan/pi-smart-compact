@@ -18,6 +18,7 @@ import type {
 } from "../types.ts";
 import * as log from "./logger.ts";
 import { errorDetail, reportIssue } from "./issues.ts";
+import { isPlainObject, isOneOf } from "./type-guards.ts";
 
 const VALID_PROFILES = ["light", "balanced", "aggressive"] as const;
 const VALID_MODES = ["auto", "fast", "balanced", "thorough"] as const;
@@ -85,10 +86,6 @@ export function readGlobalConfigValue(
   return undefined;
  }
 }
-function isRecord(value: unknown): value is Record<string, unknown> {
- return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function cloneProfiles(
  profiles: Record<CompressionProfile, ProfileConfig>,
 ): Record<CompressionProfile, ProfileConfig> {
@@ -124,7 +121,7 @@ function readSettingsRoot(file: string): Record<string, unknown> {
  } catch {
   throw new Error("settings.json must contain valid JSON");
  }
- if (!isRecord(parsed)) {
+ if (!isPlainObject(parsed)) {
   throw new Error("settings.json root must be an object");
  }
  return parsed;
@@ -134,7 +131,7 @@ function configuredSection(root: Record<string, unknown>): Record<string, unknow
  const selected = Object.hasOwn(root, CONFIG_KEY)
   ? root[CONFIG_KEY]
   : (root[CONFIG_KEY_ALT] ?? {});
- if (!isRecord(selected)) {
+ if (!isPlainObject(selected)) {
   throw new Error("smartCompact must be an object");
  }
  return structuredClone(selected);
@@ -144,8 +141,8 @@ function deleteEmptyProfileContainers(
  section: Record<string, unknown>,
  profile: CompressionProfile,
 ): void {
- if (!isRecord(section.profiles)) return;
- if (isRecord(section.profiles[profile])) {
+ if (!isPlainObject(section.profiles)) return;
+ if (isPlainObject(section.profiles[profile])) {
   const values = section.profiles[profile] as Record<string, unknown>;
   if (Object.keys(values).length === 0) delete section.profiles[profile];
  }
@@ -169,9 +166,9 @@ function setConfigPath(
   CompressionProfile,
   ProfileNumericKey,
  ];
- if (!isRecord(section.profiles)) section.profiles = {};
+ if (!isPlainObject(section.profiles)) section.profiles = {};
  const profiles = section.profiles as Record<string, unknown>;
- if (!isRecord(profiles[profile])) profiles[profile] = {};
+ if (!isPlainObject(profiles[profile])) profiles[profile] = {};
  const values = profiles[profile] as Record<string, unknown>;
  if (value === undefined) delete values[key];
  else values[key] = value;
@@ -186,8 +183,8 @@ function assertGlobalConfigPath(configPath: string): asserts configPath is Globa
  if (
   parts.length === 3 &&
   parts[0] === "profiles" &&
-  (VALID_PROFILES as readonly string[]).includes(parts[1]) &&
-  (PROFILE_NUMERIC_KEYS as readonly string[]).includes(parts[2])
+  isOneOf(VALID_PROFILES, parts[1]) &&
+  isOneOf(PROFILE_NUMERIC_KEYS, parts[2])
  ) {
   return;
  }
@@ -203,9 +200,9 @@ function configPathValue(
   return section[configPath] as GlobalConfigValue;
  }
  const [, profile, key] = parts;
- if (!isRecord(section.profiles)) return undefined;
+ if (!isPlainObject(section.profiles)) return undefined;
  const values = section.profiles[profile];
- return isRecord(values) ? (values[key] as GlobalConfigValue) : undefined;
+ return isPlainObject(values) ? (values[key] as GlobalConfigValue) : undefined;
 }
 
 function sameJsonValue(
@@ -249,7 +246,7 @@ function validateBasicFields(sc: Record<string, unknown>): void {
  delete sc.agentToolEnabled;
  if (
   "agentToolAccess" in sc &&
-  !VALID_AGENT_TOOL_ACCESS.includes(sc.agentToolAccess as never)
+  !isOneOf(VALID_AGENT_TOOL_ACCESS, sc.agentToolAccess)
  ) {
   discard(
    sc,
@@ -257,14 +254,14 @@ function validateBasicFields(sc: Record<string, unknown>): void {
    "smart-compact config: agentToolAccess must be inherit|enabled|disabled.",
   );
  }
- if ("toolLoading" in sc && !VALID_TOOL_LOADING.includes(sc.toolLoading as never)) {
+ if ("toolLoading" in sc && !isOneOf(VALID_TOOL_LOADING, sc.toolLoading)) {
   discard(sc, "toolLoading", "smart-compact config: toolLoading must be lazy|eager|off.");
  }
  if (sc.mode === "aggressive") {
   configIssue("mode", "mode 'aggressive' is deprecated; using 'fast'.");
   sc.mode = "fast";
  }
- if ("mode" in sc && !VALID_MODES.includes(sc.mode as never)) {
+ if ("mode" in sc && !isOneOf(VALID_MODES, sc.mode)) {
   discard(
    sc,
    "mode",
@@ -273,7 +270,7 @@ function validateBasicFields(sc: Record<string, unknown>): void {
    "', expected auto|fast|balanced|thorough. Using default 'auto'.",
   );
  }
- if ("profile" in sc && !VALID_PROFILES.includes(sc.profile as never)) {
+ if ("profile" in sc && !isOneOf(VALID_PROFILES, sc.profile)) {
   discard(
    sc,
    "profile",
@@ -284,7 +281,7 @@ function validateBasicFields(sc: Record<string, unknown>): void {
  }
  if (
   "autoTriggerStrategy" in sc &&
-  !VALID_AUTO_TRIGGER_STRATEGIES.includes(sc.autoTriggerStrategy as never)
+  !isOneOf(VALID_AUTO_TRIGGER_STRATEGIES, sc.autoTriggerStrategy)
  ) {
   discard(
    sc,
@@ -327,7 +324,7 @@ function validateBasicFields(sc: Record<string, unknown>): void {
    value !== null &&
    !(
     typeof value === "string" &&
-    VALID_THINKING_LEVELS.includes(value as never)
+    isOneOf(VALID_THINKING_LEVELS, value)
    )
   ) {
    discard(
@@ -344,7 +341,7 @@ function validateBasicFields(sc: Record<string, unknown>): void {
 function validateProfiles(sc: Record<string, unknown>): void {
  if (!("profiles" in sc)) return;
  if (
-  !isRecord(sc.profiles)
+  !isPlainObject(sc.profiles)
  ) {
   discard(
    sc,
@@ -356,7 +353,7 @@ function validateProfiles(sc: Record<string, unknown>): void {
  }
  const profiles = sc.profiles as Record<string, unknown>;
  for (const [profileName, value] of Object.entries(profiles)) {
-  if (!VALID_PROFILES.includes(profileName as never)) {
+  if (!isOneOf(VALID_PROFILES, profileName)) {
    discard(
     profiles,
     profileName,
@@ -366,7 +363,7 @@ function validateProfiles(sc: Record<string, unknown>): void {
    );
    continue;
   }
-  if (!isRecord(value)) {
+  if (!isPlainObject(value)) {
    discard(
     profiles,
     profileName,
@@ -378,7 +375,7 @@ function validateProfiles(sc: Record<string, unknown>): void {
   }
   const profileCfg = value;
   for (const [key, raw] of Object.entries(profileCfg)) {
-   if (!PROFILE_NUMERIC_KEYS.includes(key as never)) {
+   if (!isOneOf(PROFILE_NUMERIC_KEYS, key)) {
     discard(
      profileCfg,
      key,
@@ -835,14 +832,14 @@ export function loadConfig(): CompactConfig {
   if (cachedConfig && cachedPath === file && stat.mtimeMs === cachedMtime)
    return cloneConfig(cachedConfig);
   const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf-8"));
-  const raw = isRecord(parsed) ? parsed : {};
+  const raw = isPlainObject(parsed) ? parsed : {};
   if (raw !== parsed) {
    configIssue("root", "the root must be a JSON object; using defaults.");
   }
   const configured = Object.hasOwn(raw, CONFIG_KEY)
    ? raw[CONFIG_KEY]
    : (raw[CONFIG_KEY_ALT] ?? {});
-  const sc = isRecord(configured) ? configured : {};
+  const sc = isPlainObject(configured) ? configured : {};
   if (sc !== configured) {
    configIssue("smartCompact", "smartCompact must be an object; using defaults.");
   }
@@ -850,7 +847,7 @@ export function loadConfig(): CompactConfig {
   const legacyProfile = sc.profile;
   validateSmartCompactConfig(sc);
   const merged = { ...defaultConfig(), ...sc } as CompactConfig;
-  if (!("mode" in sc) && VALID_PROFILES.includes(legacyProfile as never)) {
+  if (!("mode" in sc) && isOneOf(VALID_PROFILES, legacyProfile)) {
    merged.mode =
     legacyProfile === "light"
      ? "thorough"

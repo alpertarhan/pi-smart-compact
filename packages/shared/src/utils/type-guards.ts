@@ -5,9 +5,24 @@
 
 import type { SmartCompactDetails } from "../types.ts";
 
-/** Narrow an unknown object before reading keyed fields. */
+/** Any non-null object, arrays included. Take isPlainObject where an array must not pass. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+/** A non-null object that is not an array. */
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return isRecord(value) && !Array.isArray(value);
+}
+
+/** True when `value` is one of `values`; narrows it to their element type. */
+export function isOneOf<const T extends readonly string[]>(values: T, v: unknown): v is T[number] {
+  return values.includes(v as T[number]);
+}
+
+/** A finite number: null, undefined, NaN and infinities do not pass. */
+export function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
 }
 
 /** Type guard for text content blocks */
