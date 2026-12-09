@@ -1,5 +1,6 @@
 import { createEventBus, type ExtensionAPI, type ExtensionCommandContext, type ExtensionToolContext, type RegisteredCommand, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { MessageRenderer } from "@earendil-works/pi-coding-agent";
+import type { JsonValue, TextContent } from "@earendil-works/pi-ai";
 import type { TSchema } from "typebox";
 import type { PendingCompaction } from "../../packages/shared/src/types.ts";
 import type { ConsumeResult, PendingSlot } from "../../packages/compact/src/app/pending-slot.ts";
@@ -27,6 +28,32 @@ export interface ToolCallResult {
   readonly details: { readonly display?: unknown };
 }
 
+/** Result shape the context-control tests assert on: text content plus every details member they read. */
+export type CapturedContextToolDetails = {
+  readonly userConfirmed: JsonValue;
+  readonly anchor: { readonly summary: string };
+  readonly display: { readonly pressurePercent: number };
+};
+export interface CapturedContextToolResult {
+  readonly content: TextContent[];
+  readonly details: CapturedContextToolDetails;
+}
+
+/** A tool whose execute the tests call and whose raw response they assert on. */
+export interface CapturedContextTool {
+  readonly name: string;
+  readonly description: string;
+  readonly executionMode: ToolDefinition["executionMode"];
+  readonly parameters: unknown;
+  execute(
+    toolCallId: string,
+    params: Record<string, unknown>,
+    signal: AbortSignal | undefined,
+    onUpdate: (() => void) | undefined,
+    ctx: unknown,
+  ): Promise<CapturedContextToolResult>;
+}
+
 /** The smart_compact tool as the converted tests use it. */
 export interface CapturedSmartCompactTool {
   readonly name: string;
@@ -52,10 +79,13 @@ export function fakePi(options?: { active?: string[] }): {
   pi: ExtensionAPI;
   tools: Map<string, unknown>;
   commands: Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>;
+  handlers: Map<string, Array<(...args: unknown[]) => any>>;
 } {
   const tools = new Map<string, unknown>();
   const commands = new Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>();
-  const handlers = new Map<string, Array<(...args: never[]) => unknown>>();
+  const handlers = new Map<string, Array<(...args: unknown[]) => any>>();
+  const recordHandler = (handler: (...args: never[]) => unknown): ((...args: unknown[]) => any) =>
+    (...args: unknown[]) => handler(...(args as never[]));
   const appended: Array<{ customType: string; data?: unknown }> = [];
   const messageRenderers = new Map<string, unknown>();
   const active = new Set(options?.active ?? []);
@@ -70,7 +100,7 @@ export function fakePi(options?: { active?: string[] }): {
     },
     on(event: string, handler: (...args: never[]) => unknown): () => void {
       const list = handlers.get(event) ?? [];
-      list.push(handler);
+      list.push(recordHandler(handler));
       handlers.set(event, list);
       return () => {};
     },
@@ -98,7 +128,7 @@ export function fakePi(options?: { active?: string[] }): {
       };
     },
   }) as unknown as ExtensionAPI;
-  return { pi, tools, commands };
+  return { pi, tools, commands, handlers };
 }
 /** Pending slot: every member the test does not supply throws by name. */
 export function fakePendingSlot(peek?: (sessionId?: string) => unknown): PendingSlot {
@@ -177,10 +207,28 @@ export function captureSmartCompactTool(
   return { pi, tool: toolFromPi(tools) };
 }
 
-export function toolFromPi(tools: Map<string, unknown>, name = "smart_compact"): CapturedSmartCompactTool {
+function readTool(tools: Map<string, unknown>, name: string): ToolDefinition {
   const stored = tools.get(name);
   if (!stored) throw new Error("fakePi: " + name + " was not registered");
-  return toCapturedTool(stored as ToolDefinition);
+  return stored as ToolDefinition;
+}
+
+export function toolFromPi(tools: Map<string, unknown>, name = "smart_compact"): CapturedSmartCompactTool {
+  return toCapturedTool(readTool(tools, name));
+}
+
+export function captureContextTool(tools: Map<string, unknown>, name: string): CapturedContextTool {
+  const definition = readTool(tools, name);
+  return {
+    name: definition.name,
+    description: definition.description,
+    executionMode: definition.executionMode,
+    parameters: definition.parameters,
+    execute: async (toolCallId, params, signal, onUpdate, ctx) => {
+      const raw = await definition.execute(toolCallId, params, signal, onUpdate, ctx as ExtensionToolContext);
+      return raw as CapturedContextToolResult;
+    },
+  };
 }
 
 export function captureSmartCompactCommand(
