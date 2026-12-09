@@ -234,19 +234,35 @@ describe("renderReducerInput", () => {
   }
  });
 
- it("lists the constraints and issues of the band beyond the first forty before its decisions", () => {
-  // The full lines keep the 16 newest and the 40 oldest; the band between them is 30 decisions and 14 issues.
-  const text = render(longBlock(40, 30, 30), 6_000);
-  const listed = listedIds(text);
-  expect(new Set(listed).size).toBe(100);
-  const band = listed.slice(listed.indexOf("c40") + 1);
-  expect(band).toEqual([...Array.from({ length: 14 }, (_, n) => "i" + (71 + n)), ...Array.from({ length: 30 }, (_, n) => "d" + (41 + n))]);
+ it("lists every older open entry short: constraints, then issues, then decisions, each in stored order", () => {
+  const block = longBlock(40, 30, 30);
+  // Stored in the opposite group order, the decisions being the oldest entries.
+  block.entries = [...block.entries.filter((entry) => entry.kind === "decision"), ...block.entries.filter((entry) => entry.kind !== "decision")];
+  const text = render(block, 6_000);
+  // The sixteen newest render in full; everything older is one short line whatever its kind.
+  expect(listedIds(text)).toEqual([
+   ...Array.from({ length: 16 }, (_, n) => "i" + (85 + n)),
+   ...Array.from({ length: 40 }, (_, n) => "c" + (1 + n)),
+   ...Array.from({ length: 14 }, (_, n) => "i" + (71 + n)),
+   ...Array.from({ length: 30 }, (_, n) => "d" + (41 + n)),
+  ]);
+  expect(text).not.toMatch(/^c1 .* ev /m);
+  expect(text.split(NL).find((line) => line.startsWith("c1 "))).toMatch(/^c1 \[constraint\/user\] constraint number 1 x+…$/);
  });
 
- it("beyond 200 lines in that band a count line names the rest and the stored total", () => {
+ it("renders an entry whose stored text spans several lines as exactly one line", () => {
+  const block = longBlock(2, 0, 0);
+  block.entries[0].text = "Never   push to main.\n\nAsk\tfirst.";
+  expect(render(block, 6_000).split(NL).filter((line) => /push to main|Ask/.test(line))).toEqual(["c1 [constraint/user] Never push to main. Ask first. ev []"]);
+  const long = longBlock(20, 0, 0);
+  long.entries[0].text = "Line one.\n" + "y".repeat(100);
+  expect(render(long, 6_000).split(NL).find((line) => line.startsWith("c1 "))).toMatch(/^c1 \[constraint\/user\] Line one\. y+…$/);
+ });
+
+ it("beyond 240 short lines a count line names the rest and the stored total", () => {
   const text = render(longBlock(300, 0, 0), 6_000);
   const listed = listedIds(text);
-  // The 16 newest and the 40 oldest in full, then 200 short lines.
+  // The 16 newest in full, then 240 short lines.
   expect(listed).toHaveLength(256);
   expect(new Set(listed).size).toBe(256);
   expect(text).toContain(NL + "44 more open entries not listed; 300 open in all" + NL);
