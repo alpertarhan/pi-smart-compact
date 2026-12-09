@@ -1,6 +1,7 @@
 import { readerUsage } from "./context-usage.ts";
 import type {
  ExtensionCommandContext,
+ ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import {
  buildRestoreMessage,
@@ -8,7 +9,7 @@ import {
  readConversationBackup,
 } from "../utils/backups.ts";
 import { readMetricsLog } from "../utils/cache.ts";
-import { loadConfig, writeGlobalConfigValues } from "../../../shared/src/utils/config.ts";
+import { loadConfig, writeGlobalConfigValues, type GlobalConfigPath } from "../../../shared/src/utils/config.ts";
 import { createModelFeasibilityResolver, type ModelFeasibility } from "./model-feasibility.ts";
 import { inspectArtifactStorage } from "./artifact-storage.ts";
 import { formatStorageReport } from "../ui/storage-report.ts";
@@ -38,10 +39,43 @@ import {
 import { showBackupViewer, showRestoreAction, showRestorePicker } from "../ui/backup-overlays.ts";
 import { showOpenLoopsUI } from "../ui/open-loops-overlay.ts";
 import { resolveModels } from "./model-routing.ts";
-import { describeEffectiveState, describeReadiness } from "./effective-state.ts";
-import type { GlobalConfigPath } from "../../../shared/src/utils/config.ts";
+import { describeEffectiveState, describeReadiness, type EffectiveRuntimeState } from "./effective-state.ts";
+import type { ManualTrimRequest } from "./register-smart-context-tool.ts";
+import type { PendingSlot } from "./pending-slot.ts";
+import type { runSmartCompact } from "./run-smart-compact.ts";
+import type {
+ CompactStateReader,
+ HandoffRecall,
+ NavigationController,
+} from "../../../session/src/index.ts";
+import type { SessionRunLock } from "../../../shared/src/app/session-run-lock.ts";
+import type { SmartCompactPolicy } from "./smart-compact-policy.ts";
 
-import type { SmartCompactCommandDependencies } from "./register-smart-compact-command.ts";
+export interface SmartCompactCommandDependencies {
+ runManualCompaction?: typeof runSmartCompact;
+ pendingRef: PendingSlot;
+ runLock: SessionRunLock;
+ onNativeApplyError: (runId: string) => boolean;
+ policy: SmartCompactPolicy;
+ /** Live run/preparation/pause state; absent means "not attached", never assumed idle. */
+ getRuntimeState?: (ctx: ExtensionContext) => EffectiveRuntimeState;
+ /** Queue a zero-LLM local cleanup at the next natural turn boundary (smart_context controller). */
+ requestManualTrim?: (ctx: ExtensionContext) => ManualTrimRequest;
+ navigation?: NavigationController;
+ /** Memory search for /smart-compact handoff; absent when no memory provider is wired. */
+ recall?: (ctx: ExtensionContext) => HandoffRecall;
+ /** Compaction state for the handoff ledger; absent, the seed says the ledger is unavailable. */
+ compactState?: CompactStateReader;
+ toolSummary?: () => string;
+ /**
+  * Runtime refresh after any global settings write, applied once for all
+  * written paths (a one-key edit passes [path]).
+  */
+ onGlobalSettingsApplied?: (
+  paths: GlobalConfigPath[],
+  ctx: ExtensionCommandContext,
+ ) => void | Promise<void>;
+}
 
 export const NO_USABLE_MODEL =
  "Smart Compact: no model is available with credentials, so nothing was compacted. Log in with /login or set a provider API key, then run /smart-compact again.";
