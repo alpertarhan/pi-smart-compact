@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { makeBuildStateRc, makeExtraction } from "./fixtures.ts";
+import { makeBuildStateRc, makeExtraction, makeState } from "./fixtures.ts";
 import { catalogErrors, mineConstraints, isNonLiveConstraintText } from "../src/utils/extraction.ts";
 import { retireSupersededConstraints, buildCompactionState } from "../src/utils/state.ts";
 import { verifySummary, releasesConstraint } from "../src/phases/verify.ts";
@@ -374,23 +374,9 @@ describe("verifySummary gate with poisoned extraction (issue #72 end-to-end)", (
 	});
 
 	it("honors retired constraints carried on the continuity state", () => {
-		const continuity: CompactionState = {
-			goal: null,
-			decisions: [],
-			constraints: [],
-			modifiedFiles: [],
-			readFiles: [],
-			deletedFiles: [],
-			unresolvedErrors: [],
-			resolvedErrors: [],
-			openLoops: [],
-			topics: [],
-			nextActions: [],
-			criticalContext: [],
-			sessionType: "implementation",
-			compactionVersion: "test",
+		const continuity: CompactionState = makeState({
 			factOverrides: [supersededOverride(STALE_RULE, "ok push it now")],
-		};
+		});
 		const result = verifySummary(summary, extraction, continuity, {
 			sourceMessages: msgs,
 		});
@@ -427,22 +413,10 @@ describe("buildState persists retirement through the merged continuity state", (
 			category: "prohibition" as const,
 			confidence: 0.8,
 		};
-		const previous: CompactionState = {
+		const previous: CompactionState = makeState({
 			goal: "Ship Slice 2",
-			decisions: [],
 			constraints: [stale],
-			modifiedFiles: [],
-			readFiles: [],
-			deletedFiles: [],
-			unresolvedErrors: [],
-			resolvedErrors: [],
-			openLoops: [],
-			topics: [],
-			nextActions: [],
-			criticalContext: [],
-			sessionType: "implementation",
-			compactionVersion: "test",
-		};
+		});
 		previous.scope = {
 			schemaVersion: 2,
 			projectId,

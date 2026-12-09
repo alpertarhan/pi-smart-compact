@@ -3,7 +3,7 @@ import { buildState } from "../src/app/steps/state.ts";
 import { assembleFallback } from "../src/phases/synthesize.ts";
 import { verifySummary } from "../src/phases/verify.ts";
 import { previewMergedContinuity } from "../src/utils/state.ts";
-import { makeBuildStateRc } from "./fixtures.ts";
+import { makeBuildStateRc, makeState } from "./fixtures.ts";
 import type { CompactionState, StructuredExtraction } from "../../shared/src/types.ts";
 
 describe("buildState continuity integration", () => {
@@ -110,9 +110,8 @@ describe("buildState continuity integration", () => {
   it("rejects gaps introduced by merged continuity before state can be applied", () => {
     const projectId =
       "continuity-conflict-" + Math.random().toString(36).slice(2);
-    const previous: CompactionState = {
+    const previous: CompactionState = makeState({
       goal: "Release",
-      decisions: [],
       constraints: [
         {
           id: "old",
@@ -121,18 +120,8 @@ describe("buildState continuity integration", () => {
           confidence: 1,
         },
       ],
-      modifiedFiles: [],
-      readFiles: [],
-      deletedFiles: [],
-      unresolvedErrors: [],
-      resolvedErrors: [],
-      openLoops: [],
-      topics: [],
-      nextActions: [],
-      criticalContext: [],
-      sessionType: "implementation",
       compactionVersion: "8.0.0-rc.3",
-    };
+    });
     const extraction: StructuredExtraction = {
       modifiedFiles: [],
       readFiles: [],
@@ -191,9 +180,8 @@ describe("buildState continuity integration", () => {
     const older =
       "**Ownership:** `lucky-phoenix` writes production code/tests/docs; assistant session `silent-raven` independently reviews/tests. Avoid parallel writes to repository files.";
     const extended = older + " Currently `tidal-dragon` is the sole live writer; `lucky-phoenix` not active.";
-    const previous: CompactionState = {
+    const previous: CompactionState = makeState({
       goal: "Ship agent-mesh 0.4",
-      decisions: [],
       constraints: [
         ...Array.from({ length: 29 }, (_, i) => ({
           id: "prev-" + i,
@@ -203,19 +191,9 @@ describe("buildState continuity integration", () => {
         })),
         { id: "prev-own", text: older, category: "prohibition", confidence: 0.8 },
       ],
-      modifiedFiles: [],
-      readFiles: [],
-      deletedFiles: [],
-      unresolvedErrors: [],
-      resolvedErrors: [],
-      openLoops: [],
-      topics: [],
-      nextActions: [],
-      criticalContext: [],
-      sessionType: "implementation",
       compactionVersion: "10.1.2",
       updatedAt: Date.now(),
-    };
+    });
     const extraction: StructuredExtraction = {
       modifiedFiles: [],
       readFiles: [],

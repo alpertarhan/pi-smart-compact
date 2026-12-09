@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, spyOn } from "bun:test";
+import { makeState } from "./fixtures.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -36,20 +37,7 @@ function state(
   updatedAt?: number,
 ): CompactionState {
   return {
-    goal: "g",
-    decisions: [],
-    constraints: [],
-    modifiedFiles: [],
-    readFiles: [],
-    deletedFiles: [],
-    unresolvedErrors: [],
-    resolvedErrors: [],
-    openLoops: [],
-    topics: [],
-    nextActions: [],
-    criticalContext: [],
-    sessionType: "implementation",
-    compactionVersion: "7.6.0",
+    ...makeState({ goal: "g", compactionVersion: "7.6.0" }),
     scope: { schemaVersion: 2, projectId, sessionId, branchHeadId: head },
     ...(updatedAt === undefined ? {} : { updatedAt }),
   } as CompactionState;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { makeExtraction as baseExtraction } from "./fixtures.ts";
+import { makeExtraction as baseExtraction, makeState } from "./fixtures.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { extractOpenLoops } from "../src/utils/extraction.ts";
@@ -504,23 +504,7 @@ describe("extractCriticalContext", () => {
 function makeFullState(
   partial: Partial<CompactionState> = {},
 ): CompactionState {
-  return {
-    goal: "Build app",
-    decisions: [],
-    constraints: [],
-    modifiedFiles: [],
-    readFiles: [],
-    deletedFiles: [],
-    unresolvedErrors: [],
-    resolvedErrors: [],
-    openLoops: [],
-    topics: [],
-    nextActions: [],
-    criticalContext: [],
-    sessionType: "implementation",
-    compactionVersion: "7.6.0",
-    ...partial,
-  };
+  return makeState({ goal: "Build app", compactionVersion: "7.6.0", ...partial });
 }
 
 describe("continuity state", () => {

@@ -1439,9 +1439,7 @@ describe("verifyAndPatch", () => {
 				"## Goal\nRelease\n## Constraints & Preferences\n- undecided\n## Progress\n- working\n## Critical Context\n- none",
 			extraction,
 			summaries: [],
-			previousState: {
-				goal: null,
-				decisions: [],
+			previousState: makeState({
 				constraints: [
 					{
 						id: "c1",
@@ -1450,18 +1448,8 @@ describe("verifyAndPatch", () => {
 						confidence: 1,
 					},
 				],
-				modifiedFiles: [],
-				readFiles: [],
-				deletedFiles: [],
-				unresolvedErrors: [],
-				resolvedErrors: [],
-				openLoops: [],
-				topics: [],
-				nextActions: [],
-				criticalContext: [],
-				sessionType: "implementation",
 				compactionVersion: "8.0.0-rc.3",
-			},
+			}),
 			mode: "fast",
 			flags: { autoTriggered: true },
 			projectId: "verify-gate-hints",
