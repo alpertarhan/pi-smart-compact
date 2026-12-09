@@ -121,7 +121,7 @@ describe("block engine requests on the runtime's shape", () => {
     });
     const details = stagedDetails(await compact(ctxFor(sessionManager)));
     // No readable base: a first generation, reached on rung 1 like any other.
-    expect(details).toMatchObject({ engine: "block/1", summarySource: "llm", engineRung: 1, block: { gen: 1, entries: [] } });
+    expect(details).toMatchObject({ engine: "block/1", summarySource: "llm", engineRung: 1, basesSkipped: 1, block: { gen: 1, entries: [] } });
     expect(calls).toHaveLength(details.chunkCount! + 1);
   });
 });

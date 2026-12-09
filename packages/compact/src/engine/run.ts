@@ -59,6 +59,10 @@ export interface EngineCounters {
  /** maps dispatched, and maps that left a marker instead of a note (9.1) */
  mapCalls: number;
  mapFallbacks: number;
+ /** block entries newer than the base that were passed over because their block could not be read */
+ basesSkipped: number;
+ /** batches not sent to a map: the request would not fit the model's context window */
+ mapsSkipped: number;
  rung: EngineRung;
  parseFailures: number;
  /** Soak fields with no other home (9.1, 3.6): map input size, custom messages left out of it, issues open for generations, unverified tokens. */
@@ -69,28 +73,33 @@ export interface EngineCounters {
  proseUnverified: number;
 }
 
-/** The base: the latest compaction entry on this branch whose details carry a readable block, and the newest legacy entry after it for import. */
-export function findBase(branch: readonly unknown[] | unknown[]): { base: ContinuityBlock | null; baseEntryId: string | null; legacy: LegacyState | null; baseIsNewest: boolean } {
+/** The base: the latest compaction entry on this branch whose details carry a readable block, the newest legacy entry after it for import, and how many block entries newer than the base were passed over. */
+export function findBase(branch: readonly unknown[] | unknown[]): { base: ContinuityBlock | null; baseEntryId: string | null; legacy: LegacyState | null; baseIsNewest: boolean; basesSkipped: number } {
  let base: ContinuityBlock | null = null;
  let legacy: LegacyState | null = null;
  let newest = -1;
  let baseAt = -1;
  let baseEntryId: string | null = null;
+ let basesSkipped = 0;
  for (let i = branch.length - 1; i >= 0; i--) {
   const entry = branch[i] as BranchEntry | null;
   if (!entry || entry.type !== "compaction") continue;
   if (newest < 0) newest = i;
   const details = entry.details;
-  if (baseAt < 0 && details?.engine === "block/1" && isBlockRecord(details.block)) {
-   base = details.block as ContinuityBlock;
-   baseAt = i;
-   baseEntryId = (entry as { id?: string }).id ?? null;
-   continue;
+  if (baseAt < 0 && details?.engine === "block/1") {
+   // A block the engine cannot read is passed over and counted: a wrong rejection would cost every generation since.
+   if (isBlockRecord(details.block)) {
+    base = details.block;
+    baseAt = i;
+    baseEntryId = (entry as { id?: string }).id ?? null;
+    continue;
+   }
+   basesSkipped++;
   }
   if (baseAt < 0 && !legacy && details && isCompactionStateRecord(details.compactionState)) legacy = details.compactionState;
  }
  // Rung 3 carries the newest entry's prose only when that entry is not the base (a legacy or foreign compaction is newer).
- return { base, baseEntryId, legacy, baseIsNewest: baseAt === newest };
+ return { base, baseEntryId, legacy, baseIsNewest: baseAt === newest, basesSkipped };
 }
 
 function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: readonly (string | null)[], literals: Map<string, BlockLiteral>, scrub: (text: string) => string): EvidenceContext {
@@ -261,7 +270,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   providerRoutes: { explore: route(options.mapModel), synthesize: route(options.summaryModel), verify: route(options.summaryModel) },
   version: VERSION, qualityScore: 100, tokensBefore: rc.totalTokens, ...yieldEstimate,
   provenance, openLoops, redactions: rc.services.scrubber.count(),
-  engine: "block/1", block: imported, engineRung: ladder.rung,
+  engine: "block/1", block: imported, engineRung: ladder.rung, basesSkipped: found.basesSkipped, mapsSkipped,
  };
  // Last gate before the session file (E4): the block and its details are scrubbed as one value.
  const safe = rc.services.scrubber.scrubValue({ block: imported, details }).value as { block: ContinuityBlock; details: SmartCompactDetails };
@@ -277,6 +286,6 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   openLoops, compactionState, details: safe.details, tokensSaved: yieldEstimate.estimatedSavedTokens,
  });
  advance<ExtractedRc, ReducedRc>(rc, "reduced");
- return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls, mapFallbacks, rung: ladder.rung, parseFailures: ladder.parseFailures,
+ return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls, mapFallbacks, mapsSkipped, basesSkipped: found.basesSkipped, rung: ladder.rung, parseFailures: ladder.parseFailures,
    mapInputTokens: scan.mapInputTokens, customOmitted: scan.counters.customOmitted, neverClosedIssues: carried(3, false), freeFormIssuesCarried2: carried(2, true), proseUnverified: rendered.proseUnverified } };
 }
