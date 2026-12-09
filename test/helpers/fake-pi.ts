@@ -92,7 +92,7 @@ export function fakePi(options?: { active?: string[] }): {
   const pi = new Proxy(base, {
     get(target, property) {
       if (property in target) return Reflect.get(target, property);
-      if (typeof property === "symbol" || property === "then") return undefined;
+      if (typeof property === "symbol" || property === "then" || property === "toJSON" || property === "asymmetricMatch") return undefined;
       return (..._args: never[]) => {
         throw new Error(`fakePi: ${String(property)} is not stubbed`);
       };
@@ -157,11 +157,10 @@ function asToolContext(ctx: unknown): ExtensionToolContext {
 }
 
 function toCapturedTool(definition: ToolDefinition): CapturedSmartCompactTool {
-  const properties = "properties" in definition.parameters ? definition.parameters.properties : {};
   return {
     name: definition.name,
     description: definition.description,
-    parameters: { properties: properties as Record<string, { readonly description?: string }> },
+    parameters: definition.parameters as CapturedSmartCompactTool["parameters"],
     execute: async (toolCallId, params, signal, onUpdate, ctx) => {
       const raw = await definition.execute(toolCallId, params, signal, onUpdate, asToolContext(ctx));
       return raw as unknown as ToolCallResult;
