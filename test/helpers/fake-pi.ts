@@ -79,12 +79,12 @@ export function fakePi(options?: { active?: string[] }): {
   pi: ExtensionAPI;
   tools: Map<string, unknown>;
   commands: Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>;
-  handlers: Map<string, Array<(...args: unknown[]) => any>>;
+  handlers: Map<string, Array<(...args: unknown[]) => unknown>>;
 } {
   const tools = new Map<string, unknown>();
   const commands = new Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>();
-  const handlers = new Map<string, Array<(...args: unknown[]) => any>>();
-  const recordHandler = (handler: (...args: never[]) => unknown): ((...args: unknown[]) => any) =>
+  const handlers = new Map<string, Array<(...args: unknown[]) => unknown>>();
+  const recordHandler = (handler: (...args: never[]) => unknown): ((...args: unknown[]) => unknown) =>
     (...args: unknown[]) => handler(...(args as never[]));
   const appended: Array<{ customType: string; data?: unknown }> = [];
   const messageRenderers = new Map<string, unknown>();
