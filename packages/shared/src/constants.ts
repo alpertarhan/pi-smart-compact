@@ -2,7 +2,7 @@
  * Constants, prompts, and profile defaults.
  */
 
-import type {CompactConfig, CompressionProfile, ProfileConfig} from "./types.ts";
+import type { CompactConfig, CompressionProfile, ProfileConfig } from "./types.ts";
 
 /**
  * Single-source-of-truth note: this literal is rewritten in place by
