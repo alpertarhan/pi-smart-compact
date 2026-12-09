@@ -335,9 +335,11 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
 
  for (const op of ops.slice(0, OPS_CAP)) {
   if (!op || typeof op !== "object") { bump("opsInvalid"); continue; }
-  // An unknown kind would store an entry no section shows and no rule closes.
+  // An entry is stored only under one of the engine's kinds. A kindless add, or a kind read off the
+  // object's prototype (toString), would store an entry no section shows, no rule closes, and the
+  // next generation's base validator refuses the whole block.
   const kind = (op as { kind?: unknown }).kind;
-  if (kind !== undefined && !KIND_LETTER[kind as BlockKind]) {
+  if ((op.op === "add" || (op.op === "supersede" && kind !== undefined)) && !(typeof kind === "string" && Object.hasOwn(KIND_LETTER, kind))) {
    bump("opsInvalid");
    continue;
   }
