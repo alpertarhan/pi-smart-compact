@@ -1,4 +1,5 @@
 import { describe, it, expect } from "bun:test";
+import { makeExtraction } from "./fixtures.ts";
 import { mergeExtractions, saveCachedExtraction, loadCachedExtraction } from "../src/utils/cache.ts";
 import { pruneRedundant } from "../src/utils/pruning.ts";
 import { extractStructured, buildToolCallIndex, catalogErrors } from "../src/utils/extraction.ts";
@@ -8,24 +9,6 @@ import { PROFILES, VERSION } from "../../shared/src/constants.ts";
 import { buildEntryIdFingerprint, isPrefixOf } from "../src/utils/id-fingerprint.ts";
 import type { LlmMessage, StructuredExtraction } from "../../shared/src/types.ts";
 
-function makeExtraction(partial: Partial<StructuredExtraction> = {}): StructuredExtraction {
-  return {
-    modifiedFiles: [],
-    readFiles: [],
-    deletedFiles: [],
-    mediaAttachments: [],
-    errors: [],
-    decisions: [],
-    constraints: [],
-    topics: [],
-    timeline: [],
-    mainGoal: null,
-    lastUserMessages: [],
-    lastErrors: [],
-    messageCount: 0,
-    ...partial,
-  };
-}
 
 // ── Index offset correctness ──
 
