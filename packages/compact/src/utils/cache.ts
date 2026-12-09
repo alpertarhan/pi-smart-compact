@@ -1,11 +1,10 @@
 /**
- * Extraction cache, metrics, and cache-aware LLM options.
+ * Extraction cache. The tracked LLM call is in llm-call.ts and the run
+ * metrics log in metrics-log.ts.
  *
  * Filesystem writes go through `src/infra/fs.ts` (atomic temp+rename for
- * snapshots, advisory lock for the metrics append log) so that two pi
- * sessions racing to compact the same project cannot corrupt each other's
- * state. All LLM I/O routes through the services bag's `llm` client so tests
- * can swap a fake provider in without resolving the real peer dependency.
+ * snapshots) so that two pi sessions racing to compact the same project
+ * cannot corrupt each other's state.
  */
 
 import fs from "node:fs";
