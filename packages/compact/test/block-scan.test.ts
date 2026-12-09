@@ -414,6 +414,14 @@ describe("the agent's own replies", () => {
   ]);
  });
 
+ it("sees the reply a script sends through the shell, a reply_to in single quotes, and a failed script stays open", () => {
+  expect(meshReplies([
+   call("t1", "codemode", { code: "text(await tools.bash({ command: \"agm reply sc-techlead " + id + "\" }));" }), result("t1", "queued", false, "codemode"),
+   call("t2", "codemode", { code: "await tools.agent_mesh({ action: 'reply', reply_to: '" + id + "' });" }), result("t2", "queued", false, "codemode"),
+   call("t3", "codemode", { code: "const r = await tools.bash({ command: \"agm reply sc-techlead " + id + "\" }); if (r.exit_code !== 0) throw new Error(\"not queued\");" }), result("t3", "Script error: not queued", true, "codemode"),
+  ])).toEqual([{ replyTo: id, ok: true, m: 0 }, { replyTo: id, ok: true, m: 2 }, { replyTo: id, ok: false, m: 4 }]);
+ });
+
  it("a peer block keeps the id of its header and a legacy header has none; the literal carries it", () => {
   expect(peerBlocks("agm message " + id + " from sc-techlead:\n  body").map((block) => block.id)).toEqual([id]);
   expect(peerBlocks("agm message 1234 from sc-techlead:\n  body").map((block) => block.id)).toEqual(["1234"]);
