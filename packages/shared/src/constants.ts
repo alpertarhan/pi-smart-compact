@@ -13,6 +13,8 @@ import type { CompactConfig, CompressionProfile, ProfileConfig } from "./types.t
 export const VERSION = "11.0.0-rc.1";
 
 export const MEMORY_STATUS_TYPE = "smart-compact-memory-status";
+/** Engine tag a block-engine compaction writes into its details; the base is read back only from entries carrying it. */
+export const BLOCK_ENGINE_ID = "block/1";
 
 /**
  * Opt-in components that are not installed with the extension: optional peer

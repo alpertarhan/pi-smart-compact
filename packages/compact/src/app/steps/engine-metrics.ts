@@ -4,6 +4,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { CompactMetricsEntry, MetricsSnapshot } from "../../../../shared/src/types.ts";
 import type { EngineCounters } from "../../engine/run.ts";
 import { compactionUsage } from "../../domain/compaction-usage.ts";
+import { BLOCK_ENGINE_ID } from "../../../../shared/src/constants.ts";
 
 /** What runBlockStep leaves on the rc; never persisted. */
 export interface EngineRunInfo {
@@ -16,7 +17,7 @@ type EngineFields = Pick<CompactMetricsEntry, "engine" | "engineRung" | "mapCall
 export function engineFields(info: EngineRunInfo | undefined, batchCalls: number): EngineFields | undefined {
  if (!info) return undefined;
  const { counters } = info;
- if (!counters) return { engine: "block/1", ...(batchCalls ? { mapCalls: batchCalls } : {}) };
+ if (!counters) return { engine: BLOCK_ENGINE_ID, ...(batchCalls ? { mapCalls: batchCalls } : {}) };
  const { ops, literals } = counters;
  const harm: Record<string, number> = {
   "literalsRejected.no-source": literals.rejectedNoSource,
@@ -41,7 +42,7 @@ export function engineFields(info: EngineRunInfo | undefined, batchCalls: number
   } : {}),
  };
  return {
-  engine: "block/1", engineRung: counters.rung, mapCalls: counters.mapCalls, mapFallbacks: counters.mapFallbacks,
+  engine: BLOCK_ENGINE_ID, engineRung: counters.rung, mapCalls: counters.mapCalls, mapFallbacks: counters.mapFallbacks,
   basesSkipped: counters.basesSkipped, mapsSkipped: counters.mapsSkipped, peerAnswered: counters.peerAnswered, peerOpenOver2: counters.peerOpenOver2,
   parseFailures: counters.parseFailures, autoClosed: counters.autoClosed, reopened: counters.reopened,
   literalsRejected: literals.rejectedNoSource + literals.rejectedEmpty,
