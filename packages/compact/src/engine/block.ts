@@ -226,6 +226,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    // The same problem seen again keeps the open issue's id and takes the newer text and evidence.
    bump("opsSkipped");
    twin.text = text;
+   twin.gen = block.gen;
    appendEv(twin, op);
    return;
   }
