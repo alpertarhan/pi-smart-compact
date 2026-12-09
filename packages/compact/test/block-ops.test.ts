@@ -565,7 +565,8 @@ describe("an entry is stored only under one of the engine's kinds", () => {
   const pick = <T>(items: readonly T[]): T => items[next(items.length)]!;
   const verbs = ["add", "update", "close", "reopen", "supersede", "teleport", 5, undefined];
   const kinds = ["constraint", "decision", "issue", "toString", "constructor", "__proto__", "", 7, undefined];
-  const values = [undefined, "", "c1", "d9", 3, "L1", "L3", "L99", "Keep this.", "x".repeat(400), ["a"], {}];
+  // L7 is the peer literal that carries a message id.
+  const values = [undefined, "", "c1", "d9", 3, "L1", "L3", "L7", "L99", "Keep this.", "x".repeat(400), ["a"], {}];
   const evidences = [undefined, [], ["m1"], ["m1", 7], {}, "m2"];
   for (let round = 0; round < 300; round++) {
    const ops: unknown[] = Array.from({ length: next(6) }, () => ({ op: pick(verbs), kind: pick(kinds), id: pick(values), lit: pick(values), text: pick(values), rejected: pick(values), ev: pick(evidences) }));
