@@ -11,17 +11,18 @@ import {
 } from "../constants.ts";
 import { acquireLock, atomicWriteFile } from "../infra/fs.ts";
 import { defaultBackupDir, home, settingsFile } from "../infra/paths.ts";
-import type {
- CompactConfig,
- CompressionProfile,
- ProfileConfig,
+import {
+ COMPRESSION_PROFILES,
+ EFFECTIVE_COMPACTION_MODES,
+ type CompactConfig,
+ type CompressionProfile,
+ type ProfileConfig,
 } from "../types.ts";
 import * as log from "./logger.ts";
 import { errorDetail, reportIssue } from "./issues.ts";
 import { isPlainObject, isOneOf } from "./type-guards.ts";
 
-const VALID_PROFILES = ["light", "balanced", "aggressive"] as const;
-const VALID_MODES = ["auto", "fast", "balanced", "thorough"] as const;
+const VALID_MODES = ["auto", ...EFFECTIVE_COMPACTION_MODES] as const;
 const VALID_AUTO_TRIGGER_STRATEGIES = ["native-hook", "settled", "background"] as const;
 const VALID_AGENT_TOOL_ACCESS = ["inherit", "enabled", "disabled"] as const;
 const VALID_TOOL_LOADING = ["lazy", "eager", "off"] as const;
@@ -90,7 +91,7 @@ function cloneProfiles(
  profiles: Record<CompressionProfile, ProfileConfig>,
 ): Record<CompressionProfile, ProfileConfig> {
  return Object.fromEntries(
-  VALID_PROFILES.map((name) => [name, { ...profiles[name] }]),
+  COMPRESSION_PROFILES.map((name) => [name, { ...profiles[name] }]),
  ) as Record<CompressionProfile, ProfileConfig>;
 }
 
@@ -183,7 +184,7 @@ function assertGlobalConfigPath(configPath: string): asserts configPath is Globa
  if (
   parts.length === 3 &&
   parts[0] === "profiles" &&
-  isOneOf(VALID_PROFILES, parts[1]) &&
+  isOneOf(COMPRESSION_PROFILES, parts[1]) &&
   isOneOf(PROFILE_NUMERIC_KEYS, parts[2])
  ) {
   return;
@@ -270,7 +271,7 @@ function validateBasicFields(sc: Record<string, unknown>): void {
    "', expected auto|fast|balanced|thorough. Using default 'auto'.",
   );
  }
- if ("profile" in sc && !isOneOf(VALID_PROFILES, sc.profile)) {
+ if ("profile" in sc && !isOneOf(COMPRESSION_PROFILES, sc.profile)) {
   discard(
    sc,
    "profile",
@@ -353,7 +354,7 @@ function validateProfiles(sc: Record<string, unknown>): void {
  }
  const profiles = sc.profiles as Record<string, unknown>;
  for (const [profileName, value] of Object.entries(profiles)) {
-  if (!isOneOf(VALID_PROFILES, profileName)) {
+  if (!isOneOf(COMPRESSION_PROFILES, profileName)) {
    discard(
     profiles,
     profileName,
@@ -847,7 +848,7 @@ export function loadConfig(): CompactConfig {
   const legacyProfile = sc.profile;
   validateSmartCompactConfig(sc);
   const merged = { ...defaultConfig(), ...sc } as CompactConfig;
-  if (!("mode" in sc) && isOneOf(VALID_PROFILES, legacyProfile)) {
+  if (!("mode" in sc) && isOneOf(COMPRESSION_PROFILES, legacyProfile)) {
    merged.mode =
     legacyProfile === "light"
      ? "thorough"
@@ -861,7 +862,7 @@ export function loadConfig(): CompactConfig {
     Partial<ProfileConfig>
    >;
    merged.profiles = Object.fromEntries(
-    VALID_PROFILES.map((name) => [
+    COMPRESSION_PROFILES.map((name) => [
      name,
      { ...PROFILES[name], ...overrides[name] },
     ]),
