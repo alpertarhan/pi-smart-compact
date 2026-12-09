@@ -545,7 +545,7 @@ describe("extension lifecycle end to end", () => {
     };
     const event: any = { type: "turn_end", outcome: "completed", entries: [], context: { pendingMessages: [] }, toolResults: [] };
     for (const handler of handlers.get("turn_end") ?? []) {
-      const result = await handler(event, ctx);
+      const result = await handler(event, ctx) as { entries?: unknown } | undefined;
       if (result?.entries) event.entries = result.entries;
     }
     await new Promise<void>(resolve => setImmediate(resolve));
@@ -587,7 +587,6 @@ describe("extension lifecycle end to end", () => {
             hostPrompts.push(command.handler(args.join(" "), ctx));
           };
         }
-        if (property === "getAllTools") return () => [...tools.values()];
         if (typeof property === "symbol" || property === "then" || property === "toJSON" || property === "asymmetricMatch") return undefined;
         return Reflect.get(target, property);
       },
