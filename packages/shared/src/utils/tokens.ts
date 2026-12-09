@@ -388,6 +388,27 @@ function parseImageDimensions(source: unknown): { width: number; height: number 
   return null;
 }
 
+/** A content block whose shape is only known at runtime. */
+type LooseBlock = Record<string, unknown>;
+
+function isLooseBlock(block: unknown): block is LooseBlock {
+  return block !== null && typeof block === "object";
+}
+
+/** The block has this content type, such as "image" or "thinking". */
+function isBlock(block: unknown, type: string): block is LooseBlock {
+  return isLooseBlock(block) && block.type === type;
+}
+
+function isThinkingBlock(block: unknown): block is LooseBlock {
+  return isBlock(block, "thinking");
+}
+
+/** The payload of an inline image source that the host stored as a data object. */
+function sourceData(source: unknown): string | undefined {
+  return typeof source === "object" && source !== null && "data" in source && typeof source.data === "string" ? source.data : undefined;
+}
+
 /**
  * Visual-token estimate for one image block: the documented patch rule only
  * where the reader's API AND model family are verified (current Claude);
@@ -395,8 +416,8 @@ function parseImageDimensions(source: unknown): { width: number; height: number 
  * uncertainty, not a guaranteed upper bound — an unverified model may bill a
  * large image above it.
  */
-function imageBlockTokens(image: { data?: unknown; source?: { data?: unknown } | string }, api: string | undefined, model: string | undefined): number {
-  const raw = typeof image.data === "string" ? image.data : typeof image.source === "object" && image.source && typeof image.source.data === "string" ? image.source.data : undefined;
+function imageBlockTokens(image: LooseBlock, api: string | undefined, model: string | undefined): number {
+  const raw = typeof image.data === "string" ? image.data : sourceData(image.source);
   const dims = parseImageDimensions(raw);
   const tier = api === "anthropic-messages" ? claudeImageTier(model) : null;
   if (!tier || !dims) {
@@ -422,17 +443,17 @@ function serializableMessage(message: SerializableMessage) {
 
 /** Drop opaque signatures and collapse images so binary payloads never count as text. */
 function countableMessage(message: SerializableMessage) {
-  if (!Array.isArray(message.content)) return { base: serializableMessage(message), images: [] as Array<{ data?: unknown; source?: { data?: unknown } | string }> };
-  const images: Array<{ data?: unknown; source?: { data?: unknown } | string }> = [];
+  if (!Array.isArray(message.content)) return { base: serializableMessage(message), images: [] };
+  const images: LooseBlock[] = [];
   let changed = false;
   const content = message.content.map(block => {
-    if (!block || typeof block !== "object") return block;
-    if ((block as { type?: unknown }).type === "image") {
-      images.push(block as { type: string; data?: unknown; source?: { data?: unknown } | string });
+    if (!isLooseBlock(block)) return block;
+    if (block.type === "image") {
+      images.push(block);
       changed = true;
       return { type: "image" };
     }
-    if (!SIGNATURE_KEYS.some(key => (block as Record<string, unknown>)[key] !== undefined)) return block;
+    if (!SIGNATURE_KEYS.some(key => block[key] !== undefined)) return block;
     changed = true;
     const clone: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(block)) {
@@ -565,8 +586,7 @@ function replayProxyTokens(
     // Unsigned thinking converts to plain text before the wire and survives the
     // server-side strip, so its presence breaks the subset and falls back.
     const unsignedThinking = (Array.isArray(message.content) ? message.content : []).some(block =>
-      block && typeof block === "object" && (block as { type?: string }).type === "thinking"
-      && !(block as { thinkingSignature?: unknown }).thinkingSignature && !(block as { redacted?: unknown }).redacted);
+      isThinkingBlock(block) && !block.thinkingSignature && !block.redacted);
     return measuredSubset && !unsignedThinking ? Math.round(output - reasoning) : null;
   }
   if (reader.api === "openai-responses" || reader.api === "openai-codex-responses") {
@@ -580,8 +600,7 @@ function replayProxyTokens(
     // Pi replays thinking text through a reasoning field only when the stored
     // signature is one of the known marker names; other thinking is dropped.
     const marker = (Array.isArray(message.content) ? message.content : []).some(block =>
-      block && typeof block === "object" && (block as { type?: string }).type === "thinking"
-      && COMPLETIONS_REASONING_MARKERS.has(String((block as { thinkingSignature?: unknown }).thinkingSignature ?? "")));
+      isThinkingBlock(block) && COMPLETIONS_REASONING_MARKERS.has(String(block.thinkingSignature ?? "")));
     if (marker) return Math.round(output);
     return measuredSubset ? Math.round(output - reasoning) : null;
   }
@@ -618,18 +637,18 @@ export function makeReaderTokenEstimator(
    || reader.api === "openai-codex-responses" || reader.api === "openai-completions";
   const supportsImages = reader.input === undefined || reader.input.includes("image");
   /** Per-block replay rule for thinking content: "keep" prices the visible text, "drop" prices nothing. */
-  const charEstimate = (message: SerializableMessage, thinkingRule: (block: { thinkingSignature?: unknown; redacted?: unknown }) => "keep" | "drop"): number => {
+  const charEstimate = (message: SerializableMessage, thinkingRule: ThinkingRule): number => {
     if (!Array.isArray(message.content)) return text(JSON.stringify(serializableMessage(message)));
     let imageTokens = 0;
     const content = message.content.map(block => {
-      if (!block || typeof block !== "object") return block;
-      const type = (block as { type?: unknown }).type;
+      if (!isLooseBlock(block)) return block;
+      const type = block.type;
       if (type === "image") {
-        imageTokens += imageBlockTokens(block as { data?: unknown; source?: { data?: unknown } | string }, reader.api, reader.id);
+        imageTokens += imageBlockTokens(block, reader.api, reader.id);
         return { type: "image" };
       }
-      if (type === "thinking" && thinkingRule(block as { thinkingSignature?: unknown; redacted?: unknown }) === "drop") return { type: "thinking" };
-      if (!SIGNATURE_KEYS.some(key => (block as Record<string, unknown>)[key] !== undefined)) return block;
+      if (type === "thinking" && thinkingRule(block) === "drop") return { type: "thinking" };
+      if (!SIGNATURE_KEYS.some(key => block[key] !== undefined)) return block;
       const clone: Record<string, unknown> = {};
       for (const [key, value] of Object.entries(block)) {
         if (value !== undefined && !SIGNATURE_KEYS.includes(key)) clone[key] = value;
@@ -648,18 +667,17 @@ export function makeReaderTokenEstimator(
     const content: unknown[] = [];
     let previousWasPlaceholder = false;
     for (const block of message.content) {
-      if (block && typeof block === "object" && (block as { type?: unknown }).type === "image") {
+      if (isBlock(block, "image")) {
         if (!previousWasPlaceholder) content.push({ type: "text", text: placeholder });
         previousWasPlaceholder = true;
         continue;
       }
       content.push(block);
-      previousWasPlaceholder = block && typeof block === "object" && (block as { type?: unknown }).type === "text"
-       && (block as { text?: unknown }).text === placeholder;
+      previousWasPlaceholder = isBlock(block, "text") && block.text === placeholder;
     }
     return { ...message, content } as SerializableMessage;
   };
-  type ThinkingRule = (block: { thinkingSignature?: unknown; redacted?: unknown }) => "keep" | "drop";
+  type ThinkingRule = (block: LooseBlock) => "keep" | "drop";
   const keepAll: ThinkingRule = () => "keep";
   const dropAll: ThinkingRule = () => "drop";
   const estimate = (message: SerializableMessage & AssistantMetadata, options: MessageEstimateOptions | undefined): number => {
@@ -674,8 +692,7 @@ export function makeReaderTokenEstimator(
     const sameModel = message.provider === reader.provider && message.api === reader.api && message.model === reader.id;
     const completionsMarker = reader.api === "openai-completions"
      && (Array.isArray(message.content) ? message.content : []).some(block =>
-       block && typeof block === "object" && (block as { type?: string }).type === "thinking"
-       && COMPLETIONS_REASONING_MARKERS.has(String((block as { thinkingSignature?: unknown }).thinkingSignature ?? "")));
+       isThinkingBlock(block) && COMPLETIONS_REASONING_MARKERS.has(String(block.thinkingSignature ?? "")));
     // Per-block replay semantics, mirroring the converters:
     // - Cross-model thinking is dropped before wire conversion on known APIs.
     // - Keep-last-turn Anthropic models strip prior SIGNED thinking server-side,

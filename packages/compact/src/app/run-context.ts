@@ -93,6 +93,8 @@ export interface RcBase {
   engineRun?: EngineRunInfo;
   /** Why a run completed on a degraded path; recorded on its success row, which stays a success. */
   failureKind?: TelemetryFailureKind;
+  /** Latest stage reached; absent until advance() runs the first time. */
+  stage?: StageName;
 }
 
 // ── Stage 1: Prepared ────────────────────────────────────────────────────────
@@ -339,11 +341,9 @@ export function advance<TIn extends RcBase, TOut extends TIn>(rc: TIn, stage: St
 	if (!STAGE_ORDER.includes(stage)) throw new Error("Unknown pipeline stage: " + String(stage));
 	const marker = stage;
 	const allowed = STAGE_AFTER[marker];
-	// SAFETY: the value of the stage field is read only to check the order; no
-	// field is trusted as a typed stage until every invariant below passes.
-	const current = (rc as { stage?: string }).stage;
+	const current = rc.stage;
 	// A fresh run has no stage yet; only the first stage may follow that.
-	const inOrder = allowed.length ? allowed.includes(current as StageName) : current === undefined;
+	const inOrder = allowed.length ? current !== undefined && allowed.includes(current) : current === undefined;
 	if (!inOrder) {
 		throw new Error("Pipeline stage out of order: " + marker + " requires " + (allowed.join(" or ") || "an unstarted run") + ", not " + String(current));
 	}
