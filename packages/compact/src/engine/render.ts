@@ -203,7 +203,7 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
 
  const files = renderFiles(input.files, 0.16 * B);
  const sections = [
-  "## Goal", block.goal ? clipText(block.goal.replace(/\s+/g, " ").trim(), GOAL_CHARS) : "Continue the current task.", "",
+  "## Goal", block.goal ? clipText(oneLine(block.goal), Math.min(GOAL_CHARS, Math.floor(0.08 * B))) : "Continue the current task.", "",
   "## Constraints & Preferences", out.constraints, "",
   "## Progress", "### Done", out.done, "### In Progress", out.inFlight, "### Blocked", out.blocked, "",
   "## Key Decisions", out.decisions, "",

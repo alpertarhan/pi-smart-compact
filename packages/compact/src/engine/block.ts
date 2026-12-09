@@ -18,6 +18,10 @@ export const GOAL_CHARS = 300;
 
 /** One stored text is one line wherever it is shown: a text line that looks like another entry would mislead the model. */
 export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** The goal as it is stored or shown: one line of at most GOAL_CHARS characters, and of at most an eighth of the budget in characters where the budget is known. */
+export const boundGoal = (text: string, budgetTokens = Number.POSITIVE_INFINITY) =>
+ oneLine(text).slice(0, Math.min(GOAL_CHARS, Math.floor(0.08 * budgetTokens))) || null;
 const DECISIONS_KEPT = 30;
 const ENTRY_TEXT_CAP = 300;
 const CONSTRAINT_STORE_CAP = 2_000;
@@ -400,9 +404,9 @@ export function importLegacyState(base: ContinuityBlock, state: {
  decisions: Array<{ summary: string }>;
  unresolvedErrors: Array<{ message: string; tool: string }>;
  openLoops: Array<{ type: string; status: string; summary: string }>;
-}): ContinuityBlock {
+}, budgetTokens = Number.POSITIVE_INFINITY): ContinuityBlock {
  const block: ContinuityBlock = { ...base, entries: base.entries.map((entry) => ({ ...entry })) };
- if (state.goal) block.goal = state.goal;
+ if (state.goal) block.goal = boundGoal(state.goal, budgetTokens);
  const openKeys = new Set(block.entries.filter((entry) => entry.status === "open").map((entry) => normalizeFactKey(entry.text)));
  const add = (kind: BlockKind, text: string, origin: BlockOrigin): void => {
   const key = normalizeFactKey(text);
