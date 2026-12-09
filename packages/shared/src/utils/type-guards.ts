@@ -3,7 +3,7 @@
  * Extracted from types.ts to keep type definitions pure.
  */
 
-import type { SmartCompactDetails } from "../types.ts";
+import { COMPRESSION_PROFILES, EFFECTIVE_COMPACTION_MODES, type SmartCompactDetails } from "../types.ts";
 
 /** Any non-null object, arrays included. Take isPlainObject where an array must not pass. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -55,8 +55,9 @@ export function filterToolCalls(content: unknown): Array<{ type: "toolCall"; id?
  * TypeScript interface".
  */
 const KNOWN_METHODS = new Set(["eesv", "single-pass", "heuristic", "native"]);
-const KNOWN_PROFILES = new Set(["light", "balanced", "aggressive"]);
-const KNOWN_MODES = new Set(["balanced", "aggressive", "fast", "thorough"]);
+const KNOWN_PROFILES = new Set<string>(COMPRESSION_PROFILES);
+/** `aggressive` is the mode name that sessions compacted before the current names recorded. */
+const KNOWN_MODES = new Set<string>([...EFFECTIVE_COMPACTION_MODES, "aggressive"]);
 const NON_NEGATIVE_DETAIL_FIELDS = [
   "chunkCount", "totalMessages", "totalTokensSummarized", "llmCalls", "tokensSaved",
   "explorationRounds", "explorationBoundaries", "tokensBefore", "plannedAfterTokens",

@@ -36,8 +36,10 @@ export type SessionType =
  | "debugging"
  | "discussion";
 
-export type CompressionProfile = "light" | "balanced" | "aggressive";
-export type EffectiveCompactionMode = "fast" | "balanced" | "thorough";
+export const COMPRESSION_PROFILES = ["light", "balanced", "aggressive"] as const;
+export type CompressionProfile = (typeof COMPRESSION_PROFILES)[number];
+export const EFFECTIVE_COMPACTION_MODES = ["fast", "balanced", "thorough"] as const;
+export type EffectiveCompactionMode = (typeof EFFECTIVE_COMPACTION_MODES)[number];
 /** `aggressive` is accepted only as a legacy input and resolves to Fast. */
 export type CompactionMode = "auto" | EffectiveCompactionMode | "aggressive";
 type AutoTriggerStrategy = "native-hook" | "settled" | "background";

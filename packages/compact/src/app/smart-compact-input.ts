@@ -1,4 +1,4 @@
-import type { CompactionMode } from "../../../shared/src/types.ts";
+import { EFFECTIVE_COMPACTION_MODES, type CompactionMode } from "../../../shared/src/types.ts";
 import { BUDGET_LIMITS } from "../../../shared/src/constants.ts";
 import { modeFromLegacyProfile } from "./mode-policy.ts";
 
@@ -125,11 +125,10 @@ const ACTIONS: Record<string, SmartCompactInput["action"]> = {
   handoff: "handoff",
 };
 
+/** Input names: each mode, then the older names (`aggressive`, `slow`) and the `light` profile. */
 const MODES: Record<string, CompactionMode | "light"> = {
   auto: "auto",
-  fast: "fast",
-  balanced: "balanced",
-  thorough: "thorough",
+  ...Object.fromEntries(EFFECTIVE_COMPACTION_MODES.map((mode) => [mode, mode])),
   aggressive: "fast",
   slow: "thorough",
   light: "light",
