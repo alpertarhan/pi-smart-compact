@@ -13,6 +13,8 @@ import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { isNonLiveConstraintText } from "../utils/extraction.ts";
 
 export const OPS_CAP = 40;
+/** The goal is one line of the handoff: longer text is the previous summary's prose, not a direction. */
+export const GOAL_CHARS = 300;
 const DECISIONS_KEPT = 30;
 const ENTRY_TEXT_CAP = 300;
 const CONSTRAINT_STORE_CAP = 2_000;
