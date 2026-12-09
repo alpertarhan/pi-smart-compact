@@ -13,7 +13,6 @@ import {
  buildToolCallIndex, catalogErrors, extractText, hasCommandFailureSignal, isCleanCommandExitOne, isInjectedMessage,
  isNonLiveConstraintText, trackFileOps, type ToolCallIndex, HISTORY_SUMMARY_RE,
 } from "../utils/extraction.ts";
-import { findSection } from "../domain/summary-parse.ts";
 import { toolOperationSignature, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";
 import { estimateChunkTokens, fitChunkBudget } from "./scan.ts";
@@ -354,11 +353,9 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
   }
   if (message.role === "user") {
    const text = extractText(message.content);
-   // A host compaction summary is not a user turn: it grants no authority and contributes only its Constraints section.
-   if (HISTORY_SUMMARY_RE.test(text)) {
-    const carried = findSection(text, "constraints")?.body;
-    if (carried?.trim()) add(scrubText(carried), i, "constraint", "user");
-   } else if (!isInjectedMessage(message) && text.trim() && !text.startsWith("/") && !isNonLiveConstraintText(text)) {
+   // A host compaction summary is not a user turn: it grants no authority and contributes no literal.
+   // Its Constraints section is partly the previous model's inference, and a user origin would launder that.
+   if (!HISTORY_SUMMARY_RE.test(text) && !isInjectedMessage(message) && text.trim() && !text.startsWith("/") && !isNonLiveConstraintText(text)) {
     steering.push({ m: i, origin: "user" });
     add(scrubText(text), i, "constraint", "user");
    }
