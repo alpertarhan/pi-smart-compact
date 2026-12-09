@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { Api, Model, AssistantMessage } from "@earendil-works/pi-ai";
+import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
 import type { ObservedFact } from "../src/engine/scan-window.ts";
 import {
@@ -12,14 +12,9 @@ import { trackedComplete } from "../src/utils/cache.ts";
 import { BudgetExceededError, BudgetGuard, createServices } from "../src/infra/services.ts";
 import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
 import { AUTO_TRIGGER_MAX_LLM_CALLS, DEFAULT_CONFIG, REASONING_OUTPUT_HEADROOM_TOKENS } from "../../shared/src/constants.ts";
-import { makeTieredRc } from "./fixtures.ts";
+import { makeAssistantMessage, makeTieredRc, makeUserMessage } from "./fixtures.ts";
 
 const model = (id: string) => ({ provider: "openai", id, contextWindow: 200_000 }) as Model<Api>;
-const reply = (text: string, stopReason: "stop" | "length" = "stop") =>
- ({ role: "assistant", content: [{ type: "text", text }], stopReason, usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) as unknown as AssistantMessage;
-const user = (text: string) => ({ role: "user", content: text }) as LlmMessage;
-const mesh = (text: string) => ({ role: "user", customType: "agent_mesh", content: text }) as LlmMessage;
-const assistant = (text: string) => ({ role: "assistant", content: [{ type: "text", text }] }) as unknown as LlmMessage;
 const NL = String.fromCharCode(10);
 
 const sourceOf = (index: number) => (index === 2 ? "peer" : index === 0 || index === 3 ? "user" : null);
@@ -34,10 +29,10 @@ describe("parseLooseJson", () => {
 
 describe("resolveLiterals (cases 43, 46, 47)", () => {
   const messages = [
-    user("Never push to main. Ever."),
-    assistant("ok"),
-    mesh("agm message a from sc-techlead:\n  Ship it today."),
-    user("x".repeat(50)),
+    makeUserMessage("Never push to main. Ever."),
+    makeAssistantMessage("ok"),
+    makeUserMessage("agm message a from sc-techlead:\n  Ship it today.", { customType: "agent_mesh" }),
+    makeUserMessage("x".repeat(50)),
   ];
   const entryIds = ["e0", "e1", "e2", "e3"];
   const scrub = (text: string) => text;
@@ -98,7 +93,7 @@ describe("resolveLiterals (cases 43, 46, 47)", () => {
     expect(normalizeForMatch("  “hi” —\t there ")).toBe('"hi" - there');
   });
  it("resolves a quote inside a two-sender card with the sender of its own block", () => {
-  const twoSenders = [mesh("agm message a from Alice:\n  Alpha text.\nagm message b from Bob:\n  Beta text.")];
+  const twoSenders = [makeUserMessage("agm message a from Alice:\n  Alpha text.\nagm message b from Bob:\n  Beta text.", { customType: "agent_mesh" })];
   const literals = resolveLiterals([note([{ m: "m0", s: [0, 9], q: "beta text", role: "constraint" }])], twoSenders, ["e0"], () => "peer", scrub, emptyLiteralCounters());
   const [literal] = [...literals.values()];
   expect(literal).toMatchObject({ origin: "peer", from: "Bob" });
@@ -106,7 +101,7 @@ describe("resolveLiterals (cases 43, 46, 47)", () => {
  });
 
  it("a peer quote whose locator matches no block takes the first message whole, with its sender (case 43)", () => {
-  const twoSenders = [mesh("agm message a from Alice:\n  Alpha text.\nagm message b from Bob:\n  Beta text.")];
+  const twoSenders = [makeUserMessage("agm message a from Alice:\n  Alpha text.\nagm message b from Bob:\n  Beta text.", { customType: "agent_mesh" })];
   const counters = emptyLiteralCounters();
   const literals = resolveLiterals([note([{ m: "m0", s: [0, 5], q: "nothing like this", role: "constraint" }])], twoSenders, ["e0"], () => "peer", scrub, counters);
   const [literal] = [...literals.values()];
@@ -125,18 +120,18 @@ describe("resolveLiterals (cases 43, 46, 47)", () => {
 });
 
 describe("runMap", () => {
-  const batch = { startIndex: 0, endIndex: 1, tokenEstimate: 1, topic: "window", priority: "normal" as const, messages: [user("do the thing")] };
+  const batch = { startIndex: 0, endIndex: 1, tokenEstimate: 1, topic: "window", priority: "normal" as const, messages: [makeUserMessage("do the thing")] };
   const facts: ObservedFact[] = [{ id: "o0", kind: "open", tool: "bash", text: "1 fail", m: 0 }];
 
   it("returns the parsed note (case 18 input)", async () => {
-    const out = await runMap(batch, { model: model("gpt"), maxTokens: 350 }, facts, async () => reply('{"done":["x"],"decided":[],"fixes":[],"files":[],"lits":[]}'));
+    const out = await runMap(batch, { model: model("gpt"), maxTokens: 350 }, facts, async () => makeAssistantMessage('{"done":["x"],"decided":[],"fixes":[],"files":[],"lits":[]}', { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }));
     expect(out.note?.done).toEqual(["x"]);
   });
 
   it("reports a failed or unparsable map with its reason and no note (cases 6 and 26)", async () => {
     const failing = await runMap(batch, { model: model("gpt"), maxTokens: 350 }, facts, async () => { throw new Error("deadline"); });
     expect(failing).toEqual({ note: null, error: "deadline" });
-    const unparsable = await runMap(batch, { model: model("gpt"), maxTokens: 350 }, facts, async () => reply("I cannot"));
+    const unparsable = await runMap(batch, { model: model("gpt"), maxTokens: 350 }, facts, async () => makeAssistantMessage("I cannot", { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }));
     expect(unparsable).toEqual({ note: null, error: "unparsable" });
   });
 });
@@ -150,7 +145,7 @@ describe("validateReducerOutput and runLadder (cases 7, 14, 30, 48)", () => {
       { op: "add", kind: "decision", text: "Valid one" },
       { op: "add", kind: "decision", text: "Valid two" },
     ];
-    const out = await runLadder(input, model("gpt"), null, 2_000, async () => reply(JSON.stringify({ ops, done: [] })));
+    const out = await runLadder(input, model("gpt"), null, 2_000, async () => makeAssistantMessage(JSON.stringify({ ops, done: [] }), { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }));
     expect(out.rung).toBe(1);
     // The six malformed ops stay in the list for applyOps to skip and count.
     expect(out.output?.ops).toHaveLength(8);
@@ -159,7 +154,7 @@ describe("validateReducerOutput and runLadder (cases 7, 14, 30, 48)", () => {
 
   it("goes down the ladder only when no op and no narrative parses (cases 7 and 14)", async () => {
     const calls: string[] = [];
-    const out = await runLadder(input, model("primary"), model("secondary"), 2_000, async (m) => { calls.push(m.id); return reply("garbage"); });
+    const out = await runLadder(input, model("primary"), model("secondary"), 2_000, async (m) => { calls.push(m.id); return makeAssistantMessage("garbage", { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }); });
     expect(calls).toEqual(["primary", "secondary"]);
     expect(out).toMatchObject({ rung: 3, notesOnly: true, output: null });
     expect(out.parseFailures).toBe(2);
@@ -167,26 +162,26 @@ describe("validateReducerOutput and runLadder (cases 7, 14, 30, 48)", () => {
 
   it("uses the second model only when it is a different model", async () => {
     const calls: string[] = [];
-    const out = await runLadder(input, model("same"), model("same"), 2_000, async (m) => { calls.push(m.id); return reply("nope"); });
+    const out = await runLadder(input, model("same"), model("same"), 2_000, async (m) => { calls.push(m.id); return makeAssistantMessage("nope", { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }); });
     expect(calls).toEqual(["same"]);
     expect(out.rung).toBe(3);
   });
 
   it("treats a truncated reply as a failure of that rung (case 7)", async () => {
-    const out = await runLadder(input, model("p"), model("s"), 2_000, async () => reply('{"ops":[]}', "length"));
+    const out = await runLadder(input, model("p"), model("s"), 2_000, async () => makeAssistantMessage('{"ops":[]}', { stopReason: "length", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }));
     expect(out.rung).toBe(3);
     expect(out.failure).toBe("truncated");
   });
 
   it("stops at rung 3 when the budget refuses a second call (E7)", async () => {
     const calls: string[] = [];
-    const out = await runLadder(input, model("p"), model("s"), 2_000, async (m) => { calls.push(m.id); return reply("x"); }, async () => false);
+    const out = await runLadder(input, model("p"), model("s"), 2_000, async (m) => { calls.push(m.id); return makeAssistantMessage("x", { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }); }, async () => false);
     expect(calls).toEqual(["p"]);
     expect(out.rung).toBe(3);
   });
 
   it("reports rung, counters that add up, and recovered parse failures (case 30)", async () => {
-    const out = await runLadder(input, model("p"), model("s"), 2_000, async () => reply("{ not json"));
+    const out = await runLadder(input, model("p"), model("s"), 2_000, async () => makeAssistantMessage("{ not json", { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }));
     expect([1, 2, 3]).toContain(out.rung);
     expect(out.parseFailures).toBe(2);
     expect(validateReducerOutput({ ops: "nope" })).toBeNull();

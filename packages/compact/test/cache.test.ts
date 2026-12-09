@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { makeExtraction, makeLlmExec, makeLlmResult } from "./fixtures.ts";
+import { makeAssistantMessage, makeExtraction, makeLlmExec, makeLlmResult, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 import { mergeExtractions, saveCachedExtraction, loadCachedExtraction } from "../src/utils/cache.ts";
 import { pruneRedundant } from "../src/utils/pruning.ts";
 import { extractStructured, buildToolCallIndex, catalogErrors } from "../src/utils/extraction.ts";
@@ -36,10 +36,7 @@ describe("mergeExtractions — index offset", () => {
 
 describe("mergeExtractions — cached error reconciliation parity (A07)", () => {
   const sibling = (...ids: string[]) =>
-    ({
-      role: "assistant",
-      content: ids.map((id) => ({ type: "toolCall", id, name: "bash", arguments: { command: "bun test" } })),
-    }) as unknown as LlmMessage;
+    makeAssistantMessage(ids.map((id) => ({ type: "toolCall", id, name: "bash", arguments: { command: "bun test" } })));
   const failure = "Error: assertion failed\nCommand exited with code 1";
   const grep = "grep -c u2192 notes.md";
 
@@ -398,23 +395,20 @@ describe("saveCachedExtraction / loadCachedExtraction", () => {
 
   it("detects when new messages change the pruned prefix and forces full extraction", () => {
     const pc = PROFILES.balanced;
-    const user = (text: string): LlmMessage => ({ role: "user", content: [{ type: "text", text }] });
-    const readCall = (id: string, path: string): LlmMessage => ({ role: "assistant", content: [{ type: "toolCall", id, name: "read", arguments: { path } }] });
-    const readResult = (id: string, text: string): LlmMessage => ({ role: "toolResult", toolCallId: id, content: [{ type: "text", text }] });
 
     const baseMsgs = [
-      user("please inspect a.ts"),
-      readCall("r1", "a.ts"),
-      readResult("r1", "old content"),
-      user("continue"),
-      user("keep going"),
+      makeUserMessage([{ type: "text", text: "please inspect a.ts" }]),
+      makeToolCallMessage("r1", "read", { path: "a.ts" }),
+      makeToolResultMessage("r1", undefined, [{ type: "text", text: "old content" }]),
+      makeUserMessage([{ type: "text", text: "continue" }]),
+      makeUserMessage([{ type: "text", text: "keep going" }]),
     ];
     const baseEntryIds = baseMsgs.map((_, i) => "e-" + i);
     const basePruning = pruneRedundant(baseMsgs);
     const cachedKeptEntryIds = basePruning.keptIndices.map(i => baseEntryIds[i]);
     const cachedExtraction = extractStructured(basePruning.messages, pc);
 
-    const currentMsgs = [...baseMsgs, readCall("r2", "a.ts"), readResult("r2", "old content")];
+    const currentMsgs = [...baseMsgs, makeToolCallMessage("r2", "read", { path: "a.ts" }), makeToolResultMessage("r2", undefined, [{ type: "text", text: "old content" }])];
     const currentEntryIds = currentMsgs.map((_, i) => "e-" + i);
     const currentPruning = pruneRedundant(currentMsgs);
     const currentKeptEntryIds = currentPruning.keptIndices.map(i => currentEntryIds[i]);
@@ -451,16 +445,14 @@ describe("saveCachedExtraction / loadCachedExtraction", () => {
 });
 
 describe("selectCachedExtraction — deletes in the delta", () => {
-  const call = (id: string, name: string, args: Record<string, unknown>): LlmMessage => ({ role: "assistant", content: [{ type: "toolCall", id, name, arguments: args }] }) as never;
-  const result = (id: string, text: string): LlmMessage => ({ role: "toolResult", toolCallId: id, isError: false, content: [{ type: "text", text }] }) as never;
 
   it("matches cold extraction when the delta deletes a cached write and reads it again", () => {
     const prefix: LlmMessage[] = [
-      { role: "user", content: [{ type: "text", text: "go" }] } as never,
-      call("w", "write", { path: "src/a.ts", content: "x" }),
-      result("w", "Successfully wrote 1 bytes to src/a.ts"),
+      makeUserMessage([{ type: "text", text: "go" }]),
+      makeToolCallMessage("w", "write", { path: "src/a.ts", content: "x" }),
+      makeToolResultMessage("w", undefined, [{ type: "text", text: "Successfully wrote 1 bytes to src/a.ts" }]),
     ];
-    const messages = [...prefix, call("d", "bash", { command: "rm src/a.ts" }), result("d", ""), call("r", "read", { path: "src/a.ts" }), result("r", "export const a = 1;")];
+    const messages = [...prefix, makeToolCallMessage("d", "bash", { command: "rm src/a.ts" }), makeToolResultMessage("d", undefined, [{ type: "text", text: "" }]), makeToolCallMessage("r", "read", { path: "src/a.ts" }), makeToolResultMessage("r", undefined, [{ type: "text", text: "export const a = 1;" }])];
     const ids = messages.map((_, index) => "m-" + index);
     const prefixIds = ids.slice(0, prefix.length);
     const selection = selectCachedExtraction({

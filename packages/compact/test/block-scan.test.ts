@@ -10,14 +10,9 @@ import { makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import {
  literalIndex, meshReplies, packBatches, peerBlocks, renderForMap, scanWindow, unitsOf, type ScanInput,
 } from "../src/engine/scan-window.ts";
+import { makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 
 const estimator = makeTokenEstimator();
-const call = (id: string, name: string, args: Record<string, unknown>) =>
- ({ role: "assistant", content: [{ type: "toolCall", id, name, arguments: args }] }) as unknown as LlmMessage;
-const result = (id: string, text: string, isError = false, toolName = "bash") =>
- ({ role: "toolResult", toolCallId: id, toolName, isError, content: text }) as unknown as LlmMessage;
-const user = (text: string) => ({ role: "user", content: text }) as LlmMessage;
-const mesh = (text: string) => ({ role: "user", customType: "agent_mesh", content: text }) as LlmMessage;
 const fill = (n: number) => ("lorem ipsum dolor sit amet ").repeat(n).trim();
 
 function scan(messages: LlmMessage[], over: Partial<ScanInput> = {}) {
@@ -36,7 +31,7 @@ function scan(messages: LlmMessage[], over: Partial<ScanInput> = {}) {
 
 describe("unitsOf", () => {
   it("keeps a call with all of its results and never splits the pair", () => {
-    const messages = [user("a"), call("c1", "bash", { command: "ls" }), call("c2", "read", { path: "x" }), result("c1", "one"), result("c2", "two")];
+    const messages = [makeUserMessage("a"), makeToolCallMessage("c1", "bash", { command: "ls" }), makeToolCallMessage("c2", "read", { path: "x" }), makeToolResultMessage("c1", "bash", "one"), makeToolResultMessage("c2", "bash", "two")];
     expect(unitsOf(messages)).toEqual([{ from: 0, to: 1 }, { from: 1, to: 5 }]);
   });
 
@@ -44,7 +39,7 @@ describe("unitsOf", () => {
 
 describe("unitsOf: calls and results", () => {
   it("a call without a result, or a result with a nested id, ends its own unit instead of swallowing the window", () => {
-    const messages = [call("c1", "bash", { command: "bun test" }), user("after"), call("c2", "bash", { command: "tsc" }), result("c2", "ok"), result("c9", "nested")];
+    const messages = [makeToolCallMessage("c1", "bash", { command: "bun test" }), makeUserMessage("after"), makeToolCallMessage("c2", "bash", { command: "tsc" }), makeToolResultMessage("c2", "bash", "ok"), makeToolResultMessage("c9", "bash", "nested")];
     expect(unitsOf(messages)).toEqual([{ from: 0, to: 1 }, { from: 1, to: 2 }, { from: 2, to: 4 }, { from: 4, to: 5 }]);
   });
 });
@@ -52,9 +47,9 @@ describe("unitsOf: calls and results", () => {
 describe("renderForMap (map input rules, case 53)", () => {
   it("collapses a codemode script to its first line and a successful result to its head", () => {
     const script = "const run = (c) => tools.bash({ command: c });" + "\n".repeat(1) + fill(40);
-    expect(renderForMap(call("c1", "codemode", { code: script }))).toContain("[script " + script.length + " chars]");
-    expect(renderForMap(call("c1", "codemode", { code: script }))).toContain("const run = (c) => tools.bash({ command: c });");
-    const ok = renderForMap(result("c1", "Script completed\nOutput:\n" + fill(60), false, "codemode"));
+    expect(renderForMap(makeToolCallMessage("c1", "codemode", { code: script }))).toContain("[script " + script.length + " chars]");
+    expect(renderForMap(makeToolCallMessage("c1", "codemode", { code: script }))).toContain("const run = (c) => tools.bash({ command: c });");
+    const ok = renderForMap(makeToolResultMessage("c1", "codemode", "Script completed\nOutput:\n" + fill(60), false));
     // The preamble is not the result: the map sees the first line of the output.
     expect(ok).not.toContain("Script completed");
     expect(ok).toContain(fill(60).slice(0, 20));
@@ -64,13 +59,13 @@ describe("renderForMap (map input rules, case 53)", () => {
 
   it("keeps an error result's render and its error line verbatim", () => {
     const body = "Script error:\nSyntaxError: unexpected end of string\n    at codemode.js:5:45\n\nNo tool calls were made.";
-    expect(renderForMap(result("c1", body, true, "codemode"))).toContain("SyntaxError: unexpected end of string");
+    expect(renderForMap(makeToolResultMessage("c1", "codemode", body, true))).toContain("SyntaxError: unexpected end of string");
   });
 
   it("omits the listed custom types, keeps agent_mesh and anchors, and degrades an unknown type to 200 chars", () => {
     expect(renderForMap({ role: "user", customType: "ad-process:notification", content: "x" } as LlmMessage)).toBe("");
     expect(renderForMap({ role: "user", customType: "smart-compact-attention", content: "x" } as LlmMessage)).toBe("");
-    expect(renderForMap(mesh("agm message 1 from a:\n  hi"))).toContain("agm message 1 from a:");
+    expect(renderForMap(makeUserMessage("agm message 1 from a:\n  hi", { customType: "agent_mesh" }))).toContain("agm message 1 from a:");
     const unknown = renderForMap({ role: "user", customType: "some-new-extension", content: fill(80) } as LlmMessage);
     expect(unknown.startsWith("[some-new-extension] ")).toBe(true);
     expect(unknown).toContain("[… more chars]");
@@ -78,14 +73,14 @@ describe("renderForMap (map input rules, case 53)", () => {
   });
 
   it("caps user messages at 2,000 chars and agent_mesh blocks at 800 with a visible marker", () => {
-    expect(renderForMap(user(fill(500)))).toContain("[… " + (fill(500).length - 2_000) + " more chars]");
-    expect(renderForMap(mesh(fill(500)))).toContain("[… " + (fill(500).length - 800) + " more chars]");
+    expect(renderForMap(makeUserMessage(fill(500)))).toContain("[… " + (fill(500).length - 2_000) + " more chars]");
+    expect(renderForMap(makeUserMessage(fill(500), { customType: "agent_mesh" }))).toContain("[… " + (fill(500).length - 800) + " more chars]");
   });
 });
 
 describe("packBatches (cases 5 and 19)", () => {
   it("cuts before a non-injected user turn inside the band", () => {
-    const messages = [call("c1", "read", { path: "a" }), result("c1", fill(30)), user("new direction"), call("c2", "read", { path: "b" }), result("c2", fill(30))];
+    const messages = [makeToolCallMessage("c1", "read", { path: "a" }), makeToolResultMessage("c1", "bash", fill(30)), makeUserMessage("new direction"), makeToolCallMessage("c2", "read", { path: "b" }), makeToolResultMessage("c2", "bash", fill(30))];
     const ranges = packBatches(messages, estimator, 100, 4, () => false);
     expect(ranges.length).toBeGreaterThan(1);
     // Unit 0 is the first call and its result (messages 0-1); the cut before the user turn ends it at message 2.
@@ -93,7 +88,7 @@ describe("packBatches (cases 5 and 19)", () => {
   });
 
   it("gives a single oversized result its own batch with the call/result pair intact (case 5)", () => {
-    const messages = [user("go"), call("c1", "bash", { command: "cat huge" }), result("c1", fill(2_000)), user("done")];
+    const messages = [makeUserMessage("go"), makeToolCallMessage("c1", "bash", { command: "cat huge" }), makeToolResultMessage("c1", "bash", fill(2_000)), makeUserMessage("done")];
     const out = scan(messages, { batchMaxTokens: 300, maxMaps: 4 });
     const big = out.batches.find((batch) => batch.messages.some((message) => message.role === "toolResult"));
     expect(big).toBeDefined();
@@ -103,7 +98,7 @@ describe("packBatches (cases 5 and 19)", () => {
 
   it("never separates a call from its result and keeps every message once", () => {
     const messages: LlmMessage[] = [];
-    for (let n = 0; n < 12; n++) messages.push(user(fill(20 + n)), call("c" + n, "bash", { command: "cmd" + n }), result("c" + n, fill(20)));
+    for (let n = 0; n < 12; n++) messages.push(makeUserMessage(fill(20 + n)), makeToolCallMessage("c" + n, "bash", { command: "cmd" + n }), makeToolResultMessage("c" + n, "bash", fill(20)));
     const out = scan(messages);
     const seen = out.batches.flatMap((batch) => batch.messages);
     expect(seen.length).toBe(messages.length);
@@ -146,7 +141,7 @@ describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
   });
 
   it("records every peer block as a peer candidate with its own sender and the user section stays user", () => {
-    const out = scan([user("Fix the parser."), mesh("agm message a from lead:\n  Ship it.\nagm message b from other:\n  Hold it.")]);
+    const out = scan([makeUserMessage("Fix the parser."), makeUserMessage("agm message a from lead:\n  Ship it.\nagm message b from other:\n  Hold it.", { customType: "agent_mesh" })]);
     expect(out.steering).toEqual([
       { m: 0, origin: "user" },
       { m: 1, origin: "peer", from: "lead" },
@@ -157,14 +152,14 @@ describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
   });
 
   it("a slash command is not a constraint source", () => {
-    const out = scan([user("/compact now and keep the rules"), user("Never push to main.")]);
+    const out = scan([makeUserMessage("/compact now and keep the rules"), makeUserMessage("Never push to main.")]);
     expect(out.steering).toEqual([{ m: 1, origin: "user" }]);
     expect([...out.literals.values()].map((literal) => literal.text)).toEqual(["Never push to main."]);
   });
 
   it("a host compaction summary contributes no literal, and grants no authority", () => {
     const summary = "The conversation history before this point was compacted. <summary>## Goal\nShip the parser.\n## Constraints & Preferences\n- Never push to main.\n## Progress\n- shipped the release yesterday\n</summary>";
-    const out = scan([user(summary), user("Continue.")]);
+    const out = scan([makeUserMessage(summary), makeUserMessage("Continue.")]);
     expect(out.steering).toEqual([{ m: 1, origin: "user" }]);
     const literals = [...out.literals.values()];
     expect(literals.map((literal) => literal.text)).toEqual(["Continue."]);
@@ -178,8 +173,8 @@ describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
       { role: "user", customType: "ad-process:run", content: "agm message 3 from x:\n  y" } as LlmMessage,
       { role: "user", customType: "memory-recall", content: "agm message 6 from x:\n  y" } as LlmMessage,
       { role: "user", customType: "smart-compact-rewind", content: "agm message 7 from x:\n  y" } as LlmMessage,
-      result("r1", "agm message 4 from x:\n  y"),
-      call("r2", "agent_mesh", { body: "agm message 5 from x" }),
+      makeToolResultMessage("r1", "bash", "agm message 4 from x:\n  y"),
+      makeToolCallMessage("r2", "agent_mesh", { body: "agm message 5 from x" }),
     ];
     const out = scan(messages);
     expect(out.steering.filter((candidate) => candidate.origin === "peer")).toEqual([]);
@@ -188,15 +183,15 @@ describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
 
   it("skips injected and non-live user text as a constraint source; summary headings without the harness preamble are user text, as in extraction", () => {
     const out = scan([
-      user("## Goal\nFix the parser"),
+      makeUserMessage("## Goal\nFix the parser"),
       { role: "user", customType: "smart-compact-restore", content: "Never push to main." } as LlmMessage,
-      user("ok continue"),
+      makeUserMessage("ok continue"),
     ]);
     expect(out.steering).toEqual([{ m: 0, origin: "user" }, { m: 2, origin: "user" }]);
   });
 
   it("indexes paths and commands from tool-call arguments", () => {
-    const out = scan([call("c1", "bash", { command: "bun test packages/compact" }), call("c2", "write", { path: "src/a.ts", content: "x" })]);
+    const out = scan([makeToolCallMessage("c1", "bash", { command: "bun test packages/compact" }), makeToolCallMessage("c2", "write", { path: "src/a.ts", content: "x" })]);
     expect([...out.commands]).toEqual(["bun test packages/compact"]);
     expect([...out.paths]).toEqual(["src/a.ts"]);
     expect([...out.literals.values()].map((literal) => literal.role)).toEqual(["command", "path"]);
@@ -206,9 +201,9 @@ describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
 describe("observedFacts (case 17)", () => {
   it("records closed and open errors and the last run per execute signature", () => {
     const messages = [
-      call("c1", "bash", { command: "bun test" }), result("c1", "1 fail", true),
-      call("c2", "bash", { command: "bun test" }), result("c2", "3 pass\n0 fail"),
-      call("c3", "bash", { command: "tsc" }), result("c3", "error TS1", false),
+      makeToolCallMessage("c1", "bash", { command: "bun test" }), makeToolResultMessage("c1", "bash", "1 fail", true),
+      makeToolCallMessage("c2", "bash", { command: "bun test" }), makeToolResultMessage("c2", "bash", "3 pass\n0 fail"),
+      makeToolCallMessage("c3", "bash", { command: "tsc" }), makeToolResultMessage("c3", "bash", "error TS1", false),
     ];
     const out = scan(messages);
     expect(out.facts.map((fact) => [fact.kind, fact.tool, fact.ok])).toEqual([
@@ -221,8 +216,8 @@ describe("observedFacts (case 17)", () => {
 
   it("records a free-form tool's first success as a run fact keyed by tool, and failure text in a success opens nothing", () => {
     const messages = [
-      call("c1", "codemode", { code: "text(" }), result("c1", "Script error:\nSyntaxError: a", true, "codemode"),
-      call("c2", "codemode", { code: "text(1)" }), result("c2", "Script completed\nFAIL: parser", false, "codemode"),
+      makeToolCallMessage("c1", "codemode", { code: "text(" }), makeToolResultMessage("c1", "codemode", "Script error:\nSyntaxError: a", true),
+      makeToolCallMessage("c2", "codemode", { code: "text(1)" }), makeToolResultMessage("c2", "codemode", "Script completed\nFAIL: parser", false),
     ];
     const out = scan(messages);
     expect(out.errors.map((error) => error.resolved)).toEqual([true]);
@@ -233,19 +228,19 @@ describe("observedFacts (case 17)", () => {
 describe("scanWindow", () => {
   it("counts omitted custom types and keeps every message once across batches", () => {
     const messages: LlmMessage[] = [];
-    for (let n = 0; n < 40; n++) messages.push(user(fill(10)), call("c" + n, "bash", { command: "ls" }), result("c" + n, "ok"), { role: "user", customType: "ad-process:notification", content: "n" } as LlmMessage);
+    for (let n = 0; n < 40; n++) messages.push(makeUserMessage(fill(10)), makeToolCallMessage("c" + n, "bash", { command: "ls" }), makeToolResultMessage("c" + n, "bash", "ok"), { role: "user", customType: "ad-process:notification", content: "n" } as LlmMessage);
     const out = scan(messages);
     expect(out.counters.customOmitted["ad-process:notification"]).toBe(40);
   });
 
   it("makes no anchor cut when navigation is off (case 12)", () => {
-    const out = scan([user("a"), user("b"), user("c")], { navigationEnabled: false });
+    const out = scan([makeUserMessage("a"), makeUserMessage("b"), makeUserMessage("c")], { navigationEnabled: false });
     expect(out.batches.length).toBeGreaterThanOrEqual(1);
   });
 });
 
 describe("packBatches fills the band and cuts at its best boundary", () => {
-  const messages = Array.from({ length: 900 }, () => user("x".repeat(300)));
+  const messages = Array.from({ length: 900 }, () => makeUserMessage("x".repeat(300)));
   const estimator = { text: (text: string) => text.length } as unknown as Parameters<typeof packBatches>[1];
   const sizes = (ranges: Array<{ from: number; to: number }>) => ranges.map((range) => range.to - range.from);
 
@@ -275,13 +270,13 @@ describe("packBatches fills the band and cuts at its best boundary", () => {
 describe("packBatches balances a small trailing batch against the one before it", () => {
  const chars = { text: (text: string) => text.length } as unknown as Parameters<typeof packBatches>[1];
  /** Tool groups of `size` chars: two messages, one unit each. */
- const groups = (count: number, size: number) => Array.from({ length: count }, (_, index) => [call("c" + index, "bash", { command: "ls" }), result("c" + index, "x".repeat(size))]).flat();
+ const groups = (count: number, size: number) => Array.from({ length: count }, (_, index) => [makeToolCallMessage("c" + index, "bash", { command: "ls" }), makeToolResultMessage("c" + index, "bash", "x".repeat(size))]).flat();
  const covers = (ranges: Array<{ from: number; to: number }>, length: number) =>
   ranges[0].from === 0 && ranges.at(-1)!.to === length && ranges.every((range, index) => index === 0 || ranges[index - 1].to === range.from);
 
  it("a window of tool groups with a small tail: no throw, batches that cover the window in order", () => {
   // Five groups fill a batch, so 36 groups leave one group and the tail as a small last batch.
-  const messages = [...groups(36, 1_000), user("tail")];
+  const messages = [...groups(36, 1_000), makeUserMessage("tail")];
   const ranges = packBatches(messages, chars, 3_000, 10, () => false);
   expect(covers(ranges, messages.length)).toBe(true);
   // The tail no longer stands alone: the last stretch is split at a unit boundary, and every batch starts on one.
@@ -293,7 +288,7 @@ describe("packBatches balances a small trailing batch against the one before it"
   let seed = 7;
   const next = (n: number) => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return seed % n; };
   for (let round = 0; round < 200; round++) {
-   const messages = [...groups(10 + next(40), 200 + next(1_500)), ...Array.from({ length: next(3) }, () => user("tail"))];
+   const messages = [...groups(10 + next(40), 200 + next(1_500)), ...Array.from({ length: next(3) }, () => makeUserMessage("tail"))];
    const ranges = packBatches(messages, chars, 1_500 + next(6_000), 1 + next(5), () => false);
    expect(covers(ranges, messages.length)).toBe(true);
   }
@@ -309,15 +304,15 @@ describe("literalIndex: non-live and injected text is never a constraint source"
     const recap = "Session recap:\n- " + OWN_ERROR_TAIL + "\n- Do not run migrations on production without approval";
     const checklist = "- [x] Diagnosed the flaky auth test and fixed the fixture";
     const topics = "- **Working on featured-strip-density.spec.ts** [normal]: [Failed] Ran the density spec; the strip must use the compact rail layout";
-    expect(sources([user(OWN_ERROR_TAIL), user(recap), user(checklist), user(topics)])).toEqual([]);
+    expect(sources([makeUserMessage(OWN_ERROR_TAIL), makeUserMessage(recap), makeUserMessage(checklist), makeUserMessage(topics)])).toEqual([]);
   });
 
   it("skips a wrapped own-output paste as a whole, so a phrase it shares with a rule cannot reseed one (A05)", () => {
-    expect(sources([user("Smart compact failed.\ndo not bypass verification.\n- Do not run migrations on production without approval")])).toEqual([]);
+    expect(sources([makeUserMessage("Smart compact failed.\ndo not bypass verification.\n- Do not run migrations on production without approval")])).toEqual([]);
   });
 
   it("keeps a genuine rule, including one that shares words with this extension's prose (A05)", () => {
-    const out = literalIndex([user("Never use tabs in this codebase, spaces only"), user("Do not bypass verification.")], ["e0", "e1"], (text) => text);
+    const out = literalIndex([makeUserMessage("Never use tabs in this codebase, spaces only"), makeUserMessage("Do not bypass verification.")], ["e0", "e1"], (text) => text);
     expect(out.steering).toEqual([{ m: 0, origin: "user" }, { m: 1, origin: "user" }]);
     expect([...out.literals.values()].map((literal) => literal.text)).toEqual(["Never use tabs in this codebase, spaces only", "Do not bypass verification."]);
   });
@@ -325,7 +320,7 @@ describe("literalIndex: non-live and injected text is never a constraint source"
   it("origin is user only for a typed message: a pasted own-output notice and an extension's quote of the rule never mint it", () => {
     const RULE = "Never force-push the shared release branch.";
     const pasted = "Smart compact failed: the gate rejected the summary.\nDo not bypass verification.";
-    const messages = [user(pasted), { role: "user", customType: "smart-context-report", content: "Research handoff:\n- " + RULE } as LlmMessage, user(RULE)];
+    const messages = [makeUserMessage(pasted), { role: "user", customType: "smart-context-report", content: "Research handoff:\n- " + RULE } as LlmMessage, makeUserMessage(RULE)];
     const out = literalIndex(messages, messages.map((_, index) => "e" + index), (text) => text);
     // Only the typed rule is a source; its literal says user whatever else repeated it.
     expect(out.steering).toEqual([{ m: 2, origin: "user" }]);
@@ -335,7 +330,7 @@ describe("literalIndex: non-live and injected text is never a constraint source"
   it("keeps the user origin on the same literal when the scrubber redacts its text", () => {
     const KEY = "AKIAIOSFODNN7EXAMPLE";
     const scrubber = new SecretScrubber(true, false);
-    const messages = [user("Never commit the key " + KEY + " to the repo."), user("Ship the release notes with every tag.")];
+    const messages = [makeUserMessage("Never commit the key " + KEY + " to the repo."), makeUserMessage("Ship the release notes with every tag.")];
     const out = literalIndex(messages, ["e0", "e1"], (text) => scrubber.scrubText(text).value);
     const [first, second] = [...out.literals.values()];
     expect(first.text).not.toContain(KEY);
@@ -390,8 +385,8 @@ describe("injected custom messages in a recovered session (custom-message proven
   it("labels a custom message in the map input as an extension message, and a user turn stays [user]", () => {
     const rendered = renderForMap({ role: "user", customType: "some-new-extension", content: "Never do X." } as LlmMessage);
     expect(rendered.startsWith("[some-new-extension] ")).toBe(true);
-    expect(renderForMap(user("Never do X.")).startsWith("[user] ")).toBe(true);
-    expect(renderForMap(mesh("agm message a1 from peer-a:\n  hi")).startsWith("[Extension message: agent_mesh] ")).toBe(true);
+    expect(renderForMap(makeUserMessage("Never do X.")).startsWith("[user] ")).toBe(true);
+    expect(renderForMap(makeUserMessage("agm message a1 from peer-a:\n  hi", { customType: "agent_mesh" })).startsWith("[Extension message: agent_mesh] ")).toBe(true);
   });
 });
 
@@ -399,14 +394,14 @@ describe("the agent's own replies", () => {
  const id = "92a0dec0aff638d7";
  it("collects a reply in each of the three forms, ok only with a result that is not an error", () => {
   const out = meshReplies([
-   call("t1", "agent_mesh", { action: "reply", to: "sc-techlead", reply_to: id, body: "done" }), result("t1", "queued", false, "agent_mesh"),
-   call("t2", "codemode", { code: 'await tools.agent_mesh({ action: "reply", to: "sc-reviewer", reply_to: "' + id + '", body: "ok" });' }), result("t2", "queued", false, "codemode"),
-   call("t3", "bash", { command: "agm reply sc-techlead " + id }), result("t3", "queued"),
-   call("t4", "codemode", { code: 'await tools.agent_mesh({ action: "reply", reply_to: "' + id + '" });' }), result("t4", "failed", true, "codemode"),
-   call("t5", "bash", { command: "agm reply sc-techlead " + id }),
-   call("t6", "agent_mesh", { action: "send", to: "sc-techlead", body: "note" }), result("t6", "queued", false, "agent_mesh"),
-   call("t7", "bash", { command: "echo agm message " + id + " from sc-techlead" }), result("t7", id),
-   call("t8", "bash", { command: "agm send sc-techlead " + id }), result("t8", "queued"),
+   makeToolCallMessage("t1", "agent_mesh", { action: "reply", to: "sc-techlead", reply_to: id, body: "done" }), makeToolResultMessage("t1", "agent_mesh", "queued", false),
+   makeToolCallMessage("t2", "codemode", { code: 'await tools.agent_mesh({ action: "reply", to: "sc-reviewer", reply_to: "' + id + '", body: "ok" });' }), makeToolResultMessage("t2", "codemode", "queued", false),
+   makeToolCallMessage("t3", "bash", { command: "agm reply sc-techlead " + id }), makeToolResultMessage("t3", "bash", "queued"),
+   makeToolCallMessage("t4", "codemode", { code: 'await tools.agent_mesh({ action: "reply", reply_to: "' + id + '" });' }), makeToolResultMessage("t4", "codemode", "failed", true),
+   makeToolCallMessage("t5", "bash", { command: "agm reply sc-techlead " + id }),
+   makeToolCallMessage("t6", "agent_mesh", { action: "send", to: "sc-techlead", body: "note" }), makeToolResultMessage("t6", "agent_mesh", "queued", false),
+   makeToolCallMessage("t7", "bash", { command: "echo agm message " + id + " from sc-techlead" }), makeToolResultMessage("t7", "bash", id),
+   makeToolCallMessage("t8", "bash", { command: "agm send sc-techlead " + id }), makeToolResultMessage("t8", "bash", "queued"),
   ]);
   expect(out).toEqual([
    { replyTo: id, ok: true, m: 0 }, { replyTo: id, ok: true, m: 2 }, { replyTo: id, ok: true, m: 4 },
@@ -416,9 +411,9 @@ describe("the agent's own replies", () => {
 
  it("sees the reply a script sends through the shell, a reply_to in single quotes, and a failed script stays open", () => {
   expect(meshReplies([
-   call("t1", "codemode", { code: "text(await tools.bash({ command: \"agm reply sc-techlead " + id + "\" }));" }), result("t1", "queued", false, "codemode"),
-   call("t2", "codemode", { code: "await tools.agent_mesh({ action: 'reply', reply_to: '" + id + "' });" }), result("t2", "queued", false, "codemode"),
-   call("t3", "codemode", { code: "const r = await tools.bash({ command: \"agm reply sc-techlead " + id + "\" }); if (r.exit_code !== 0) throw new Error(\"not queued\");" }), result("t3", "Script error: not queued", true, "codemode"),
+   makeToolCallMessage("t1", "codemode", { code: "text(await tools.bash({ command: \"agm reply sc-techlead " + id + "\" }));" }), makeToolResultMessage("t1", "codemode", "queued", false),
+   makeToolCallMessage("t2", "codemode", { code: "await tools.agent_mesh({ action: 'reply', reply_to: '" + id + "' });" }), makeToolResultMessage("t2", "codemode", "queued", false),
+   makeToolCallMessage("t3", "codemode", { code: "const r = await tools.bash({ command: \"agm reply sc-techlead " + id + "\" }); if (r.exit_code !== 0) throw new Error(\"not queued\");" }), makeToolResultMessage("t3", "codemode", "Script error: not queued", true),
   ])).toEqual([{ replyTo: id, ok: true, m: 0 }, { replyTo: id, ok: true, m: 2 }, { replyTo: id, ok: false, m: 4 }]);
  });
 
@@ -426,7 +421,7 @@ describe("the agent's own replies", () => {
   expect(peerBlocks("agm message " + id + " from sc-techlead:\n  body").map((block) => block.id)).toEqual([id]);
   expect(peerBlocks("agm message 1234 from sc-techlead:\n  body").map((block) => block.id)).toEqual(["1234"]);
   expect(peerBlocks("**agent-mesh message from sc-techlead (abc)**\n  body").map((block) => block.id)).toEqual([null]);
-  expect([...scan([mesh("agm message " + id + " from sc-techlead:\n  Please report.")]).literals.values()]).toEqual([
+  expect([...scan([makeUserMessage("agm message " + id + " from sc-techlead:\n  Please report.", { customType: "agent_mesh" })]).literals.values()]).toEqual([
    { text: "Please report.", entryId: "e0", role: "constraint", origin: "peer", from: "sc-techlead", messageId: id },
   ]);
  });
