@@ -248,7 +248,8 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    bump("opsRejected");
    return null;
   }
-  if (verb === "supersede" || entry.kind === "constraint" || entry.origin === "peer") {
+  // Authority is needed over a constraint or a peer entry only: a decision or an issue ends on later evidence.
+  if (entry.kind === "constraint" || entry.origin === "peer") {
    if (!laterAuthority(entry, indexes)) {
     bump("supersedeOpsRejected");
     // H5: evidence from an agent_mesh message acted on an entry it has no authority over.
