@@ -484,6 +484,24 @@ describe("runBlockEngine", () => {
   expect(block.entries.map((current) => current.id + ":" + current.status)).toEqual(["i1:closed", "i2:closed", "i3:open", "i4:closed", "i5:open"]);
  });
 
+ it("the last outcome of a signature in window order decides: a success followed by the same error leaves the issue open", () => {
+  const entry = (id: string, sig: string) =>
+   ({ id, kind: "issue", text: id, status: "open", origin: "observed", sig, ev: [], gen: 3, born: 3 }) as ContinuityBlock["entries"][number];
+  const fresh = () => ({ ...emptyBlock(), gen: 4, entries: [entry("i1", "run bun test"), entry("i2", "free" + "\0" + "bash" + "\0" + "TypeError")] });
+  const facts = [
+   { id: "o0", kind: "run", tool: "bash", text: "ok", sig: "run bun test", m: 2, ok: true },
+   { id: "o1", kind: "run", tool: "bash", text: "boom", sig: "run bun test", m: 4, ok: false },
+   { id: "o2", kind: "run", tool: "bash", text: "ok", sig: "free" + "\0" + "bash", m: 6, ok: true },
+   { id: "o3", kind: "open", tool: "bash", text: "TypeError: x is not a function", sig: "free" + "\0" + "bash" + "\0" + "TypeError", m: 8 },
+  ];
+  const failingAgain = fresh();
+  expect(applyObserved(failingAgain, { facts } as unknown as ScanResult, new Set())).toEqual({ autoClosed: 0, reopened: 0 });
+  expect(failingAgain.entries.map((current) => current.id + ":" + current.status)).toEqual(["i1:open", "i2:open"]);
+  // The same facts the other way round end in a success, and close both.
+  const passing = fresh();
+  expect(applyObserved(passing, { facts: [...facts].reverse() } as unknown as ScanResult, new Set())).toEqual({ autoClosed: 2, reopened: 0 });
+ });
+
  it("an issue opened from a failing run closes by code when the same command passes, and reopens when it fails again (cases 17 and 35, end to end)", async () => {
   const session = (outcome: string, failed: boolean) => [user("Fix the build."), call("c1", "bash", { command: "bun test" }), result("c1", outcome, failed)];
   const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
