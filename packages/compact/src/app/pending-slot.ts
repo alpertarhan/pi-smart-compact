@@ -8,6 +8,7 @@ import { MIN_COMPACTION_SAVING_RATIO } from "../../../shared/src/constants.ts";
 import { exceedsYieldTarget } from "../domain/yield-gate.ts";
 import type { PendingCompaction, SessionMessageEntry } from "../../../shared/src/types.ts";
 import { branchEntryIds, resolveSessionId, type SessionIdentityContext } from "../../../shared/src/infra/session-identity.ts";
+import { isBlockRecord } from "../engine/block.ts";
 
 export function fingerprintContext(messages: readonly SessionMessageEntry[]): NonNullable<PendingCompaction["contextSnapshot"]> {
   const hash = createHash("sha256");
@@ -24,7 +25,7 @@ export function pendingMatchesBranch(pending: PendingCompaction, branch: readonl
   if (pending.blockBaseEntryId !== undefined) {
    const last = branch.findLast((entry) => {
     const details = (entry as { type?: unknown; details?: { engine?: unknown; block?: unknown } }).details;
-    return (entry as { type?: unknown }).type === "compaction" && !!details?.engine && !!details.block;
+    return (entry as { type?: unknown }).type === "compaction" && !!details?.engine && isBlockRecord(details.block);
    });
    if ((last?.id ?? null) !== pending.blockBaseEntryId) return false;
   }
