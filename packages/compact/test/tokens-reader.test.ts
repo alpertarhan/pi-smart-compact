@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { TokenCalibrationStore, estimateTokens, makeReaderTokenEstimator, makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
+import type { contextMessageEntries } from "../src/infra/ai-messages.ts";
 import { estimateReaderMessageTokens } from "../src/app/context-usage.ts";
 
 const ANTHROPIC = { provider: "anthropic", id: "claude-opus-5-5", api: "anthropic-messages" } as const;
@@ -8,12 +9,19 @@ const COMPLETIONS = { provider: "deepseek", id: "ds-test", api: "openai-completi
 
 function assistant(partial: Record<string, unknown>) {
   return {
-    role: "assistant",
+    role: "assistant" as const,
     stopReason: "endTurn",
     content: [{ type: "text", text: "done" }],
     usage: { input: 10, output: 1000, reasoning: 900 },
     ...partial,
-  } as any;
+  };
+}
+
+// The window estimate reads entry.message (+contextEdited) only. The hand-rolled
+// entries below omit the host-required parentId/timestamp and carry loose
+// reader doubles, so the boundary upcast lives here, once.
+function wireEntries(msgs: unknown[]): ReturnType<typeof contextMessageEntries> {
+  return msgs as unknown as ReturnType<typeof contextMessageEntries>;
 }
 
 function pngBase64(width: number, height: number): string {
@@ -186,7 +194,7 @@ describe("reader token estimator image pricing", () => {
   const STANDARD = "claude-sonnet-4-6";
   const cost = (model: string, width: number, height: number): number => {
     const reader = makeReaderTokenEstimator({ provider: "anthropic", id: model, api: "anthropic-messages" }, new TokenCalibrationStore());
-    return reader.message({ role: "user", content: [{ type: "image", data: pngBase64(width, height) }] } as any);
+    return reader.message({ role: "user", content: [{ type: "image", data: pngBase64(width, height) }] });
   };
   const expectTokens = (model: string, width: number, height: number, tokens: number) => {
     const value = cost(model, width, height);
@@ -250,7 +258,7 @@ describe("reader token estimator image pricing", () => {
     const reader = makeReaderTokenEstimator({ provider: "anthropic", id: HIGH, api: "anthropic-messages" }, new TokenCalibrationStore());
     const image = { type: "image", data: pngBase64(2000, 1093) };
     for (const role of ["toolResult", "user", "assistant"] as const) {
-      const value = reader.message({ role, content: [image] } as any);
+      const value = reader.message({ role, content: [image] });
       expect(value).toBeGreaterThanOrEqual(2880);
       expect(value).toBeLessThan(2880 + 100);
     }
@@ -258,28 +266,28 @@ describe("reader token estimator image pricing", () => {
 
   it("reads JPEG frame dimensions and strips data-URI prefixes", () => {
     const reader = makeReaderTokenEstimator({ provider: "anthropic", id: HIGH, api: "anthropic-messages" }, new TokenCalibrationStore());
-    const jpeg = reader.message({ role: "user", content: [{ type: "image", data: jpegBase64(448, 672) }] } as any);
+    const jpeg = reader.message({ role: "user", content: [{ type: "image", data: jpegBase64(448, 672) }] });
     expect(jpeg).toBeGreaterThanOrEqual(16 * 24); // 384: under every limit, no resize
     expect(jpeg).toBeLessThan(16 * 24 + 100);
-    const prefixed = reader.message({ role: "user", content: [{ type: "image", data: "data:image/png;base64," + pngBase64(1000, 1000) }] } as any);
+    const prefixed = reader.message({ role: "user", content: [{ type: "image", data: "data:image/png;base64," + pngBase64(1000, 1000) }] });
     expect(prefixed).toBeGreaterThanOrEqual(1296);
     expect(prefixed).toBeLessThan(1296 + 100);
   });
 
   it("falls back to the flat cost for unreadable headers, other APIs, and unverified models", () => {
     const anthropicReader = makeReaderTokenEstimator({ provider: "anthropic", id: HIGH, api: "anthropic-messages" }, new TokenCalibrationStore());
-    const flat = anthropicReader.message({ role: "user", content: [{ type: "image", data: "not-base64-at-all!!" }] } as any);
+    const flat = anthropicReader.message({ role: "user", content: [{ type: "image", data: "not-base64-at-all!!" }] });
     expect(flat).toBeGreaterThanOrEqual(1200);
     expect(flat).toBeLessThan(1300);
     const otherReader = makeReaderTokenEstimator(CODEX, new TokenCalibrationStore());
-    const other = otherReader.message({ role: "user", content: [{ type: "image", data: pngBase64(2000, 1093) }] } as any);
+    const other = otherReader.message({ role: "user", content: [{ type: "image", data: pngBase64(2000, 1093) }] });
     expect(other).toBeGreaterThanOrEqual(1200);
     expect(other).toBeLessThan(1300);
     // Same wire API, but the two-tier rule is only verified for patch-grid Claude:
     // pre-3 Claude and Anthropic-compatible endpoints from other vendors take the flat estimate.
     for (const id of ["claude-2-1", "claude-instant", "glm-4.6"]) {
       const reader = makeReaderTokenEstimator({ provider: "zai-anthropic", id, api: "anthropic-messages" }, new TokenCalibrationStore());
-      const value = reader.message({ role: "user", content: [{ type: "image", data: pngBase64(2000, 1093) }] } as any);
+      const value = reader.message({ role: "user", content: [{ type: "image", data: pngBase64(2000, 1093) }] });
       expect(value).toBeGreaterThanOrEqual(1200);
       expect(value).toBeLessThan(1300);
     }
@@ -301,24 +309,24 @@ describe("reader token estimator image pricing", () => {
     const textOnly = makeReaderTokenEstimator({ provider: "anthropic", id: HIGH, api: "anthropic-messages", input: ["text"] }, new TokenCalibrationStore());
     // A 4K image costs the placeholder text, not 4784 patches: the native
     // converter replaces user and toolResult images before the wire.
-    const userImage = textOnly.message({ role: "user", content: [{ type: "text", text: "look:" }, { type: "image", data: pngBase64(3840, 2160) }] } as any);
+    const userImage = textOnly.message({ role: "user", content: [{ type: "text", text: "look:" }, { type: "image", data: pngBase64(3840, 2160) }] });
     expect(userImage).toBeLessThan(60);
-    const toolImage = textOnly.message({ role: "toolResult", toolCallId: "c", toolName: "read", content: [{ type: "image", data: pngBase64(3840, 2160) }] } as any);
+    const toolImage = textOnly.message({ role: "toolResult", toolCallId: "c", toolName: "read", content: [{ type: "image", data: pngBase64(3840, 2160) }] });
     expect(toolImage).toBeLessThan(60);
     // Adjacent images coalesce into one placeholder per run.
-    const adjacent = textOnly.message({ role: "user", content: [{ type: "image", data: pngBase64(1000, 1000) }, { type: "image", data: pngBase64(2000, 2000) }] } as any);
+    const adjacent = textOnly.message({ role: "user", content: [{ type: "image", data: pngBase64(1000, 1000) }, { type: "image", data: pngBase64(2000, 2000) }] });
     expect(adjacent).toBeLessThan(60);
     // The vision-enabled counterpart pays the patch price; absent capability
     // information stays on the vision estimate (uncertain, not an assumption).
     const vision = makeReaderTokenEstimator({ provider: "anthropic", id: HIGH, api: "anthropic-messages", input: ["text", "image"] }, new TokenCalibrationStore());
-    expect(vision.message({ role: "user", content: [{ type: "image", data: pngBase64(3840, 2160) }] } as any)).toBeGreaterThanOrEqual(4784);
+    expect(vision.message({ role: "user", content: [{ type: "image", data: pngBase64(3840, 2160) }] })).toBeGreaterThanOrEqual(4784);
     const unknown = makeReaderTokenEstimator({ provider: "anthropic", id: HIGH, api: "anthropic-messages" }, new TokenCalibrationStore());
-    expect(unknown.message({ role: "user", content: [{ type: "image", data: pngBase64(3840, 2160) }] } as any)).toBeGreaterThanOrEqual(4784);
+    expect(unknown.message({ role: "user", content: [{ type: "image", data: pngBase64(3840, 2160) }] })).toBeGreaterThanOrEqual(4784);
   });
 
   it("prices wire-format image sources as well as session-format data", () => {
     const reader = makeReaderTokenEstimator({ provider: "anthropic", id: HIGH, api: "anthropic-messages" }, new TokenCalibrationStore());
-    const wire = reader.message({ role: "user", content: [{ type: "image", source: { data: pngBase64(1000, 1000) } }] } as any);
+    const wire = reader.message({ role: "user", content: [{ type: "image", source: { data: pngBase64(1000, 1000) } }] });
     expect(wire).toBeGreaterThanOrEqual(1296);
     expect(wire).toBeLessThan(1296 + 100);
   });
@@ -336,11 +344,9 @@ describe("token density and binary-safe counting", () => {
 
   it("never counts opaque signatures or base64 payloads as text", () => {
     const estimator = makeTokenEstimator("anthropic", "claude-test", new TokenCalibrationStore());
-    const clean = { role: "assistant", content: [{ type: "text", text: "answer" }] } as any;
-    const signed = { role: "assistant", content: [{ type: "text", text: "answer", textSignature: "A".repeat(5000) }] } as any;
-    expect(estimator.message(signed)).toBe(estimator.message(clean));
-    const withImage = { role: "user", content: [{ type: "image", data: "A".repeat(200_000) }] } as any;
-    expect(estimator.message(withImage)).toBeLessThan(1500);
+    expect(estimator.message({ role: "assistant", content: [{ type: "text", text: "answer", textSignature: "A".repeat(5000) }] }))
+      .toBe(estimator.message({ role: "assistant", content: [{ type: "text", text: "answer" }] }));
+    expect(estimator.message({ role: "user", content: [{ type: "image", data: "A".repeat(200_000) }] })).toBeLessThan(1500);
   });
 });
 
@@ -356,7 +362,7 @@ describe("reader window estimates (estimateReaderMessageTokens)", () => {
       { type: "message" as const, id: "3", message: { role: "user", content: [{ type: "text", text: "go" }] } },
       { type: "message" as const, id: "4", message: sameModel },
     ];
-    const tokens = estimateReaderMessageTokens(reader, msgs as any);
+    const tokens = estimateReaderMessageTokens(reader, wireEntries(msgs));
     expect(tokens[0]).toBe(100); // prior turn: output - reasoning
     expect(tokens[1]).toBeGreaterThan(80_000 / 4); // edited: char fallback, no proxy
     expect(tokens[3]).toBe(1000); // live turn: full measured output
@@ -373,7 +379,7 @@ describe("reader window estimates (estimateReaderMessageTokens)", () => {
       { type: "message" as const, id: "3", message: { role: "user", content: [{ type: "text", text: "summary injection" }] }, customType: "smart-compact-context" },
       { type: "message" as const, id: "4", message: sameModel },
     ];
-    const tokens = estimateReaderMessageTokens(reader, msgs as any);
+    const tokens = estimateReaderMessageTokens(reader, wireEntries(msgs));
     expect(tokens[1]).toBe(100); // prior turn: output - reasoning
     expect(tokens[3]).toBe(1000); // live turn after the custom user item
   });
@@ -384,7 +390,7 @@ describe("reader window estimates (estimateReaderMessageTokens)", () => {
       { type: "message" as const, id: "1", message: { role: "user", content: [{ type: "text", text: "## Summary" }] }, customType: "summary" },
       { type: "message" as const, id: "2", message: sameModel },
     ];
-    const tokens = estimateReaderMessageTokens(reader, msgs as any);
+    const tokens = estimateReaderMessageTokens(reader, wireEntries(msgs));
     expect(tokens[1]).toBe(1000); // the assistant lives in the summary's turn
   });
 });
