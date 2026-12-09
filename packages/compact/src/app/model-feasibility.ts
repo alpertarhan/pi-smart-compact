@@ -19,7 +19,7 @@ import { buildBatchRequest, buildSinglePassRequest, chunkLlmMessages, heuristicT
 import { blockEngineEnabled } from "./engine-flag.ts";
 import { renderForMap, scanWindow } from "../engine/scan-window.ts";
 import { MAP_PROMPT, REDUCER_PROMPT, renderReducerInput } from "../engine/reduce.ts";
-import { emptyBlock, importLegacyState } from "../engine/block.ts";
+import { emptyBlock, importLegacyState, MAP_NOTE_MAX_TOKENS } from "../engine/block.ts";
 import { findBase } from "../engine/run.ts";
 import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { buildDirectExplorationRequest, buildExplorerRequest, explorationToolSupportKey, shouldExplore } from "../phases/explore.ts";
@@ -159,12 +159,12 @@ export async function createModelFeasibilityResolver(
   const request = (prompt: string, input: string, visibleTokens: number): SynthesisRequest => ({ context: [{ role: "user", content: prompt + "\\n\\n" + input }], maxTokens: outputCeiling(model, visibleTokens) } as unknown as SynthesisRequest);
   const maps: EngineRequests = scan.batches.length > 1 ? scan.batches.map((batch, index) => ({
    phase: "Map batch " + (index + 1) + "/" + scan.batches.length,
-   request: request(MAP_PROMPT, batch.messages.map((message, offset) => "m" + (batch.startIndex + offset) + " " + renderForMap(message)).join("\n"), 350),
+   request: request(MAP_PROMPT, batch.messages.map((message, offset) => "m" + (batch.startIndex + offset) + " " + renderForMap(message)).join("\n"), MAP_NOTE_MAX_TOKENS),
   })) : [];
   const found = findBase(shared.branch);
   const base = found.base ?? emptyBlock();
   const block = found.legacy ? importLegacyState({ ...base, entries: base.entries.map((entry) => ({ ...entry })), gen: base.gen + 1, notes: [] }, found.legacy) : base;
-  // Notes do not exist yet; each is capped at 350 tokens (spec 8), so the placeholder is that cap.
+  // Notes do not exist yet; each is capped at MAP_NOTE_MAX_TOKENS tokens (spec 8), so the placeholder is that cap.
   const reducer = { phase: "Reducer", request: request(REDUCER_PROMPT, renderReducerInput({ block, notes: scan.batches.map(() => "x".repeat(1400)), literals: scan.literals, facts: [], lastUserMessage: null, focus: steering.focus ?? null, userNote: steering.userNote ?? null, budgetTokens: profileCfg.summaryBudgetTokens, pinned: new Set() }), profileCfg.summaryBudgetTokens) };
   const current = { maps, reducer };
   enginePlans.set(key, current);

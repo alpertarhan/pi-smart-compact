@@ -8,7 +8,7 @@
 import type { BlockEntry, BlockKind, ContinuityBlock, ProgressItem } from "../../../shared/src/types.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
-import { clipText, GOAL_CHARS, oneLine } from "./block.ts";
+import { clipText, GOAL_CHARS, GOAL_SHARE, oneLine, SECTION_SHARE } from "./block.ts";
 
 /** The open entries of a kind, newest first. */
 function newestFirst(block: ContinuityBlock, kind: BlockKind): BlockEntry[] {
@@ -153,15 +153,15 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
   const anchorLines = input.anchors.map((anchor) => "Anchor (unverified): " + clipText(oneLine(anchor.name), 160) + " [" + clipText(anchor.id, 80) + "]");
   const anchors = fitLines(anchorLines, 0.04 * B, "newest");
   if (anchors.length < anchorLines.length) anchors.push((anchorLines.length - anchors.length) + " more anchors in the session");
-  const criticalFixed = [input.backup ? "Backup: " + oneLine(input.backup).slice(0, Math.floor(0.08 * B)) : ""].filter(Boolean);
+  const criticalFixed = [input.backup ? "Backup: " + oneLine(input.backup).slice(0, Math.floor(GOAL_SHARE * B)) : ""].filter(Boolean);
   // The issue lines are printed under Blocked and under Open Loops, so they cost the block share twice.
   const decisionCap = blockCap - tokens(constraintsBody) - 2 * tokens(i.join("\n"));
   const decisionLines = fitLines(decisions.map(decisionLine), Math.max(0, decisionCap), "newest");
   if (decisionLines.length < decisions.length) decisionLines.push((decisions.length - decisionLines.length) + " more decisions in details.block");
-  const done = fitLines(labelItems(input.done, known, unverified), 0.02 * B, "oldest");
-  const inFlight = fitLines(labelItems(input.inFlight, known, unverified), 0.02 * B, "oldest");
+  const done = fitLines(labelItems(input.done, known, unverified), SECTION_SHARE * B, "oldest");
+  const inFlight = fitLines(labelItems(input.inFlight, known, unverified), SECTION_SHARE * B, "oldest");
   const next = fitLines(labelLines(input.next, known, unverified), 0.06 * B, "oldest");
-  const blocker = input.blocker ? markUnverified(clipText(oneLine(input.blocker), Math.min(BLOCKER_CHARS, Math.floor(0.08 * B))), known) : null;
+  const blocker = input.blocker ? markUnverified(clipText(oneLine(input.blocker), Math.min(BLOCKER_CHARS, Math.floor(GOAL_SHARE * B))), known) : null;
   if (blocker) unverified.n += blocker.added;
   const loops = (blocker ? ["- " + blocker.line] : []).concat(i);
   const dropped = (block.notes ?? []).length
@@ -175,7 +175,7 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
   const unreduced = input.unreduced
    ? ["### Unreduced notes (not re-checked by the model)", unreducedLines.join("\n"), clipProse(input.unreduced.prose, unreducedRoom - tokens(unreducedLines.join("\n")))].filter(Boolean)
    : [];
-  const criticalLines = [...anchors, ...fitLines(criticalFixed, 0.02 * B, "newest"), ...dropped, ...unreduced];
+  const criticalLines = [...anchors, ...fitLines(criticalFixed, SECTION_SHARE * B, "newest"), ...dropped, ...unreduced];
   const critical = criticalLines.join("\n") || "- None.";
   return {
    constraints: constraintsBody,
@@ -203,7 +203,7 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
 
  const files = renderFiles(input.files, 0.16 * B);
  const sections = [
-  "## Goal", block.goal ? clipText(oneLine(block.goal), Math.min(GOAL_CHARS, Math.floor(0.08 * B))) : "Continue the current task.", "",
+  "## Goal", block.goal ? clipText(oneLine(block.goal), Math.min(GOAL_CHARS, Math.floor(GOAL_SHARE * B))) : "Continue the current task.", "",
   "## Constraints & Preferences", out.constraints, "",
   "## Progress", "### Done", out.done, "### In Progress", out.inFlight, "### Blocked", out.blocked, "",
   "## Key Decisions", out.decisions, "",
