@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { captureContextTool, fakePi } from "./helpers/fake-pi.ts";
 import { buildSessionProjection, collectEntriesForBranchSummary, createEventBus, CURRENT_SESSION_VERSION, SessionManager, type FileEntry } from "@earendil-works/pi-coding-agent";
 import fs from "node:fs";
 import os from "node:os";
@@ -109,29 +110,8 @@ async function dispatch(handlers: Map<string, Array<(event: any, ctx: any) => un
 
 describe("extension lifecycle end to end", () => {
   it("runs correlated host apply once", async () => {
-    const handlers = new Map<
-      string,
-      Array<(event: any, ctx: any) => unknown>
-    >();
-    const extensionApi = new Proxy(
-      {
-        on: (name: string, handler: (event: any, ctx: any) => unknown) => {
-          const list = handlers.get(name) ?? [];
-          list.push(handler);
-          handlers.set(name, list);
-        },
-        registerCommand: () => {},
-        registerTool: () => {},
-        getActiveTools: () => [],
-        setActiveTools: () => {},
-      },
-      {
-        get(target, key) {
-          return key in target ? target[key as keyof typeof target] : () => {};
-        },
-      },
-    );
-    smartCompactExtension(extensionApi as any);
+    const { pi, handlers } = fakePi();
+    smartCompactExtension(pi);
 
     const branch: any[] = activeBranch();
     const estimator = makeTokenEstimator(
@@ -210,7 +190,7 @@ describe("extension lifecycle end to end", () => {
     const response = (await before(
       { reason: "threshold", signal: new AbortController().signal },
       ctx,
-    )) as any;
+    ));
     if (!response?.compaction) {
       throw new Error(
         "auto hook returned no compaction: " +
@@ -275,7 +255,7 @@ describe("extension lifecycle end to end", () => {
     const failedResponse = (await before(
       { reason: "threshold", signal: new AbortController().signal },
       ctx,
-    )) as any;
+    ));
     const failedRunId = failedResponse.compaction.details.runId as string;
     const failed = (event: unknown, ctx: unknown) => dispatch(handlers, "session_compact_failed", event, ctx);
     const failedEvent = {
@@ -314,7 +294,7 @@ describe("extension lifecycle end to end", () => {
     const abortedResponse = (await before(
       { reason: "threshold", signal: new AbortController().signal },
       ctx,
-    )) as any;
+    ));
     const abortedRunId = abortedResponse.compaction.details.runId as string;
     await failed({ ...failedEvent, errorMessage: undefined, aborted: true }, ctx);
     expect(
@@ -328,7 +308,7 @@ describe("extension lifecycle end to end", () => {
     const unaffectedResponse = (await before(
       { reason: "threshold", signal: new AbortController().signal },
       ctx,
-    )) as any;
+    ));
     const unaffectedRunId = unaffectedResponse.compaction.details.runId as string;
     await failed({ ...failedEvent, fromExtension: false }, ctx);
     await applied(
@@ -353,7 +333,7 @@ describe("extension lifecycle end to end", () => {
     const displacedResponse = (await before(
       { reason: "threshold", signal: new AbortController().signal },
       ctx,
-    )) as any;
+    ));
     const displacedRunId = displacedResponse.compaction.details.runId as string;
     const notificationsBefore = notifications.length;
     await applied(
@@ -386,11 +366,8 @@ describe("extension lifecycle end to end", () => {
   }, 20_000);
 
   it("keeps the continuity capsule after Pi's own compaction through a passive append", async () => {
-    const handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>();
-    smartCompactExtension(new Proxy({
-      on: (name: string, handler: (event: any, ctx: any) => unknown) => { handlers.set(name, [...handlers.get(name) ?? [], handler]); },
-      registerCommand() {}, registerTool() {}, getActiveTools: () => [], setActiveTools() {},
-    }, { get: (target, key) => key in target ? target[key as keyof typeof target] : () => {} }) as never);
+    const { pi, handlers } = fakePi();
+    smartCompactExtension(pi);
     const session = SessionManager.inMemory(cwd);
     const first = session.appendMessage({ role: "user", content: "Keep the billing retry decision", timestamp: 1 });
     const projectId = deriveProjectIdFromCwd(cwd)!;
@@ -411,11 +388,8 @@ describe("extension lifecycle end to end", () => {
 
   it("marks committed summary fallbacks and warns when they repeat in the session", async () => {
     resetSummaryFallbackNoticesForTests();
-    const handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>();
-    smartCompactExtension(new Proxy({
-      on: (name: string, handler: (event: any, ctx: any) => unknown) => handlers.set(name, [...handlers.get(name) ?? [], handler]),
-      getActiveTools: () => [], setActiveTools: () => {},
-    }, { get: (target, key) => key in target ? target[key as keyof typeof target] : () => {} }) as any);
+    const { pi, handlers } = fakePi();
+    smartCompactExtension(pi);
     const branch: any[] = activeBranch();
     const model = { provider: "openai", id: "lifecycle", api: "openai-responses", input: ["text"], contextWindow: 300_000, maxTokens: 16_384 };
     const tokens = branch.reduce((sum, entry) => sum + makeTokenEstimator("openai", "lifecycle", new TokenCalibrationStore()).message(entry.message), 0);
@@ -457,11 +431,8 @@ describe("extension lifecycle end to end", () => {
     const previousFlag = process.env.SMART_COMPACT_ENGINE;
     process.env.SMART_COMPACT_ENGINE = "block";
     try {
-      const handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>();
-      smartCompactExtension(new Proxy({
-        on: (name: string, handler: (event: any, ctx: any) => unknown) => { handlers.set(name, [...handlers.get(name) ?? [], handler]); },
-        getActiveTools: () => [], setActiveTools: () => {},
-      }, { get: (target, key) => key in target ? target[key as keyof typeof target] : () => {} }) as any);
+      const { pi, handlers } = fakePi();
+      smartCompactExtension(pi);
       const branch: any[] = activeBranch();
       const model = { provider: "openai", id: "lifecycle", api: "openai-responses", input: ["text"], contextWindow: 300_000, maxTokens: 16_384 };
       const tokens = branch.reduce((sum, entry) => sum + makeTokenEstimator("openai", "lifecycle", new TokenCalibrationStore()).message(entry.message), 0);
@@ -496,11 +467,8 @@ describe("extension lifecycle end to end", () => {
     settings.smartCompact.minContextPercent = 80;
     fs.writeFileSync(settingsFile, JSON.stringify(settings));
     resetConfigCache();
-    const handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>();
-    smartCompactExtension(new Proxy({
-      on: (name: string, handler: (event: any, ctx: any) => unknown) => handlers.set(name, [...handlers.get(name) ?? [], handler]),
-      getActiveTools: () => [], getAllTools: () => [], setActiveTools: () => {},
-    }, { get: (target, key) => key in target ? target[key as keyof typeof target] : () => {} }) as any);
+    const { pi, handlers } = fakePi();
+    smartCompactExtension(pi);
     const branch: any[] = activeBranch();
     const tokens = branch.reduce((sum, entry) => sum + makeTokenEstimator("openai", "lifecycle", new TokenCalibrationStore()).message(entry.message), 0);
     const model = { provider: "openai", id: "lifecycle", api: "openai-responses", input: ["text"], contextWindow: tokens / 0.75, maxTokens: 16_384 };
@@ -558,13 +526,8 @@ describe("extension lifecycle end to end", () => {
     settings.smartCompact.minContextPercent = 80;
     fs.writeFileSync(settingsFile, JSON.stringify(settings));
     resetConfigCache();
-    const handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>();
-    smartCompactExtension({
-      registerCommand() {}, registerTool() {}, getActiveTools: () => ["smart_context"],
-      on(name: string, handler: (event: any, ctx: any) => unknown) {
-        handlers.set(name, [...handlers.get(name) ?? [], handler]);
-      },
-    } as any);
+    const { pi, handlers } = fakePi({ active: ["smart_context"] });
+    smartCompactExtension(pi);
     const branch: any[] = [
       { type: "message", id: "goal", message: { role: "user", content: "Implement auth" } },
       { type: "message", id: "call", message: { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", name: "read", id: "read-id", arguments: { path: "auth.ts" } }] } },
@@ -582,7 +545,7 @@ describe("extension lifecycle end to end", () => {
     };
     const event: any = { type: "turn_end", outcome: "completed", entries: [], context: { pendingMessages: [] }, toolResults: [] };
     for (const handler of handlers.get("turn_end") ?? []) {
-      const result: any = await handler(event, ctx);
+      const result = await handler(event, ctx);
       if (result?.entries) event.entries = result.entries;
     }
     await new Promise<void>(resolve => setImmediate(resolve));
@@ -605,53 +568,35 @@ describe("extension lifecycle end to end", () => {
     fs.writeFileSync(settingsFile, JSON.stringify(settings));
     resetConfigCache();
 
-    const handlers = new Map<
-      string,
-      Array<(event: any, ctx: any) => unknown>
-    >();
-    const tools = new Map<string, any>();
-    const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>();
+    const { pi, tools, commands, handlers } = fakePi();
     const hostPrompts: Array<Promise<void>> = [];
-    const sentMessages: Array<{ message: any; options: any }> = [];
-    const events = createEventBus();
-    let activeTools: string[] = [];
-    const extensionApi = new Proxy(
-      {
-        on: (name: string, handler: (event: any, ctx: any) => unknown) => {
-          const list = handlers.get(name) ?? [];
-          list.push(handler);
-          handlers.set(name, list);
-        },
-        registerCommand: (name: string, command: { handler: (args: string, ctx: unknown) => Promise<void> }) => {
-          commands.set(name, command);
-        },
-        registerTool: (tool: any) => {
-          tools.set(tool.name, tool);
-        },
-        getActiveTools: () => [...activeTools],
-        getAllTools: () => [...tools.values()],
-        setActiveTools: (names: string[]) => {
-          activeTools = names.filter(name => tools.has(name));
-        },
+    const sentMessages: Array<{ message: { customType?: unknown; display?: unknown; content?: unknown }; options: { triggerTurn?: unknown } }> = [];
+    const sitePi = new Proxy(pi, {
+      get(target, property) {
+        if (property === "sendMessage") {
+          return (message: { customType?: unknown; display?: unknown; content?: unknown }, options: { triggerTurn?: unknown } = {}) => {
+            sentMessages.push({ message, options });
+          };
+        }
         // Host prompt(): an extension command runs directly, without an input event.
-        sendUserMessage: (text: string) => {
-          const [name, ...args] = text.slice(1).split(" ");
-          const command = text.startsWith("/") ? commands.get(name!) : undefined;
-          if (!command) throw new Error("unexpected user message: " + text);
-          hostPrompts.push(command.handler(args.join(" "), ctx));
-        },
-        sendMessage: (message: any, options: any) => { sentMessages.push({ message, options }); },
-        appendEntry: () => {},
-        events,
+        if (property === "sendUserMessage") {
+          return (text: string) => {
+            const [name, ...args] = text.slice(1).split(" ");
+            const command = text.startsWith("/") ? commands.get(name!) : undefined;
+            if (!command) throw new Error("unexpected user message: " + text);
+            hostPrompts.push(command.handler(args.join(" "), ctx));
+          };
+        }
+        if (property === "getAllTools") return () => [...tools.values()];
+        if (typeof property === "symbol" || property === "then" || property === "toJSON" || property === "asymmetricMatch") return undefined;
+        return Reflect.get(target, property);
       },
-      {
-        get(target, key) {
-          return key in target ? target[key as keyof typeof target] : () => {};
-        },
-      },
-    );
-    smartCompactExtension(extensionApi as any);
-    activeTools = [...tools.keys()]; // Pi activates every registered tool until an owner narrows it.
+    });
+    smartCompactExtension(sitePi);
+    pi.setActiveTools([...tools.keys()]); // Pi activates every registered tool until an owner narrows it.
+    const smartCompactTool = captureContextTool(tools, "smart_compact");
+    const smartNavigationTool = captureContextTool(tools, "smart_navigation");
+    const smartToolsTool = captureContextTool(tools, "smart_tools");
 
     const header = (id: string) => ({ type: "session", version: CURRENT_SESSION_VERSION, id, timestamp: "2026-08-09T00:00:00.000Z", cwd });
     const branch = activeBranch();
@@ -729,7 +674,7 @@ describe("extension lifecycle end to end", () => {
             const response = (await dispatch(handlers, "session_before_compact",
               { reason: "manual", signal: new AbortController().signal },
               ctx,
-            )) as any;
+            ));
             if (!response?.compaction)
               throw new Error("settled host request returned no compaction");
             appliedRunIds.push(response.compaction.details.runId);
@@ -811,8 +756,8 @@ describe("extension lifecycle end to end", () => {
     await dispatch(handlers, "session_start", { type: "session_start", reason: "startup" }, ctx);
     const toolSignal = new AbortController().signal;
     // Eager mode hides the loader (groups are already active); only a visible loader can be called.
-    const loadTools = (group: string) => activeTools.includes("smart_tools")
-      ? tools.get("smart_tools").execute("load-" + group, { action: "load", group }, toolSignal, () => {}, ctx)
+    const loadTools = (group: string) => pi.getActiveTools().includes("smart_tools")
+      ? smartToolsTool.execute("load-" + group, { action: "load", group }, toolSignal, () => {}, ctx)
       : Promise.resolve();
 
     if (strategy === "background") {
@@ -886,15 +831,13 @@ describe("extension lifecycle end to end", () => {
     }
     await loadTools("compaction"); // lazy: the agent loads smart_compact before calling it
     const callsBeforeTool = llmCalls;
-    const toolResult = await tools
-      .get("smart_compact")
-      .execute(
-        "tool-call",
-        { mode: "fast" },
-        new AbortController().signal,
-        () => {},
-        ctx,
-      );
+    const toolResult = await smartCompactTool.execute(
+      "tool-call",
+      { mode: "fast" },
+      new AbortController().signal,
+      () => {},
+      ctx,
+    );
     const stagedRunId = toolResult.details?.runId;
     expect(stagedRunId).toBeString();
     expect([callsBeforeTool, callsBeforeTool + 1]).toContain(llmCalls); // identical prefixes may hit synthesis cache
@@ -916,7 +859,7 @@ describe("extension lifecycle end to end", () => {
       if (change.startsWith("pivot")) {
         await loadTools("navigation");
         const pivotArgs = { action: "pivot", target: "entry-11", carryover: "PIVOT_CARRYOVER keep the SQLite decision.", message: "PIVOT_NEXT_MESSAGE \u001b[2Jcontinue with the tests." };
-        const pivot = await tools.get("smart_navigation").execute("pivot-call", pivotArgs, toolSignal, () => {}, ctx);
+        const pivot = await smartNavigationTool.execute("pivot-call", pivotArgs, toolSignal, () => {}, ctx);
         expect(pivot.terminate).toBe(true);
         // The host records the terminating tool batch, then closes the turn.
         session.appendMessage({

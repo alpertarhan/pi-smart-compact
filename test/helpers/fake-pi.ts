@@ -1,5 +1,5 @@
 import { createEventBus, type ExtensionAPI, type ExtensionCommandContext, type ExtensionToolContext, type RegisteredCommand, type ToolDefinition } from "@earendil-works/pi-coding-agent";
-import type { MessageRenderer } from "@earendil-works/pi-coding-agent";
+import type { MessageRenderer, ToolInfo } from "@earendil-works/pi-coding-agent";
 import type { JsonValue, TextContent } from "@earendil-works/pi-ai";
 import type { TSchema } from "typebox";
 import type { PendingCompaction } from "../../packages/shared/src/types.ts";
@@ -20,6 +20,7 @@ type SmartCompactHost = Pick<
   | "setActiveTools"
   | "appendEntry"
   | "registerMessageRenderer"
+  | "getAllTools"
 >;
 
 /** What the converted tests assert on: text content plus the display detail. */
@@ -33,10 +34,12 @@ export type CapturedContextToolDetails = {
   readonly userConfirmed: JsonValue;
   readonly anchor: { readonly summary: string };
   readonly display: { readonly pressurePercent: number };
+  readonly runId: string;
 };
 export interface CapturedContextToolResult {
   readonly content: TextContent[];
   readonly details: CapturedContextToolDetails;
+  readonly terminate?: boolean;
 }
 
 /** A tool whose execute the tests call and whose raw response they assert on. */
@@ -107,6 +110,9 @@ export function fakePi(options?: { active?: string[] }): {
     events: createEventBus(),
     getActiveTools(): string[] {
       return [...active];
+    },
+    getAllTools(): ToolInfo[] {
+      return [...tools.values()] as ToolInfo[];
     },
     setActiveTools(toolNames: string[]): void {
       active.clear();
