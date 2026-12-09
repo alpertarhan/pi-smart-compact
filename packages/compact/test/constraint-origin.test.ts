@@ -7,7 +7,7 @@
  * supersession overrides stay effective: origin is not an immortal pin.
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { makeExtraction } from "./fixtures.ts";
+import { makeExtraction, makeState } from "./fixtures.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -49,12 +49,7 @@ function carriedSummary(constraintLine: string): LlmMessage {
 
 /** A saved CompactionState shaped like the state step writes it. */
 function savedState(overrides: Partial<CompactionState> = {}): CompactionState {
-  return {
-    goal: GOAL, decisions: [], constraints: [], modifiedFiles: [], readFiles: [],
-    deletedFiles: [], unresolvedErrors: [], resolvedErrors: [], openLoops: [],
-    topics: [], nextActions: [], criticalContext: [], sessionType: "implementation",
-    compactionVersion: "test", updatedAt: Date.now(), ...overrides,
-  };
+  return makeState({ goal: GOAL, updatedAt: Date.now(), ...overrides });
 }
 
 describe("constraint origin mining", () => {
