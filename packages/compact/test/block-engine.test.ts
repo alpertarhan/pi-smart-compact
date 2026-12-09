@@ -392,14 +392,21 @@ describe("runBlockEngine", () => {
  it("drops evidence ids the branch no longer contains and omits an anchor that left it (case 13)", async () => {
   const base = { v: 1, gen: 1, seq: 2, goal: null, cover: { from: "", to: "" }, entries: [{ id: "c1", kind: "constraint", text: "Keep this.", status: "open", origin: "user", ev: ["still-here", "left-the-branch"], gen: 1, born: 1 }] };
   const rc = extractWithCache(makeTieredRc([user("Fix the parser.")]));
-  const onBranch = (rc.branch[0] as { id: string }).id;
   rc.branch = [{ id: "b1", type: "compaction", details: { engine: "block/1", block: base } }, ...(rc.branch as unknown[])];
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
-  const out = await runBlockEngine(rc, options({ anchors: [{ id: onBranch, name: "Kept anchor" }, { id: "left-the-branch", name: "Dangling anchor" }], complete: async () => reply(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] })) }));
+  const out = await runBlockEngine(rc, // The compaction entry just added is the one anchor id this branch really holds.
+  options({ anchors: [{ id: "b1", name: "Kept anchor" }, { id: "left-the-branch", name: "Dangling anchor" }], complete: async () => reply(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] })) }));
   expect(out.counters.danglingEv).toBe(2);
   expect(out.rc.details.block?.entries[0]?.ev).toEqual([]);
   expect(out.rc.finalSummary).toContain("Kept anchor");
   expect(out.rc.finalSummary).not.toContain("Dangling anchor");
+ });
+
+ it("an anchor without an id is never on the branch, whatever the branch entries look like", async () => {
+  const rc = extractWithCache(makeTieredRc([user("Fix the parser.")]));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ anchors: [{ id: undefined as unknown as string, name: "Ghost anchor" }], complete: async () => reply(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] })) }));
+  expect(out.rc.finalSummary).not.toContain("Ghost anchor");
  });
 
  it("keeps the latest block as base when a native compaction follows it; that summary reaches the reducer as prose (case 27)", async () => {
