@@ -16,7 +16,7 @@ import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
 import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
-import { applyOps, clipText, emptyBlock, fitBlock, importLegacyState, type EvidenceContext } from "./block.ts";
+import { applyOps, clipText, emptyBlock, fitBlock, importLegacyState, isBlockRecord, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
 import { renderForMap, scanWindow, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
@@ -69,7 +69,7 @@ export interface EngineCounters {
  proseUnverified: number;
 }
 
-/** The base: the latest compaction entry on this branch whose details carry a block, and the newest legacy entry after it for import. */
+/** The base: the latest compaction entry on this branch whose details carry a readable block, and the newest legacy entry after it for import. */
 export function findBase(branch: readonly unknown[] | unknown[]): { base: ContinuityBlock | null; baseEntryId: string | null; legacy: LegacyState | null; baseIsNewest: boolean } {
  let base: ContinuityBlock | null = null;
  let legacy: LegacyState | null = null;
@@ -81,7 +81,7 @@ export function findBase(branch: readonly unknown[] | unknown[]): { base: Contin
   if (!entry || entry.type !== "compaction") continue;
   if (newest < 0) newest = i;
   const details = entry.details;
-  if (baseAt < 0 && details?.engine === "block/1" && details.block && typeof details.block === "object") {
+  if (baseAt < 0 && details?.engine === "block/1" && isBlockRecord(details.block)) {
    base = details.block as ContinuityBlock;
    baseAt = i;
    baseEntryId = (entry as { id?: string }).id ?? null;
