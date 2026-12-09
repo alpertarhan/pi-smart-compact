@@ -74,6 +74,8 @@ export const BUDGET_LIMITS = {
 export const EXTENSION_MESSAGE_LABEL = "Extension message";
 /** customType of a user-requested backup restore: the user's own transcript, so it keeps user provenance. */
 export const RESTORE_CUSTOM_TYPE = "smart-compact-restore";
+/** customType of a peer message that the agent-mesh extension delivers into the session. */
+export const AGENT_MESH_TYPE = "agent_mesh";
 export const COMPACT_SYSTEM_PREFIX =
  "You are an expert conversation summarizer for a coding agent. " +
  "Produce structured markdown summaries. " +

@@ -90,9 +90,13 @@ export function isReadOnlyResearchTool(toolName: string, input: Args): boolean {
   return READ_ONLY_TOOLS.has(name);
 }
 
+/** Tool names compared outside this module: the shell and the script runner. */
+export const BASH_TOOL = "bash";
+export const CODEMODE_TOOL = "codemode";
+
 /** Shell runs have side effects; only their old text output is archivable, never the call. */
 export function isShellTool(toolName: string): boolean {
-  return normalizeToolName(toolName) === "bash";
+  return normalizeToolName(toolName) === BASH_TOOL;
 }
 
 /** `process` `output` and `list` only observe; `start`, `stop`, `write`, `update` and `clear` change processes. */
@@ -120,7 +124,7 @@ export function toolCallSubject(toolName: string, args: unknown): string | undef
   const a = args as Args;
   const name = normalizeToolName(toolName);
   if (name === "smart_context") return undefined;
-  if (name === "bash") {
+  if (name === BASH_TOOL) {
     const command = COMMAND_KEYS.map(key => a[key]).find((value): value is string => typeof value === "string" && value.trim() !== "");
     const line = command?.split("\n").find(item => item.trim() !== "");
     return line ? "$ " + line : undefined;
