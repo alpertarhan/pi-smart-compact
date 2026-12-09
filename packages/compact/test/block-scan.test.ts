@@ -263,6 +263,34 @@ describe("packBatches fills the band and cuts at its best boundary", () => {
   });
 });
 
+describe("packBatches balances a small trailing batch against the one before it", () => {
+ const chars = { text: (text: string) => text.length } as unknown as Parameters<typeof packBatches>[1];
+ /** Tool groups of `size` chars: two messages, one unit each. */
+ const groups = (count: number, size: number) => Array.from({ length: count }, (_, index) => [call("c" + index, "bash", { command: "ls" }), result("c" + index, "x".repeat(size))]).flat();
+ const covers = (ranges: Array<{ from: number; to: number }>, length: number) =>
+  ranges[0].from === 0 && ranges.at(-1)!.to === length && ranges.every((range, index) => index === 0 || ranges[index - 1].to === range.from);
+
+ it("a window of tool groups with a small tail: no throw, batches that cover the window in order", () => {
+  // Five groups fill a batch, so 36 groups leave one group and the tail as a small last batch.
+  const messages = [...groups(36, 1_000), user("tail")];
+  const ranges = packBatches(messages, chars, 3_000, 10, () => false);
+  expect(covers(ranges, messages.length)).toBe(true);
+  // The tail no longer stands alone: the last stretch is split at a unit boundary, and every batch starts on one.
+  expect(messages.length - ranges.at(-1)!.from).toBeGreaterThan(1);
+  expect(ranges.every((range) => unitsOf(messages).some((unit) => unit.from === range.from))).toBe(true);
+ });
+
+ it("two hundred seeded tool-heavy windows with small tails: every one packs without a throw", () => {
+  let seed = 7;
+  const next = (n: number) => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return seed % n; };
+  for (let round = 0; round < 200; round++) {
+   const messages = [...groups(10 + next(40), 200 + next(1_500)), ...Array.from({ length: next(3) }, () => user("tail"))];
+   const ranges = packBatches(messages, chars, 1_500 + next(6_000), 1 + next(5), () => false);
+   expect(covers(ranges, messages.length)).toBe(true);
+  }
+ });
+});
+
 // Ports of recompaction-gate, constraint-origin and custom-message-provenance (spec 15.6).
 describe("literalIndex: non-live and injected text is never a constraint source", () => {
   const OWN_ERROR_TAIL = "unchanged. Review /smart-compact metrics; do not bypass verification. For local evidence, restart Pi with DEBUG=smart-compact.";
