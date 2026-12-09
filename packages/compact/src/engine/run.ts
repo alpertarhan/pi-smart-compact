@@ -11,7 +11,7 @@ import type { BlockLiteral, ChunkSummary, ContinuityBlock, LlmMessage, OpenLoop,
 import type { ExtractedRc, ReducedRc, StatedRc } from "../app/run-context.ts";
 import { advance } from "../app/run-context.ts";
 import { verifyCompactionYield } from "../domain/yield-gate.ts";
-import { VERSION } from "../../../shared/src/constants.ts";
+import { BLOCK_ENGINE_ID, VERSION } from "../../../shared/src/constants.ts";
 import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
 import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts";
@@ -89,7 +89,7 @@ export function findBase(branch: readonly unknown[] | unknown[]): { base: Contin
   if (!entry || entry.type !== "compaction") continue;
   if (newest < 0) newest = i;
   const details = entry.details;
-  if (baseAt < 0 && details?.engine === "block/1") {
+  if (baseAt < 0 && details?.engine === BLOCK_ENGINE_ID) {
    // A block the engine cannot read is passed over and counted: a wrong rejection would cost every generation since.
    if (isBlockRecord(details.block)) {
     base = details.block;
@@ -302,7 +302,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   providerRoutes: { explore: route(options.mapModel), synthesize: route(options.summaryModel), verify: route(options.summaryModel) },
   version: VERSION, qualityScore: 100, tokensBefore: rc.totalTokens, ...yieldEstimate,
   provenance, openLoops, redactions: rc.services.scrubber.count(),
-  engine: "block/1", block: imported, engineRung: ladder.rung, basesSkipped: found.basesSkipped, mapsSkipped,
+  engine: BLOCK_ENGINE_ID, block: imported, engineRung: ladder.rung, basesSkipped: found.basesSkipped, mapsSkipped,
  };
  // Last gate before the session file (E4): the block and its details are scrubbed as one value.
  const safe = rc.services.scrubber.scrubValue({ block: imported, details }).value as { block: ContinuityBlock; details: SmartCompactDetails };

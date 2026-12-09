@@ -4,6 +4,7 @@ import { buildDashboardInsights, type DashboardInsights } from "./dashboard-insi
 import { readMetricsLog } from "../utils/cache.ts";
 import { readDamageReports } from "../utils/damage.ts";
 import { metricDuration, metricMs, metricPct } from "./dashboard-format.ts";
+import { BLOCK_ENGINE_ID } from "../../../shared/src/constants.ts";
 
 /** Nearest-rank percentile: the smallest value covering p% of the samples. */
 function percentile(values: number[], p: number): number {
@@ -114,7 +115,7 @@ const usd = (value: number) => "$" + value.toFixed(4);
 
 /** The block engine's soak numbers (spec 9.1): only rows tagged engine "block/1", none when there are none. */
 function engineSection(all: CompactMetricsEntry[], damage: () => { runId: string; damageScore: number }[]): string[] {
-  const rows = all.filter(e => e.engine === "block/1");
+  const rows = all.filter(e => e.engine === BLOCK_ENGINE_ID);
   if (!rows.length) return [];
   const ranked = rows.filter(e => e.engineRung !== undefined);
   const rungs = [1, 2, 3].map(rung => ranked.filter(e => e.engineRung === rung).length);
