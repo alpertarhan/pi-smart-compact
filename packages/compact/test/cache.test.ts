@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { makeExtraction } from "./fixtures.ts";
+import { makeExtraction, makeLlmExec, makeLlmResult } from "./fixtures.ts";
 import { mergeExtractions, saveCachedExtraction, loadCachedExtraction } from "../src/utils/cache.ts";
 import { pruneRedundant } from "../src/utils/pruning.ts";
 import { extractStructured, buildToolCallIndex, catalogErrors } from "../src/utils/extraction.ts";
@@ -35,18 +35,6 @@ describe("mergeExtractions — index offset", () => {
 // ── Deduplication and field merge ──
 
 describe("mergeExtractions — cached error reconciliation parity (A07)", () => {
-  const exec = (id: string, command = "bun test") =>
-    ({
-      role: "assistant",
-      content: [{ type: "toolCall", id, name: "bash", arguments: { command } }],
-    }) as unknown as LlmMessage;
-  const execResult = (id: string, text: string, isError = false) =>
-    ({
-      role: "toolResult",
-      toolCallId: id,
-      isError,
-      content: text,
-    }) as unknown as LlmMessage;
   const sibling = (...ids: string[]) =>
     ({
       role: "assistant",
@@ -58,28 +46,28 @@ describe("mergeExtractions — cached error reconciliation parity (A07)", () => 
   it.each([
     [
       "reconciles retry failures and eventual success (A07)",
-      [exec("1"), execResult("1", "Error: assertion failed", true), exec("2"), execResult("2", "Error: assertion failed", true)],
-      [exec("3"), execResult("3", "3 pass\n0 fail")],
+      [makeLlmExec("1"), makeLlmResult("1", "Error: assertion failed", true), makeLlmExec("2"), makeLlmResult("2", "Error: assertion failed", true)],
+      [makeLlmExec("3"), makeLlmResult("3", "3 pass\n0 fail")],
       [true, true],
     ],
     [
       "reconciles from a successful sibling retry beside a failed one in the same message (A07)",
-      [exec("1"), execResult("1", "Error: assertion failed", true)],
-      [sibling("a", "b"), execResult("a", "Error: assertion failed", true), execResult("b", "3 pass\n0 fail")],
+      [makeLlmExec("1"), makeLlmResult("1", "Error: assertion failed", true)],
+      [sibling("a", "b"), makeLlmResult("a", "Error: assertion failed", true), makeLlmResult("b", "3 pass\n0 fail")],
       [true, false],
     ],
     [
       "reconciles a cached error from a matching clean exit-1 isError retry (parity)",
-      [exec("1", grep), execResult("1", "grep: notes.md: No such file or directory\nCommand exited with code 2", true)],
-      [exec("2", grep), execResult("2", "0\n\n\nCommand exited with code 1", true)],
+      [makeLlmExec("1", grep), makeLlmResult("1", "grep: notes.md: No such file or directory\nCommand exited with code 2", true)],
+      [makeLlmExec("2", grep), makeLlmResult("2", "0\n\n\nCommand exited with code 1", true)],
       [true],
     ],
     [
       // Quiet stdout is not success: the retry's exit 1 has no benign terminal
       // command, so the original error stays unresolved.
       "does not reconcile a cached error from a quiet exit-1 retry of an unknown command",
-      [exec("1"), execResult("1", "Error: assertion failed", true)],
-      [exec("2", "./deploy --quiet"), execResult("2", "\nCommand exited with code 1", true)],
+      [makeLlmExec("1"), makeLlmResult("1", "Error: assertion failed", true)],
+      [makeLlmExec("2", "./deploy --quiet"), makeLlmResult("2", "\nCommand exited with code 1", true)],
       [false, false],
     ],
     [
@@ -108,8 +96,8 @@ describe("mergeExtractions — cached error reconciliation parity (A07)", () => 
     ],
     [
       "does not reconcile a cached error from a retry whose result text still fails (A07)",
-      [exec("1"), execResult("1", failure)],
-      [exec("2"), execResult("2", failure)],
+      [makeLlmExec("1"), makeLlmResult("1", failure)],
+      [makeLlmExec("2"), makeLlmResult("2", failure)],
       [false, false],
     ],
   ] as [string, LlmMessage[], LlmMessage[], boolean[]][])("%s", (_name, baseMsgs, deltaMsgs, resolved) => {
