@@ -379,6 +379,9 @@ describe("background preparation", () => {
     expect(pendingMatchesBranch(staged, [...withBase, legacy])).toBe(true);
     // A newer block-bearing compaction does.
     expect(pendingMatchesBranch(staged, [...withBase, legacy, { ...base, id: "base-2" }])).toBe(false);
+    // A newer compaction whose block cannot be read is no base: the engine passes over it, and so does this check.
+    const unreadable = { id: "broken", type: "compaction", details: { engine: "block/1", block: { v: 2, gen: 1, seq: 1, goal: null, cover: { from: "", to: "" }, entries: [] } } };
+    expect(pendingMatchesBranch(staged, [...withBase, legacy, unreadable])).toBe(true);
     // Without the field (the old engine) the check is not made.
     expect(pendingMatchesBranch({ ...f.pending, contextSnapshot: undefined }, [...withBase, legacy, { ...base, id: "base-2" }])).toBe(true);
     // With a snapshot taken after the base landed, the staged summary still applies on the same branch.
