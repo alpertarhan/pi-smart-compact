@@ -9,7 +9,7 @@ import {
   type Theme,
 } from "@earendil-works/pi-coding-agent";
 import type { Component, Focusable, SettingItem, TUI } from "@earendil-works/pi-tui";
-import { handoffHeader, type PreparedHandoff } from "../app/session-handoff.ts";
+import { handoffHeader, type PreparedHandoff } from "../app/handoff-model.ts";
 import { errorDetail } from "../../../shared/src/utils/issues.ts";
 import { TextPanel } from "../../../shared/src/ui/text-panel.ts";
 import { Framed, type Screen, ScreenStack, TextArea } from "./navigation-overlay.ts";
