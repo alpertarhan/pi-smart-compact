@@ -20,7 +20,7 @@ describe("smart_compact tool cancellation", () => {
     const { tool } = captureSmartCompactTool({
       pendingRef: fakePendingSlot(() => null),
       runLock: fakeRunLock(),
-      onNativeApplyError: () => false, policy: fakePolicy(true),
+      onNativeApplyError: () => false, policy: fakePolicy({ isAgentToolEnabled: () => true }),
     });
     const result = await tool.execute("low-usage", {}, undefined, () => {}, {
       model: { contextWindow: 272_000 }, getContextUsage: () => ({ tokens: 102_957 }),
@@ -35,7 +35,7 @@ describe("smart_compact tool cancellation", () => {
     const { tool } = captureSmartCompactTool({
       pendingRef: fakePendingSlot(() => null),
       runLock: fakeRunLock(),
-      onNativeApplyError: () => false, policy: fakePolicy(true),
+      onNativeApplyError: () => false, policy: fakePolicy({ isAgentToolEnabled: () => true }),
     });
     for (const usage of [undefined, { tokens: Number.NaN }, { tokens: -1 }]) {
       const result = await tool.execute("unknown-usage", {}, undefined, () => {}, {
@@ -54,7 +54,7 @@ describe("smart_compact tool cancellation", () => {
       const { tool } = captureSmartCompactTool({
         pendingRef: fakePendingSlot(() => null),
         runLock: fakeRunLock(),
-        onNativeApplyError: () => false, policy: fakePolicy(true),
+        onNativeApplyError: () => false, policy: fakePolicy({ isAgentToolEnabled: () => true }),
       });
       recordIssue({ key: "verify.gate", message: "Verification gate rejected summary (60/100, 2 unresolved gaps): Inconsistency: rule A" });
       const result = await tool.execute("report", { report: true }, undefined, () => {}, {});
@@ -79,7 +79,7 @@ describe("smart_compact tool cancellation", () => {
       const { tool } = captureSmartCompactTool({
         pendingRef: fakePendingSlot(() => null),
         runLock: fakeRunLock(),
-        onNativeApplyError: () => false, policy: fakePolicy(true),
+        onNativeApplyError: () => false, policy: fakePolicy({ isAgentToolEnabled: () => true }),
       });
       const result = await tool.execute("capped", {}, undefined, () => {}, {
         model: { contextWindow: 1_000_000 }, getContextUsage: () => ({ tokens: 100_000 }),
@@ -100,7 +100,7 @@ describe("smart_compact tool cancellation", () => {
     const { tool } = captureSmartCompactTool({
       pendingRef: fakePendingSlot(() => staged),
       runLock: fakeRunLock({ acquire: () => { throw new Error("synthetic pipeline failure"); } }),
-      onNativeApplyError: () => false, policy: fakePolicy(true),
+      onNativeApplyError: () => false, policy: fakePolicy({ isAgentToolEnabled: () => true }),
     });
     const model = { provider: "openai", id: "test", contextWindow: 100_000 };
     const ctx = {
@@ -126,7 +126,7 @@ describe("smart_compact tool cancellation", () => {
       const { tool } = captureSmartCompactTool({
         pendingRef: fakePendingSlot(() => null),
         runLock: fakeRunLock(),
-        onNativeApplyError: () => false, policy: fakePolicy(true),
+        onNativeApplyError: () => false, policy: fakePolicy({ isAgentToolEnabled: () => true }),
       });
       await expect(tool.execute("off", {}, undefined, () => {}, {})).rejects.toThrow("disabled in Pi settings");
     } finally {
@@ -139,9 +139,9 @@ describe("smart_compact tool cancellation", () => {
 
   it("keeps manual settings explicit when TUI is unavailable", async () => {
     const notifications: Array<{ message: string; level: string }> = [];
-    const pi = fakePi();
+    const { pi, commands } = fakePi();
     smartCompactExtension(pi);
-    const command = captureSmartCompactCommand(pi, "smart-compact");
+    const command = captureSmartCompactCommand(commands, "smart-compact");
 
     await command.handler("settings", {
       mode: "rpc",
@@ -163,9 +163,9 @@ describe("smart_compact tool cancellation", () => {
   });
 
   it("publishes mode without per-run budget knobs (configured ceilings apply)", () => {
-    const pi = fakePi();
+    const { pi, tools } = fakePi();
     smartCompactExtension(pi);
-    const tool = toolFromPi(pi);
+    const tool = toolFromPi(tools);
 
     expect(tool.parameters.properties.mode.description).toContain(
       "fast, balanced, thorough",
@@ -181,10 +181,10 @@ describe("smart_compact tool cancellation", () => {
 
   it("fails closed when a stale call arrives after the agent tool was hidden", async () => {
     const { tool } = captureSmartCompactTool({
-      pendingRef: fakePendingSlot(() => null),
+      pendingRef: fakePendingSlot(),
       runLock: fakeRunLock(),
       onNativeApplyError: () => false,
-      policy: fakePolicy(false),
+      policy: fakePolicy({ isAgentToolEnabled: () => false }),
     });
 
     const result = await tool.execute(
@@ -207,7 +207,7 @@ describe("smart_compact tool cancellation", () => {
         },
       }),
       onNativeApplyError: () => false,
-      policy: fakePolicy(true),
+      policy: fakePolicy({ isAgentToolEnabled: () => true }),
     });
     const model = { provider: "openai", id: "test", contextWindow: 100_000 };
     let failure: unknown;
@@ -238,9 +238,9 @@ describe("smart_compact tool cancellation", () => {
   });
 
   it("does not start the pipeline when the host signal is already aborted", async () => {
-    const pi = fakePi({ active: ["smart_compact"] });
+    const { pi, tools } = fakePi({ active: ["smart_compact"] });
     smartCompactExtension(pi);
-    const tool = toolFromPi(pi);
+    const tool = toolFromPi(tools);
 
     const model = { provider: "openai", id: "test", contextWindow: 100_000 };
     const ctx = {

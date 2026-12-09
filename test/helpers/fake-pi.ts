@@ -1,13 +1,25 @@
-import { createEventBus, type EntryRenderer, type EventBus, type ExtensionAPI, type ExtensionCommandContext, type ExtensionToolContext, type MessageRenderer, type RegisteredCommand, type ToolDefinition } from "@earendil-works/pi-coding-agent";
-import type { Provider } from "@earendil-works/pi-ai";
+import { createEventBus, type ExtensionAPI, type ExtensionCommandContext, type ExtensionToolContext, type RegisteredCommand, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { MessageRenderer } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
 import type { PendingCompaction } from "../../packages/shared/src/types.ts";
 import type { ConsumeResult, PendingSlot } from "../../packages/compact/src/app/pending-slot.ts";
 import type { SessionIdentityContext } from "../../packages/shared/src/infra/session-identity.ts";
 import type { SessionRunLock } from "../../packages/shared/src/app/session-run-lock.ts";
-import type { SmartCompactPolicy, SmartCompactPolicySnapshot } from "../../packages/compact/src/app/smart-compact-policy.ts";
+import type { SmartCompactPolicy } from "../../packages/compact/src/app/smart-compact-policy.ts";
 import { registerSmartCompactTool } from "../../packages/compact/src/app/register-smart-compact-tool.ts";
-/** The tests exercise partial tool-call contexts by design; the bridge below carries them through untouched. */
+
+/** The eight host members the smart_compact registration touches. */
+type SmartCompactHost = Pick<
+  ExtensionAPI,
+  | "registerTool"
+  | "registerCommand"
+  | "on"
+  | "events"
+  | "getActiveTools"
+  | "setActiveTools"
+  | "appendEntry"
+  | "registerMessageRenderer"
+>;
 
 /** What the converted tests assert on: text content plus the display detail. */
 export interface ToolCallResult {
@@ -29,283 +41,154 @@ export interface CapturedSmartCompactTool {
   ): Promise<ToolCallResult>;
 }
 
-
-
 export interface SmartCompactToolTestDependencies {
   pendingRef: PendingSlot;
   runLock: SessionRunLock;
   onNativeApplyError: (runId: string) => boolean;
   policy: SmartCompactPolicy;
 }
-/** Test host: records registrations with real host types; untouched API throws by name. */
-class FakePi implements ExtensionAPI {
-  readonly tools: Map<string, unknown> = new Map();
-  readonly commands = new Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>();
-  readonly handlers = new Map<string, Array<(...args: never[]) => unknown>>();
-  readonly events: EventBus = createEventBus();
-  readonly appended: Array<{ customType: string; data?: unknown }> = [];
-  readonly messageRenderers = new Map<string, unknown>();
-  private active: Set<string>;
-
-  constructor(options?: { active?: string[] }) {
-    this.active = new Set(options?.active ?? []);
-  }
-
-  registerTool<TParams extends TSchema = TSchema, TDetails = unknown, TState = any>(
-    tool: ToolDefinition<TParams, TDetails, TState>,
-  ): void {
-    this.tools.set(tool.name, tool);
-  }
-
-  registerCommand(name: string, options: Omit<RegisteredCommand, "name" | "sourceInfo">): void {
-    this.commands.set(name, options);
-  }
-
-  on(event: string, handler: (...args: never[]) => unknown): () => void {
-    const list = this.handlers.get(event) ?? [];
-    list.push(handler);
-    this.handlers.set(event, list);
-    return () => {};
-  }
-
-  getActiveTools(): string[] {
-    return [...this.active];
-  }
-
-  setActiveTools(toolNames: string[]): void {
-    this.active = new Set(toolNames);
-  }
-
-  appendEntry<T = unknown>(customType: string, data?: T): void {
-    this.appended.push({ customType, data });
-  }
-  registerShortcut(...args: Parameters<ExtensionAPI["registerShortcut"]>): ReturnType<ExtensionAPI["registerShortcut"]> {
-    void args;
-    throw new Error("fakePi: registerShortcut is not stubbed");
-  }
-
-  registerFlag(...args: Parameters<ExtensionAPI["registerFlag"]>): ReturnType<ExtensionAPI["registerFlag"]> {
-    void args;
-    throw new Error("fakePi: registerFlag is not stubbed");
-  }
-
-  getFlag(...args: Parameters<ExtensionAPI["getFlag"]>): ReturnType<ExtensionAPI["getFlag"]> {
-    void args;
-    throw new Error("fakePi: getFlag is not stubbed");
-  }
-
-  registerMessageRenderer<T = unknown>(customType: string, renderer: MessageRenderer<T>): void {
-    this.messageRenderers.set(customType, renderer);
-  }
-
-  registerMarkdownTransformer(...args: Parameters<ExtensionAPI["registerMarkdownTransformer"]>): ReturnType<ExtensionAPI["registerMarkdownTransformer"]> {
-    void args;
-    throw new Error("fakePi: registerMarkdownTransformer is not stubbed");
-  }
-
-  registerEntryRenderer<T = unknown>(_customType: string, _renderer: EntryRenderer<T>): void {
-    throw new Error("fakePi: registerEntryRenderer is not stubbed");
-  }
-
-  registerToolRenderer(...args: Parameters<ExtensionAPI["registerToolRenderer"]>): ReturnType<ExtensionAPI["registerToolRenderer"]> {
-    void args;
-    throw new Error("fakePi: registerToolRenderer is not stubbed");
-  }
-
-  sendMessage(...args: Parameters<ExtensionAPI["sendMessage"]>): ReturnType<ExtensionAPI["sendMessage"]> {
-    void args;
-    throw new Error("fakePi: sendMessage is not stubbed");
-  }
-
-  sendUserMessage(...args: Parameters<ExtensionAPI["sendUserMessage"]>): ReturnType<ExtensionAPI["sendUserMessage"]> {
-    void args;
-    throw new Error("fakePi: sendUserMessage is not stubbed");
-  }
-
-  setSessionName(...args: Parameters<ExtensionAPI["setSessionName"]>): ReturnType<ExtensionAPI["setSessionName"]> {
-    void args;
-    throw new Error("fakePi: setSessionName is not stubbed");
-  }
-
-  getSessionName(...args: Parameters<ExtensionAPI["getSessionName"]>): ReturnType<ExtensionAPI["getSessionName"]> {
-    void args;
-    throw new Error("fakePi: getSessionName is not stubbed");
-  }
-
-  setLabel(...args: Parameters<ExtensionAPI["setLabel"]>): ReturnType<ExtensionAPI["setLabel"]> {
-    void args;
-    throw new Error("fakePi: setLabel is not stubbed");
-  }
-
-  exec(...args: Parameters<ExtensionAPI["exec"]>): ReturnType<ExtensionAPI["exec"]> {
-    void args;
-    throw new Error("fakePi: exec is not stubbed");
-  }
-
-  getAllTools(...args: Parameters<ExtensionAPI["getAllTools"]>): ReturnType<ExtensionAPI["getAllTools"]> {
-    void args;
-    throw new Error("fakePi: getAllTools is not stubbed");
-  }
-
-  getSettings(...args: Parameters<ExtensionAPI["getSettings"]>): ReturnType<ExtensionAPI["getSettings"]> {
-    void args;
-    throw new Error("fakePi: getSettings is not stubbed");
-  }
-
-  getCommands(...args: Parameters<ExtensionAPI["getCommands"]>): ReturnType<ExtensionAPI["getCommands"]> {
-    void args;
-    throw new Error("fakePi: getCommands is not stubbed");
-  }
-
-  setModel(...args: Parameters<ExtensionAPI["setModel"]>): ReturnType<ExtensionAPI["setModel"]> {
-    void args;
-    throw new Error("fakePi: setModel is not stubbed");
-  }
-
-  getThinkingLevel(...args: Parameters<ExtensionAPI["getThinkingLevel"]>): ReturnType<ExtensionAPI["getThinkingLevel"]> {
-    void args;
-    throw new Error("fakePi: getThinkingLevel is not stubbed");
-  }
-
-  setThinkingLevel(...args: Parameters<ExtensionAPI["setThinkingLevel"]>): ReturnType<ExtensionAPI["setThinkingLevel"]> {
-    void args;
-    throw new Error("fakePi: setThinkingLevel is not stubbed");
-  }
-
-  unregisterProvider(...args: Parameters<ExtensionAPI["unregisterProvider"]>): ReturnType<ExtensionAPI["unregisterProvider"]> {
-    void args;
-    throw new Error("fakePi: unregisterProvider is not stubbed");
-  }
-
-  registerMcpServer(...args: Parameters<ExtensionAPI["registerMcpServer"]>): ReturnType<ExtensionAPI["registerMcpServer"]> {
-    void args;
-    throw new Error("fakePi: registerMcpServer is not stubbed");
-  }
-
-  unregisterMcpServer(...args: Parameters<ExtensionAPI["unregisterMcpServer"]>): ReturnType<ExtensionAPI["unregisterMcpServer"]> {
-    void args;
-    throw new Error("fakePi: unregisterMcpServer is not stubbed");
-  }
-
-  getMcpServers(...args: Parameters<ExtensionAPI["getMcpServers"]>): ReturnType<ExtensionAPI["getMcpServers"]> {
-    void args;
-    throw new Error("fakePi: getMcpServers is not stubbed");
-  }
-
-  registerVirtualModel(...args: Parameters<ExtensionAPI["registerVirtualModel"]>): ReturnType<ExtensionAPI["registerVirtualModel"]> {
-    void args;
-    throw new Error("fakePi: registerVirtualModel is not stubbed");
-  }
-
-  unregisterVirtualModel(...args: Parameters<ExtensionAPI["unregisterVirtualModel"]>): ReturnType<ExtensionAPI["unregisterVirtualModel"]> {
-    void args;
-    throw new Error("fakePi: unregisterVirtualModel is not stubbed");
-  }
-  registerProvider(provider: Provider): void;
-  registerProvider(name: string, config: Parameters<ExtensionAPI["registerProvider"]>[1]): void;
-  registerProvider(...args: [Provider] | [string, Parameters<ExtensionAPI["registerProvider"]>[1]]): void {
-    void args;
-    throw new Error("fakePi: registerProvider is not stubbed");
-  }
-
-}
-
-export function fakePi(options?: { active?: string[] }): FakePi {
-  return new FakePi(options);
-}
-
-/** Pending slot with caller-supplied presence; the rest never fires in these tests. */
-export function fakePendingSlot(peek: (sessionId?: string) => unknown): PendingSlot {
-  return {
-    set: (_pending: PendingCompaction) => {},
-    consume: (_ctx: SessionIdentityContext): ConsumeResult => {
-      throw new Error("fakePendingSlot: consume is not stubbed");
+/** Test host: records the eight touched members; anything else throws by name through the Proxy. */
+export function fakePi(options?: { active?: string[] }): {
+  pi: ExtensionAPI;
+  tools: Map<string, unknown>;
+  commands: Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>;
+} {
+  const tools = new Map<string, unknown>();
+  const commands = new Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>();
+  const handlers = new Map<string, Array<(...args: never[]) => unknown>>();
+  const appended: Array<{ customType: string; data?: unknown }> = [];
+  const messageRenderers = new Map<string, unknown>();
+  const active = new Set(options?.active ?? []);
+  const base = {
+    registerTool<TParams extends TSchema = TSchema, TDetails = unknown, TState = any>(
+      tool: ToolDefinition<TParams, TDetails, TState>,
+    ): void {
+      tools.set(tool.name, tool);
     },
-    clear: () => {},
-    isPresent: () => false,
-    peek: sessionId => peek(sessionId) as Readonly<PendingCompaction> | null,
-    size: () => 0,
+    registerCommand(name: string, options: Omit<RegisteredCommand, "name" | "sourceInfo">): void {
+      commands.set(name, options);
+    },
+    on(event: string, handler: (...args: never[]) => unknown): () => void {
+      const list = handlers.get(event) ?? [];
+      list.push(handler);
+      handlers.set(event, list);
+      return () => {};
+    },
+    events: createEventBus(),
+    getActiveTools(): string[] {
+      return [...active];
+    },
+    setActiveTools(toolNames: string[]): void {
+      active.clear();
+      for (const name of toolNames) active.add(name);
+    },
+    appendEntry<T = unknown>(customType: string, data?: T): void {
+      appended.push({ customType, data });
+    },
+    registerMessageRenderer<T = unknown>(customType: string, renderer: MessageRenderer<T>): void {
+      messageRenderers.set(customType, renderer);
+    },
+  } satisfies SmartCompactHost;
+  const pi = new Proxy(base, {
+    get(target, property) {
+      if (property in target) return Reflect.get(target, property);
+      if (typeof property === "symbol" || property === "then") return undefined;
+      return (..._args: never[]) => {
+        throw new Error(`fakePi: ${String(property)} is not stubbed`);
+      };
+    },
+  }) as unknown as ExtensionAPI;
+  return { pi, tools, commands };
+}
+/** Pending slot: every member the test does not supply throws by name. */
+export function fakePendingSlot(peek?: (sessionId?: string) => unknown): PendingSlot {
+  const missing = (member: string): never => {
+    throw new Error(`fakePendingSlot: ${member} is not stubbed`);
+  };
+  return {
+    set: () => missing("set"),
+    consume: (_ctx: SessionIdentityContext): ConsumeResult => missing("consume"),
+    clear: () => missing("clear"),
+    isPresent: () => missing("isPresent"),
+    peek:
+      peek === undefined
+        ? () => missing("peek")
+        : sessionId => peek(sessionId) as Readonly<PendingCompaction> | null,
+    size: () => missing("size"),
   };
 }
 
-/** Run lock with caller-supplied overrides (e.g. a throwing acquire). */
+/** Run lock: every member the test does not supply throws by name. */
 export function fakeRunLock(overrides?: Partial<SessionRunLock>): SessionRunLock {
+  const missing = (member: string): never => {
+    throw new Error(`fakeRunLock: ${member} is not stubbed`);
+  };
   return {
-    value: false,
-    acquire: () => false,
-    release: () => {},
-    isSessionActive: () => false,
-    size: () => 0,
-    ...overrides,
+    get value(): boolean {
+      if (overrides?.value !== undefined) return overrides.value;
+      return missing("value");
+    },
+    acquire: overrides?.acquire ?? (() => missing("acquire")),
+    release: overrides?.release ?? (() => missing("release")),
+    isSessionActive: overrides?.isSessionActive ?? (() => missing("isSessionActive")),
+    size: overrides?.size ?? (() => missing("size")),
   };
 }
 
-/** Policy with caller-supplied tool access; update/reset never fire in these tests. */
-export function fakePolicy(enabled: boolean, overrides?: Partial<SmartCompactPolicy>): SmartCompactPolicy {
-  const snapshot: SmartCompactPolicySnapshot = {
-    agentToolAccess: "inherit",
-    agentToolEnabled: enabled,
-    autoTrigger: false,
-    showStatus: false,
+/** Policy: every member the test does not supply throws by name. */
+export function fakePolicy(overrides?: Partial<SmartCompactPolicy>): SmartCompactPolicy {
+  const missing = (member: string): never => {
+    throw new Error(`fakePolicy: ${member} is not stubbed`);
   };
   return {
-    snapshot: () => snapshot,
-    branchOverrides: () => ({}),
-    isAgentToolEnabled: () => enabled,
-    isAutoTriggerEnabled: () => false,
-    restore: () => {
-      throw new Error("fakePolicy: restore is not stubbed");
-    },
-    update: () => {
-      throw new Error("fakePolicy: update is not stubbed");
-    },
-    reset: () => {
-      throw new Error("fakePolicy: reset is not stubbed");
-    },
-    ...overrides,
+    snapshot: overrides?.snapshot ?? (() => missing("snapshot")),
+    branchOverrides: overrides?.branchOverrides ?? (() => missing("branchOverrides")),
+    isAgentToolEnabled: overrides?.isAgentToolEnabled ?? (() => missing("isAgentToolEnabled")),
+    isAutoTriggerEnabled: overrides?.isAutoTriggerEnabled ?? (() => missing("isAutoTriggerEnabled")),
+    restore: overrides?.restore ?? (() => missing("restore")),
+    update: overrides?.update ?? (() => missing("update")),
+    reset: overrides?.reset ?? (() => missing("reset")),
   };
 }
 
-/** Bridge a partial test context to the tool's full context. The object passes through untouched, so behavior is identical to the previous as-any version. */
+/** Bridge a partial test context to the tool's full context. The object passes through untouched, so behavior matches the bare fakes it replaces. */
 function asToolContext(ctx: unknown): ExtensionToolContext {
   return ctx as ExtensionToolContext;
 }
 
 function toCapturedTool(definition: ToolDefinition): CapturedSmartCompactTool {
   const properties = "properties" in definition.parameters ? definition.parameters.properties : {};
-  const tool: CapturedSmartCompactTool = {
+  return {
     name: definition.name,
     description: definition.description,
     parameters: { properties: properties as Record<string, { readonly description?: string }> },
     execute: async (toolCallId, params, signal, onUpdate, ctx) => {
       const raw = await definition.execute(toolCallId, params, signal, onUpdate, asToolContext(ctx));
-      const first = raw.content[0] as { readonly text: string };
-      return {
-        content: [{ text: first.text }],
-        details: { display: (raw.details as { readonly display?: unknown } | null | undefined)?.display },
-      };
+      return raw as unknown as ToolCallResult;
     },
   };
-  return tool;
 }
 
 export function captureSmartCompactTool(
   dependencies: SmartCompactToolTestDependencies,
   options?: { active?: string[] },
-): { pi: FakePi; tool: CapturedSmartCompactTool } {
-  const pi = fakePi(options);
+): { pi: ExtensionAPI; tool: CapturedSmartCompactTool } {
+  const { pi, tools } = fakePi(options);
   registerSmartCompactTool(pi, dependencies);
-  return { pi, tool: toolFromPi(pi) };
+  return { pi, tool: toolFromPi(tools) };
 }
 
-export function toolFromPi(pi: FakePi, name = "smart_compact"): CapturedSmartCompactTool {
-  const stored = pi.tools.get(name);
+export function toolFromPi(tools: Map<string, unknown>, name = "smart_compact"): CapturedSmartCompactTool {
+  const stored = tools.get(name);
   if (!stored) throw new Error("fakePi: " + name + " was not registered");
   return toCapturedTool(stored as ToolDefinition);
 }
 
-export function captureSmartCompactCommand(pi: FakePi, name: string): { handler: (name: string, ctx: unknown) => Promise<unknown> } {
-  const command = pi.commands.get(name);
+export function captureSmartCompactCommand(
+  commands: Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>,
+  name: string,
+): { handler: (name: string, ctx: unknown) => Promise<unknown> } {
+  const command = commands.get(name);
   if (!command) throw new Error("fakePi: command " + name + " was not registered");
   return {
     handler: async (commandName, ctx) => command.handler(commandName, ctx as ExtensionCommandContext),
