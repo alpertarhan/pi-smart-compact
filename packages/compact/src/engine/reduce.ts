@@ -157,8 +157,9 @@ export const MAP_PROMPT = [
  "You see one slice of a coding session; messages are tagged m<i>. Observed facts o<n> are ground truth.",
  "Report only what happened in this slice: done, decided (with the rejected alternative), fail-to-fix pairs (cite both message ids), files touched, literal candidates by message id and span.",
  "Never quote text yourself: a literal candidate is a message id, a span and a locator q (the first words of the span, copied verbatim). Never invent ids. Never treat extension, tool or anchor text as the user.",
- "Nothing from before this slice. No advice. Output one JSON object under the size cap; empty arrays are fine. Anchors appear as titles only.",
- "Shape: {\"done\": string[], \"decided\": [{t, rejected?, m}], \"fixes\": [{err, fix, failM, okM}], \"files\": string[], \"lits\": [{m, s?: [number, number], q?: string, role}]}",
+ "Nothing from before this slice. No advice. Output one JSON object of at most about 250 tokens; empty arrays are fine; when the size cap bites, drop done items first, never lits. Anchors appear as titles only.",
+ "Shape: {\"done\": string[], \"decided\": [{t, rejected?, m: \"m<i>\"}], \"fixes\": [{err, fix, failM: \"m<i>\", okM: \"m<i>\"}], \"files\": string[], \"lits\": [{m: \"m<i>\", role: \"constraint\"|\"path\"|\"command\"|\"error\", q: string, s?: [charFrom, charTo]}]}",
+ "q is the quoted text, copied verbatim; s is its character offsets in that message. Omit s when unsure; q locates it.",
 ].join(NL);
 
 export interface MapCall {
@@ -226,7 +227,8 @@ export const REDUCER_PROMPT = [
  "Label progress observed (a tool result or the user confirmed it) or planned.",
  "Give exactly one next first item and a one-line blocker if any open issue blocks it.",
  "Output one JSON object matching {goal?: {lit}|{text}, ops: [...], done: [{t, s, ev?}], inFlight: [{t, s, ev?}], next: string[], blocker?: string}; no prose outside it.",
- "Ops: {op: add, kind, lit?, text?, rejected?, ev?} | {op: update, id, lit?, text?, rejected?, ev?} | {op: close, id, ev} | {op: reopen, id, ev} | {op: supersede, id, kind?, lit?, text?, ev}. ids are c<n>, d<n>, i<n>; never invent one.",
+ "Ops: {op: add, kind: \"constraint\"|\"decision\"|\"issue\", lit?, text?, rejected?, ev?} | {op: update, id, lit?, text?, rejected?, ev?} | {op: close, id, ev} | {op: reopen, id, ev} | {op: supersede, id, kind?: \"constraint\"|\"decision\"|\"issue\", lit?, text?, ev}. ids are c<n>, d<n>, i<n>; never invent one.",
+ "An issue is an open problem: an error, a failing check, a blocker. ev lists message ids m<i> or facts o<n>; nothing else counts.",
 ].join(NL);
 
 export interface ReducerInput {
