@@ -47,16 +47,16 @@ const BOOLEAN_KEYS = [
  "contextNavigationEnabled",
  "contextRecallEnabled",
  "contextPivotEnabled",
-] as const;
+] as const satisfies readonly GlobalConfigPath[];
 const NULLABLE_MODEL_KEYS = [
  "summaryModel",
  "segmentationModel",
  "verificationModel",
-] as const;
+] as const satisfies readonly GlobalConfigPath[];
 const THINKING_KEYS = [
  "summaryThinkingLevel",
  "segmentationThinkingLevel",
-] as const;
+] as const satisfies readonly GlobalConfigPath[];
 const PROFILE_NUMERIC_KEYS = [
  "summaryBudgetTokens",
  "keepRecentTokens",
@@ -64,7 +64,7 @@ const PROFILE_NUMERIC_KEYS = [
  "maxChunkTokens",
  "singlePassMaxTokens",
  "batchMaxTokens",
-] as const;
+] as const satisfies readonly (keyof ProfileConfig)[];
 type TopLevelConfigKey = Exclude<keyof CompactConfig, "profiles">;
 type ProfileNumericKey = (typeof PROFILE_NUMERIC_KEYS)[number];
 export type GlobalConfigPath =
