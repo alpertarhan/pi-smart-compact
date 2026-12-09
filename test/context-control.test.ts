@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it, setSystemTime } from "bun:test";
+import { captureContextTool, fakePi } from "./helpers/fake-pi.ts";
 import {
   createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager,
   buildSessionProjection, type AgentSession, type ExtensionContext, type SessionBoundaryDraft,
@@ -74,9 +75,7 @@ function archiveOf(id: string, text: string) { return { id, sha256: createHash("
 
 function harness(options: { background?: boolean; canTrim?: boolean; session?: SessionManager; canMutate?: boolean; model?: object } = {}) {
   const session = options.session ?? manager();
-  const handlers = new Map<string, any[]>();
-  let tool: any;
-  let active = true;
+  const { pi, tools, handlers } = fakePi({ active: ["smart_context", "smart_navigation"] });
   let tokens = 140_000;
   let changed = 0;
   let clock = 1 + 60_000;
@@ -89,11 +88,8 @@ function harness(options: { background?: boolean; canTrim?: boolean; session?: S
     sessionManager: session, cwd: process.cwd(), hasUI: false, ui: { setStatus() {} },
     model: { contextWindow: 200_000, ...options.model }, getContextUsage: () => ({ tokens }),
   } as unknown as ExtensionContext;
-  const controller = registerSmartContextTool({
-    registerTool: (definition: any) => { tool = definition; },
-    getActiveTools: () => active ? ["smart_context", "smart_navigation"] : ["smart_navigation"],
-    on: (name: string, fn: any) => handlers.set(name, [...handlers.get(name) ?? [], fn]),
-  } as any, { config: () => cfg, isPaused: () => paused, canAutoTrim: () => canTrim, canAgentMutate: () => canMutate, onContextChange: () => { changed++; }, onContextEdit: (_ctx, kind) => { edits.push(kind); }, now: () => clock });
+  const controller = registerSmartContextTool(pi, { config: () => cfg, isPaused: () => paused, canAutoTrim: () => canTrim, canAgentMutate: () => canMutate, onContextChange: () => { changed++; }, onContextEdit: (_ctx, kind) => { edits.push(kind); }, now: () => clock });
+  const tool = captureContextTool(tools, "smart_context");
 
   const execute = async (params: ToolCall["arguments"], signal?: AbortSignal) => {
     const callId = "control-" + sequence++;
@@ -135,7 +131,7 @@ function harness(options: { background?: boolean; canTrim?: boolean; session?: S
     },
     setNow: (value: number) => { clock = value; },
     setCanMutate: (value: boolean) => { canMutate = value; }, setCanTrim: (value: boolean) => { canTrim = value; },
-    setActive: (value: boolean) => { active = value; }, setTokens: (value: number) => { tokens = value; }
+    setActive: (value: boolean) => { pi.setActiveTools(value ? ["smart_context", "smart_navigation"] : ["smart_navigation"]); }, setTokens: (value: number) => { tokens = value; }
   };
 }
 
@@ -969,13 +965,12 @@ describe("anchor consolidation", () => {
   function confirmedAnchorHarness() {
     const h = harness();
     h.setTokens(1_000);
-    let navigationTool: any;
-    let visible = true;
+    const { pi: navigationPi, tools: navigationTools, handlers: navigationHandlers } = fakePi({ active: ["smart_navigation", "smart_context"] });
+    const events = navigationHandlers;
     let pending = false;
     let blocked: string | undefined;
     let confirm = async () => true;
     const prompts: string[] = [];
-    const events = new Map<string, any>();
     Object.assign(h.ctx, { hasUI: true, hasPendingMessages: () => pending });
     Object.assign(h.ctx.ui, { confirm: async (_title: string, text: string, options?: { signal?: AbortSignal }) => {
       expect(options?.signal).toBe(signal.signal);
@@ -983,14 +978,11 @@ describe("anchor consolidation", () => {
       return confirm();
     } });
     const signal = new AbortController();
-    registerNavigation({
-      registerTool: (tool: any) => { navigationTool = tool; },
-      getActiveTools: () => visible ? ["smart_navigation", "smart_context"] : ["smart_context"],
-      on: (name: string, handler: any) => events.set(name, handler),
-    } as any, {
+    registerNavigation(navigationPi, {
       config: () => h.cfg, mutationBlocked: () => blocked, contextPressure: ctx => contextPressure(ctx, h.cfg),
       onAnchor: (ctx, origin, id, abort, approved) => h.controller.requestAnchorTrim(ctx, origin, id, abort, approved).notice,
     });
+    const navigationTool = captureContextTool(navigationTools, "smart_navigation");
     const execute = async (name = "reviewed", extra = {}) => {
       const callId = "anchor-" + sequence++;
       const params = { action: "anchor", name, summary: "Preserve constraints. Next: verify the implementation.", ...extra };
@@ -1004,7 +996,7 @@ describe("anchor consolidation", () => {
     };
     return { ...h, executeAnchor: execute, prompts, events, signal,
       setConfirm: (fn: () => Promise<boolean>) => { confirm = fn; },
-      setVisible: (value: boolean) => { visible = value; }, setPending: (value: boolean) => { pending = value; },
+      setVisible: (value: boolean) => { navigationPi.setActiveTools(value ? ["smart_navigation", "smart_context"] : ["smart_context"]); }, setPending: (value: boolean) => { pending = value; },
       setBlocked: (value: string) => { blocked = value; },
     };
   }
@@ -1106,11 +1098,11 @@ describe("anchor consolidation", () => {
     const h = confirmedAnchorHarness();
     h.setConfirm(async () => {
       if (change === "abort") h.signal.abort();
-      if (change === "session") h.events.get("session_before_switch")({}, h.ctx);
-      if (change === "branch") h.events.get("session_tree")({}, h.ctx);
-      if (change === "compact") h.events.get("session_before_compact")({}, h.ctx);
-      if (change === "shutdown") h.events.get("session_shutdown")({}, h.ctx);
-      if (change === "model") h.events.get("model_select")({}, h.ctx);
+      if (change === "session") h.events.get("session_before_switch")![0]({}, h.ctx);
+      if (change === "branch") h.events.get("session_tree")![0]({}, h.ctx);
+      if (change === "compact") h.events.get("session_before_compact")![0]({}, h.ctx);
+      if (change === "shutdown") h.events.get("session_shutdown")![0]({}, h.ctx);
+      if (change === "model") h.events.get("model_select")![0]({}, h.ctx);
       if (change === "input") h.session.appendMessage({ role: "user", content: "New instructions take priority", timestamp: 2 });
       if (change === "hidden") h.setVisible(false);
       if (change === "disabled") h.cfg.contextNavigationEnabled = false;
@@ -1145,17 +1137,14 @@ describe("anchor consolidation", () => {
     anchorBatch(h.session, "previous");
     const research = toolBatch(h.session, "read", "RECOVERABLE".repeat(3_000));
     tail(h.session);
-    let navigationTool: any;
+    const { pi: navigationPi, tools: navigationTools } = fakePi({ active: ["smart_navigation", "smart_context"] });
     let invalidations = 0;
-    registerNavigation({
-      registerTool: (tool: any) => { navigationTool = tool; },
-      getActiveTools: () => ["smart_navigation", "smart_context"],
-      on() {},
-    } as any, {
+    registerNavigation(navigationPi, {
       config: () => h.cfg, contextPressure: ctx => contextPressure(ctx, h.cfg),
       onContextChange: () => { invalidations++; },
       onAnchor: (ctx, origin, id, signal) => h.controller.requestAnchorTrim(ctx, origin, id, signal).notice,
     });
+    const navigationTool = captureContextTool(navigationTools, "smart_navigation");
     h.setTokens(1_000);
     await expect(navigationTool.execute("early", { action: "anchor", name: "early", summary: "Too early" }, undefined, undefined, h.ctx)).rejects.toThrow("No context pressure");
     h.setTokens(140_000);
