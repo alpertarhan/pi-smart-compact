@@ -123,14 +123,24 @@ export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: 
  let autoClosed = 0;
  let reopened = 0;
  const again = new Set(scan.facts.filter((fact) => fact.kind === "open" || fact.ok === false).flatMap((fact) => (fact.sig ? [fact.sig] : [])));
- const passed = new Set(scan.facts.filter((fact) => fact.kind === "run" && fact.ok).flatMap((fact) => (fact.sig ? [fact.sig] : [])));
- const closed = new Set(scan.facts.filter((fact) => fact.kind === "closed").flatMap((fact) => (fact.sig ? [fact.sig] : [])));
  // A free-form tool's signature is the prefix of its error classes: a success of the tool closes each of them.
  const resolves = (sig: string, sigs: ReadonlySet<string>) => [...sigs].some((candidate) => candidate === sig || (candidate.startsWith("free" + NUL) && sig.startsWith(candidate + NUL)));
+ const relates = (sig: string, fact: ScanResult["facts"][number]) => Boolean(fact.sig) && (resolves(sig, new Set([fact.sig!])) || resolves(fact.sig!, new Set([sig])));
+ // The last fact of a signature in window order decides: a success followed by the same error leaves the issue open.
+ const lastOutcome = (sig: string) => {
+  let outcome: boolean | undefined;
+  for (const fact of scan.facts) {
+   if (!relates(sig, fact)) continue;
+   if (fact.kind === "closed") outcome = true;
+   else if (fact.kind === "run") outcome = fact.ok === true;
+   else if (fact.kind === "open" || fact.ok === false) outcome = false;
+  }
+  return outcome;
+ };
  const notes = () => (block.notes ??= []);
  for (const entry of block.entries) {
   // A pinned issue is never closed by code (Q-a).
-  if (!pinned.has(entry.id) && entry.status === "open" && entry.kind === "issue" && entry.sig && (resolves(entry.sig, closed) || resolves(entry.sig, passed))) {
+  if (!pinned.has(entry.id) && entry.status === "open" && entry.kind === "issue" && entry.sig && lastOutcome(entry.sig) === true) {
    entry.status = "closed";
    entry.closedGen = block.gen;
    autoClosed++;
