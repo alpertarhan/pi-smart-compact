@@ -3,7 +3,7 @@ import {
   buildSessionProjection, type ProjectedSessionEntry, type SessionBoundaryDraft, type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import type { ModelCostRates, ToolCall } from "@earendil-works/pi-ai";
-import { AUTO_TRIM_BREAK_EVEN_REQUESTS, TRIM_MARKER_MAX_CHARS, TRIM_MARKER_MAX_LINES, TRIM_RISK_LINE_RE } from "../../../shared/src/constants.ts";
+import { AGENT_MESH_TYPE, AUTO_TRIM_BREAK_EVEN_REQUESTS, TRIM_MARKER_MAX_CHARS, TRIM_MARKER_MAX_LINES, TRIM_RISK_LINE_RE } from "../../../shared/src/constants.ts";
 import {
   fileOperationPaths, isArchivableToolResult, isProcessReadTool, isReadOnlyResearchTool, isRemovableResearchCall, isShellTool, normalizeToolName, toolCallSubject,
 } from "../domain/tool-semantics.ts";
@@ -265,7 +265,6 @@ function archivableResults(branch: SessionEntry[]): Map<string, ToolCall> {
 
 /** Other extensions' message types a trim may archive; see noticeLines. */
 const PROCESS_NOTICE_TYPE = "ad-process:notification";
-const MESH_DELIVERY_TYPE = "agent_mesh";
 
 /**
  * Marker lines an old custom message must keep, or undefined when it stays whole. A process
@@ -281,7 +280,7 @@ function noticeLines(message: Extract<ProjectedSessionEntry["messages"][number],
     const exit = typeof details.exitCode === "number" ? " " + details.exitCode : "";
     return [digestLine(`process ${name} (${id}) ${field("status") ?? field("kind") ?? "event"}${exit}`), "> " + digestLine(summary)];
   }
-  if (message.customType === MESH_DELIVERY_TYPE) {
+  if (message.customType === AGENT_MESH_TYPE) {
     const id = field("id"), from = field("from_name") ?? field("from");
     const first = field("text")?.split("\n").find(line => line.trim());
     if (!id || !from || !first || !answered.has(id)) return undefined;

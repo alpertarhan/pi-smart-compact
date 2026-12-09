@@ -7,13 +7,13 @@
 
 import type { BlockLiteral, BlockOrigin, LlmChunk, LlmMessage } from "../../../shared/src/types.ts";
 import type { TokenEstimator } from "../../../shared/src/utils/tokens.ts";
-import { TRIM_RISK_LINE_RE, TRUNC } from "../../../shared/src/constants.ts";
+import { AGENT_MESH_TYPE, TRIM_RISK_LINE_RE, TRUNC } from "../../../shared/src/constants.ts";
 import { ANCHOR_CUSTOM_TYPE, anchorFromEntry } from "../../../shared/src/app/navigation-data.ts";
 import {
  buildToolCallIndex, catalogErrors, extractText, hasCommandFailureSignal, isCleanCommandExitOne, isInjectedMessage,
  isNonLiveConstraintText, trackFileOps, type ToolCallIndex, HISTORY_SUMMARY_RE,
 } from "../utils/extraction.ts";
-import { normalizeToolName, toolOperationSignature, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
+import { BASH_TOOL, CODEMODE_TOOL, normalizeToolName, toolOperationSignature, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";
 import { estimateChunkTokens, fitChunkBudget } from "./scan.ts";
 
@@ -102,7 +102,7 @@ export function unitsOf(messages: LlmMessage[]): Array<{ from: number; to: numbe
 
 // ── Map input (spec 4.1a) ───────────────────────────────────────────────────
 
-const CUSTOM_IN = new Set(["agent_mesh", "smart-context-anchor"]);
+const CUSTOM_IN = new Set([AGENT_MESH_TYPE, "smart-context-anchor"]);
 const CUSTOM_OUT_RE = /^(?:ad-process:notification|subagent-notification|subagent-update|i-have-adhd-rules|smart-compact-|smart-context-)/;
 
 const firstLine = (text: string, max: number): string => {
@@ -126,7 +126,7 @@ export function renderForMap(message: LlmMessage): string {
  if (custom && !CUSTOM_IN.has(custom)) {
   return "[" + custom + "] " + firstLine(text, 200) + (text.length > 200 ? " [… more chars]" : "");
  }
- if (message.role === "toolResult" && message.toolName === "codemode" && !message.isError) {
+ if (message.role === "toolResult" && message.toolName === CODEMODE_TOOL && !message.isError) {
   // The preamble ("Script completed", the timing) is not the result: show the first line of the output.
   const output = text.indexOf("Output:");
   const head = firstLine(output === -1 ? text : text.slice(output + 7), 120);
@@ -135,12 +135,12 @@ export function renderForMap(message: LlmMessage): string {
  }
  const calls = toolCallsOf(message).map((call) => {
   const args = call.arguments ?? {};
-  if (call.name === "codemode" && typeof args.code === "string") {
+  if (call.name === CODEMODE_TOOL && typeof args.code === "string") {
    return "codemode " + JSON.stringify(firstLine(args.code, 100)) + " [script " + args.code.length + " chars]";
   }
   return call.name + " " + JSON.stringify(boundedJsonPreview(args, TOOL_ARGS_LIMITS)).slice(0, TRUNC.DETAIL);
  }).join("; ");
- const cap = custom === "agent_mesh" ? 800 : message.role === "user" ? 2_000 : TRUNC.PREVIEW_XL;
+ const cap = custom === AGENT_MESH_TYPE ? 800 : message.role === "user" ? 2_000 : TRUNC.PREVIEW_XL;
  const shown = text.length > cap ? text.slice(0, cap) + " [… " + (text.length - cap) + " more chars]" : text;
  return "[" + transcriptRole(message) + "] " + shown + (calls ? NL + "[tool_calls] " + calls : "");
 }
@@ -271,11 +271,11 @@ export function meshReplies(messages: LlmMessage[]): MeshReply[] {
    const name = normalizeToolName(call.name);
    const tos = new Set<string>();
    if (name === "agent_mesh" && args.action === "reply" && typeof args.reply_to === "string" && HEX16.test(args.reply_to)) tos.add(args.reply_to);
-   if (name === "codemode" && typeof args.code === "string") {
+   if (name === CODEMODE_TOOL && typeof args.code === "string") {
     for (const match of args.code.matchAll(REPLY_TO_IN_CODE)) tos.add(match[1]!);
     for (const match of args.code.matchAll(AGM_REPLY)) tos.add(match[1]!);
    }
-   if (name === "bash" && typeof args.command === "string") for (const match of args.command.matchAll(AGM_REPLY)) tos.add(match[1]!);
+   if (name === BASH_TOOL && typeof args.command === "string") for (const match of args.command.matchAll(AGM_REPLY)) tos.add(match[1]!);
    for (const replyTo of tos) out.push({ replyTo, ok: outcome.get(call.id ?? "") === true, m });
   }
  });
@@ -379,7 +379,7 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
  };
  for (let i = 0; i < messages.length; i++) {
   const message = messages[i];
-  if (message.customType === "agent_mesh") {
+  if (message.customType === AGENT_MESH_TYPE) {
    for (const block of peerBlocks(extractText(message.content))) {
     steering.push({ m: i, origin: "peer", from: block.from });
     add(scrubText(block.body), i, "constraint", "peer", block.from, block.id ?? undefined);
