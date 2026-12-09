@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { applyOps, emptyBlock, fitBlock, importLegacyState, type EvidenceContext } from "../src/engine/block.ts";
+import { applyOps, emptyBlock, fitBlock, importLegacyState, isBlockRecord, type EvidenceContext } from "../src/engine/block.ts";
 import type { BlockEntry, BlockLiteral, BlockOp, ContinuityBlock, ReducerOutput } from "../../shared/src/types.ts";
 
 /** m0 … m5 are on the branch; m2 is a tool result; m4 and m5 are user messages. */
@@ -396,5 +396,46 @@ describe("legacy import origins (constraint-origin, spec 15.6)", () => {
  it("skips non-live constraint text instead of importing it as a rule", () => {
   const block = legacy([{ text: "[x] Shipped the release", origin: "human" }, { text: "- **Working on a.ts** [high]: must use tabs" }, { text: "Never rebase.", origin: "human" }]);
   expect(block.entries.map((entry) => entry.text)).toEqual(["Never rebase."]);
+ });
+});
+
+describe("isBlockRecord", () => {
+ const entry = (over: Record<string, unknown> = {}) => ({ id: "c1", kind: "constraint", text: "Keep this.", status: "open", origin: "user", ev: [], gen: 1, born: 1, ...over });
+ const block = (over: Record<string, unknown> = {}) => ({ ...emptyBlock(), seq: 2, entries: [entry()], ...over });
+ const unreadable: Record<string, unknown> = {
+  "an empty object": {},
+  "another version": block({ v: 2 }),
+  "a generation that is not an integer": block({ gen: 1.5 }),
+  "an id counter that is not an integer": block({ seq: "2" }),
+  "a goal that is neither text nor null": block({ goal: 7 }),
+  "a cover that is not a pair of entry ids": block({ cover: { from: "", to: 4 } }),
+  "entries that are not an array": block({ entries: "c1" }),
+  "an entry that is not an object": block({ entries: [null] }),
+  "an entry without an id": block({ entries: [entry({ id: undefined })] }),
+  "an unknown kind": block({ entries: [entry({ kind: "note" })] }),
+  "an unknown status": block({ entries: [entry({ status: "done" })] }),
+  "an unknown origin": block({ entries: [entry({ origin: "tool" })] }),
+  "text that is not a string": block({ entries: [entry({ text: 5 })] }),
+  "evidence that is not a list of strings": block({ entries: [entry({ ev: ["e1", 2] })] }),
+  "a birth that is not an integer": block({ entries: [entry({ born: "1" })] }),
+  "a signature that is not a string": block({ entries: [entry({ sig: 7 })] }),
+  "a rejected alternative that is not a string": block({ entries: [entry({ rejected: ["x"] })] }),
+  "a closing generation that is not an integer": block({ entries: [entry({ status: "closed", closedGen: "1" })] }),
+  "notes that are not a list of strings": block({ notes: "Dropped: 1" }),
+  "a duplicate id": block({ seq: 3, entries: [entry(), entry()] }),
+  "an id counter that would reuse an id": block({ seq: 1 }),
+  "an id counter that would reuse the largest id": block({ seq: 10, entries: [entry({ id: "d10" })] }),
+ };
+
+ it.each(Object.entries(unreadable))("refuses %s", (_label, value) => {
+  expect(isBlockRecord(value)).toBe(false);
+ });
+
+ it("reads an empty block, closed and peer entries, fields left undefined by a run, a counter past the largest id, and fields it does not know", () => {
+  expect(isBlockRecord(emptyBlock())).toBe(true);
+  const closed = entry({ status: "closed", closedGen: 1, gen: 2 });
+  const peer = { id: "i10", kind: "issue", text: "bash: tsc fails", status: "open", origin: "peer", from: "sc-techlead", ev: ["e3"], gen: 1, born: 1, sig: "bash tsc", extra: "kept" };
+  expect(isBlockRecord({ ...block({ seq: 11, entries: [closed, peer] }), goal: "Ship it", notes: ["Dropped: 1"], extra: { kept: true } })).toBe(true);
+  expect(isBlockRecord(block({ entries: [entry({ closedGen: undefined, by: undefined })] }))).toBe(true);
  });
 });

@@ -66,6 +66,48 @@ export function emptyBlock(): ContinuityBlock {
 
 const KIND_LETTER: Record<BlockKind, string> = { constraint: "c", decision: "d", issue: "i" };
 
+const KINDS: ReadonlySet<unknown> = new Set(Object.keys(KIND_LETTER));
+const STATUSES: ReadonlySet<unknown> = new Set<BlockEntry["status"]>(["open", "closed", "superseded"]);
+const ORIGINS: ReadonlySet<unknown> = new Set<BlockEntry["origin"]>(["user", "peer", "model", "observed"]);
+const integer = (value: unknown): boolean => typeof value === "number" && Number.isInteger(value);
+const textList = (value: unknown): boolean => Array.isArray(value) && value.every((item) => typeof item === "string");
+// A field the engine clears by assignment (closedGen, by) stays present with no value.
+const optionalText = (value: unknown): boolean => value === undefined || typeof value === "string";
+
+function isBlockEntry(value: unknown, ids: Set<string>): value is BlockEntry {
+ if (!value || typeof value !== "object") return false;
+ const entry = value as Record<string, unknown>;
+ if (typeof entry.id !== "string" || !entry.id || ids.has(entry.id)) return false;
+ ids.add(entry.id);
+ return KINDS.has(entry.kind) && STATUSES.has(entry.status) && ORIGINS.has(entry.origin)
+  && typeof entry.text === "string" && textList(entry.ev)
+  && integer(entry.gen) && integer(entry.born)
+  && optionalText(entry.rejected) && optionalText(entry.sig) && optionalText(entry.by) && optionalText(entry.from)
+  && (entry.closedGen === undefined || integer(entry.closedGen));
+}
+
+/**
+ * Whether a value stored as details.block is a block this engine can read. The
+ * branch is foreign input: findBase passes over a compaction entry whose block
+ * is not a readable one instead of reading it, and the run continues from an
+ * older block or a legacy state.
+ */
+export function isBlockRecord(value: unknown): value is ContinuityBlock {
+ if (!value || typeof value !== "object") return false;
+ const block = value as Record<string, unknown>;
+ const cover = block.cover as { from?: unknown; to?: unknown } | null;
+ if (block.v !== 1 || !integer(block.gen) || !integer(block.seq)) return false;
+ if (block.goal !== null && typeof block.goal !== "string") return false;
+ if (!cover || typeof cover.from !== "string" || typeof cover.to !== "string") return false;
+ if (!Array.isArray(block.entries)) return false;
+ const ids = new Set<string>();
+ if (!block.entries.every((entry) => isBlockEntry(entry, ids))) return false;
+ if (block.notes !== undefined && !textList(block.notes)) return false;
+ // The counter must stay past every id the block holds: the next entry would otherwise reuse one.
+ const largest = block.entries.reduce((max, entry) => Math.max(max, Number(/\d+$/.exec(entry.id)?.[0] ?? 0)), 0);
+ return (block.seq as number) > largest;
+}
+
 export function clipText(text: string, max: number): string {
  return text.length > max ? text.slice(0, max - 1).trimEnd() + "…" : text;
 }

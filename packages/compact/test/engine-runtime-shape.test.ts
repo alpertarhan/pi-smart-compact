@@ -18,6 +18,7 @@ import { MAP_PROMPT, REDUCER_PROMPT } from "../src/engine/reduce.ts";
 // context.messages before anything else (ModelRuntime.stream, normalizeContext). The fakes in the
 // other suites accept any body, so this one refuses everything but a Context, as the runtime does.
 
+const NL = "\n";
 const model = { id: "runtime-shape", provider: "openai", api: "openai-responses", contextWindow: 100_000, maxTokens: 8_192 } as Model<Api>;
 const originalHome = process.env.HOME;
 const originalFlag = process.env.SMART_COMPACT_ENGINE;
@@ -48,9 +49,10 @@ function promptOf(body: unknown): string {
   return first.content.map((block) => (block as { text?: string }).text ?? "").join("");
 }
 
-/** Long alternating turns: more than one small batch. */
-function session(): SessionManager {
+/** Long alternating turns: more than one small batch. `before` records what precedes them. */
+function session(before?: (manager: SessionManager) => void): SessionManager {
   const manager = SessionManager.inMemory(home);
+  before?.(manager);
   for (let i = 0; i < 12; i++) {
     manager.appendMessage({ role: "user", content: "Preserve the release evidence. " + "Detail about this task. ".repeat(600), timestamp: i * 2 });
     manager.appendMessage({
@@ -61,40 +63,65 @@ function session(): SessionManager {
   return manager;
 }
 
+/** A model that answers the map and the reducer prompts with valid JSON; every request is recorded by prompt. */
+function jsonModel(calls: string[]): void {
+  const reducerReply = JSON.stringify({ ops: [], done: [{ t: "The release evidence is preserved", s: "observed" }], inFlight: [], next: [] });
+  const mapReply = JSON.stringify({ done: [], decided: [], fixes: [], files: [], lits: [] });
+  setLlmClient({
+    complete: async (_model, body) => {
+      const prompt = promptOf(body);
+      const reducer = prompt.startsWith(REDUCER_PROMPT);
+      calls.push(reducer ? "reducer" : prompt.startsWith(MAP_PROMPT) ? "map" : "other");
+      return { role: "assistant", content: [{ type: "text", text: reducer ? reducerReply : mapReply }], stopReason: "stop" } as never;
+    },
+  });
+}
+
+const ctxFor = (sessionManager: SessionManager): ExtensionContext => ({
+  cwd: home, hasUI: false, model, sessionManager,
+  ui: { notify() {}, setWidget() {}, setStatus() {} },
+  modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true as const, apiKey: "offline", headers: {} }) },
+  getContextUsage: () => ({ tokens: 75_000, contextWindow: 100_000, percent: 75 }),
+  compact: () => {},
+} as unknown as ExtensionContext);
+
 /** Small batches: more than one, so the window needs its maps. */
 const smallBatches: Partial<CompactConfig> = { profiles: { ...DEFAULT_CONFIG.profiles, aggressive: { ...DEFAULT_CONFIG.profiles.aggressive, minChunkTokens: 500, maxChunkTokens: 3_000, batchMaxTokens: 4_000 } } };
 
+const compact = (ctx: ExtensionContext) => runSmartCompact({
+  ctx, summaryModel: model, segModel: model, mode: "fast", autoTriggered: true,
+  config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false, ...smallBatches },
+  pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false }, cancellationOut: { value: null }, abortSignal: new AbortController().signal,
+});
+
+function stagedDetails(outcome: Awaited<ReturnType<typeof runSmartCompact>>) {
+  if (outcome.kind !== "staged") throw new Error("the run did not stage: " + JSON.stringify(outcome));
+  return outcome.pending.details;
+}
+
 describe("block engine requests on the runtime's shape", () => {
   it("sends every map and the reducer as a Context and reaches rung 1", async () => {
-    const reducerReply = JSON.stringify({ ops: [], done: [{ t: "The release evidence is preserved", s: "observed" }], inFlight: [], next: [] });
-    const mapReply = JSON.stringify({ done: [], decided: [], fixes: [], files: [], lits: [] });
     const calls: string[] = [];
-    setLlmClient({
-      complete: async (_model, body) => {
-        const prompt = promptOf(body);
-        const reducer = prompt.startsWith(REDUCER_PROMPT);
-        calls.push(reducer ? "reducer" : prompt.startsWith(MAP_PROMPT) ? "map" : "other");
-        return { role: "assistant", content: [{ type: "text", text: reducer ? reducerReply : mapReply }], stopReason: "stop" } as never;
-      },
-    });
-    const ctx = {
-      cwd: home, hasUI: false, model, sessionManager: session(),
-      ui: { notify() {}, setWidget() {}, setStatus() {} },
-      modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true as const, apiKey: "offline", headers: {} }) },
-      getContextUsage: () => ({ tokens: 75_000, contextWindow: 100_000, percent: 75 }),
-      compact: () => {},
-    } as unknown as ExtensionContext;
-    const outcome = await runSmartCompact({
-      ctx, summaryModel: model, segModel: model, mode: "fast", autoTriggered: true,
-      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false, ...smallBatches },
-      pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false }, cancellationOut: { value: null }, abortSignal: new AbortController().signal,
-    });
-    if (outcome.kind !== "staged") throw new Error("the run did not stage: " + JSON.stringify(outcome));
-    const { details } = outcome.pending;
+    jsonModel(calls);
+    const details = stagedDetails(await compact(ctxFor(session())));
     expect(details).toMatchObject({ engine: "block/1", summarySource: "llm", engineRung: 1 });
     // One map per batch, then one reducer; none arrived in any other shape.
     expect(calls.filter((call) => call === "map")).toHaveLength(details.chunkCount!);
     expect(calls.filter((call) => call === "reducer")).toHaveLength(1);
+    expect(calls).toHaveLength(details.chunkCount! + 1);
+  });
+
+  it("stages over a compaction entry whose block cannot be read", async () => {
+    const calls: string[] = [];
+    jsonModel(calls);
+    // A compaction entry that says it carries a block but carries an empty object.
+    const sessionManager = session((manager) => {
+      const first = manager.appendMessage({ role: "user", content: "Keep the release checklist.", timestamp: 0 });
+      manager.appendCompaction("## Goal" + NL + "Keep the release checklist" + NL, first, 20_000, { engine: "block/1", method: "eesv", topics: [], block: {} });
+    });
+    const details = stagedDetails(await compact(ctxFor(sessionManager)));
+    // No readable base: a first generation, reached on rung 1 like any other.
+    expect(details).toMatchObject({ engine: "block/1", summarySource: "llm", engineRung: 1, block: { gen: 1, entries: [] } });
     expect(calls).toHaveLength(details.chunkCount! + 1);
   });
 });

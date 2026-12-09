@@ -131,6 +131,50 @@ describe("runBlockEngine", () => {
   expect(found.legacy && { goal: found.legacy.goal }).toEqual({ goal: "G2" });
  });
 
+ describe("a base the engine cannot read", () => {
+  const entry = (id: string) => ({ id, kind: "constraint", text: "Keep " + id + ".", status: "open", origin: "user", ev: [], gen: 1, born: 1 });
+  const unreadable: Record<string, unknown> = {
+   "an empty object": {},
+   "entries that are not an array": { ...emptyBlock(), entries: "x" },
+   "a string generation and counter": { ...emptyBlock(), gen: "x", seq: "y" },
+   "a duplicate id": { ...emptyBlock(), seq: 3, entries: [entry("c1"), entry("c1")] },
+   "an entry without an id or a status": { ...emptyBlock(), entries: [{ kind: "constraint", text: "t" }] },
+  };
+  const noOps = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
+  const withBase = (block: unknown) => {
+   const rc = extractWithCache(makeTieredRc([user("Fix the parser.")]));
+   rc.branch = [{ id: "b1", type: "compaction", details: { engine: "block/1", block } }, ...(rc.branch as unknown[])];
+   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+   return rc;
+  };
+
+  it.each(Object.entries(unreadable))("%s is passed over: the run stages a first generation", async (_label, block) => {
+   const out = await runBlockEngine(withBase(block), options({ complete: async () => reply(noOps) }));
+   expect(out.rc.stage).toBe("stated");
+   expect(out.rc.details.block).toMatchObject({ gen: 1, seq: 1, entries: [] });
+  });
+
+  it("an older readable block is the base, and the passed-over entry's summary reaches the reducer as prose", async () => {
+   const older: ContinuityBlock = { v: 1, gen: 3, seq: 2, goal: "G1", cover: { from: "", to: "" }, entries: [{ id: "c1", kind: "constraint", text: "Keep c1.", status: "open", origin: "user", ev: [], gen: 3, born: 3 }] };
+   const rc = withBase(unreadable["entries that are not an array"]);
+   rc.branch = [...(rc.branch as unknown[]), { id: "b0", type: "compaction", details: { engine: "block/1", block: older } }, { id: "b2", type: "compaction", summary: "Prose of the passed-over compaction", details: { engine: "block/1", block: unreadable["an empty object"] } }];
+   Object.assign(rc, { prevContext: getPreviousCompactionContext(rc.branch, "branch") });
+   let prompt = "";
+   const out = await runBlockEngine(rc, options({ complete: async (_m, body) => { prompt = promptOf(body); return reply(noOps); } }));
+   expect(out.rc.details.block).toMatchObject({ gen: 4, seq: 2, goal: "G1" });
+   expect(out.rc.details.block?.entries.map((current) => current.id)).toEqual(["c1"]);
+   expect(prompt).toContain("Prose of the passed-over compaction");
+  });
+
+  it("with no readable block the newest legacy state is the import", () => {
+   const legacy = { goal: "Fix the parser", constraints: [], decisions: [], unresolvedErrors: [], resolvedErrors: [], openLoops: [], criticalContext: [], modifiedFiles: [], readFiles: [], deletedFiles: [], topics: [] };
+   const found = findBase([{ id: "old", type: "compaction", details: { compactionState: legacy } }, { id: "b1", type: "compaction", details: { engine: "block/1", block: {} } }]);
+   expect(found.base).toBeNull();
+   expect(found.legacy).toEqual(legacy as never);
+   expect(found.baseIsNewest).toBe(false);
+  });
+ });
+
  it("a window of one batch makes exactly one call, the reducer (cases 18 and 31)", async () => {
   const rc = extractWithCache(makeTieredRc([user("Fix the parser."), call("c1", "bash", { command: "bun test" }), result("c1", "3 pass")]));
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
