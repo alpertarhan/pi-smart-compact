@@ -3,6 +3,7 @@
 /** Provider-bound request limits, routing, and bounded failure behavior. */
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import {
+  getLlmClient,
   resetLlmClient,
   setLlmClient,
   isChatGptCodex,
@@ -321,4 +322,21 @@ describe("llm-client seam", () => {
     expect(Date.now() - startedAt).toBeLessThan(500);
   });
 
+  it("hands a test client only what the runtime accepts: a Context", async () => {
+    const seen: unknown[] = [];
+    setLlmClient({
+      complete: async (_model, body) => {
+        seen.push(body);
+        return { role: "assistant", content: [], stopReason: "stop" } as never;
+      },
+    });
+    const client = getLlmClient()!;
+    // The shape the block engine sent before its requests were wrapped: a bare array of messages.
+    await expect(client.complete(model, [{ role: "user", content: "bare" }] as never, {})).rejects.toThrow("must be a Context");
+    await expect(client.complete(model, { messages: [{ content: "no role" }] } as never, {})).rejects.toThrow("has no role");
+    await expect(client.complete(model, { messages: [{ role: "user" }] } as never, {})).rejects.toThrow("has no content");
+    const context: Context = { messages: [{ role: "user", content: "hi", timestamp: 1 }] };
+    await client.complete(model, context, {});
+    expect(seen).toEqual([context]);
+  });
 });
