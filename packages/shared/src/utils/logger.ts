@@ -12,11 +12,6 @@ function ts(): string {
   return new Date().toISOString();
 }
 
-export function warn(msg: string, err?: unknown): void {
-  const detail = err instanceof Error ? err.message : err ?? "";
-  console.error(ts() + " " + LOG_PREFIX + " " + msg + (detail ? ": " + detail : ""));
-}
-
 function error(msg: string, err?: unknown): void {
   const detail = err instanceof Error ? err.message + "\n" + err.stack : err ?? "";
   console.error(ts() + " " + LOG_PREFIX + " " + msg + (detail ? ": " + detail : ""));
