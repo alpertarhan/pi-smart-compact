@@ -65,7 +65,7 @@ export interface GlobalChoiceSetting {
   labels?: Readonly<Record<string, string>>;
 }
 
-export type Inactive = (config: CompactConfig) => string | undefined;
+type Inactive = (config: CompactConfig) => string | undefined;
 
 export type Row =
   | { kind: "choice"; setting: GlobalChoiceSetting; inactive?: Inactive }
