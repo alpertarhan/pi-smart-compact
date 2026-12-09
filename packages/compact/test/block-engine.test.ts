@@ -250,6 +250,20 @@ describe("runBlockEngine", () => {
   });
  });
 
+ describe("what the reducer sees of a long block", () => {
+  it.each([6_000, 3_000])("with a hundred open constraints the fiftieth is in the reducer input and closes on evidence (budget %i)", async (budgetTokens) => {
+   const base: ContinuityBlock = { ...emptyBlock(), gen: 4, seq: 101, entries: Array.from({ length: 100 }, (_, index) => ({ id: "c" + (index + 1), kind: "constraint", text: "Constraint number " + (index + 1), status: "open", origin: "user", ev: [], gen: 1, born: 1 })) };
+   const rc = extractWithCache(makeTieredRc([user("The fiftieth constraint is withdrawn: we ship without it.")]));
+   rc.branch = [{ id: "b1", type: "compaction", details: { engine: "block/1", block: base } }, ...(rc.branch as unknown[])];
+   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+   let prompt = "";
+   const out = await runBlockEngine(rc, options({ budgetTokens, complete: async (_m, body) => { prompt = promptOf(body); return reply(JSON.stringify({ ops: [{ op: "close", id: "c50", ev: ["m0"] }], done: [], inFlight: [], next: [] })); } }));
+   expect(prompt.split(NL).some((line) => line.startsWith("c50 [constraint/user]"))).toBe(true);
+   expect(out.counters.ops).toMatchObject({ opsApplied: 1, opsRejected: 0 });
+   expect(out.rc.details.block?.entries.find((current) => current.id === "c50")?.status).toBe("closed");
+  });
+ });
+
  it("a window of one batch makes exactly one call, the reducer (cases 18 and 31)", async () => {
   const rc = extractWithCache(makeTieredRc([user("Fix the parser."), call("c1", "bash", { command: "bun test" }), result("c1", "3 pass")]));
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
