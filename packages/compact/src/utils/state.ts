@@ -370,28 +370,6 @@ export function loadScopedCompactionState(
  branchEntryIds: readonly string[] = [],
  options: { readOnly?: boolean } = {},
 ): CompactionState | null {
- const snapshotProbe = scopedCompactionStateFile(
-  scope.projectId,
-  scope.sessionId,
-  "__snapshot__",
- );
- let availableSnapshots = new Set<string>();
- try {
-  availableSnapshots = new Set(
-   fs
-    .readdirSync(path.dirname(snapshotProbe), { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
-    .map((entry) => entry.name),
-  );
- } catch {
-  // No branch snapshot directory yet.
- }
- const ancestry = Array.from(
-  new Set([
-   ...branchEntryIds,
-   ...(scope.branchHeadId ? [scope.branchHeadId] : []),
-  ]),
- ).reverse();
  const valid = (
   state: CompactionState | null,
   branchHeadId?: string,
@@ -406,15 +384,75 @@ export function loadScopedCompactionState(
    (!branchHeadId || state.scope.branchHeadId === branchHeadId),
   );
 
- for (const branchHeadId of ancestry) {
+ for (const { fp, branchHeadId } of snapshotsNewestFirst(scope, branchEntryIds)) {
+  const state = freshState(fp, readJsonSync<CompactionState>(fp), options.readOnly);
+  if (valid(state, branchHeadId)) return state;
+ }
+
+ return null;
+}
+
+type SnapshotScope = Pick<ContinuityScope, "projectId" | "sessionId"> &
+ Partial<Pick<ContinuityScope, "branchHeadId">>;
+
+/** The snapshot files that exist on the ancestry, newest first: one directory listing, then a name check. */
+function snapshotsNewestFirst(
+ scope: SnapshotScope,
+ branchEntryIds: readonly string[],
+): Array<{ fp: string; branchHeadId: string }> {
+ let availableSnapshots = new Set<string>();
+ try {
+  const probe = scopedCompactionStateFile(
+   scope.projectId,
+   scope.sessionId,
+   "__snapshot__",
+  );
+  availableSnapshots = new Set(
+   fs
+    .readdirSync(path.dirname(probe), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
+    .map((entry) => entry.name),
+  );
+ } catch {
+  // No branch snapshot directory yet.
+ }
+ const ancestry = Array.from(
+  new Set([
+   ...branchEntryIds,
+   ...(scope.branchHeadId ? [scope.branchHeadId] : []),
+  ]),
+ ).reverse();
+ return ancestry.flatMap((branchHeadId) => {
   const fp = scopedCompactionStateFile(
    scope.projectId,
    scope.sessionId,
    branchHeadId,
   );
-  if (!availableSnapshots.has(path.basename(fp))) continue;
-  const state = freshState(fp, readJsonSync<CompactionState>(fp), options.readOnly);
-  if (valid(state, branchHeadId)) return state;
+  return availableSnapshots.has(path.basename(fp)) ? [{ fp, branchHeadId }] : [];
+ });
+}
+
+/**
+ * The loop overrides of the newest snapshot on the ancestry, whatever its schema: a schema-2
+ * state keeps them beside its arrays, and the block engine's schema-3 sidecar (5.3) holds only
+ * them. State readers keep loadScopedCompactionState, which skips schema 3 as rc.1 and 10.9.0 do.
+ */
+export function loadScopedLoopOverrides(
+ scope: SnapshotScope,
+ branchEntryIds: readonly string[] = [],
+): LoopOverride[] | null {
+ for (const { fp, branchHeadId } of snapshotsNewestFirst(scope, branchEntryIds)) {
+  const state = freshState(fp, readJsonSync<CompactionState>(fp), true);
+  if (!isCompactionStateRecord(state)) continue;
+  const owner = state.scope;
+  if (
+   owner &&
+   (owner.schemaVersion === 2 || owner.schemaVersion === 3) &&
+   owner.projectId === scope.projectId &&
+   owner.sessionId === scope.sessionId &&
+   owner.branchHeadId === branchHeadId
+  )
+   return state.loopOverrides ?? [];
  }
 
  return null;
