@@ -16,7 +16,7 @@ import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
  * from current configuration and compared against the digest.
  */
 
-export type MemoryRefBackend = "local" | "mnemopi" | "hindsight";
+type MemoryRefBackend = "local" | "mnemopi" | "hindsight";
 
 export interface MemoryRef {
  backend: MemoryRefBackend;

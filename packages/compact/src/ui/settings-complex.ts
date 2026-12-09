@@ -311,7 +311,7 @@ const MODE_BUDGETS = (Object.keys(MODE_POLICIES) as EffectiveCompactionMode[]).m
   label: mode[0].toUpperCase() + mode.slice(1),
 }));
 
-export function profileSettings(profile: CompressionProfile): InputSetting[] {
+function profileSettings(profile: CompressionProfile): InputSetting[] {
   const modeLabel = MODE_BUDGETS.find((budget) => budget.profile === profile)!.label;
   return PROFILE_FIELDS.map(([key, label]) => {
     const [min, max] = PROFILE_NUMERIC_BOUNDS[key];
@@ -506,7 +506,7 @@ export function inputLabel(setting: InputSetting): string {
 }
 
 /** Format the stored override the way the input row displays it. */
-export function inputDisplay(setting: InputSetting): string {
+function inputDisplay(setting: InputSetting): string {
   return setting.format(readGlobalConfigValue(setting.id));
 }
 

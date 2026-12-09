@@ -89,7 +89,7 @@ export function previewBlock(
 }
 
 /** All text parts of model content, sanitized, in order. */
-export function allTextParts(
+function allTextParts(
  content: ReadonlyArray<{ type: string; text?: string }> | undefined,
 ): string[] {
  return (content ?? [])

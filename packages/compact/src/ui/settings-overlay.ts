@@ -576,7 +576,7 @@ function effectiveChoiceDescription(
   return `${setting.description} Now: ${valueDisplay(setting, effective)}${legacy ? " (from the legacy profile setting)" : ""}.`;
 }
 
-export function globalChoiceSettingsItems(
+function globalChoiceSettingsItems(
   group: GlobalChoiceGroup,
   config: CompactConfig,
   coordinator?: GlobalSettingsCoordinator,
@@ -779,7 +779,7 @@ function effectiveDescription(
 /** Branch agent access shows the same names as the saved setting. */
 const AGENT_ACCESS_LABELS = CHOICE_BY_ID.get("agentToolAccess")!.labels!;
 
-export function sessionSettingsItems(
+function sessionSettingsItems(
   policy: SmartCompactPolicy,
 ): SettingItem[] {
   const current = policy.snapshot();
@@ -828,7 +828,7 @@ function policyField(id: string): SmartCompactPolicyField {
   }
 }
 
-export function updateSessionSetting(
+function updateSessionSetting(
   policy: SmartCompactPolicy,
   ctx: ExtensionCommandContext,
   id: string,

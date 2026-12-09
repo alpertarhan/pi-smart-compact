@@ -40,7 +40,7 @@ export type CompressionProfile = "light" | "balanced" | "aggressive";
 export type EffectiveCompactionMode = "fast" | "balanced" | "thorough";
 /** `aggressive` is accepted only as a legacy input and resolves to Fast. */
 export type CompactionMode = "auto" | EffectiveCompactionMode | "aggressive";
-export type AutoTriggerStrategy = "native-hook" | "settled" | "background";
+type AutoTriggerStrategy = "native-hook" | "settled" | "background";
 type AgentToolAccess = "inherit" | "enabled" | "disabled";
 
 export interface ProfileConfig {
@@ -254,7 +254,7 @@ export type TelemetryFailureKind =
 export type VerificationGateStage = "post-synthesis" | "post-state";
 
 /** Content-free planner versus verified-summary estimator evidence. */
-export interface YieldEvidence {
+interface YieldEvidence {
  plannedAfterTokens?: number;
  plannedSavedTokens?: number;
  plannedYield?: number;
@@ -755,7 +755,7 @@ export interface LoopOverride {
  pinned?: boolean;
 }
 
-export type ContinuityFactKind = "decision" | "constraint" | "error" | "loop";
+type ContinuityFactKind = "decision" | "constraint" | "error" | "loop";
 export interface ContinuityOverride {
  id: string;
  kind: ContinuityFactKind;

@@ -11,7 +11,7 @@
 import { SecretScrubber } from "../domain/scrub.ts";
 import * as log from "./logger.ts";
 
-export type IssueSeverity = "warning" | "error";
+type IssueSeverity = "warning" | "error";
 
 export interface IssueInput {
   /** Stable cause key used for dedupe, e.g. "hindsight.auth". */

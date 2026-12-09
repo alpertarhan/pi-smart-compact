@@ -14,7 +14,7 @@ import { OPTIONAL_COMPONENTS } from "../constants.ts";
 export type OptionalComponent = keyof typeof OPTIONAL_COMPONENTS;
 
 /** This package's directory: the nearest ancestor of the module holding a package.json (dist/ or src/ layout). */
-export function packageDir(parentUrl: string = import.meta.url): string {
+function packageDir(parentUrl: string = import.meta.url): string {
   let dir = path.dirname(fileURLToPath(parentUrl));
   for (;;) {
     if (existsSync(path.join(dir, "package.json"))) return dir;

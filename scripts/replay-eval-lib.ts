@@ -23,7 +23,7 @@ export type Catalog = (provider: string, model: string) => ModelInfo | undefined
 export type Policy = { name: string; kind: "none" | "pressure" } | { name: string; kind: "timed"; breakEven: number };
 type AutoCause = Extract<TrimCause, "pressure" | "break-even" | "cold">;
 
-export interface Baseline {
+interface Baseline {
   requests: number; input: number; cacheRead: number; cacheWrite: number; output: number;
   /** Σ usage.cost.total as recorded; subscription requests contribute nothing. */
   recordedCost: number;
@@ -34,7 +34,7 @@ export interface Baseline {
   models: string[];
 }
 
-export interface TrimEvent { atRequest: number; cause: AutoCause; removedTokens: number }
+interface TrimEvent { atRequest: number; cause: AutoCause; removedTokens: number }
 
 export interface PolicyResult {
   policy: string;
@@ -85,7 +85,7 @@ function requestOf(entry: SessionEntry): AssistantMessage | undefined {
 /** Same rule as a replay rebuild, applied to recorded usage. */
 const isRebuild = (uncached: number, prompt: number, rebuildMin: number) => uncached >= Math.max(rebuildMin, 0.5 * prompt);
 
-export function measuredBaseline(branch: SessionEntry[], rebuildMin: number): Baseline {
+function measuredBaseline(branch: SessionEntry[], rebuildMin: number): Baseline {
   const baseline: Baseline = { requests: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, recordedCost: 0, subscriptionRequests: 0, misses: 0, models: [] };
   const models = new Set<string>();
   for (const entry of branch) {

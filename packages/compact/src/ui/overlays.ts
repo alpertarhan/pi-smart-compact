@@ -322,7 +322,7 @@ const SOFT_BOUNDARY_COPY: Record<string, string> = {
 };
 
 /** Compact decision copy; technical planner data stays behind D. */
-export function formatPreflightSummary(
+function formatPreflightSummary(
  preflight: ManualPreflight,
  modelLabel: string,
  details = false,
@@ -467,7 +467,7 @@ const notedSummaryFallbacks = new Set<string>();
 const fallbackStreaks = new Map<string, number>();
 
 /** Why a committed summary is deterministic text; one wording for notices and the result screen. */
-export function summaryFallbackCause(details: SmartCompactDetails): string {
+function summaryFallbackCause(details: SmartCompactDetails): string {
  if (details.generationFallbacks?.length) return details.generationFallbacks.join(", ");
  if (details.provenance?.qualityFloorUsed) return "quality floor replaced the model summary";
  return "unknown";

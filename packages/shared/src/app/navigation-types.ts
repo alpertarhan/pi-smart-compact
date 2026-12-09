@@ -42,7 +42,7 @@ export interface AnchorRecallQuery extends AnchorQuery {
 }
 
 /** What navigation needs from context-pressure policy; the host supplies it. */
-export interface ContextPressure {
+interface ContextPressure {
   percent: number | null;
   cleanup: boolean;
   compaction: boolean;

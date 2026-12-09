@@ -8,7 +8,7 @@ import type { ContextEditKind } from "../../../shared/src/types.ts";
 type RebuildCause = "continuity" | "idle-expiry" | "foreign";
 
 /** Foreign rebuilds needed before the ledger asks the integrator to warn once. */
-export const FOREIGN_REBUILD_WARN_COUNT = 3;
+const FOREIGN_REBUILD_WARN_COUNT = 3;
 
 interface LedgerEntry {
   at: number;

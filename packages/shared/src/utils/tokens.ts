@@ -444,7 +444,7 @@ function countableMessage(message: SerializableMessage) {
 }
 
 /** Per-message estimation context: replay proxies are only valid for unchanged content. */
-export interface MessageEstimateOptions {
+interface MessageEstimateOptions {
   /** The projection rewrote this message's content; generation metadata no longer describes it. */
   contextEdited?: boolean;
   /** This assistant message is part of the turn still in progress (after the last human turn). */

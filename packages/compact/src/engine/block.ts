@@ -12,7 +12,7 @@ import type { BlockEntry, BlockKind, BlockLiteral, BlockOp, BlockOrigin, Continu
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { isNonLiveConstraintText } from "../utils/extraction.ts";
 
-export const OPS_CAP = 40;
+const OPS_CAP = 40;
 /** The goal is one line of the handoff: longer text is the previous summary's prose, not a direction. */
 export const GOAL_CHARS = 300;
 
@@ -61,7 +61,7 @@ export interface OpCounters {
 
 type CounterKey = keyof OpCounters;
 
-export function emptyCounters(): OpCounters {
+function emptyCounters(): OpCounters {
  return {
   opsApplied: 0, opsRejected: 0, opsInvalid: 0, opsSkipped: 0, validOpsDiscarded: 0,
   closeOpsRejectedNoEvidence: 0, textOnlyConstraintOpsRejected: 0, supersedeOpsRejected: 0, reopenOpsRejected: 0,
@@ -122,7 +122,7 @@ export function clipText(text: string, max: number): string {
 }
 
 /** The window index a model-cited m<i> refers to, or null. */
-export function messageIndex(ref: string): number | null {
+function messageIndex(ref: string): number | null {
  const match = /^m(\d+)$/.exec(ref);
  return match ? Number(match[1]) : null;
 }

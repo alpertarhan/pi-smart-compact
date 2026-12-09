@@ -20,7 +20,7 @@ import { isRecord } from "../utils/type-guards.ts";
 
 export const NAVIGATION_TOOL_NAME = "smart_navigation";
 /** Tool name used by pi-toolkit; its recorded anchors stay readable as session data. */
-export const LEGACY_CONTEXT_TOOL_NAME = "context";
+const LEGACY_CONTEXT_TOOL_NAME = "context";
 export const ANCHOR_CUSTOM_TYPE = "smart-context-anchor";
 export const ANCHOR_NAME_LIMIT = 120;
 export const ANCHOR_SUMMARY_LIMIT = 12_000;
@@ -108,7 +108,7 @@ export function branchAnchors(branch: readonly unknown[]): Array<{ id: string; n
 
 /** On-branch anchors newest-first, then off-branch anchors newest-first. */
 /** In-session lists show at most this many newest synthetic (compaction) anchors; older ones stay as data. */
-export const SYNTHETIC_ANCHOR_VISIBLE_LIMIT = 2;
+const SYNTHETIC_ANCHOR_VISIBLE_LIMIT = 2;
 
 function orderedAnchors(sm: NavigationSession): AnchorRecord[] {
  const newest = getAnchors(sm).reverse();

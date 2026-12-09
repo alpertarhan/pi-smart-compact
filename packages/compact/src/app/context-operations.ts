@@ -19,13 +19,13 @@ export const CONTEXT_CONTROL_TYPE = "smart-compact-context";
 export const CONTEXT_REPORT_TYPE = "smart-compact-rewind";
 export const ATTENTION_CUSTOM_TYPE = "smart-compact-attention";
 export const MAX_CONTEXT_EDITS = 512;
-export const MAX_TRIM_EDITS = 32;
+const MAX_TRIM_EDITS = 32;
 // 2 KB keeps every edit worth ≥1.6 KB after its ≤400-char marker while reaching ~60% of output volume (4 KB: ~33%).
-export const MIN_TRIM_CHARS = 2_048;
+const MIN_TRIM_CHARS = 2_048;
 /** A superseded read is trimmed for correctness (stale content), not savings,
  * so its floor is far lower; the marker names the staleness either way. */
-export const MIN_SUPERSEDED_TRIM_CHARS = 512;
-export const KEEP_RECENT_TURNS = 4;
+const MIN_SUPERSEDED_TRIM_CHARS = 512;
+const KEEP_RECENT_TURNS = 4;
 /** Per-line digest budget so a long first line cannot crowd out risk lines. */
 const TRIM_DIGEST_LINE_CHARS = 100;
 const TRIM_RISK_LINES = 3;
