@@ -1,0 +1,308 @@
+import type { LlmMessage } from "../types.ts";
+import { IMAGE_BLOCK_TOKENS, imageBlockTokens, isBlock, isLooseBlock, isThinkingBlock, parseClaudeVersion, type LooseBlock } from "./image-tokens.ts";
+import { _fallbackCalibration, estimateTokensAtFactor, type TokenCalibrationStore } from "./token-calibration.ts";
+
+export interface TokenEstimator {
+  text(text: string): number;
+  message(message: Pick<LlmMessage, "role" | "content" | "toolCallId" | "toolName" | "isError">, options?: MessageEstimateOptions): number;
+  messages(messages: ReadonlyArray<Pick<LlmMessage, "role" | "content" | "toolCallId" | "toolName" | "isError">>): number;
+}
+
+/** Binary payloads the model does not read as text: never counted as serialized chars. */
+const SIGNATURE_KEYS = ["thinkingSignature", "textSignature", "thoughtSignature"];
+
+/** openai-completions thinking replay is keyed by these marker signatures (pi-ai converter). */
+const COMPLETIONS_REASONING_MARKERS = new Set(["reasoning", "reasoning_content", "reasoning_text"]);
+
+type SerializableMessage = Pick<LlmMessage, "role" | "content" | "toolCallId" | "toolName" | "isError">;
+
+function serializableMessage(message: SerializableMessage) {
+  return {
+    role: message.role,
+    content: message.content,
+    ...(message.toolCallId ? { toolCallId: message.toolCallId } : {}),
+    ...(message.toolName ? { toolName: message.toolName } : {}),
+    ...(message.isError ? { isError: true } : {}),
+  };
+}
+
+/** Drop opaque signatures and collapse images so binary payloads never count as text. */
+function countableMessage(message: SerializableMessage) {
+  if (!Array.isArray(message.content)) return { base: serializableMessage(message), images: [] };
+  const images: LooseBlock[] = [];
+  let changed = false;
+  const content = message.content.map(block => {
+    if (!isLooseBlock(block)) return block;
+    if (block.type === "image") {
+      images.push(block);
+      changed = true;
+      return { type: "image" };
+    }
+    if (!SIGNATURE_KEYS.some(key => block[key] !== undefined)) return block;
+    changed = true;
+    const clone: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(block)) {
+      if (value !== undefined && !SIGNATURE_KEYS.includes(key)) clone[key] = value;
+    }
+    return clone;
+  });
+  // Byte-identical serialization for messages without images or signatures.
+  return changed ? { base: { ...serializableMessage(message), content }, images } : { base: serializableMessage(message), images };
+}
+
+/** Per-message estimation context: replay proxies are only valid for unchanged content. */
+interface MessageEstimateOptions {
+  /** The projection rewrote this message's content; generation metadata no longer describes it. */
+  contextEdited?: boolean;
+  /** This assistant message is part of the turn still in progress (after the last human turn). */
+  currentTurn?: boolean;
+}
+
+/** The active reader model whose wire replay is being estimated. */
+export interface ReaderIdentity {
+  provider: string;
+  id: string;
+  api?: string;
+  /** Explicit input modalities (e.g. ["text"]); absent means unknown, never an assumption. */
+  input?: readonly string[];
+}
+
+/**
+ * Bind provider/model calibration once per run. Message estimates use the
+ * actual structured content, including tool-call arguments that text-only
+ * extraction intentionally omits. Base64 image data and opaque provider
+ * signatures (Anthropic thinking/text signatures, OpenAI encrypted reasoning
+ * stored in thinkingSignature) are dropped before serialization; each image
+ * block is priced at a flat conservative cost.
+ */
+export function makeTokenEstimator(
+  provider?: string,
+  model?: string,
+  calibration: TokenCalibrationStore = _fallbackCalibration,
+): TokenEstimator {
+  const factor = calibration.get(provider, model);
+  const text = (value: string) => estimateTokensAtFactor(value, provider, factor);
+  return {
+    text,
+    message: message => {
+      const { base, images } = countableMessage(message);
+      return text(JSON.stringify(base)) + images.length * IMAGE_BLOCK_TOKENS;
+    },
+    messages: messages => {
+      const counted = messages.map(countableMessage);
+      return text(JSON.stringify(counted.map(item => item.base)))
+        + counted.reduce((sum, item) => sum + item.images.length, 0) * IMAGE_BLOCK_TOKENS;
+    },
+  };
+}
+
+/**
+ * Documented thinking-block preservation on the Anthropic Messages API: keep-all
+ * models retain prior turns' thinking (billed as input); earlier Opus/Sonnet and
+ * Haiku through 4.5 keep only the last turn's blocks and the API strips older
+ * ones. Preservation is a MODEL property, so a genuine Claude served behind a
+ * custom provider alias keeps the same behavior; non-Claude models on the same
+ * wire API are unknown and keep the measured-subset rule (never inferred from
+ * the API alone).
+ */
+function keepsAllPriorThinking(model: string | undefined): boolean {
+  if (!model) return false;
+  const id = model.toLowerCase();
+  if (id.startsWith("claude-mythos-preview")) return true;
+  const family = /opus|sonnet|haiku|fable|mythos/.exec(id)?.[0];
+  const version = parseClaudeVersion(id);
+  if (!family || !version) return false;
+  const [major, minor] = version;
+  if (major >= 5) return true; // every 5-family model listed keeps all prior turns
+  switch (family) {
+    case "opus": return major === 4 && minor >= 5;
+    case "sonnet": return major === 4 && minor >= 6;
+    default: return false; // haiku through 4.5, fable/mythos only exist at 5+
+  }
+}
+
+/**
+ * Whether a table-backed thinking-retention policy is VERIFIED for this reader:
+ * the documented Responses/Completions families, or Claude models whose version
+ * the docs cover. An unknown alias (claude-opus-latest, other vendors on the
+ * anthropic-messages wire) has no verified policy — the estimator bounds
+ * possibly-retained thinking from above instead of assuming discard.
+ */
+export function thinkingRetentionKnown(reader: { id: string; api?: string }): boolean {
+  if (reader.api === "openai-responses" || reader.api === "openai-codex-responses" || reader.api === "openai-completions") return true;
+  return reader.api === "anthropic-messages" && reader.id.toLowerCase().startsWith("claude") && parseClaudeVersion(reader.id) !== null;
+}
+
+type AssistantMetadata = {
+  provider?: string;
+  api?: string;
+  model?: string;
+  stopReason?: string;
+  usage?: { output?: unknown; reasoning?: unknown };
+};
+
+function replayProxyTokens(
+  message: SerializableMessage & AssistantMetadata,
+  reader: ReaderIdentity,
+  options: MessageEstimateOptions | undefined,
+): number | null {
+  if (message.role !== "assistant" || options?.contextEdited) return null;
+  // Pi's replay compatibility is full provider+api+model identity.
+  if (message.provider !== reader.provider || message.api !== reader.api || message.model !== reader.id) return null;
+  if (message.stopReason === "aborted" || message.stopReason === "error") return null;
+  const output = message.usage?.output;
+  if (typeof output !== "number" || !Number.isFinite(output) || output <= 0) return null;
+  const reasoning = message.usage?.reasoning;
+  // usage.reasoning is a SUBSET of output. A dirty or absent value cannot stand
+  // in for a measured discard amount — the caller falls back to retained content.
+  const measuredSubset = typeof reasoning === "number" && Number.isFinite(reasoning) && reasoning >= 0 && reasoning <= output;
+  if (reader.api === "anthropic-messages") {
+    // Keep-all models (and the live tool loop) replay and bill every thinking
+    // block: usage.output measured exactly that content at generation time.
+    if (options?.currentTurn || keepsAllPriorThinking(reader.id)) return Math.round(output);
+    // Unknown retention policy: output-reasoning is only a non-reasoning LOWER
+    // bound — the server may keep the thinking. Price the measured UPPER bound
+    // (everything output could be retained); missing metadata stays unboundable.
+    if (!thinkingRetentionKnown({ id: reader.id, api: reader.api })) {
+      return measuredSubset ? Math.round(output) : null;
+    }
+    // Keep-last-turn models strip prior SIGNED thinking on replay: with every
+    // block signed or redacted, output-reasoning is the exact measured remainder.
+    // Unsigned thinking converts to plain text before the wire and survives the
+    // server-side strip, so its presence breaks the subset and falls back.
+    const unsignedThinking = (Array.isArray(message.content) ? message.content : []).some(block =>
+      isThinkingBlock(block) && !block.thinkingSignature && !block.redacted);
+    return measuredSubset && !unsignedThinking ? Math.round(output - reasoning) : null;
+  }
+  if (reader.api === "openai-responses" || reader.api === "openai-codex-responses") {
+    // Prior-turn reasoning items are discarded on replay; text and tool
+    // arguments always come back. Inside the live turn the API requires the
+    // reasoning items, so nothing is subtracted there.
+    if (options?.currentTurn) return Math.round(output);
+    return measuredSubset ? Math.round(output - reasoning) : null;
+  }
+  if (reader.api === "openai-completions") {
+    // Pi replays thinking text through a reasoning field only when the stored
+    // signature is one of the known marker names; other thinking is dropped.
+    const marker = (Array.isArray(message.content) ? message.content : []).some(block =>
+      isThinkingBlock(block) && COMPLETIONS_REASONING_MARKERS.has(String(block.thinkingSignature ?? "")));
+    if (marker) return Math.round(output);
+    return measuredSubset ? Math.round(output - reasoning) : null;
+  }
+  return null;
+}
+
+/**
+ * Reader-domain estimator: prices what the ACTIVE model's wire actually carries,
+ * following pi-ai's transformMessages semantics exactly:
+ * - Errored/aborted assistant messages are skipped entirely by the SDK before
+ *   conversion, so they cost 0 on known APIs (unknown APIs stay conservative).
+ * - Same-model, unchanged assistant messages with clean generation metadata use
+ *   measured usage as the replay proxy, per API and (for Anthropic) per-model
+ *   thinking-preservation rules; dirty subset metadata never becomes an exact
+ *   discard — retained visible content is priced instead.
+ * - Cross-model thinking blocks are dropped before wire conversion on known
+ *   APIs; same-model thinking without metadata keeps its visible text as a
+ *   lower bound (encrypted signature payloads are never priced as text).
+ * - Images follow the documented two-tier patch rule where API and Claude model
+ *   tier are known. When the reader's explicit input capabilities exclude
+ *   images, the SDK replaces user/toolResult images with a coalesced text
+ *   placeholder — priced as that text. Missing capability info keeps the
+ *   vision estimate (uncertain, never an assumption).
+ */
+export function makeReaderTokenEstimator(
+  reader: ReaderIdentity,
+  calibration: TokenCalibrationStore = _fallbackCalibration,
+): TokenEstimator {
+  // Capture the calibration factor once: a mid-run calibration update (e.g. a
+  // summary response calibrating this same bucket) must not reprice an in-flight basis.
+  const readerFactor = calibration.get(reader.provider, reader.id);
+  const text = (value: string) => estimateTokensAtFactor(value, reader.provider, readerFactor);
+  const knownApi = reader.api === "anthropic-messages" || reader.api === "openai-responses"
+   || reader.api === "openai-codex-responses" || reader.api === "openai-completions";
+  const supportsImages = reader.input === undefined || reader.input.includes("image");
+  /** Per-block replay rule for thinking content: "keep" prices the visible text, "drop" prices nothing. */
+  const charEstimate = (message: SerializableMessage, thinkingRule: ThinkingRule): number => {
+    if (!Array.isArray(message.content)) return text(JSON.stringify(serializableMessage(message)));
+    let imageTokens = 0;
+    const content = message.content.map(block => {
+      if (!isLooseBlock(block)) return block;
+      const type = block.type;
+      if (type === "image") {
+        imageTokens += imageBlockTokens(block, reader.api, reader.id);
+        return { type: "image" };
+      }
+      if (type === "thinking" && thinkingRule(block) === "drop") return { type: "thinking" };
+      if (!SIGNATURE_KEYS.some(key => block[key] !== undefined)) return block;
+      const clone: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(block)) {
+        if (value !== undefined && !SIGNATURE_KEYS.includes(key)) clone[key] = value;
+      }
+      return clone;
+    });
+    return text(JSON.stringify({ ...serializableMessage(message), content })) + imageTokens;
+  };
+  /** The SDK's image downgrade for text-only readers: each run of adjacent images becomes one placeholder. */
+  const withImagePlaceholders = (message: SerializableMessage): SerializableMessage => {
+    if (supportsImages || !Array.isArray(message.content)) return message;
+    if (message.role !== "user" && message.role !== "toolResult") return message;
+    const placeholder = message.role === "user"
+     ? "(image omitted: model does not support images)"
+     : "(tool image omitted: model does not support images)";
+    const content: unknown[] = [];
+    let previousWasPlaceholder = false;
+    for (const block of message.content) {
+      if (isBlock(block, "image")) {
+        if (!previousWasPlaceholder) content.push({ type: "text", text: placeholder });
+        previousWasPlaceholder = true;
+        continue;
+      }
+      content.push(block);
+      previousWasPlaceholder = isBlock(block, "text") && block.text === placeholder;
+    }
+    return { ...message, content } as SerializableMessage;
+  };
+  type ThinkingRule = (block: LooseBlock) => "keep" | "drop";
+  const keepAll: ThinkingRule = () => "keep";
+  const dropAll: ThinkingRule = () => "drop";
+  const estimate = (message: SerializableMessage & AssistantMetadata, options: MessageEstimateOptions | undefined): number => {
+    if (message.role === "assistant" && (message.stopReason === "aborted" || message.stopReason === "error")) {
+      // transformMessages drops errored/aborted assistant messages on every
+      // known API; an unknown compatibility endpoint keeps the conservative
+      // character estimate.
+      return knownApi ? 0 : charEstimate(message, keepAll);
+    }
+    const proxy = replayProxyTokens(message, reader, options);
+    if (proxy !== null) return proxy;
+    const sameModel = message.provider === reader.provider && message.api === reader.api && message.model === reader.id;
+    const completionsMarker = reader.api === "openai-completions"
+     && (Array.isArray(message.content) ? message.content : []).some(block =>
+       isThinkingBlock(block) && COMPLETIONS_REASONING_MARKERS.has(String(block.thinkingSignature ?? "")));
+    // Per-block replay semantics, mirroring the converters:
+    // - Cross-model thinking is dropped before wire conversion on known APIs.
+    // - Keep-last-turn Anthropic models strip prior SIGNED thinking server-side,
+    //   but the converter turns UNSIGNED thinking into plain text, which the
+    //   strip does not remove — keep exactly those blocks priced.
+    // - Responses discards prior-turn reasoning items (retained text/toolargs
+    //   only); the live turn replays signed reasoning, priced by its visible
+    //   summary as a lower bound (encrypted content is never priced as text).
+    // - Completions replay thinking only through a known marker signature.
+    let thinkingRule: ThinkingRule = keepAll;
+    if (knownApi && message.role === "assistant") {
+      if (!sameModel) thinkingRule = dropAll;
+      else if (reader.api === "anthropic-messages" && !keepsAllPriorThinking(reader.id) && !options?.currentTurn) {
+        thinkingRule = block => block.thinkingSignature || block.redacted ? "drop" : "keep";
+      } else if ((reader.api === "openai-responses" || reader.api === "openai-codex-responses") && !options?.currentTurn) {
+        thinkingRule = dropAll;
+      } else if (reader.api === "openai-completions" && !completionsMarker) {
+        thinkingRule = dropAll;
+      }
+    }
+    return charEstimate(withImagePlaceholders(message), thinkingRule);
+  };
+  return {
+    text,
+    message: (message, options) => estimate(message as SerializableMessage & AssistantMetadata, options),
+    messages: messages => messages.reduce((sum, message) => sum + estimate(message as SerializableMessage & AssistantMetadata, undefined), 0),
+  };
+}
