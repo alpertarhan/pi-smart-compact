@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { applyOps, emptyBlock, fitBlock, importLegacyState, isBlockRecord, type EvidenceContext } from "../src/engine/block.ts";
+import { validateReducerOutput } from "../src/engine/reduce.ts";
+import { findBase } from "../src/engine/run.ts";
 import type { BlockEntry, BlockLiteral, BlockOp, ContinuityBlock, ReducerOutput } from "../../shared/src/types.ts";
 
 /** m0 … m5 are on the branch; m2 is a tool result; m4 and m5 are user messages. */
@@ -454,5 +456,60 @@ describe("applyOps on output with shapes it cannot use", () => {
   expect(counters).toMatchObject({ opsInvalid: 4, opsRejected: 2, opsApplied: 1 });
   expect(block.entries.find((entry) => entry.id === "c1")?.rejected).toBeUndefined();
   expect(block.entries.find((entry) => entry.id === "i3")?.status).toBe("open");
+ });
+});
+
+describe("an entry is stored only under one of the engine's kinds", () => {
+ /** The branch after one generation: the base A, then the block the generation wrote, as the session file holds it. */
+ const branchAfter = (written: ContinuityBlock) => {
+  const stored = JSON.parse(JSON.stringify(written)) as ContinuityBlock;
+  const branch = [{ type: "compaction", id: "A", details: { engine: "block/1", block: seeded() } }, { type: "compaction", id: "B", details: { engine: "block/1", block: stored } }];
+  return { stored, branch };
+ };
+ const ids = (block: ContinuityBlock) => block.entries.map((entry) => entry.id + ":" + entry.kind + ":" + entry.status);
+
+ it.each([
+  ["an add without a kind", { op: "add", text: "no kind here", ev: ["m1"] }],
+  ["an add with a kind off the object's prototype", { op: "add", kind: "toString", text: "proto kind", ev: ["m1"] }],
+  ["a supersede with a kind off the object's prototype", { op: "supersede", id: "c1", kind: "constructor", text: "x", ev: ["m1"] }],
+ ] as const)("%s is invalid and stores nothing: the next generation still reads the block", (_label, raw) => {
+  const block = seeded();
+  const out = validateReducerOutput({ ops: [raw], done: [], inFlight: [], next: [] })!;
+  expect(run(block, out.ops)).toMatchObject({ opsInvalid: 1, opsApplied: 0 });
+  expect(ids(block)).toEqual(["c1:constraint:open", "c2:constraint:open", "i3:issue:open"]);
+  const { stored, branch } = branchAfter(block);
+  expect(isBlockRecord(stored)).toBe(true);
+  expect(findBase(branch).baseEntryId).toBe("B");
+ });
+
+ it("a supersede without a kind keeps the entry's kind", () => {
+  const block = seeded();
+  expect(run(block, [{ op: "supersede", id: "c1", lit: "L2", ev: ["m4"] }])).toMatchObject({ opsApplied: 1, opsInvalid: 0 });
+  expect(block.entries.find((entry) => entry.id === "c1")).toMatchObject({ status: "superseded" });
+  expect(block.entries.at(-1)).toMatchObject({ kind: "constraint", status: "open" });
+  const { stored, branch } = branchAfter(block);
+  expect(isBlockRecord(stored)).toBe(true);
+  expect(findBase(branch).baseEntryId).toBe("B");
+ });
+
+ it("whatever the reducer writes, the next generation reads: seeded op lists survive the round trip", () => {
+  let seed = 11;
+  const next = (n: number) => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return seed % n; };
+  const pick = <T>(items: readonly T[]): T => items[next(items.length)]!;
+  const verbs = ["add", "update", "close", "reopen", "supersede", "teleport", 5, undefined];
+  const kinds = ["constraint", "decision", "issue", "toString", "constructor", "__proto__", "", 7, undefined];
+  const values = [undefined, "", "c1", "d9", 3, "L1", "L3", "L99", "Keep this.", "x".repeat(400), ["a"], {}];
+  const evidences = [undefined, [], ["m1"], ["m1", 7], {}, "m2"];
+  for (let round = 0; round < 300; round++) {
+   const ops: unknown[] = Array.from({ length: next(6) }, () => ({ op: pick(verbs), kind: pick(kinds), id: pick(values), lit: pick(values), text: pick(values), rejected: pick(values), ev: pick(evidences) }));
+   // The first round always holds the two ops that showed the hole.
+   if (round === 0) ops.push({ op: "add", text: "no kind here", ev: ["m1"] }, { op: "add", kind: "toString", text: "proto kind", ev: ["m1"] });
+   const out = validateReducerOutput({ ops, done: [], inFlight: [], next: [] });
+   const block = { ...structuredClone(seeded()), gen: 3 };
+   if (out) run(block, out.ops);
+   const { stored, branch } = branchAfter(block);
+   expect(isBlockRecord(stored)).toBe(true);
+   expect(findBase(branch).baseEntryId).toBe("B");
+  }
  });
 });
