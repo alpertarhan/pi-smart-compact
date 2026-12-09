@@ -74,7 +74,7 @@ export function estimateReaderMessageTokens(
   let lastWireUserItem = -1;
   for (let index = 0; index < msgs.length; index++) {
     const message = msgs[index]!.message;
-    if (message && typeof message === "object" && (message as { role?: string }).role === "user") lastWireUserItem = index;
+    if (message.role === "user") lastWireUserItem = index;
   }
   return msgs.map((entry, index) =>
     readerEstimator.message(entry.message as unknown as LlmMessage, {

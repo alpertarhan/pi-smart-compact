@@ -131,7 +131,7 @@ export function buildToolCallBoundaryIndex(
   const map = new Map<string, number>();
   for (let i = 0; i < msgs.length; i++) {
     const message = msgs[i].message;
-    if (!isRecord(message) || message.role !== "assistant") continue;
+    if (message.role !== "assistant") continue;
     const blocks = Array.isArray(message.content) ? message.content : [];
     collectToolCallIds(blocks, i, map);
   }
@@ -170,7 +170,7 @@ export function guardToolCallBoundary(
     changed = false;
     for (let i = adjusted; i < msgs.length; i++) {
       const message = msgs[i].message;
-      if (!isRecord(message) || message.role !== "toolResult") continue;
+      if (message.role !== "toolResult") continue;
       const tcId =
         typeof message.toolCallId === "string" ? message.toolCallId : undefined;
       if (!tcId) continue;
@@ -202,7 +202,7 @@ export function advancePastToolCallBoundary(
     let next = adjusted;
     for (let i = adjusted; i < msgs.length; i++) {
       const message = msgs[i].message;
-      if (!isRecord(message) || message.role !== "toolResult") continue;
+      if (message.role !== "toolResult") continue;
       const tcIdx =
         typeof message.toolCallId === "string"
           ? tcMap.get(message.toolCallId)

@@ -900,7 +900,8 @@ export interface CompactionState {
 export interface SessionMessageEntry {
  type: "message";
  id: string;
- message: unknown;
+ /** A provider turn, or a system turn the host's message converter passes through unchanged. */
+ message: LlmMessage | { role: "system"; content?: unknown; timestamp?: number };
  /** Set for custom messages: `message` is their convertToLlm user turn, which drops the type. */
  customType?: string;
  /** Intentional host projection: never replace it with raw JSONL content. */
