@@ -25,6 +25,7 @@ export function engineFields(info: EngineRunInfo | undefined, batchCalls: number
   literalNearMisses: literals.nearMisses,
   literalsRedacted: literals.redacted,
   constraintsLostToLiteral: literals.constraintsLost,
+  literalsMalformed: literals.malformed,
   danglingEv: counters.danglingEv,
   neverClosedIssues: counters.neverClosedIssues, freeFormIssuesCarried2: counters.freeFormIssuesCarried2,
   ...Object.fromEntries(Object.entries(counters.customOmitted).map(([type, count]) => ["customOmitted." + type, count])),

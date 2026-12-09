@@ -132,6 +132,23 @@ describe("runBlockEngine", () => {
   expect(found.legacy && { goal: found.legacy.goal }).toEqual({ goal: "G2" });
  });
 
+ it("odd shapes in a map note and in the reducer's reply end no run: they are skipped and counted", async () => {
+  // Eight closed tool groups: more batches than the band allows at once, so the maps run.
+  const groups = Array.from({ length: 8 }, (_, index) => [call("g" + index, "bash", { command: "bun test" }), result("g" + index, "x".repeat(300))]).flat();
+  const rc = extractWithCache(makeTieredRc([...groups, user("Ship it.")]));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const badMap = JSON.stringify({ done: ["ran tests"], decided: [], fixes: [], files: [], lits: {} });
+  const badReducer = JSON.stringify({
+   ops: [{ op: "add", kind: "decision", text: ["a"], ev: ["m1"] }, { op: "update", id: "d1", rejected: 5, ev: {} }, "close d1"],
+   done: [{ t: "Fixed the publish script", s: "observed" }], inFlight: [], next: ["Open the PR"],
+  });
+  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => reply(/NOTES/.test(promptOf(body)) ? badReducer : badMap) }));
+  expect(out.counters.mapCalls).toBeGreaterThan(1);
+  expect(out.counters).toMatchObject({ rung: 1, mapFallbacks: 0 });
+  expect(out.counters.ops).toMatchObject({ opsInvalid: 1, opsRejected: 2, opsApplied: 0 });
+  expect(out.rc.details).toMatchObject({ summarySource: "llm", engineRung: 1 });
+ });
+
  describe("a base the engine cannot read", () => {
   const entry = (id: string) => ({ id, kind: "constraint", text: "Keep " + id + ".", status: "open", origin: "user", ev: [], gen: 1, born: 1 });
   const unreadable: Record<string, unknown> = {

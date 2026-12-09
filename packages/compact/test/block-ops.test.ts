@@ -439,3 +439,20 @@ describe("isBlockRecord", () => {
   expect(isBlockRecord(block({ entries: [entry({ closedGen: undefined, by: undefined })] }))).toBe(true);
  });
 });
+
+describe("applyOps on output with shapes it cannot use", () => {
+ it("nothing in an op throws: an op the applier cannot use is skipped and counted", () => {
+  const block = seeded();
+  const counters = run(block, [
+   { op: "add", kind: "decision", text: ["a"], ev: ["m1"] },
+   { op: "update", id: "c1", rejected: 5, ev: { m: 1 } },
+   { op: "close", id: "i3", ev: {} },
+   "close c1", null,
+  ] as unknown as BlockOp[], ctx(), { droppedOps: 2 });
+  // Two dropped ops and two non-objects in the list are invalid; an add without text and a close
+  // without evidence are rejected; the update touches its entry but stores no rejected alternative.
+  expect(counters).toMatchObject({ opsInvalid: 4, opsRejected: 2, opsApplied: 1 });
+  expect(block.entries.find((entry) => entry.id === "c1")?.rejected).toBeUndefined();
+  expect(block.entries.find((entry) => entry.id === "i3")?.status).toBe("open");
+ });
+});

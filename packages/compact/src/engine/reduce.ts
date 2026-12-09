@@ -52,9 +52,11 @@ export interface LiteralCounters {
  rejectedEmpty: number;
  redacted: number;
  constraintsLost: number;
+ /** candidates the map wrote in a shape the engine cannot read */
+ malformed: number;
 }
 
-export const emptyLiteralCounters = (): LiteralCounters => ({ nearMisses: 0, wholeMessage: 0, rejectedNoSource: 0, rejectedEmpty: 0, redacted: 0, constraintsLost: 0 });
+export const emptyLiteralCounters = (): LiteralCounters => ({ nearMisses: 0, wholeMessage: 0, rejectedNoSource: 0, rejectedEmpty: 0, redacted: 0, constraintsLost: 0, malformed: 0 });
 
 /** Comparison only: NFKC, lower case, curly quotes and dashes to ASCII, every whitespace run to one space. The stored text is always the original slice. */
 export function normalizeForMatch(text: string): string {
@@ -92,9 +94,15 @@ export function resolveLiterals(
   }
   literals.set("L" + literals.size, { text: clean, entryId: entryIds[index] ?? "", role, origin, ...(from ? { from } : {}) });
  };
+ const roles: ReadonlySet<unknown> = new Set<BlockLiteral["role"]>(["constraint", "path", "command", "error"]);
  for (const note of notes) {
-  for (const candidate of note.lits ?? []) {
-   const match = /^m(\d+)$/.exec(candidate.m ?? "");
+  // A candidate that is not {m, role, q?, s?} names no text: it is dropped and counted.
+  for (const candidate of Array.isArray(note.lits) ? note.lits : []) {
+   if (!candidate || typeof candidate !== "object" || typeof candidate.m !== "string" || !roles.has(candidate.role)) {
+    counters.malformed++;
+    continue;
+   }
+   const match = /^m(\d+)$/.exec(candidate.m);
    const index = match ? Number(match[1]) : NaN;
    const message = messages[index];
    // Paths and commands come from the scan's own index: a candidate without a user or peer source is dropped, whatever its role.
@@ -106,7 +114,8 @@ export function resolveLiterals(
    }
    // A peer quote is resolved inside its own block, so its sender is the block's, not the card's first;
    // a quote that matches no block takes the first message whole, with its sender (case 43).
-   const locator = candidate.q ? normalizeForMatch(candidate.q) : "";
+   const q = typeof candidate.q === "string" ? candidate.q : undefined;
+   const locator = q ? normalizeForMatch(q) : "";
    const blocks = origin === "peer" ? peerBlocks(textOf(index)) : [];
    const block = blocks.find((peer) => !locator || normalizeForMatch(peer.body).includes(locator)) ?? blocks[0];
    const full = block?.body ?? textOf(index);
@@ -119,7 +128,7 @@ export function resolveLiterals(
     if (locator && !normalizeForMatch(slice).includes(locator)) text = null;
     else text = slice;
     // The match needed normalization: accepted, and counted so the soak shows it.
-    if (text !== null && locator && !slice.includes(candidate.q ?? "")) counters.nearMisses++;
+    if (text !== null && locator && !slice.includes(q ?? "")) counters.nearMisses++;
    }
    if (text === null || text === undefined) {
     // Degrade: the whole message is the quote when the id is a user or peer message.
@@ -278,18 +287,28 @@ const hasNarrative = (output: ReducerOutput) =>
  (Array.isArray(output.done) && output.done.length > 0) || (Array.isArray(output.inFlight) && output.inFlight.length > 0)
  || (Array.isArray(output.next) && output.next.length > 0) || typeof output.blocker === "string" || output.goal !== undefined;
 
+/** One op as the applier reads it: its text fields are strings or absent, and its evidence keeps only string entries. */
+function normalizeOp(raw: Record<string, unknown>): BlockOp {
+ const op: Record<string, unknown> = { ...raw };
+ for (const key of ["id", "lit", "text", "rejected"]) if (key in raw && typeof raw[key] !== "string") op[key] = undefined;
+ if ("ev" in raw) op.ev = Array.isArray(raw.ev) ? raw.ev.filter((ref) => typeof ref === "string") : [];
+ return op as BlockOp;
+}
+
 /** Validate the shape of a parsed reducer output: an op list and narrative fields of the right kinds. */
 export function validateReducerOutput(parsed: unknown): ReducerOutput | null {
  if (!parsed || typeof parsed !== "object") return null;
  const raw = parsed as Record<string, unknown>;
- // Ops of a wrong shape stay in the list: applyOps skips each one and counts it (opsInvalid).
- const ops = Array.isArray(raw.ops) ? (raw.ops as BlockOp[]).filter((op) => op && typeof op === "object") : [];
+ // An op that is not an object is dropped and counted; the others are read in the shapes the applier uses.
+ const rawOps = Array.isArray(raw.ops) ? raw.ops : [];
+ const droppedOps = rawOps.filter((op) => !op || typeof op !== "object").length;
+ const ops = rawOps.filter((op): op is Record<string, unknown> => Boolean(op) && typeof op === "object").map(normalizeOp);
  const items = (value: unknown) => Array.isArray(value) ? value.filter((item) => item && typeof item === "object" && typeof (item as { t?: unknown }).t === "string") as { t: string; s: "observed" | "planned"; ev?: string[] }[] : [];
  const goal = raw.goal && typeof raw.goal === "object" && (typeof (raw.goal as { lit?: unknown }).lit === "string" || typeof (raw.goal as { text?: unknown }).text === "string")
   ? raw.goal as ReducerOutput["goal"] : undefined;
  const next = Array.isArray(raw.next) ? raw.next.filter((step): step is string => typeof step === "string") : [];
  const blocker = typeof raw.blocker === "string" ? raw.blocker : undefined;
- const out: ReducerOutput = { ops, done: items(raw.done), inFlight: items(raw.inFlight), next, ...(goal ? { goal } : {}), ...(blocker ? { blocker } : {}) };
+ const out: ReducerOutput = { ops, done: items(raw.done), inFlight: items(raw.inFlight), next, ...(goal ? { goal } : {}), ...(blocker ? { blocker } : {}), ...(droppedOps ? { droppedOps } : {}) };
  return hasNarrative(out) || ops.length ? out : null;
 }
 
