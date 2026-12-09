@@ -28,7 +28,6 @@ import {
  type CategoryEnv,
  type GlobalChoiceGroup,
  type GlobalChoiceSetting,
- type Inactive,
  type Row,
  resetInput,
 } from "./settings-categories.ts";
