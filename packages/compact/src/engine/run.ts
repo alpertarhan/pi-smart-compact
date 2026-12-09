@@ -169,7 +169,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  // This generation: the base plus one; a legacy state lands on it before any model call.
  const block: ContinuityBlock = { ...base, entries: base.entries.map((entry) => ({ ...entry })), gen: base.gen + 1, notes: [] };
  // Ids the branch still contains: evidence and anchors that left the path are dropped, never refused (4.5).
- const branchIds = new Set((branch as Array<{ id?: string }>).map((entry) => entry?.id));
+ // An entry without an id is on no one's branch: it must not make an id-less anchor or evidence id count as present.
+ const branchIds = new Set((branch as Array<{ id?: string }>).map((entry) => (typeof entry?.id === "string" ? entry.id : null)));
  let danglingEv = 0;
  for (const entry of block.entries) {
   const kept = entry.ev.filter((id) => branchIds.has(id));
