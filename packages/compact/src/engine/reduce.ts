@@ -10,6 +10,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { BlockLiteral, BlockOp, ContinuityBlock, LlmChunk, LlmMessage, ReducerOutput } from "../../../shared/src/types.ts";
 import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { extractText } from "../utils/extraction.ts";
+import { clipText } from "./block.ts";
 import { peerBlocks, renderForMap, type ObservedFact } from "./scan-window.ts";
 
 const NL = String.fromCharCode(10);
@@ -242,6 +243,10 @@ export interface ReducerInput {
  prose?: string | null;
 }
 
+/** Older open entries beyond the first forty get one short line each, so their ids stay addressable whatever the count. */
+const SHORT_TEXT = 80;
+const SHORT_LINES_CAP = 200;
+
 /** The reducer input: the block's render window in full, older open entries one line each, the notes, the literals, the facts, the steering. */
 export function renderReducerInput(input: ReducerInput): string {
  const open = input.block.entries.filter((entry) => entry.status === "open");
@@ -250,11 +255,19 @@ export function renderReducerInput(input: ReducerInput): string {
  const older = open.slice(0, Math.max(0, open.length - newest.length));
  const entryLine = (entry: ContinuityBlock["entries"][number]) =>
   entry.id + " [" + entry.kind + "/" + entry.origin + (entry.from ? "/" + entry.from : "") + (entry.sig ? " sig " + entry.sig.split(NUL).join(" ") : "") + "] " + entry.text.slice(0, 300) + (entry.rejected ? " — rejected: " + entry.rejected : "") + " ev " + entry.ev.join(",");
+ const shortLine = (entry: ContinuityBlock["entries"][number]) => entry.id + " [" + entry.kind + "/" + entry.origin + "] " + clipText(entry.text, SHORT_TEXT);
  const tombstones = input.block.entries.filter((entry) => entry.status !== "open" && entry.closedGen === input.block.gen - 1);
+ // Constraints and issues come first: decisions are capped in storage and matter less to the next step.
+ const rest = older.slice(40);
+ const tail = [...rest.filter((entry) => entry.kind !== "decision"), ...rest.filter((entry) => entry.kind === "decision")];
+ // The lines are bounded, never the entries: past the cap one count line names the rest and the stored total.
+ const shortLines = tail.length > SHORT_LINES_CAP
+  ? tail.slice(0, SHORT_LINES_CAP).map(shortLine).join(NL) + NL + (tail.length - SHORT_LINES_CAP) + " more open entries not listed; " + open.length + " open in all"
+  : tail.map(shortLine).join(NL);
  const sections = [
   "PREVIOUS HANDOFF (gen " + input.block.gen + ", goal: " + (input.block.goal ?? "none") + ")",
   ...newest.map(entryLine),
-  older.length ? older.slice(0, 40).map(entryLine).join(NL) + (older.length > 40 ? NL + (older.length - 40) + " more older open entries" : "") : "",
+  older.length ? older.slice(0, 40).map(entryLine).join(NL) + (rest.length ? NL + shortLines : "") : "",
   tombstones.length ? "Closed last generation (reopen if this window shows the problem again):" + NL + tombstones.map(entryLine).join(NL) : "",
   "LITERALS (reference as L<n>; never write their text):",
   // Constraints reach the table first: the cap must not drop them behind paths and commands.

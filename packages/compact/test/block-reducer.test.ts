@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Api, Model, AssistantMessage } from "@earendil-works/pi-ai";
-import type { LlmMessage } from "../../shared/src/types.ts";
+import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
 import type { ObservedFact } from "../src/engine/scan-window.ts";
 import {
  MAP_PROMPT, emptyLiteralCounters, normalizeForMatch, parseLooseJson, renderReducerInput,
@@ -207,6 +207,58 @@ describe("renderReducerInput", () => {
     expect(text).toContain("COMPACTION NOTE (the user's directive, quoted): \"be brief\"");
     expect(MAP_PROMPT).toContain("Never quote text yourself");
   });
+ /** `count` open entries of each kind in block order: constraints, then decisions, then issues; the counter stays past the largest id. */
+ function longBlock(constraints: number, decisions: number, issues: number): ContinuityBlock {
+  const block = emptyBlock();
+  let seq = 1;
+  for (const [letter, kind, count] of [["c", "constraint", constraints], ["d", "decision", decisions], ["i", "issue", issues]] as const) {
+   for (let n = 0; n < count; n++) {
+    block.entries.push({ id: letter + seq, kind, text: kind + " number " + seq + " " + "x".repeat(120), status: "open", origin: "user", ev: [], gen: 1, born: 1 });
+    seq++;
+   }
+  }
+  block.seq = seq;
+  return block;
+ }
+ const render = (block: ContinuityBlock, budgetTokens: number) => renderReducerInput({ block, notes: [], literals: new Map(), facts: [], lastUserMessage: null, focus: null, userNote: null, budgetTokens, pinned: new Set() });
+ const listedIds = (text: string) => [...text.matchAll(/^([cdi]\d+) \[/gm)].map((match) => match[1]);
+
+ it.each([6_000, 3_000])("names every open entry at 56, 57 and 100 open, each once (budget %i)", (budgetTokens) => {
+  for (const count of [56, 57, 100]) {
+   const text = render(longBlock(count, 0, 0), budgetTokens);
+   const listed = listedIds(text);
+   expect(listed).toHaveLength(count);
+   expect(new Set(listed).size).toBe(count);
+   expect(listed).toContain("c41");
+   expect(text).not.toContain("more older open entries");
+  }
+ });
+
+ it("lists the constraints and issues of the band beyond the first forty before its decisions", () => {
+  // The full lines keep the 16 newest and the 40 oldest; the band between them is 30 decisions and 14 issues.
+  const text = render(longBlock(40, 30, 30), 6_000);
+  const listed = listedIds(text);
+  expect(new Set(listed).size).toBe(100);
+  const band = listed.slice(listed.indexOf("c40") + 1);
+  expect(band).toEqual([...Array.from({ length: 14 }, (_, n) => "i" + (71 + n)), ...Array.from({ length: 30 }, (_, n) => "d" + (41 + n))]);
+ });
+
+ it("beyond 200 lines in that band a count line names the rest and the stored total", () => {
+  const text = render(longBlock(300, 0, 0), 6_000);
+  const listed = listedIds(text);
+  // The 16 newest and the 40 oldest in full, then 200 short lines.
+  expect(listed).toHaveLength(256);
+  expect(new Set(listed).size).toBe(256);
+  expect(text).toContain(NL + "44 more open entries not listed; 300 open in all" + NL);
+ });
+
+ it("a short line carries the id, its kind and origin, at most 80 characters of the text, and no evidence", () => {
+  const block = longBlock(57, 0, 0);
+  block.entries[40].ev = ["e7"];
+  const line = render(block, 6_000).split(NL).find((text) => text.startsWith("c41 "))!;
+  expect(line).toMatch(/^c41 \[constraint\/user\] constraint number 41 x+…$/);
+ });
+
  it("lists constraint literals before paths and commands, ahead of the table cap", () => {
   const literals = new Map<string, { text: string; entryId: string; role: string; origin: string }>();
   for (let n = 0; n < 45; n++) literals.set("L" + n, { text: "p" + n, entryId: "", role: "path", origin: "model" });
