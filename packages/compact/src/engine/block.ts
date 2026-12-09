@@ -211,6 +211,16 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
     return;
    }
   }
+  // An issue opened from an observed failing run carries that run's signature.
+  const sig = op.kind === "issue" ? ctx.facts.find((fact) => fact.sig && fact.ok !== true && evIndexesOf(op, ctx).includes(fact.m))?.sig : undefined;
+  const twin = sig ? openEntries("issue").find((entry) => entry.sig === sig) : undefined;
+  if (twin) {
+   // The same problem seen again keeps the open issue's id and takes the newer text and evidence.
+   bump("opsSkipped");
+   twin.text = text;
+   appendEv(twin, op);
+   return;
+  }
   const entry: BlockEntry = {
    id: KIND_LETTER[op.kind] + block.seq++,
    kind: op.kind,
@@ -218,8 +228,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    status: "open",
    origin: source.origin,
    ev: resolveEv(op, ctx),
-   // An issue opened from an observed failing run carries that run's signature.
-   ...(op.kind === "issue" ? { sig: ctx.facts.find((fact) => fact.sig && fact.ok !== true && evIndexesOf(op, ctx).includes(fact.m))?.sig } : {}),
+   ...(sig ? { sig } : {}),
    gen: block.gen,
    born: block.gen,
    ...(source.from ? { from: source.from } : {}),

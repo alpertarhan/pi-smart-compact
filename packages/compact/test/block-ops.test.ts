@@ -379,6 +379,14 @@ describe("issue signatures, as reviewed", () => {
   expect(ids(block)).toEqual(["c1:closed", "c2:open", "i3:open"]);
  });
 
+ it("an issue added again with the signature of an open issue refreshes that entry instead of adding a twin", () => {
+  const block = seeded();
+  const counters = run(block, [{ op: "add", kind: "issue", text: "bun test fails", ev: ["m2"] }, { op: "add", kind: "issue", text: "bun test fails on the new file", ev: ["m2", "m4"] }], ctx({ facts: [fact] }));
+  expect(counters.opsApplied).toBe(1);
+  expect(counters.opsSkipped).toBe(1);
+  expect(block.entries.slice(3)).toEqual([{ id: "i4", kind: "issue", text: "bun test fails on the new file", status: "open", origin: "model", ev: ["e2", "e4"], sig: "execute bash bun test", gen: 3, born: 3 }]);
+ });
+
  it("an issue imported from the earlier version has no signature: after the upgrade only a reducer op closes it", () => {
   const block = importLegacyState(emptyBlock(), { goal: null, constraints: [], decisions: [], unresolvedErrors: [{ message: "tsc fails", tool: "bash" }], openLoops: [] });
   expect(block.entries.filter((entry) => entry.kind === "issue").map((entry) => [entry.text, entry.sig])).toEqual([["bash: tsc fails", undefined]]);
