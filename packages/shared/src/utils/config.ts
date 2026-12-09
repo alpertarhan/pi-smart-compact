@@ -17,8 +17,8 @@ import {
 import * as log from "./logger.ts";
 import { errorDetail, reportIssue } from "./issues.ts";
 import { isPlainObject, isOneOf } from "./type-guards.ts";
-import { PROFILE_NUMERIC_KEYS, configIssue, effectiveApplyPercent, validNumericLimit, validateProspectiveSmartCompactConfig, validateSmartCompactConfig } from "./config-validate.ts";
-export { isValidMnemopiDataDir, validateSmartCompactConfig } from "./config-validate.ts";
+import { PROFILE_NUMERIC_KEYS, assertPrepareBelowApply, configIssue, validateProspectiveSmartCompactConfig, validateSmartCompactConfig } from "./config-validate.ts";
+export { assertPrepareBelowApply, isValidMnemopiDataDir, validateSmartCompactConfig } from "./config-validate.ts";
 
 type TopLevelConfigKey = Exclude<keyof CompactConfig, "profiles">;
 type ProfileNumericKey = (typeof PROFILE_NUMERIC_KEYS)[number];
@@ -228,27 +228,6 @@ export async function writeGlobalConfigValues(
  } finally {
   release();
  }
-}
-
-/**
- * A write must not leave an explicit prepare threshold at or above the apply
- * gate (validation would silently turn it back into Auto on the next load).
- */
-function assertPrepareBelowApply(
- section: Record<string, unknown>,
- validated: Record<string, unknown>,
- configPath: GlobalConfigPath,
-): void {
- if (configPath !== "prepareContextPercent" && configPath !== "minContextPercent") return;
- const prepare = section.prepareContextPercent;
- if (typeof prepare !== "number" || !Number.isFinite(prepare) || "prepareContextPercent" in validated) return;
- if (!validNumericLimit("prepareContextPercent", prepare)) return; // range error: generic path
- const apply = effectiveApplyPercent(validated);
- throw new Error(
-  configPath === "prepareContextPercent"
-   ? `Prepare at context % (${prepare}) must be below Start at context % (${apply}). Enter a lower value or auto.`
-   : `Start at context % (${apply}) must stay above Prepare at context % (${prepare}). Lower Prepare at context % or set it to auto first.`,
- );
 }
 
 let cachedConfig: CompactConfig | null = null;

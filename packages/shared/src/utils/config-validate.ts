@@ -274,7 +274,7 @@ interface NumericRule {
  message: (value: unknown) => string;
 }
 
-export function validNumericLimit(
+function validNumericLimit(
  key: keyof typeof CONFIG_NUMERIC_LIMITS,
  value: number,
 ): boolean {
@@ -513,7 +513,7 @@ function validatePrepareContextPercent(sc: Record<string, unknown>): void {
  }
 }
 
-export function effectiveApplyPercent(sc: Record<string, unknown>): number {
+function effectiveApplyPercent(sc: Record<string, unknown>): number {
  return typeof sc.minContextPercent === "number" ? sc.minContextPercent : DEFAULT_CONFIG.minContextPercent;
 }
 
@@ -573,4 +573,25 @@ export function validateProspectiveSmartCompactConfig(section: Record<string, un
  } finally {
   prospectiveValidation--;
  }
+}
+
+/**
+ * A write must not leave an explicit prepare threshold at or above the apply
+ * gate (validation would silently turn it back into Auto on the next load).
+ */
+export function assertPrepareBelowApply(
+ section: Record<string, unknown>,
+ validated: Record<string, unknown>,
+ configPath: GlobalConfigPath,
+): void {
+ if (configPath !== "prepareContextPercent" && configPath !== "minContextPercent") return;
+ const prepare = section.prepareContextPercent;
+ if (typeof prepare !== "number" || !Number.isFinite(prepare) || "prepareContextPercent" in validated) return;
+ if (!validNumericLimit("prepareContextPercent", prepare)) return; // range error: generic path
+ const apply = effectiveApplyPercent(validated);
+ throw new Error(
+  configPath === "prepareContextPercent"
+   ? `Prepare at context % (${prepare}) must be below Start at context % (${apply}). Enter a lower value or auto.`
+   : `Start at context % (${apply}) must stay above Prepare at context % (${prepare}). Lower Prepare at context % or set it to auto first.`,
+ );
 }
