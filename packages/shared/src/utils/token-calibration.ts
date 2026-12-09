@@ -1,0 +1,90 @@
+import { CHARS_PER_TOKEN, TUNING } from "../constants.ts";
+import { lruGet, lruSet } from "./lru.ts";
+import { getProviderCaps } from "./provider-caps.ts";
+
+/**
+ * Bounded per-(provider,model) calibration factors smoothed by EMA.
+ * Provider/model tokenization is process-wide knowledge rather than session
+ * content, so production runs share one store while tests can inject isolated
+ * stores. LRU bounding prevents dynamic route names from growing it forever.
+ */
+export class TokenCalibrationStore {
+  private readonly factors = new Map<string, number>();
+
+  constructor(private readonly maxEntries = 128) {}
+
+  clear(): void { this.factors.clear(); }
+
+  get(provider?: string, model?: string): number {
+    if (!provider) return 1.0;
+    const exactKey = calibrationKey(provider, model);
+    const exact = lruGet(this.factors, exactKey);
+    if (exact !== undefined) return exact;
+    // Fall back to the provider-wide bucket so a fresh model still benefits
+    // from sibling calibration until it builds up its own samples.
+    return lruGet(this.factors, calibrationKey(provider)) ?? 1.0;
+  }
+
+  calibrate(estimated: number, actual: number, provider?: string, model?: string): void {
+    if (actual <= 0 || estimated <= 0 || !provider) return;
+    const key = calibrationKey(provider, model);
+    const prev = lruGet(this.factors, key) ?? 1.0;
+    // `estimated` already includes the previous factor. Convert the observed
+    // actual/estimated correction back into an absolute target factor before
+    // EMA smoothing; otherwise repeated calibration converges to sqrt(target).
+    const target = prev * actual / estimated;
+    const clamped = Math.max(TUNING.CALIBRATION_CLAMP_MIN, Math.min(TUNING.CALIBRATION_CLAMP_MAX, target));
+    lruSet(this.factors, key, prev * TUNING.EMA_PREV + clamped * TUNING.EMA_SAMPLE, Math.max(1, this.maxEntries));
+  }
+
+  size(): number { return this.factors.size; }
+}
+
+export const _fallbackCalibration = new TokenCalibrationStore();
+
+function calibrationKey(provider: string, model?: string): string {
+  return model ? provider + "/" + model : provider + "/*";
+}
+
+/** JSON-density tuning knobs (named, not inline magic numbers). */
+const JSON_PENALTY = 0.85;
+const JSON_DENSITY_THRESHOLD = 0.05;
+/** Cap the density scan so a multi-MB conversation serialization can't pause the pipeline. */
+const JSON_DENSITY_SCAN_CAP = 8192;
+
+export function estimateTokensAtFactor(text: string, provider: string | undefined, factor: number): number {
+  const baseRatio = provider ? getProviderCaps(provider).tokenRatioEstimate : CHARS_PER_TOKEN;
+  // Structurally dense text (JSON tool arguments/results, serialized code)
+  // tokenizes to more tokens per character. The scan is capped so a multi-MB
+  // serialization can't pause the pipeline. Prose inside a JSON message wrapper
+  // must stay unaffected: density is measured on content, not the wrapper, so
+  // there is deliberately no leading-brace shortcut — every serialized message
+  // starts with '{'.
+  let jsonPenalty = 1.0;
+  if (text.length > 0) {
+    const sample = text.length > JSON_DENSITY_SCAN_CAP ? text.slice(0, JSON_DENSITY_SCAN_CAP) : text;
+    let structural = 0;
+    for (let i = 0; i < sample.length; i++) {
+      const c = sample.charCodeAt(i);
+      // 34 "  91 [  93 ]  123 {  125 }
+      if (c === 34 || c === 91 || c === 93 || c === 123 || c === 125) structural++;
+    }
+    if (structural / sample.length > JSON_DENSITY_THRESHOLD) jsonPenalty = JSON_PENALTY;
+  }
+  // Turkish/CE characters tokenize differently (multi-byte in some tokenizers).
+  // Scan the same capped sample as the JSON-density check — an uncapped regex
+  // over a multi-MB conversation serialization walks the whole string.
+  const langSample = text.length > JSON_DENSITY_SCAN_CAP ? text.slice(0, JSON_DENSITY_SCAN_CAP) : text;
+  const langPenalty = /[çğıöşüÇĞİÖŞÜ]/.test(langSample) ? 0.9 : 1.0;
+  // Denser content means MORE tokens per character, so the density penalties
+  // shrink the chars/token ratio — they must not reduce the token count.
+  return Math.ceil((text.length / (baseRatio * jsonPenalty * langPenalty)) * factor);
+}
+
+export function estimateTokens(text: string, provider?: string, model?: string, calibration = _fallbackCalibration): number {
+  return estimateTokensAtFactor(text, provider, calibration.get(provider, model));
+}
+
+export function calibrateFromResponse(estimated: number, actual: number, provider?: string, model?: string, calibration = _fallbackCalibration): void {
+  calibration.calibrate(estimated, actual, provider, model);
+}
