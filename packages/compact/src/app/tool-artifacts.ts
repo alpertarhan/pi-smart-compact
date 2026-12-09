@@ -43,13 +43,15 @@ export interface ToolArtifact {
 }
 export const artifactId = (artifact: ToolArtifact) => "artifact-" + artifact.hash;
 
+function isToolArtifact(value: unknown): value is ToolArtifact {
+  return isRecord(value) && value.version === 1
+    && [value.owner, value.hash, value.previewHash].every(item => typeof item === "string" && HEX.test(item))
+    && [value.bytes, value.chars, value.lines].every(item => typeof item === "number" && Number.isSafeInteger(item) && item > 0 && item <= ARTIFACT_MAX_BYTES)
+    && typeof value.tool === "string" && value.tool.length <= 80 && typeof value.source === "string" && value.source.length <= 200;
+}
+
 export function parseToolArtifact(value: unknown): ToolArtifact | null {
-  if (!isRecord(value) || value.version !== 1
-    || ![value.owner, value.hash, value.previewHash].every(item => typeof item === "string" && HEX.test(item))
-    || ![value.bytes, value.chars, value.lines].every(item => typeof item === "number" && Number.isSafeInteger(item) && item > 0 && item <= ARTIFACT_MAX_BYTES)
-    || typeof value.tool !== "string" || value.tool.length > 80 || typeof value.source !== "string" || value.source.length > 200) return null;
-  // SAFETY: version, all hashes, bounded numeric fields and strings were validated above.
-  return value as unknown as ToolArtifact;
+  return isToolArtifact(value) ? value : null;
 }
 
 async function privateDirectory(directory: string, create: boolean): Promise<void> {
