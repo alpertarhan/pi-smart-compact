@@ -11,6 +11,7 @@ import { MIN_TOKEN_THRESHOLD } from "../../shared/src/constants.ts";
 import { fingerprintContext, pendingMatchesBranch, readerSignature } from "../src/app/pending-slot.ts";
 import { contextMessageEntries } from "../src/infra/ai-messages.ts";
 import type { CompactConfig, PendingCompaction } from "../../shared/src/types.ts";
+import { makeCompactionEntry } from "./fixtures.ts";
 
 const config: CompactConfig = { ...DEFAULT_CONFIG, autoTrigger: true, autoTriggerStrategy: "background", minContextPercent: 80 };
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -367,7 +368,7 @@ describe("background preparation", () => {
   it("keeps a summary staged on a block base valid only while that base is the last block-bearing compaction (case 8)", () => {
     const f = fixture();
     const block = { v: 1, gen: 1, seq: 1, goal: null, cover: { from: "", to: "" }, entries: [] };
-    const base = { id: "base-1", type: "compaction", details: { engine: "block/1", block } };
+    const base = makeCompactionEntry("base-1", { details: { engine: "block/1", block } });
     const withBase = [...f.manager.getBranch(), base];
     // Without a context snapshot the base rule is checked on its own.
     const staged = { ...f.pending, contextSnapshot: undefined, blockBaseEntryId: "base-1" };
@@ -375,12 +376,12 @@ describe("background preparation", () => {
     // Staged on no base, then a block lands: not valid any more.
     expect(pendingMatchesBranch({ ...staged, blockBaseEntryId: null }, withBase)).toBe(false);
     // A legacy compaction after the base does not move the base.
-    const legacy = { id: "legacy", type: "compaction", details: {} };
+    const legacy = makeCompactionEntry("legacy", { details: {} });
     expect(pendingMatchesBranch(staged, [...withBase, legacy])).toBe(true);
     // A newer block-bearing compaction does.
     expect(pendingMatchesBranch(staged, [...withBase, legacy, { ...base, id: "base-2" }])).toBe(false);
     // A newer compaction whose block cannot be read is no base: the engine passes over it, and so does this check.
-    const unreadable = { id: "broken", type: "compaction", details: { engine: "block/1", block: { v: 2, gen: 1, seq: 1, goal: null, cover: { from: "", to: "" }, entries: [] } } };
+    const unreadable = makeCompactionEntry("broken", { details: { engine: "block/1", block: { v: 2, gen: 1, seq: 1, goal: null, cover: { from: "", to: "" }, entries: [] } } });
     expect(pendingMatchesBranch(staged, [...withBase, legacy, unreadable])).toBe(true);
     // Without the field (the old engine) the check is not made.
     expect(pendingMatchesBranch({ ...f.pending, contextSnapshot: undefined }, [...withBase, legacy, { ...base, id: "base-2" }])).toBe(true);

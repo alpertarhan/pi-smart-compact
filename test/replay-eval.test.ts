@@ -2,7 +2,11 @@ import { afterAll, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { estimateTokens } from "@earendil-works/pi-coding-agent";
+import { estimateTokens, type SessionEntry, type SessionMessageEntry } from "@earendil-works/pi-coding-agent";
+import type { StopReason, TextContent, ToolCall } from "@earendil-works/pi-ai";
+
+/** A session entry before a fixture gives it its id, parent link and time. */
+type UnlinkedEntry = { [K in SessionEntry[`type`]]: Omit<Extract<SessionEntry, { type: K }>, `id` | `parentId` | `timestamp`> }[SessionEntry[`type`]];
 import { loadSession, policiesFor, replaySession, type ModelInfo } from "../scripts/replay-eval-lib.ts";
 import { contextMessageEntries } from "../packages/compact/src/infra/ai-messages.ts";
 
@@ -196,13 +200,13 @@ it("selects files by --since and reports per-file progress on stderr", () => {
 function calibrationFixture() {
   const SYSTEM = 20_000;
   const prices = { anthropic: { input: 5, cacheRead: 0.5, cacheWrite: 6.25 }, "openai-codex": { input: 2, cacheRead: 0.2, cacheWrite: 0 } };
-  const entries: Record<string, unknown>[] = [];
+  const entries: SessionEntry[] = [];
   let at = T0;
   let seq = 0;
   let previous: { provider: string; prompt: number; at: number } | undefined;
   let edited = false;
-  const add = (entry: Record<string, unknown>) => entries.push({ id: `c${++seq}`, parentId: entries.at(-1)?.id ?? null, timestamp: new Date(at).toISOString(), ...entry });
-  const message = (message: Record<string, unknown>) => add({ type: "message", message: { ...message, timestamp: at } });
+  const add = (entry: UnlinkedEntry) => entries.push({ ...entry, id: `c${++seq}`, parentId: entries.at(-1)?.id ?? null, timestamp: new Date(at).toISOString() });
+  const message = (message: SessionMessageEntry["message"]) => add({ type: "message", message });
   const request = (provider: "anthropic" | "openai-codex", minutes: number) => {
     at += minutes * 60_000;
     const prompt = SYSTEM + contextMessageEntries(entries).reduce((sum, entry) => sum + estimateTokens(entry.message as never), 0);
@@ -213,7 +217,7 @@ function calibrationFixture() {
     const total = (rate.input * input + rate.cacheRead * reused + rate.cacheWrite * cacheWrite) / 1_000_000;
     message({
       role: "assistant", content: [{ type: "text", text: `Step ${seq}.` }], stopReason: "stop", api: provider === "anthropic" ? "anthropic-messages" : "openai-codex-responses",
-      provider, model: provider === "anthropic" ? "claude-cal" : "codex-cal",
+      provider, model: provider === "anthropic" ? "claude-cal" : "codex-cal", timestamp: at,
       usage: { input, cacheRead: reused, cacheWrite, ...(provider === "anthropic" ? { cacheWrite1h: 0 } : {}), output: 0, totalTokens: prompt,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total } },
     });
@@ -221,15 +225,15 @@ function calibrationFixture() {
     edited = false;
   };
   const toolTurn = (n: number) => {
-    message({ role: "user", content: [{ type: "text", text: `Inspect part ${n}.` }] });
-    message({ role: "toolResult", toolCallId: `t${n}`, toolName: "read", isError: false, content: [{ type: "text", text: `part ${n} line\n`.repeat(900) }] });
+    message({ role: "user", content: [{ type: "text", text: `Inspect part ${n}.` }], timestamp: at });
+    message({ role: "toolResult", toolCallId: `t${n}`, toolName: "read", isError: false, content: [{ type: "text", text: `part ${n} line\n`.repeat(900) }], timestamp: at });
   };
   for (let n = 1; n <= 4; n++) { toolTurn(n); request("anthropic", 1); }
   toolTurn(5); request("anthropic", 6); // past the 5-minute tier: expired
   toolTurn(6); request("anthropic", 1);
   for (let n = 7; n <= 9; n++) { toolTurn(n); request("openai-codex", 1); } // route switch: separate cache
   toolTurn(10); request("openai-codex", 20); // no catalog lifetime: still cached
-  add({ type: "context_edit", targetId: entries.find(entry => (entry.message as { toolCallId?: string })?.toolCallId === "t8")!.id, replacement: { content: "[archived]" } });
+  add({ type: "context_edit", targetId: entries.find(entry => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolCallId === "t8")!.id, replacement: { content: "[archived]" } });
   edited = true;
   toolTurn(11); request("openai-codex", 1); // codex: whole prompt after an edit
   toolTurn(12); request("openai-codex", 1);
@@ -258,19 +262,19 @@ it("prices with base rates when a long-context tier omits rate fields", () => {
  */
 function trimmedFixture() {
   const SYSTEM = 5_000;
-  const recorded: Record<string, unknown>[] = [];
-  const kept: Record<string, unknown>[] = [];
+  const recorded: SessionEntry[] = [];
+  const kept: SessionEntry[] = [];
   const strippedProjected: number[] = [];
   let at = T0;
   let seq = 0;
   let edited = false;
   let previous = 0;
-  const link = (rows: Record<string, unknown>[], entry: Record<string, unknown>) =>
-    rows.push({ id: `q${++seq}`, parentId: rows.at(-1)?.id ?? null, timestamp: new Date(at).toISOString(), ...entry });
+  const link = (rows: SessionEntry[], entry: UnlinkedEntry) =>
+    rows.push({ ...entry, id: `q${++seq}`, parentId: rows.at(-1)?.id ?? null, timestamp: new Date(at).toISOString() });
   const copyKept = () => kept.push({ ...recorded.at(-1)!, parentId: kept.at(-1)?.id ?? null });
-  const project = (rows: Record<string, unknown>[]) =>
-    contextMessageEntries(rows as never).reduce((sum, entry) => sum + estimateTokens(entry.message as never), 0);
-  const request = (content: unknown[], stopReason = "stop") => {
+  const project = (rows: SessionEntry[]) =>
+    contextMessageEntries(rows).reduce((sum, entry) => sum + estimateTokens(entry.message as never), 0);
+  const request = (content: (TextContent | ToolCall)[], stopReason: StopReason = "stop") => {
     at += 60_000;
     const prompt = SYSTEM + project(recorded);
     const stripped = project(kept);
@@ -292,7 +296,7 @@ function trimmedFixture() {
     link(recorded, { type: "message", message: { role: "toolResult", toolCallId: `call-${seq - 1}`, toolName: "read", isError: false,
       content: [{ type: "text", text: body }], timestamp: at } });
     copyKept();
-    const resultId = recorded.at(-1)!.id as string;
+    const resultId = recorded.at(-1)!.id;
     request([{ type: "text", text: "Read the body." }]);
     return resultId;
   };
@@ -327,14 +331,14 @@ it("keeps the unseen payload positive after a recorded automatic trim", () => {
 /** 1 h write then short-tier writes on the same Anthropic route; a 10-minute gap follows. */
 function hourTierFixture() {
   const SYSTEM = 5_000;
-  const entries: Record<string, unknown>[] = [];
+  const entries: SessionEntry[] = [];
   let at = T0;
   let seq = 0;
   let previous = 0;
   let prevAt = at;
   let horizonMs = 0;
-  const add = (entry: Record<string, unknown>) => entries.push({ id: `h${++seq}`, parentId: entries.at(-1)?.id ?? null, timestamp: new Date(at).toISOString(), ...entry });
-  const project = () => contextMessageEntries(entries as never).reduce((sum, entry) => sum + estimateTokens(entry.message as never), 0);
+  const add = (entry: UnlinkedEntry) => entries.push({ ...entry, id: `h${++seq}`, parentId: entries.at(-1)?.id ?? null, timestamp: new Date(at).toISOString() });
+  const project = () => contextMessageEntries(entries).reduce((sum, entry) => sum + estimateTokens(entry.message as never), 0);
   const request = (gapMinutes: number, hourTier: boolean) => {
     at += gapMinutes * 60_000;
     const prompt = SYSTEM + project();
@@ -376,13 +380,13 @@ it("keeps a 1h prefix cached across later short-tier writes", () => {
 function pressureFixture() {
   const SYSTEM = 10_000;
   const WINDOW = 30_000;
-  const entries: Record<string, unknown>[] = [];
+  const entries: SessionEntry[] = [];
   let at = T0;
   let seq = 0;
   let previous = 0;
-  const add = (entry: Record<string, unknown>) => entries.push({ id: `p${++seq}`, parentId: entries.at(-1)?.id ?? null, timestamp: new Date(at).toISOString(), ...entry });
-  const project = () => contextMessageEntries(entries as never).reduce((sum, entry) => sum + estimateTokens(entry.message as never), 0);
-  const request = (content: unknown[], stopReason = "stop") => {
+  const add = (entry: UnlinkedEntry) => entries.push({ ...entry, id: `p${++seq}`, parentId: entries.at(-1)?.id ?? null, timestamp: new Date(at).toISOString() });
+  const project = () => contextMessageEntries(entries).reduce((sum, entry) => sum + estimateTokens(entry.message as never), 0);
+  const request = (content: (TextContent | ToolCall)[], stopReason: StopReason = "stop") => {
     at += 60_000;
     const prompt = SYSTEM + project();
     const reused = previous;

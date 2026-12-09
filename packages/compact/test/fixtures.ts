@@ -1,6 +1,7 @@
 import { createServices } from "../src/infra/services.ts";
 import { makeReaderTokenEstimator, makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
+import type { CompactionEntry } from "@earendil-works/pi-coding-agent";
 import type { TieredRc } from "../src/app/run-context.ts";
 import type { CompactionState, LlmMessage, StructuredExtraction } from "../../shared/src/types.ts";
 
@@ -124,6 +125,20 @@ export function makeLlmResult(id: string, text: string, isError = false): LlmMes
 		isError,
 		content: text,
 	} as unknown as LlmMessage;
+}
+
+/** A compaction entry as the host records it; `overrides` replace the neutral defaults. */
+export function makeCompactionEntry(id: string, overrides: Partial<CompactionEntry> = {}): CompactionEntry {
+	return {
+		type: "compaction",
+		id,
+		parentId: null,
+		timestamp: "2026-01-01T00:00:00.000Z",
+		summary: "",
+		firstKeptEntryId: "",
+		tokensBefore: 0,
+		...overrides,
+	};
 }
 
 // Run context for the extract -> synthesize stages, with the fields they read and the earlier stages' flags set.
