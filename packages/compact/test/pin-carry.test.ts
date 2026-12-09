@@ -65,7 +65,8 @@ function committedGenerationOne() {
   const issue = (id: string, text: string, sig: string) =>
     ({ id, kind: "issue", text, status: "open", origin: "observed", sig, ev: [], gen: 1, born: 1 }) as ContinuityBlock["entries"][number];
   const block: ContinuityBlock = {
-    ...emptyBlock(), gen: 1,
+    // The engine leaves the counter past the ids it assigned.
+    ...emptyBlock(), gen: 1, seq: 3,
     entries: [issue("i1", "bun test fails", "execute\0bash\0bun test"), issue("i2", "bun run build fails", "execute\0bash\0bun run build")],
   };
   manager.appendCompaction("Generation one handoff.", headId, 60_000, { engine: "block/1", method: "eesv", topics: [], block } as never);
