@@ -6,6 +6,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { CHARS_PER_TOKEN, REASONING_OUTPUT_HEADROOM_TOKENS, TUNING } from "../constants.ts";
 import type { LlmMessage, ProviderCacheCaps, ProviderCapabilities } from "../types.ts";
 import { lruGet, lruSet } from "./lru.ts";
+import { isFiniteNumber } from "./type-guards.ts";
 
 const PROVIDER_MAP: Record<string, ProviderCapabilities> = {
   // ── Anthropic family ──
@@ -156,9 +157,9 @@ export function getProviderCacheCaps(provider: string | undefined): ProviderCach
 
 /** Finite context usage percentage; invalid/unknown window metadata is 0%. */
 export function safeContextPercent(totalTokens: number | null | undefined, contextWindow: number | null | undefined): number {
-  if (!Number.isFinite(totalTokens) || !Number.isFinite(contextWindow)) return 0;
-  if ((totalTokens ?? 0) <= 0 || (contextWindow ?? 0) <= 0) return 0;
-  return (totalTokens as number) / (contextWindow as number) * 100;
+  if (!isFiniteNumber(totalTokens) || !isFiniteNumber(contextWindow)) return 0;
+  if (totalTokens <= 0 || contextWindow <= 0) return 0;
+  return totalTokens / contextWindow * 100;
 }
 
 /**
