@@ -2,8 +2,8 @@
  * Extraction cache. The tracked LLM call is in llm-call.ts and the run
  * metrics log in metrics-log.ts.
  *
- * Filesystem writes go through `src/infra/fs.ts` (atomic temp+rename for
- * snapshots) so that two pi sessions racing to compact the same project
+ * Filesystem writes go through `shared/src/infra/fs.ts` (atomic temp+rename
+ * for snapshots) so that two pi sessions racing to compact the same project
  * cannot corrupt each other's state.
  */
 
