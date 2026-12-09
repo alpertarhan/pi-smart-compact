@@ -32,6 +32,31 @@ const BUDGETS = [["aggressive", 3_000], ["balanced", 6_000], ["light", 10_000]] 
 const ELIDED = "chars, full text in source]";
 
 describe("renderHandoff", () => {
+ it("every part at its maximum stays within the budget, at 6,000 and at 3,000 tokens", () => {
+  const text = (prefix: string, chars: number) => (prefix + " ").padEnd(chars, "x");
+  const maximal = (budgetTokens: number) => {
+   const block = emptyBlock();
+   block.goal = "G".repeat(300);
+   block.entries = [
+    ...Array.from({ length: 40 }, (_, k) => entry("c" + (k + 1), "constraint", { text: text("rule " + k, 400), born: k + 1 })),
+    ...Array.from({ length: 30 }, (_, k) => entry("d" + (k + 1), "decision", { text: text("decision " + k, 300), rejected: "because " + k, born: k + 1 })),
+    ...Array.from({ length: 40 }, (_, k) => entry("i" + (k + 1), "issue", { text: text("issue " + k, 300), born: k + 1 })),
+   ];
+   const item = (prefix: string) => ({ t: text(prefix, 100), s: "observed" as const });
+   return renderHandoff(block, input({
+    budgetTokens, pinned: new Set(["i1", "i2", "i3"]),
+    backup: "/home/user/code/a/repo/with/a/very/long/path/to/the/session/backup/file-" + "p".repeat(200),
+    anchors: Array.from({ length: 30 }, (_, k) => ({ id: "anchor-" + k, name: text("anchor " + k, 100) })),
+    files: { modified: Array.from({ length: 200 }, (_, k) => "packages/compact/src/engine/file" + k + ".ts"), read: [], deleted: [] },
+    done: Array.from({ length: 60 }, (_, k) => item("done " + k)),
+    inFlight: Array.from({ length: 60 }, (_, k) => item("in flight " + k)),
+    next: Array.from({ length: 30 }, (_, k) => text("next " + k, 100)),
+    blocker: text("blocked by", 3_000),
+   }));
+  };
+  for (const budgetTokens of [6_000, 3_000]) expect(maximal(budgetTokens).tokens).toBeLessThanOrEqual(budgetTokens);
+ });
+
   it("renders every canonical section with a body (case 22, for an rc.1 reader)", () => {
     const block = emptyBlock();
     block.goal = "Fix the parser";

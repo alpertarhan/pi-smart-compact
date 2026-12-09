@@ -15,6 +15,9 @@ import { isNonLiveConstraintText } from "../utils/extraction.ts";
 export const OPS_CAP = 40;
 /** The goal is one line of the handoff: longer text is the previous summary's prose, not a direction. */
 export const GOAL_CHARS = 300;
+
+/** One stored text is one line wherever it is shown: a text line that looks like another entry would mislead the model. */
+export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 const DECISIONS_KEPT = 30;
 const ENTRY_TEXT_CAP = 300;
 const CONSTRAINT_STORE_CAP = 2_000;
