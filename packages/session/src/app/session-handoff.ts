@@ -116,7 +116,7 @@ export async function collectHandoffSources(
 }
 
 /** Names of the sources that carry recorded content, in seed order. */
-export function handoffSourceNames(sources: HandoffSources): string[] {
+function handoffSourceNames(sources: HandoffSources): string[] {
  return [
   sources.note && "note",
   sources.anchor && "anchor",

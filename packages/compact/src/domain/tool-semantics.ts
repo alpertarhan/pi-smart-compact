@@ -959,7 +959,7 @@ function stableValue(value: unknown): JsonCompatibleValue {
   );
 }
 
-export function commandIdentity(args: Args): string {
+function commandIdentity(args: Args): string {
   const raw = shellCommandArgument(args) ?? "";
   return raw
     .trim()

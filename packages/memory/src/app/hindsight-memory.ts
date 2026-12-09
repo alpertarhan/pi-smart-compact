@@ -42,7 +42,7 @@ import {
  upsertReceipt,
 } from "../infra/hindsight-receipts.ts";
 
-export const HINDSIGHT_SOURCE_TAG = "psc-source:smart-compact";
+const HINDSIGHT_SOURCE_TAG = "psc-source:smart-compact";
 const RECALL_RENDER_CAP = 3_000;
 const RECALL_ITEM_CAP = 600;
 const MAX_RECALL_REFRESH = 3;
@@ -129,7 +129,7 @@ export function hindsightDocumentId(memoryId: string): string {
  return "psc-" + memoryId;
 }
 
-export function receiptScope(target: HindsightTarget, projectId: string): HindsightReceiptScope {
+function receiptScope(target: HindsightTarget, projectId: string): HindsightReceiptScope {
  return { baseUrl: target.baseUrl, bankId: target.bankId, projectId };
 }
 
@@ -143,7 +143,7 @@ export interface HindsightMemoryInput {
 }
 
 /** Exact text sent to the server; shown verbatim in the confirmation. */
-export function hindsightRetainContent(memory: HindsightMemoryInput): string {
+function hindsightRetainContent(memory: HindsightMemoryInput): string {
  return [
   "[" + memory.kind + "] " + memory.title,
   memory.content,

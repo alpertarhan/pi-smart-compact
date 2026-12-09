@@ -193,7 +193,7 @@ export const text = (messages: readonly Message[]) =>
   })),
  );
 
-export function tool(context: TranscriptContext, name: string) {
+function tool(context: TranscriptContext, name: string) {
  const result = context.messages.findLast(
   (message) => message.role === "toolResult" && message.toolName === name,
  );
@@ -201,12 +201,12 @@ export function tool(context: TranscriptContext, name: string) {
  return result;
 }
 
-export const toolText = (context: TranscriptContext, name: string) =>
+const toolText = (context: TranscriptContext, name: string) =>
  tool(context, name).content.flatMap((block) =>
   block.type === "text" ? [block.text] : [],
  ).join("\n");
 
-export function detailString(
+function detailString(
  details: unknown,
  key: string,
 ): string | undefined {
@@ -215,7 +215,7 @@ export function detailString(
  return typeof value === "string" ? value : undefined;
 }
 
-export const call = (
+const call = (
  name: string,
  args: ToolCall["arguments"],
 ): ToolCall => ({
@@ -705,12 +705,12 @@ ${memoryLine}## Topics Covered
 
 // ── Observed state + independent oracles ────────────────────────────────────
 
-export interface TestRun {
+interface TestRun {
  code: number;
  stdout: string;
 }
 
-export interface ReceiptSummary {
+interface ReceiptSummary {
  runId: string;
  status?: string;
 }

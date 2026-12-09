@@ -148,7 +148,7 @@ function neutralRun(entry: CompactMetricsEntry): boolean {
   || (entry.status === "error" && entry.failureKind === "cancelled");
 }
 
-export const TELEMETRY_FAILURE_KINDS: ReadonlySet<TelemetryFailureKind> = new Set([
+const TELEMETRY_FAILURE_KINDS: ReadonlySet<TelemetryFailureKind> = new Set([
  "cancelled", "timeout", "rate-limit", "authentication", "budget",
  "output-limit", "provider", "persistence", "validation", "verification", "yield", "internal",
 ]);

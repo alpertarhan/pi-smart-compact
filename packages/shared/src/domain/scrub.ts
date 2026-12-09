@@ -1,4 +1,4 @@
-export interface RedactionFinding {
+interface RedactionFinding {
   kind: string;
   count: number;
 }

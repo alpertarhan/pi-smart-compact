@@ -20,8 +20,8 @@ export function takeArchivedReads(sessionId: string): number {
   return count;
 }
 
-export const MAX_SEARCH_SOURCES = 32;
-export const MAX_SEARCH_CHARS = 4 * 1024 * 1024;
+const MAX_SEARCH_SOURCES = 32;
+const MAX_SEARCH_CHARS = 4 * 1024 * 1024;
 export const MAX_READ_CHARS = 4_096;
 
 interface EvidenceSource {

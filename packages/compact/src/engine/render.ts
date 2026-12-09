@@ -11,7 +11,7 @@ import { extractFileRefs } from "../utils/file-ref-detect.ts";
 import { clipText, GOAL_CHARS, oneLine } from "./block.ts";
 
 /** The open entries of a kind, newest first. */
-export function newestFirst(block: ContinuityBlock, kind: BlockKind): BlockEntry[] {
+function newestFirst(block: ContinuityBlock, kind: BlockKind): BlockEntry[] {
  return block.entries.filter((entry) => entry.kind === kind && entry.status === "open")
   .slice().sort((a, b) => b.born - a.born || (b.id > a.id ? 1 : -1));
 }
@@ -75,7 +75,7 @@ export interface RenderResult { summary: string; proseUnverified: number; tokens
 const tokens = (text: string) => estimateTokens(text);
 
 /** Whole lines within a token cap: the newest for lists, the oldest for narrative. */
-export function fitLines(lines: string[], capTokens: number, keep: "newest" | "oldest"): string[] {
+function fitLines(lines: string[], capTokens: number, keep: "newest" | "oldest"): string[] {
  const order = keep === "newest" ? lines.slice().reverse() : lines;
  const kept: string[] = [];
  let used = 0;

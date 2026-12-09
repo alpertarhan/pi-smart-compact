@@ -28,7 +28,7 @@ export function branchEntryIds(branch: Iterable<{ id?: unknown }>): string[] {
   return Array.from(branch, entry => entry.id).filter((id): id is string => typeof id === "string");
 }
 
-export const MAX_BRANCH_LINEAGE_IDS = 512;
+const MAX_BRANCH_LINEAGE_IDS = 512;
 
 /**
  * Bound persisted/queried lineage while retaining the leaves immediately

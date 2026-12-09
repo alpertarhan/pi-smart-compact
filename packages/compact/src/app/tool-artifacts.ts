@@ -15,7 +15,7 @@ import { extractToolPath, isReadOnlyResearchTool, normalizeToolName } from "../d
 import * as log from "../../../shared/src/utils/logger.ts";
 
 export const ARTIFACT_DETAILS_KEY = "smartCompactArtifact";
-export const ARTIFACT_MIN_CHARS = 16_384;
+const ARTIFACT_MIN_CHARS = 16_384;
 /** Offload floor relative to the active model's window: 2% of window tokens
  * at ~4 chars/token, bounded to 8k-64k characters so small windows still
  * spill and huge ones stay sane. A 200k window lands near the old fixed floor

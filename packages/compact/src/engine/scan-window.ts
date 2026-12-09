@@ -46,7 +46,7 @@ export interface ObservedFact {
  ok?: boolean;
 }
 
-export interface SteeringCandidate { m: number; origin: BlockOrigin; from?: string }
+interface SteeringCandidate { m: number; origin: BlockOrigin; from?: string }
 
 export interface ScanResult {
  batches: LlmChunk[];
@@ -111,7 +111,7 @@ const firstLine = (text: string, max: number): string => {
 };
 
 /** True when the map does not see this message at all; the caller counts it. */
-export function omittedFromMap(customType: string | undefined): boolean {
+function omittedFromMap(customType: string | undefined): boolean {
  return customType !== undefined && !CUSTOM_IN.has(customType) && CUSTOM_OUT_RE.test(customType);
 }
 
@@ -314,7 +314,7 @@ const RUN_PREFERRED_RE = /test|build|lint|tsc|check/;
 const FACT_CAP = 20;
 
 /** Closed and open errors from catalogErrors; for each execute signature the last run and whether it passed; each free-form tool's first success. */
-export function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalogErrors>, tcIdx: ToolCallIndex): ObservedFact[] {
+function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalogErrors>, tcIdx: ToolCallIndex): ObservedFact[] {
  const facts: ObservedFact[] = [];
  const push = (fact: Omit<ObservedFact, "id">) => facts.push({ id: "o" + facts.length, ...fact });
  for (const error of errors) {

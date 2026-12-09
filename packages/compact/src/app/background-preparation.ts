@@ -14,7 +14,7 @@ import { effectiveContextWindow } from "../../../shared/src/utils/tokens.ts";
  * preparation, so its provider cost is counted exactly once and never lands
  * in the applied cohort. Injectable for tests.
  */
-export function recordPreparationDiscard(
+function recordPreparationDiscard(
  sessionId: string,
  snapshot: MetricsSnapshot,
  reason: PreparationDiscardReason,

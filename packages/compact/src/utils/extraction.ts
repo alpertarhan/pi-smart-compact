@@ -590,7 +590,7 @@ export function catalogErrors(
  * success of the tool closes it.
  */
 const ERROR_CLASS_RE = /\b[A-Z][A-Za-z]*(?:Error|Exception)\b/;
-export function freeFormErrorKey(
+function freeFormErrorKey(
   toolName: string,
   args: Record<string, unknown>,
   resultText: string,

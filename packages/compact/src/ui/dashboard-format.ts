@@ -24,7 +24,7 @@ export function metricPct(value: number | undefined): string {
   return typeof value === "number" && Number.isFinite(value) ? Math.round(clampRatio(value) * 100) + "%" : "—";
 }
 
-export function metricNum(value: number | undefined): string {
+function metricNum(value: number | undefined): string {
   return typeof value === "number" && Number.isFinite(value) ? value.toLocaleString() : "—";
 }
 
@@ -32,7 +32,7 @@ export function metricScore(entry: CompactMetricsEntry | undefined): string {
   return typeof entry?.verificationScore === "number" && Number.isFinite(entry.verificationScore) ? entry.verificationScore + "/100" : "—";
 }
 
-export function formatMetricRun(entry: CompactMetricsEntry, index?: number): string {
+function formatMetricRun(entry: CompactMetricsEntry, index?: number): string {
   const prefix = typeof index === "number" ? String(index).padStart(2, " ") + ". " : "";
   const time = entry.ts ? new Date(entry.ts).toLocaleString() : "unknown time";
   return prefix + time + " | " + (entry.mode ?? entry.profile ?? "?") + " | " + (entry.provider ?? entry.model ?? "?") + " | " + (entry.method ?? "?") + " | " + (entry.status ?? "?") + " | score " + metricScore(entry) + " | saved " + metricNum(entry.tokensSaved) + "t";
