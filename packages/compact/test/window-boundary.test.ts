@@ -6,7 +6,8 @@ import { getProviderCaps, makeReaderTokenEstimator,
   makeTokenEstimator, TokenCalibrationStore } from "../../shared/src/utils/tokens.ts";
 import { POST_SUMMARY_RESERVE_RATIO } from "../../shared/src/constants.ts";
 import { verifyCompactionYield } from "../src/domain/yield-gate.ts";
-import { buildSessionContext, convertToLlm, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import { fakeModel, makeUserMessage } from "./fixtures.ts";
+import { buildSessionContext, type ContextUsage, convertToLlm, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { prepareManualPreflightContext } from "../src/app/preflight.ts";
 import { recoverSessionLog } from "../src/app/steps/recover.ts";
@@ -63,8 +64,9 @@ describe("resolveCompactionWindow tool-result boundary", () => {
       ...Array.from({ length: 15 }, (_, i) => messageEntry("msg-" + i, i ? "msg-" + (i - 1) : "private", { role: i % 2 ? "assistant" : "user", content: [{ type: "text", text: ("Work item " + i + " ").repeat(1300) }], timestamp: i })) as SessionEntry[],
     ];
     const rc = makePreparedRc(branch as unknown as SessionMessageEntry[], 6_000);
-    rc.ctx.getContextUsage = () => ({ tokens: 70_000 }) as any;
-    const preview = prepareManualPreflightContext(rc.ctx, { provider: "openai", id: "test" } as any, new TokenCalibrationStore());
+    // Partial usage probe: only tokens drives this path; contextWindow/percent stay absent.
+    rc.ctx.getContextUsage = () => ({ tokens: 70_000 }) as unknown as ContextUsage;
+    const preview = prepareManualPreflightContext(rc.ctx, fakeModel("test", undefined, "openai"), new TokenCalibrationStore());
     const window = resolveCompactionWindow(rc)!;
     expect(window).not.toBeNull();
     expect(preview.msgs.map(e => e.id)).toEqual(window.msgs.map(e => e.id));
@@ -284,8 +286,8 @@ describe("resolveCompactionWindow tool-result boundary", () => {
 
     const rc = makePreparedRc(branch, 20_000);
     const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message), 0);
-    rc.ctx.model = { id: "tool-test", provider: "test", contextWindow: estimated * 2 } as any;
-    rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: estimated * 2, percent: 50 } as any);
+    rc.ctx.model = fakeModel("tool-test", estimated * 2, "test");
+    rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: estimated * 2, percent: 50 });
     const result = resolveCompactionWindow(rc);
 
     expect(result).not.toBeNull();
@@ -331,14 +333,14 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     ];
     const rc = makePreparedRc([], 1);
     const estimated = active.reduce((sum, entry) => sum + rc.estimator.message(entry.message), 0);
-    rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: 150_000, percent: estimated / 1_500 } as any);
+    rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: 150_000, percent: estimated / 1_500 });
     rc.profileCfg.summaryBudgetTokens = 100;
-    (rc.ctx.sessionManager as any).getBranch = () => [
-      messageEntry("summarized", null, { role: "user", content: "ALREADY_SUMMARIZED_RAW" }),
+    rc.ctx.sessionManager.getBranch = () => [
+      messageEntry("summarized", null, makeUserMessage("ALREADY_SUMMARIZED_RAW")),
       ...active.map((entry, index) => index === 0 ? { ...entry, parentId: "summarized" } : entry),
       { type: "compaction", id: "previous", parentId: "active-6", timestamp: "2026-01-01T00:00:00Z", summary: "Preserved prior facts", firstKeptEntryId: "active-1", tokensBefore: estimated },
-    ];
-    (rc.ctx.sessionManager as any).buildContextEntries = () => { throw new Error("use the native projection, not entry-by-entry conversion"); };
+    ] as unknown as SessionEntry[];
+    rc.ctx.sessionManager.buildContextEntries = () => { throw new Error("use the native projection, not entry-by-entry conversion"); };
 
     const result = resolveCompactionWindow(rc);
 
@@ -359,8 +361,8 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     const rc = makePreparedRc(branch, 130);
     const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message), 0);
     rc.profileCfg.summaryBudgetTokens = 10;
-    rc.ctx.model = { id: "soft", provider: "test", contextWindow: estimated * 4 } as any;
-    rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: estimated * 4, percent: 25 } as any);
+    rc.ctx.model = fakeModel("soft", estimated * 4, "test");
+    rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: estimated * 4, percent: 25 });
 
     const result = resolveCompactionWindow(rc)!;
     expect(result.keepFrom).toBeLessThanOrEqual(branch.findIndex(entry => entry.id === "u2"));
@@ -380,7 +382,7 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     ] as unknown as SessionMessageEntry[];
     const rc = makePreparedRc(branch, 100);
     rc.profileCfg.summaryBudgetTokens = 10;
-    rc.ctx.getContextUsage = () => ({ tokens: 40_000, contextWindow: 150_000, percent: 27 } as any);
+    rc.ctx.getContextUsage = () => ({ tokens: 40_000, contextWindow: 150_000, percent: 27 });
 
     const result = resolveCompactionWindow(rc)!;
 
@@ -418,8 +420,8 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     const rc = makePreparedRc(branch, 10_000);
     const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message), 0);
     rc.profileCfg.summaryBudgetTokens = 3_000;
-    rc.ctx.model = { id: "long-turn", provider: "test", contextWindow: estimated * 2 } as any;
-    rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: estimated * 2, percent: 50 } as any);
+    rc.ctx.model = fakeModel("long-turn", estimated * 2, "test");
+    rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: estimated * 2, percent: 50 });
 
     const result = resolveCompactionWindow(rc)!;
 
@@ -444,8 +446,8 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     rc.mode = "thorough";
     rc.profile = "light";
     rc.profileCfg.summaryBudgetTokens = 10_000;
-    rc.ctx.model = { id: "million", provider: "test", contextWindow: 1_000_000 } as any;
-    rc.ctx.getContextUsage = () => ({ tokens: 219_000, contextWindow: 1_000_000, percent: 21.9 } as any);
+    rc.ctx.model = fakeModel("million", 1_000_000, "test");
+    rc.ctx.getContextUsage = () => ({ tokens: 219_000, contextWindow: 1_000_000, percent: 21.9 });
     rc.notify = message => { notices.push(message); };
 
     const result = resolveCompactionWindow(rc);
@@ -470,8 +472,8 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     rc.mode = "thorough";
     rc.profile = "light";
     rc.profileCfg.summaryBudgetTokens = 10_000;
-    rc.ctx.model = { id: "million-fixed", provider: "test", contextWindow: 1_000_000 } as any;
-    rc.ctx.getContextUsage = () => ({ tokens: 900_000, contextWindow: 1_000_000, percent: 90 } as any);
+    rc.ctx.model = fakeModel("million-fixed", 1_000_000, "test");
+    rc.ctx.getContextUsage = () => ({ tokens: 900_000, contextWindow: 1_000_000, percent: 90 });
 
     const result = resolveCompactionWindow(rc)!;
     const plan = result.compactionPlan;
@@ -513,7 +515,7 @@ describe("resolveCompactionWindow tool-result boundary", () => {
 
   it("plans manual runs against the calibrated final-summary envelope", () => {
     const branch = [
-      messageEntry("old", null, { role: "user", content: "old" }),
+      messageEntry("old", null, makeUserMessage("old")),
       messageEntry("recent", "old", { role: "assistant", content: "recent" }),
       messageEntry("tail", "recent", { role: "assistant", content: "tail" }),
     ];
@@ -558,8 +560,8 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     const rc = makePreparedRc(branch, 1);
     const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message), 0);
     rc.flags.force = false;
-    rc.ctx.model = { id: "target", provider: "test", contextWindow: estimated / 0.9 } as any;
-    rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: estimated / 0.9, percent: 90 } as any);
+    rc.ctx.model = fakeModel("target", estimated / 0.9, "test");
+    rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: estimated / 0.9, percent: 90 });
     const result = resolveCompactionWindow(rc)!;
     expect(result.accTokens).toBeGreaterThan(estimated * 0.25);
     expect(result.accTokens).toBeLessThan(estimated * 0.5);
@@ -607,8 +609,8 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     rc.mode = "thorough";
     rc.profile = "light";
     rc.profileCfg.summaryBudgetTokens = 10_000;
-    rc.ctx.model = { id: "gpt-5.6-sol", provider: "openai-codex", contextWindow: 272_000 } as any;
-    rc.ctx.getContextUsage = () => ({ tokens: 174_797, contextWindow: 272_000, percent: 64.3 } as any);
+    rc.ctx.model = fakeModel("gpt-5.6-sol", 272_000, "openai-codex");
+    rc.ctx.getContextUsage = () => ({ tokens: 174_797, contextWindow: 272_000, percent: 64.3 });
 
     const result = resolveCompactionWindow(rc)!;
 
@@ -636,8 +638,8 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     const rc = makePreparedRc(branch, 30_000);
     const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message), 0);
     rc.profileCfg.summaryBudgetTokens = 6_000;
-    rc.ctx.model = { id: "manual", provider: "test", contextWindow: 100_000 } as any;
-    rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: 100_000, percent: estimated / 1_000 } as any);
+    rc.ctx.model = fakeModel("manual", 100_000, "test");
+    rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: 100_000, percent: estimated / 1_000 });
 
     expect(resolveCompactionWindow(rc)).toBeNull();
   });
@@ -655,8 +657,8 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     rc.flags.force = false;
     rc.mode = "fast";
     rc.profileCfg.summaryBudgetTokens = 3_000;
-    rc.ctx.model = { id: "gpt-5.6-sol", provider: "openai-codex", contextWindow: 272_000 } as any;
-    rc.ctx.getContextUsage = () => ({ tokens: 372_358, contextWindow: 272_000, percent: 137 } as any);
+    rc.ctx.model = fakeModel("gpt-5.6-sol", 272_000, "openai-codex");
+    rc.ctx.getContextUsage = () => ({ tokens: 372_358, contextWindow: 272_000, percent: 137 });
 
     expect(resolveCompactionWindow(rc)).toBeNull();
   });
@@ -694,8 +696,8 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     ];
     const rc = makePreparedRc(branch, 1);
     rc.flags.force = false;
-    rc.ctx.model = { id: "primary", provider: "openai", contextWindow: 1_000 } as any;
-    rc.ctx.getContextUsage = () => ({ tokens: 900, contextWindow: 1_000, percent: 90 } as any);
+    rc.ctx.model = fakeModel("primary", 1_000, "openai");
+    rc.ctx.getContextUsage = () => ({ tokens: 900, contextWindow: 1_000, percent: 90 });
     rc.profileCfg.summaryBudgetTokens = 100;
 
     expect(resolveCompactionWindow(rc)).toBeNull();
