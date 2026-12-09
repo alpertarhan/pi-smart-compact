@@ -171,9 +171,9 @@ export function makeAssistantMessage(
 
 /**
  * A test model carrying only what the window math reads (id, provider,
- * contextWindow). One `as unknown as`: the double omits the host-required
- * catalog fields (baseUrl, input, cost, reasoning, maxTokens, name, api)
- * the estimators never consult.
+ * contextWindow). One `as unknown as`: the double leaves api/input unset,
+ * so readers take the unknown-API path as the old literals did; baseUrl,
+ * cost, reasoning, maxTokens and name are unread on these paths.
  */
 export function fakeModel(id: string, contextWindow?: number, provider = "test"): Model<Api> {
 	return {
