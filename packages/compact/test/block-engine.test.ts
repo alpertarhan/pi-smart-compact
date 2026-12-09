@@ -630,6 +630,10 @@ describe("runBlockEngine", () => {
   const later = await runOn([...quiet, ...replying], carried({ ...emptyBlock(), gen: 3, seq: 2, entries: [request] }), none);
   expect(later.rc.details.block!.entries[0]).toMatchObject({ status: "closed", closedGen: 4 });
   expect(later.counters.peerAnswered).toBe(1);
+  // The reply a script sends through the shell counts the same.
+  const viaScript = await runOn([...quiet, call("c9", "codemode", { code: "text(await tools.bash({ command: \"agm reply sc-techlead " + id + "\" }));" }), result("c9", "queued", false, "codemode")], carried({ ...emptyBlock(), gen: 3, seq: 2, entries: [{ ...request }] }), none);
+  expect(viaScript.rc.details.block!.entries[0]).toMatchObject({ status: "closed", closedGen: 4 });
+  expect(viaScript.counters.peerAnswered).toBe(1);
  });
 
  it("a failed reply, a reply to another message or a pin leaves the peer request open; requests open for two generations are counted", async () => {
