@@ -28,7 +28,7 @@ export function recoverSourceMessages(
  };
  return entries.flatMap(entry => {
   if (!entry.id || hints.has(entry.id)) return [];
-  return (convertToLlm([asBranchMessage(entry.message)]) as LlmMessage[])
+  return convertToLlm([asBranchMessage(entry.message)])
    .map(message => ({ entryId: entry.id, message: withProvenance(entry.id, message) }));
  });
 }

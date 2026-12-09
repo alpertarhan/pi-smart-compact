@@ -670,7 +670,8 @@ export interface LlmChunk {
 }
 
 export interface LlmMessage {
- role: "user" | "assistant" | "toolResult";
+ /** Includes system: the host's system turns pass its message converter unchanged. */
+ role: "user" | "assistant" | "toolResult" | "system";
  content?: unknown;
  isError?: boolean;
  toolCallId?: string;
@@ -900,8 +901,7 @@ export interface CompactionState {
 export interface SessionMessageEntry {
  type: "message";
  id: string;
- /** A provider turn, or a system turn the host's message converter passes through unchanged. */
- message: LlmMessage | { role: "system"; content?: unknown; timestamp?: number };
+ message: LlmMessage;
  /** Set for custom messages: `message` is their convertToLlm user turn, which drops the type. */
  customType?: string;
  /** Intentional host projection: never replace it with raw JSONL content. */

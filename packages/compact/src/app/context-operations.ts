@@ -9,7 +9,6 @@ import {
 } from "../domain/tool-semantics.ts";
 import { contextMessageEntries } from "../infra/ai-messages.ts";
 import { extractText, flattenToolCallBlock, type FlatToolCall } from "../utils/extraction.ts";
-import type { LlmMessage } from "../../../shared/src/types.ts";
 import { makeTokenEstimator } from "../../../shared/src/utils/tokens.ts";
 import { fingerprintContext } from "./pending-slot.ts";
 import { lastAnchorBoundary } from "../../../shared/src/app/navigation-data.ts";
@@ -426,8 +425,7 @@ function selectTrimFrontier(
   const estimator = makeTokenEstimator(economy.provider, economy.model);
   const prefixRaw: number[] = new Array(messages.length + 1).fill(0);
   for (let i = 0; i < messages.length; i++) {
-    // SAFETY: contextMessageEntries wraps convertToLlm() output, i.e. real LLM messages.
-    prefixRaw[i + 1] = prefixRaw[i]! + estimator.message(messages[i]!.message as unknown as LlmMessage);
+    prefixRaw[i + 1] = prefixRaw[i]! + estimator.message(messages[i]!.message);
   }
   const totalRaw = prefixRaw[messages.length]!;
   const wholePrompt = missesWholePrompt(economy.api);
@@ -435,8 +433,7 @@ function selectTrimFrontier(
   const positioned = candidates
     .map(candidate => {
       const at = indexes.get(candidate.id);
-      // SAFETY: same wrapper invariant as the prefix walk above.
-      const message = at === undefined ? undefined : messages[at]!.message as unknown as LlmMessage | undefined;
+      const message = at === undefined ? undefined : messages[at]!.message;
       let savedTokens = 0;
       if (message) {
         const kept = estimator.message({ ...message, content: [{ type: "text", text: candidate.marker }] });
@@ -613,9 +610,7 @@ export function trimTokens(branch: SessionEntry[], entries: SessionBoundaryDraft
   const first = projected.findIndex(entry => markers.has(entry.id));
   let savedTokens = 0;
   let tailTokens = 0;
-  for (const { id, message: raw } of first < 0 ? [] : projected.slice(missesWholePrompt(api) ? 0 : first)) {
-    // SAFETY: contextMessageEntries yields convertToLlm() output, i.e. real LLM messages.
-    const message = raw as LlmMessage;
+  for (const { id, message } of first < 0 ? [] : projected.slice(missesWholePrompt(api) ? 0 : first)) {
     const marker = markers.get(id);
     if (marker === undefined) { tailTokens += estimator.message(message); continue; }
     const kept = estimator.message({ ...message, content: [{ type: "text", text: marker }] });

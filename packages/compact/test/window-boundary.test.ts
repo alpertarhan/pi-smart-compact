@@ -283,7 +283,7 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     }
 
     const rc = makePreparedRc(branch, 20_000);
-    const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message as any), 0);
+    const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message), 0);
     rc.ctx.model = { id: "tool-test", provider: "test", contextWindow: estimated * 2 } as any;
     rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: estimated * 2, percent: 50 } as any);
     const result = resolveCompactionWindow(rc);
@@ -330,7 +330,7 @@ describe("resolveCompactionWindow tool-result boundary", () => {
       messageEntry("active-6", "active-5", { role: "assistant", content: [{ type: "text", text: "latest answer" }] }),
     ];
     const rc = makePreparedRc([], 1);
-    const estimated = active.reduce((sum, entry) => sum + rc.estimator.message(entry.message as any), 0);
+    const estimated = active.reduce((sum, entry) => sum + rc.estimator.message(entry.message), 0);
     rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: 150_000, percent: estimated / 1_500 } as any);
     rc.profileCfg.summaryBudgetTokens = 100;
     (rc.ctx.sessionManager as any).getBranch = () => [
@@ -357,7 +357,7 @@ describe("resolveCompactionWindow tool-result boundary", () => {
       messageEntry("a3", "u3", { role: "assistant", content: [{ type: "text", text: "third answer" }] }),
     ];
     const rc = makePreparedRc(branch, 130);
-    const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message as any), 0);
+    const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message), 0);
     rc.profileCfg.summaryBudgetTokens = 10;
     rc.ctx.model = { id: "soft", provider: "test", contextWindow: estimated * 4 } as any;
     rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: estimated * 4, percent: 25 } as any);
@@ -416,7 +416,7 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     }));
 
     const rc = makePreparedRc(branch, 10_000);
-    const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message as any), 0);
+    const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message), 0);
     rc.profileCfg.summaryBudgetTokens = 3_000;
     rc.ctx.model = { id: "long-turn", provider: "test", contextWindow: estimated * 2 } as any;
     rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: estimated * 2, percent: 50 } as any);
@@ -556,7 +556,7 @@ describe("resolveCompactionWindow tool-result boundary", () => {
       },
     ));
     const rc = makePreparedRc(branch, 1);
-    const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message as any), 0);
+    const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message), 0);
     rc.flags.force = false;
     rc.ctx.model = { id: "target", provider: "test", contextWindow: estimated / 0.9 } as any;
     rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: estimated / 0.9, percent: 90 } as any);
@@ -634,7 +634,7 @@ describe("resolveCompactionWindow tool-result boundary", () => {
       messageEntry("tail", "recent", { role: "assistant", content: [{ type: "text", text: "z".repeat(75_000) }] }),
     ];
     const rc = makePreparedRc(branch, 30_000);
-    const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message as any), 0);
+    const estimated = branch.reduce((sum, entry) => sum + rc.estimator.message(entry.message), 0);
     rc.profileCfg.summaryBudgetTokens = 6_000;
     rc.ctx.model = { id: "manual", provider: "test", contextWindow: 100_000 } as any;
     rc.ctx.getContextUsage = () => ({ tokens: estimated, contextWindow: 100_000, percent: estimated / 1_000 } as any);

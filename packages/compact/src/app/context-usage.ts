@@ -19,7 +19,7 @@ import {
   type TokenCalibrationStore,
   type TokenEstimator,
 } from "../../../shared/src/utils/tokens.ts";
-import type { LlmMessage, UsagePricing } from "../../../shared/src/types.ts";
+import type { UsagePricing } from "../../../shared/src/types.ts";
 
 type Estimate = (message: Parameters<typeof estimateTokens>[0]) => number;
 
@@ -77,7 +77,7 @@ export function estimateReaderMessageTokens(
     if (message.role === "user") lastWireUserItem = index;
   }
   return msgs.map((entry, index) =>
-    readerEstimator.message(entry.message as unknown as LlmMessage, {
+    readerEstimator.message(entry.message, {
       contextEdited: entry.contextEdited,
       // No user item anywhere means nothing is provably in the live turn.
       currentTurn: lastWireUserItem >= 0 && index > lastWireUserItem,
