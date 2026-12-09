@@ -1,4 +1,5 @@
 import { describe, it, expect } from "bun:test";
+import { makeLlmExec, makeLlmResult } from "./fixtures.ts";
 import {
   extractText,
   buildToolCallIndex,
@@ -831,26 +832,14 @@ describe("extractDecisions", () => {
 });
 
 describe("catalogErrors retry resolution (A07)", () => {
-  const exec = (id: string, command = "bun test") =>
-    ({
-      role: "assistant",
-      content: [{ type: "toolCall", id, name: "bash", arguments: { command } }],
-    }) as unknown as LlmMessage;
-  const execResult = (id: string, text: string, isError = false) =>
-    ({
-      role: "toolResult",
-      toolCallId: id,
-      isError,
-      content: text,
-    }) as unknown as LlmMessage;
 
   it("does not resolve an error when the retry result text still fails (A07)", () => {
     const failure = "Error: assertion failed\nCommand exited with code 1";
     const errors = catalogErrors([
-      exec("1"),
-      execResult("1", failure),
-      exec("2"),
-      execResult("2", failure),
+      makeLlmExec("1"),
+      makeLlmResult("1", failure),
+      makeLlmExec("2"),
+      makeLlmResult("2", failure),
     ]);
     expect(errors).toHaveLength(2);
     expect(errors[0].retryAttempted).toBe(true);
@@ -863,10 +852,10 @@ describe("catalogErrors retry resolution (A07)", () => {
     // count grep whose zero is the expected outcome.
     const command = "grep -c u2192 notes.md";
     const errors = catalogErrors([
-      exec("1", command),
-      execResult("1", "grep: notes.md: No such file or directory\nCommand exited with code 2", true),
-      exec("2", command),
-      execResult("2", "0\n\n\nCommand exited with code 1", true),
+      makeLlmExec("1", command),
+      makeLlmResult("1", "grep: notes.md: No such file or directory\nCommand exited with code 2", true),
+      makeLlmExec("2", command),
+      makeLlmResult("2", "0\n\n\nCommand exited with code 1", true),
     ]);
     expect(errors).toHaveLength(1);
     expect(errors[0].retryAttempted).toBe(true);
@@ -876,10 +865,10 @@ describe("catalogErrors retry resolution (A07)", () => {
   it("never resolves through a quiet exit-1 retry of an unknown && chain", () => {
     const command = "./deploy --quiet && grep -q missing file";
     const errors = catalogErrors([
-      exec("1", command),
-      execResult("1", "Error: assertion failed", true),
-      exec("2", command),
-      execResult("2", "\nCommand exited with code 1", true),
+      makeLlmExec("1", command),
+      makeLlmResult("1", "Error: assertion failed", true),
+      makeLlmExec("2", command),
+      makeLlmResult("2", "\nCommand exited with code 1", true),
     ]);
     // The retry's own quiet failure is a second error; the original stays open.
     expect(errors).toHaveLength(2);
@@ -888,10 +877,10 @@ describe("catalogErrors retry resolution (A07)", () => {
 
   it("never resolves through an isError retry that is not a clean command exit", () => {
     const errors = catalogErrors([
-      exec("1"),
-      execResult("1", "Error: assertion failed", true),
-      exec("2"),
-      execResult("2", "Command exited with code 2", true),
+      makeLlmExec("1"),
+      makeLlmResult("1", "Error: assertion failed", true),
+      makeLlmExec("2"),
+      makeLlmResult("2", "Command exited with code 2", true),
     ]);
     // The retry's own exit-2 failure is a second error; the original stays open.
     expect(errors).toHaveLength(2);
@@ -900,12 +889,12 @@ describe("catalogErrors retry resolution (A07)", () => {
 
   it("resolves every related earlier error when a later retry succeeds (A07)", () => {
     const errors = catalogErrors([
-      exec("1"),
-      execResult("1", "Error: assertion failed", true),
-      exec("2"),
-      execResult("2", "Error: assertion failed", true),
-      exec("3"),
-      execResult("3", "3 pass\n0 fail"),
+      makeLlmExec("1"),
+      makeLlmResult("1", "Error: assertion failed", true),
+      makeLlmExec("2"),
+      makeLlmResult("2", "Error: assertion failed", true),
+      makeLlmExec("3"),
+      makeLlmResult("3", "3 pass\n0 fail"),
     ]);
     expect(errors).toHaveLength(2);
     expect(errors.map((error) => error.resolved)).toEqual([true, true]);
@@ -914,10 +903,10 @@ describe("catalogErrors retry resolution (A07)", () => {
 
   it("keeps an unrelated command's success from resolving an error (A07)", () => {
     const errors = catalogErrors([
-      exec("1", "bun test"),
-      execResult("1", "Error: assertion failed", true),
-      exec("2", "rg pattern"),
-      execResult("2", "3 matches"),
+      makeLlmExec("1", "bun test"),
+      makeLlmResult("1", "Error: assertion failed", true),
+      makeLlmExec("2", "rg pattern"),
+      makeLlmResult("2", "3 matches"),
     ]);
     expect(errors).toHaveLength(1);
     expect(errors[0].resolved).toBe(false);

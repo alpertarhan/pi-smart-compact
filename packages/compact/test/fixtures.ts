@@ -110,6 +110,22 @@ export function makeBuildStateRc(overrides: Record<string, any> = {}, staged = t
 	};
 }
 
+export function makeLlmExec(id: string, command = "bun test"): LlmMessage {
+	return {
+		role: "assistant",
+		content: [{ type: "toolCall", id, name: "bash", arguments: { command } }],
+	} as unknown as LlmMessage;
+}
+
+export function makeLlmResult(id: string, text: string, isError = false): LlmMessage {
+	return {
+		role: "toolResult",
+		toolCallId: id,
+		isError,
+		content: text,
+	} as unknown as LlmMessage;
+}
+
 // Run context for the extract -> synthesize stages, with the fields they read and the earlier stages' flags set.
 // The defaults match the pipeline-integration fixture; the synthesis-call-coverage fixture passes its own model,
 // session prefix and no reader estimator.
