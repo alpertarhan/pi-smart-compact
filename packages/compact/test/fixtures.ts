@@ -169,6 +169,20 @@ export function makeAssistantMessage(
 	} as unknown as AssistantMessage;
 }
 
+/**
+ * A test model carrying only what the window math reads (id, provider,
+ * contextWindow). One `as unknown as`: the double omits the host-required
+ * catalog fields (baseUrl, input, cost, reasoning, maxTokens, name, api)
+ * the estimators never consult.
+ */
+export function fakeModel(id: string, contextWindow?: number, provider = "test"): Model<Api> {
+	return {
+		id,
+		provider,
+		...(contextWindow !== undefined ? { contextWindow } : {}),
+	} as unknown as Model<Api>;
+}
+
 export function makeLlmExec(id: string, command = "bun test"): LlmMessage {
 	return makeToolCallMessage(id, "bash", { command });
 }
