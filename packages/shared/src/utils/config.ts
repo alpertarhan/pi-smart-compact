@@ -18,7 +18,7 @@ import * as log from "./logger.ts";
 import { errorDetail, reportIssue } from "./issues.ts";
 import { isPlainObject, isOneOf } from "./type-guards.ts";
 import { PROFILE_NUMERIC_KEYS, assertPrepareBelowApply, configIssue, validateProspectiveSmartCompactConfig, validateSmartCompactConfig } from "./config-validate.ts";
-export { assertPrepareBelowApply, isValidMnemopiDataDir, validateSmartCompactConfig } from "./config-validate.ts";
+export { isValidMnemopiDataDir, validateSmartCompactConfig } from "./config-validate.ts";
 
 type TopLevelConfigKey = Exclude<keyof CompactConfig, "profiles">;
 type ProfileNumericKey = (typeof PROFILE_NUMERIC_KEYS)[number];
