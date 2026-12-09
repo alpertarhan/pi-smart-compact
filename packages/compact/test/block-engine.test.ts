@@ -78,6 +78,8 @@ describe("runBlockEngine", () => {
   expect(out.counters.rung).toBe(1);
   expect(out.rc.details.engine).toBe("block/1");
   expect(out.rc.details.engineRung).toBe(1);
+  // Nothing was passed over and nothing was held back.
+  expect(out.rc.details).toMatchObject({ basesSkipped: 0, mapsSkipped: 0 });
   expect(out.rc.details.block?.gen).toBe(1);
   expect(out.rc.details.block?.entries.map((entry) => entry.id + ":" + entry.text)).toEqual(["c1:Never push to main.", "d2:Use the block engine"]);
   expect(out.rc.finalSummary).toContain("Never push to main. [c1]");
@@ -170,6 +172,7 @@ describe("runBlockEngine", () => {
    const out = await runBlockEngine(withBase(block), options({ complete: async () => reply(noOps) }));
    expect(out.rc.stage).toBe("stated");
    expect(out.rc.details.block).toMatchObject({ gen: 1, seq: 1, entries: [] });
+   expect(out.rc.details).toMatchObject({ basesSkipped: 1, mapsSkipped: 0 });
   });
 
   it("an older readable block is the base, and the passed-over entry's summary reaches the reducer as prose", async () => {
@@ -180,6 +183,7 @@ describe("runBlockEngine", () => {
    let prompt = "";
    const out = await runBlockEngine(rc, options({ complete: async (_m, body) => { prompt = promptOf(body); return reply(noOps); } }));
    expect(out.rc.details.block).toMatchObject({ gen: 4, seq: 2, goal: "G1" });
+   expect(out.rc.details.basesSkipped).toBe(1);
    expect(out.rc.details.block?.entries.map((current) => current.id)).toEqual(["c1"]);
    expect(prompt).toContain("Prose of the passed-over compaction");
   });
@@ -190,6 +194,7 @@ describe("runBlockEngine", () => {
    expect(found.base).toBeNull();
    expect(found.legacy).toEqual(legacy as never);
    expect(found.baseIsNewest).toBe(false);
+   expect(found.basesSkipped).toBe(1);
   });
  });
 
@@ -225,7 +230,7 @@ describe("runBlockEngine", () => {
    const out = await run([...many(31, 400), user("tail")], budgeted(calls, prompts, { maxMaps: 3, batchMaxTokens: 1_000 }));
    expect(calls).toEqual(["map", "map", "map", "reducer"]);
    expect(out.counters).toMatchObject({ rung: 1, mapCalls: 3, mapFallbacks: 0 });
-   expect(out.rc.details).toMatchObject({ chunkCount: 3, llmCalls: 4, summarySource: "llm", engineRung: 1 });
+   expect(out.rc.details).toMatchObject({ chunkCount: 3, llmCalls: 4, summarySource: "llm", engineRung: 1, mapsSkipped: 0 });
    // Three batch notes and no marker: nothing was dropped from the reducer's input.
    expect(prompts[0].match(/^Batch \d+:/gm)).toHaveLength(3);
    expect(prompts[0].match(/^batch \d+ \(m\d+-m\d+\) not summarized/m)).toBeNull();
@@ -239,7 +244,7 @@ describe("runBlockEngine", () => {
    // Two of the three batches exceed the window and are not sent; the third is mapped and the reducer runs.
    expect(calls).toEqual(["map", "reducer"]);
    expect(out.counters).toMatchObject({ rung: 1, mapCalls: 1, mapFallbacks: 2 });
-   expect(out.rc.details).toMatchObject({ chunkCount: 3, llmCalls: 2, summarySource: "llm", engineRung: 1 });
+   expect(out.rc.details).toMatchObject({ chunkCount: 3, llmCalls: 2, summarySource: "llm", engineRung: 1, mapsSkipped: 2 });
    const markers = prompts[0].match(/^batch \d+ \(m\d+-m\d+\) not summarized: openai\/small: estimated request needs .*context limit 8,192\./gm) ?? [];
    expect(markers).toHaveLength(2);
   });

@@ -343,6 +343,9 @@ export interface CompactMetricsEntry extends YieldEvidence {
  engineRung?: 1 | 2 | 3;
  mapCalls?: number;
  mapFallbacks?: number;
+ /** Block entries passed over as bases because their block could not be read; maps not sent because the request would not fit the model's context window. */
+ basesSkipped?: number;
+ mapsSkipped?: number;
  parseFailures?: number;
  opsApplied?: number;
  opsRejected?: number;
@@ -421,6 +424,9 @@ export interface SmartCompactDetails extends YieldEvidence {
  engine?: "block/1";
  block?: ContinuityBlock;
  engineRung?: 1 | 2 | 3;
+ /** Block entries passed over as bases because their block could not be read; maps not sent because the request would not fit the model's context window. */
+ basesSkipped?: number;
+ mapsSkipped?: number;
 }
 
 
