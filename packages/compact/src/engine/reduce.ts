@@ -10,7 +10,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { BlockLiteral, BlockOp, ContinuityBlock, LlmChunk, LlmMessage, ReducerOutput } from "../../../shared/src/types.ts";
 import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { extractText } from "../utils/extraction.ts";
-import { clipText } from "./block.ts";
+import { clipText, oneLine } from "./block.ts";
 import { peerBlocks, renderForMap, type ObservedFact } from "./scan-window.ts";
 
 const NL = String.fromCharCode(10);
@@ -248,9 +248,6 @@ export interface ReducerInput {
 /** Older open entries get one short line each, so their ids stay addressable whatever the count. */
 const SHORT_TEXT = 80;
 const SHORT_LINES_CAP = 240;
-
-/** One stored entry is one line of the input: a text line that looks like another entry would mislead the model. */
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** The reducer input: the block's render window in full, older open entries one line each, the notes, the literals, the facts, the steering. */
 export function renderReducerInput(input: ReducerInput): string {
