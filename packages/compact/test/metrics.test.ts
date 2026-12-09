@@ -416,7 +416,7 @@ describe("metrics reporting", () => {
         closeOpsRejectedNoEvidence: 1, textOnlyConstraintOpsRejected: 0, supersedeOpsRejected: 0, reopenOpsRejected: 0,
         originChangeOpsRejected: 0, peerAuthorityOpsRejected: 1,
       },
-      literals: { nearMisses: 1, wholeMessage: 2, rejectedNoSource: 3, rejectedEmpty: 1, redacted: 1, constraintsLost: 0 },
+      literals: { nearMisses: 1, wholeMessage: 2, rejectedNoSource: 3, rejectedEmpty: 1, redacted: 1, constraintsLost: 0, malformed: 0 },
       autoClosed: 2, reopened: 1, danglingEv: 5, mapCalls: 3, mapFallbacks: 1, rung: 2 as const, parseFailures: 2,
       mapInputTokens: 7_000, customOmitted: { compaction: 2 }, neverClosedIssues: 1, freeFormIssuesCarried2: 1, proseUnverified: 2,
     };

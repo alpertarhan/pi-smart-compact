@@ -58,6 +58,16 @@ describe("resolveLiterals (cases 43, 46, 47)", () => {
     expect(counters.constraintsLost).toBe(0);
   });
 
+  it("skips a candidate it cannot read, counts it, and reads a locator only when it is text", () => {
+    const counters = emptyLiteralCounters();
+    const unreadable = { done: [], decided: [], fixes: [], files: [], lits: {} } as unknown as MapNote;
+    const notes = [unreadable, note([null as never, "m0" as never, { m: 5 } as never, { m: "m0", q: 7 } as never, { m: "m0", role: "vibe" } as never, { m: "m0", q: "Never push", role: "constraint" }])];
+    const literals = resolveLiterals(notes, messages, entryIds, sourceOf, scrub, counters);
+    expect(literals.size).toBe(1);
+    expect(literals.get("L0")?.text).toBe("Never push to main. Ever.");
+    expect(counters.malformed).toBe(5);
+  });
+
   it("drops a candidate whose id is an assistant message and counts it (no source)", () => {
     const counters = emptyLiteralCounters();
     const literals = resolveLiterals([note([{ m: "m1", s: [0, 2], role: "constraint" }])], messages, entryIds, sourceOf, scrub, counters);
@@ -205,6 +215,31 @@ describe("renderReducerInput", () => {
   const lines = text.split("\n").filter((line) => /^L[0-9]+ \[/.test(line));
   expect(lines[0]).toContain("Never push.");
   expect(lines).toHaveLength(40);
+ });
+});
+
+describe("model output the engine cannot read as written", () => {
+ it("validateReducerOutput keeps each op in the shapes the applier reads and counts the ops it drops", () => {
+  const out = validateReducerOutput({ ops: [
+   { op: "add", kind: "decision", text: ["a"], ev: ["m1"] },
+   { op: "add", kind: "decision", text: "a", ev: {} },
+   { op: "update", id: "d1", rejected: 5, ev: ["m1", 7] },
+   { op: "close", id: 9, lit: ["L1"], ev: "m0" },
+   { op: "teleport", id: "d1" },
+   "close d1", null, 7,
+  ], done: [], inFlight: [], next: [] })!;
+  // Text, id, literal and rejected alternative are strings or absent; evidence keeps its string
+  // entries. An unknown verb stays: the applier counts it.
+  expect(out.ops).toEqual([
+   { op: "add", kind: "decision", ev: ["m1"] },
+   { op: "add", kind: "decision", text: "a", ev: [] },
+   { op: "update", id: "d1", ev: ["m1"] },
+   { op: "close", ev: [] },
+   { op: "teleport", id: "d1" },
+  ]);
+  expect(out.droppedOps).toBe(3);
+  // A reply of nothing but unusable ops has no op and no narrative: it goes down the ladder.
+  expect(validateReducerOutput({ ops: ["close d1"] })).toBeNull();
  });
 });
 

@@ -820,6 +820,8 @@ export interface ProgressItem { t: string; s: "observed" | "planned"; ev?: strin
 export interface ReducerOutput {
  goal?: { lit: string } | { text: string };
  ops: BlockOp[];
+ /** ops of the reply that were not objects and were dropped */
+ droppedOps?: number;
  done: ProgressItem[];
  inFlight: ProgressItem[];
  /** the first item is the single next action */

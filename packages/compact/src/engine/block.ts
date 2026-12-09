@@ -124,7 +124,7 @@ function resolveEv(op: { ev?: string[] }, ctx: EvidenceContext): string[] {
 }
 
 function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number[] {
- const refs = op.ev ?? [];
+ const refs = Array.isArray(op.ev) ? op.ev : [];
  const out: number[] = [];
  for (const ref of refs) {
   const index = messageIndex(ref);
@@ -148,7 +148,7 @@ function storedText(text: string, kind: BlockKind | "rejected", scrub: (text: st
 function entryText(op: BlockOp, ctx: EvidenceContext): Sourced | undefined {
  const literal = literalOf(op, ctx);
  if (literal) return { text: literal.text, origin: literal.origin, from: literal.from };
- const text = "text" in op ? (op.text ?? "").trim() : "";
+ const text = "text" in op && typeof op.text === "string" ? op.text.trim() : "";
  return text ? { text: storedText(text, "decision", ctx.scrub), origin: "model" } : undefined;
 }
 
@@ -158,6 +158,8 @@ function entryText(op: BlockOp, ctx: EvidenceContext): Sourced | undefined {
  */
 export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: EvidenceContext): OpCounters {
  const counters = emptyCounters();
+ // Ops the validator dropped are counted here, with the ones the applier cannot use.
+ counters.opsInvalid += out.droppedOps ?? 0;
  const ops = Array.isArray(out.ops) ? out.ops : [];
  const byId = new Map(block.entries.map((entry) => [entry.id, entry]));
  const lastIndex = (entry: BlockEntry) => {
@@ -325,13 +327,14 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    return bump("opsRejected");
   }
   if (source) entry.text = storedText(source.text, entry.kind, ctx.scrub);
-  if ("rejected" in op && op.rejected !== undefined) entry.rejected = storedText(op.rejected, "rejected", ctx.scrub);
+  if (typeof op.rejected === "string") entry.rejected = storedText(op.rejected, "rejected", ctx.scrub);
   appendEv(entry, op);
   entry.gen = block.gen;
   bump("opsApplied");
  };
 
  for (const op of ops.slice(0, OPS_CAP)) {
+  if (!op || typeof op !== "object") { bump("opsInvalid"); continue; }
   // An unknown kind would store an entry no section shows and no rule closes.
   const kind = (op as { kind?: unknown }).kind;
   if (kind !== undefined && !KIND_LETTER[kind as BlockKind]) {
