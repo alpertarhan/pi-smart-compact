@@ -489,7 +489,7 @@ describe("runBlockEngine", () => {
   expect(three.rc.details.block!.entries.find((current) => current.id === issue.id)?.status).toBe("open");
  });
 
- it("the host's compacted history is not a user turn: it grants no authority, is not the last user message, and only its Constraints section is a source", async () => {
+ it("the host's compacted history is not a user turn: it grants no authority, is not the last user message, and is no constraint source", async () => {
   const history = "The conversation history before this point was compacted. <summary>## Goal\nShip it.\n## Constraints & Preferences\n- Never push to main.\n</summary>";
   const rc = extractWithCache(makeTieredRc([user("Fix the parser."), call("c1", "bash", { command: "bun test" }), result("c1", "3 pass"), user(history)]));
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
@@ -504,7 +504,7 @@ describe("runBlockEngine", () => {
   const prompt = prompts.find((p) => /NOTES/.test(p))!;
   expect(prompt).toContain('LAST USER MESSAGE (for the goal): "Fix the parser."');
   const table = prompt.split("\n").filter((line) => /^L[0-9]+ /.test(line));
-  expect(table.some((line) => line.includes("Never push to main."))).toBe(true);
+  expect(table.some((line) => line.includes("Never push to main."))).toBe(false);
   expect(table.some((line) => line.includes("conversation history"))).toBe(false);
  });
 
