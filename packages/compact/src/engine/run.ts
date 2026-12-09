@@ -16,7 +16,7 @@ import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
 import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
-import { applyOps, clipText, emptyBlock, fitBlock, importLegacyState, isBlockRecord, type EvidenceContext } from "./block.ts";
+import { applyOps, clipText, emptyBlock, fitBlock, GOAL_CHARS, importLegacyState, isBlockRecord, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
 import { renderForMap, scanWindow, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
@@ -225,7 +225,10 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const output: ReducerOutput | null = ladder.output;
  const ops = output ? applyOps(imported, output, ctx) : null;
  // The goal is bounded once, to its share of the handoff budget; one that scrubs to nothing clears it instead of resurrecting the carried one.
- if (output?.goal) imported.goal = "lit" in output.goal ? (literals.get(output.goal.lit)?.text ?? imported.goal) : scrub(output.goal.text).trim().slice(0, Math.floor(0.08 * options.budgetTokens)) || null;
+ if (output?.goal) {
+  const goal = "lit" in output.goal ? literals.get(output.goal.lit)?.text ?? imported.goal : scrub(output.goal.text);
+  imported.goal = goal?.replace(/\s+/g, " ").trim().slice(0, Math.min(GOAL_CHARS, Math.floor(0.08 * options.budgetTokens))) || null;
+ }
  imported.cover = { from: entryIds[0] ?? "", to: entryIds[entryIds.length - 1] ?? "" };
  fitBlock(imported);
  // Issues that stay open generation after generation (3.6): all open ones past three generations, free-form ones past two.

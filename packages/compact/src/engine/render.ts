@@ -8,7 +8,7 @@
 import type { BlockEntry, BlockKind, ContinuityBlock, ProgressItem } from "../../../shared/src/types.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
-import { clipText } from "./block.ts";
+import { clipText, GOAL_CHARS } from "./block.ts";
 
 /** The open entries of a kind, newest first. */
 export function newestFirst(block: ContinuityBlock, kind: BlockKind): BlockEntry[] {
@@ -153,8 +153,8 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
   const decisionCap = blockCap - tokens(constraintsBody) - tokens(i.join("\n"));
   const decisionLines = fitLines(decisions.map(decisionLine), Math.max(0, decisionCap), "newest");
   if (decisionLines.length < decisions.length) decisionLines.push((decisions.length - decisionLines.length) + " more decisions in details.block");
-  const done = labelItems(input.done, known, unverified);
-  const inFlight = labelItems(input.inFlight, known, unverified);
+  const done = fitLines(labelItems(input.done, known, unverified), 0.02 * B, "oldest");
+  const inFlight = fitLines(labelItems(input.inFlight, known, unverified), 0.02 * B, "oldest");
   const next = fitLines(labelLines(input.next, known, unverified), 0.06 * B, "oldest");
   const blocker = input.blocker ? markUnverified(input.blocker, known) : null;
   if (blocker) unverified.n += blocker.added;
@@ -198,7 +198,7 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
 
  const files = renderFiles(input.files, 0.16 * B);
  const sections = [
-  "## Goal", block.goal ?? "Continue the current task.", "",
+  "## Goal", block.goal ? clipText(block.goal.replace(/\s+/g, " ").trim(), GOAL_CHARS) : "Continue the current task.", "",
   "## Constraints & Preferences", out.constraints, "",
   "## Progress", "### Done", out.done, "### In Progress", out.inFlight, "### Blocked", out.blocked, "",
   "## Key Decisions", out.decisions, "",
