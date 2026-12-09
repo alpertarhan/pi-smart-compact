@@ -8,7 +8,7 @@ import { buildRestoreMessage } from "../src/utils/backups.ts";
 import type { LlmMessage } from "../../shared/src/types.ts";
 import { makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import {
- literalIndex, packBatches, peerBlocks, renderForMap, scanWindow, unitsOf, type ScanInput,
+ literalIndex, meshReplies, packBatches, peerBlocks, renderForMap, scanWindow, unitsOf, type ScanInput,
 } from "../src/engine/scan-window.ts";
 
 const estimator = makeTokenEstimator();
@@ -393,4 +393,33 @@ describe("injected custom messages in a recovered session (custom-message proven
     expect(renderForMap(user("Never do X.")).startsWith("[user] ")).toBe(true);
     expect(renderForMap(mesh("agm message a1 from peer-a:\n  hi")).startsWith("[Extension message: agent_mesh] ")).toBe(true);
   });
+});
+
+describe("the agent's own replies", () => {
+ const id = "92a0dec0aff638d7";
+ it("collects a reply in each of the three forms, ok only with a result that is not an error", () => {
+  const out = meshReplies([
+   call("t1", "agent_mesh", { action: "reply", to: "sc-techlead", reply_to: id, body: "done" }), result("t1", "queued", false, "agent_mesh"),
+   call("t2", "codemode", { code: 'await tools.agent_mesh({ action: "reply", to: "sc-reviewer", reply_to: "' + id + '", body: "ok" });' }), result("t2", "queued", false, "codemode"),
+   call("t3", "bash", { command: "agm reply sc-techlead " + id }), result("t3", "queued"),
+   call("t4", "codemode", { code: 'await tools.agent_mesh({ action: "reply", reply_to: "' + id + '" });' }), result("t4", "failed", true, "codemode"),
+   call("t5", "bash", { command: "agm reply sc-techlead " + id }),
+   call("t6", "agent_mesh", { action: "send", to: "sc-techlead", body: "note" }), result("t6", "queued", false, "agent_mesh"),
+   call("t7", "bash", { command: "echo agm message " + id + " from sc-techlead" }), result("t7", id),
+   call("t8", "bash", { command: "agm send sc-techlead " + id }), result("t8", "queued"),
+  ]);
+  expect(out).toEqual([
+   { replyTo: id, ok: true, m: 0 }, { replyTo: id, ok: true, m: 2 }, { replyTo: id, ok: true, m: 4 },
+   { replyTo: id, ok: false, m: 6 }, { replyTo: id, ok: false, m: 8 },
+  ]);
+ });
+
+ it("a peer block keeps the id of its header and a legacy header has none; the literal carries it", () => {
+  expect(peerBlocks("agm message " + id + " from sc-techlead:\n  body").map((block) => block.id)).toEqual([id]);
+  expect(peerBlocks("agm message 1234 from sc-techlead:\n  body").map((block) => block.id)).toEqual(["1234"]);
+  expect(peerBlocks("**agent-mesh message from sc-techlead (abc)**\n  body").map((block) => block.id)).toEqual([null]);
+  expect([...scan([mesh("agm message " + id + " from sc-techlead:\n  Please report.")]).literals.values()]).toEqual([
+   { text: "Please report.", entryId: "e0", role: "constraint", origin: "peer", from: "sc-techlead", messageId: id },
+  ]);
+ });
 });

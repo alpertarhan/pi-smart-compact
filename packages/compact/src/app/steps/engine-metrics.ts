@@ -10,7 +10,7 @@ export interface EngineRunInfo {
  counters?: EngineCounters;
 }
 
-type EngineFields = Pick<CompactMetricsEntry, "engine" | "engineRung" | "mapCalls" | "mapFallbacks" | "basesSkipped" | "mapsSkipped" | "parseFailures" | "opsApplied" | "opsRejected" | "literalsRejected" | "autoClosed" | "reopened" | "proseUnverified" | "costUsd" | "harm" | "mapInputTokens">;
+type EngineFields = Pick<CompactMetricsEntry, "engine" | "engineRung" | "mapCalls" | "mapFallbacks" | "basesSkipped" | "mapsSkipped" | "peerAnswered" | "peerOpenOver2" | "parseFailures" | "opsApplied" | "opsRejected" | "literalsRejected" | "autoClosed" | "reopened" | "proseUnverified" | "costUsd" | "harm" | "mapInputTokens">;
 
 
 export function engineFields(info: EngineRunInfo | undefined, batchCalls: number): EngineFields | undefined {
@@ -42,7 +42,7 @@ export function engineFields(info: EngineRunInfo | undefined, batchCalls: number
  };
  return {
   engine: "block/1", engineRung: counters.rung, mapCalls: counters.mapCalls, mapFallbacks: counters.mapFallbacks,
-  basesSkipped: counters.basesSkipped, mapsSkipped: counters.mapsSkipped,
+  basesSkipped: counters.basesSkipped, mapsSkipped: counters.mapsSkipped, peerAnswered: counters.peerAnswered, peerOpenOver2: counters.peerOpenOver2,
   parseFailures: counters.parseFailures, autoClosed: counters.autoClosed, reopened: counters.reopened,
   literalsRejected: literals.rejectedNoSource + literals.rejectedEmpty,
   ...(ops ? { opsApplied: ops.opsApplied, opsRejected: ops.opsRejected } : {}),

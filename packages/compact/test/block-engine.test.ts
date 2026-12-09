@@ -611,6 +611,51 @@ describe("runBlockEngine", () => {
   expect(cleared.rc.finalSummary).toContain("## Goal\nContinue the current task.");
  });
 
+ it("a peer request closes as answered when the agent's own reply succeeds, in the same window or a later one", async () => {
+  const id = "92a0dec0aff638d7";
+  const card = { role: "user", customType: "agent_mesh", content: "agm message " + id + " from sc-techlead:\n  Please report." } as LlmMessage;
+  const quiet = [user("Continue."), call("c1", "bash", { command: "bun test" }), result("c1", "3 pass")];
+  const replying = [call("c9", "bash", { command: "agm reply sc-techlead " + id }), result("c9", "queued")];
+  const none = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
+  const same = await runOn([card, ...quiet, ...replying], [], JSON.stringify({ ops: [{ op: "add", kind: "constraint", lit: "L0" }], done: [], inFlight: [], next: [] }));
+  const ids = same.rc.currentKeptEntryIds as (string | null)[];
+  const answered = same.rc.details.block!.entries[0]!;
+  expect(answered).toMatchObject({ origin: "peer", from: "sc-techlead", messageId: id, status: "closed", closedGen: 1 });
+  // A literal add carries no opening evidence unless the op cites it: the reply is the only evidence.
+  expect(answered.ev).toEqual([ids[4]].filter((entry): entry is string => Boolean(entry)));
+  expect(same.counters.peerAnswered).toBe(1);
+  expect(same.rc.details.block!.notes).toContain("answered by the agent (unverified): c1");
+  const request = { id: "c1", kind: "constraint", text: "Please report.", status: "open", origin: "peer", from: "sc-techlead", messageId: id, ev: [], gen: 3, born: 3 } as ContinuityBlock["entries"][number];
+  const carried = (block: object) => [{ id: "b1", type: "compaction", details: { engine: "block/1", block } }];
+  const later = await runOn([...quiet, ...replying], carried({ ...emptyBlock(), gen: 3, seq: 2, entries: [request] }), none);
+  expect(later.rc.details.block!.entries[0]).toMatchObject({ status: "closed", closedGen: 4 });
+  expect(later.counters.peerAnswered).toBe(1);
+ });
+
+ it("a failed reply, a reply to another message or a pin leaves the peer request open; requests open for two generations are counted", async () => {
+  const id = "92a0dec0aff638d7";
+  const request = { id: "c1", kind: "constraint", text: "Please report.", status: "open", origin: "peer", from: "sc-techlead", messageId: id, ev: [], gen: 3, born: 3 } as ContinuityBlock["entries"][number];
+  const carried = (entries: ContinuityBlock["entries"]) => [{ id: "b1", type: "compaction", details: { engine: "block/1", block: { ...emptyBlock(), gen: 3, seq: 4, entries } } }];
+  const quiet = [user("Continue."), call("c1", "bash", { command: "bun test" }), result("c1", "3 pass")];
+  const none = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
+  const failed = await runOn([...quiet, call("c9", "bash", { command: "agm reply sc-techlead " + id }), result("c9", "not queued", true)], carried([request]), none);
+  expect(failed.counters.peerAnswered).toBe(0);
+  expect(failed.rc.details.block!.entries[0]).toMatchObject({ status: "open" });
+  const elsewhere = await runOn([...quiet, call("c9", "bash", { command: "agm reply sc-techlead 0000000000000000" }), result("c9", "queued")], carried([request]), none);
+  expect(elsewhere.counters.peerAnswered).toBe(0);
+  const pinned = await runBlockEngine((() => {
+   const rc = extractWithCache(makeTieredRc([...quiet, call("c9", "bash", { command: "agm reply sc-techlead " + id }), result("c9", "queued")]));
+   rc.branch = [...(rc.branch as unknown[]), ...carried([request])];
+   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+   return rc;
+  })(), options({ pinned: new Set(["c1"]), complete: async (_m, body) => reply(/NOTES/.test(promptOf(body)) ? none : mapNote) }));
+  expect(pinned.counters.peerAnswered).toBe(0);
+  expect(pinned.rc.details.block!.entries[0]).toMatchObject({ status: "open" });
+  // Of three open requests, the ones born two and three generations back count; this generation's does not.
+  const old = await runOn(quiet, carried([{ ...request, born: 1 }, { ...request, id: "c2", born: 2 }, { ...request, id: "c3", born: 3 }]), none);
+  expect(old.counters.peerOpenOver2).toBe(2);
+ });
+
  it("a peer-only session yields peer requests only, and a notes-only handoff adds no user line (case 41)", async () => {
   const card = (sender: string, text: string) => ({ role: "user", customType: "agent_mesh", content: "agm message a from " + sender + ":" + "\n  " + text }) as LlmMessage;
   const add = JSON.stringify({ ops: [{ op: "add", kind: "constraint", lit: "L0", ev: ["m0"] }], done: [], inFlight: [], next: [] });

@@ -13,7 +13,7 @@ import {
  buildToolCallIndex, catalogErrors, extractText, hasCommandFailureSignal, isCleanCommandExitOne, isInjectedMessage,
  isNonLiveConstraintText, trackFileOps, type ToolCallIndex, HISTORY_SUMMARY_RE,
 } from "../utils/extraction.ts";
-import { toolOperationSignature, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
+import { normalizeToolName, toolOperationSignature, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";
 import { estimateChunkTokens, fitChunkBudget } from "./scan.ts";
 
@@ -246,7 +246,37 @@ export function packBatches(
 const MESH_HEADER_RE = /^agm (?:message|question) ([0-9a-f]+) from (.+?)(?:, in reply to [0-9a-f]+)?:\s*$/;
 const LEGACY_MESH_HEADER_RE = /^\*\*agent-mesh (?:question|message|reply(?: to [0-9a-f]+)?) from (.+?) \([0-9a-f-]+\)\*\*(?: \[[^\]]+\])?$/;
 
-export interface PeerBlock { from: string; body: string }
+export interface PeerBlock { from: string; body: string; id: string | null }
+
+/** The agent's own reply to an agent-mesh message. */
+export interface MeshReply { replyTo: string; ok: boolean; m: number }
+
+const HEX16 = /^[0-9a-f]{16}$/;
+const REPLY_TO_IN_CODE = /\breply_to\s*:\s*["\`]([0-9a-f]{16})["\`]/g;
+const AGM_REPLY = /\bagm reply \S+ ([0-9a-f]{16})\b/g;
+
+/**
+ * Replies the agent itself made, in the three forms these sessions use: a direct agent_mesh call, a script
+ * that makes one, a shell command. One is ok only when its call has a tool result in the window that is not an error.
+ */
+export function meshReplies(messages: LlmMessage[]): MeshReply[] {
+ const outcome = new Map<string, boolean>();
+ for (const message of messages) if (message.role === "toolResult") outcome.set(message.toolCallId ?? "", !message.isError);
+ const out: MeshReply[] = [];
+ messages.forEach((message, m) => {
+  if (message.role !== "assistant") return;
+  for (const call of toolCallsOf(message)) {
+   const args = (call.arguments ?? {}) as { action?: unknown; reply_to?: unknown; code?: unknown; command?: unknown };
+   const name = normalizeToolName(call.name);
+   const tos = new Set<string>();
+   if (name === "agent_mesh" && args.action === "reply" && typeof args.reply_to === "string" && HEX16.test(args.reply_to)) tos.add(args.reply_to);
+   if (name === "codemode" && typeof args.code === "string") for (const match of args.code.matchAll(REPLY_TO_IN_CODE)) tos.add(match[1]!);
+   if (name === "bash" && typeof args.command === "string") for (const match of args.command.matchAll(AGM_REPLY)) tos.add(match[1]!);
+   for (const replyTo of tos) out.push({ replyTo, ok: outcome.get(call.id ?? "") === true, m });
+  }
+ });
+ return out;
+}
 
 /** Split an agent_mesh entry into its messages: a header at column 0 opens a block and names the sender; an indented line never does. */
 export function peerBlocks(text: string): PeerBlock[] {
@@ -255,13 +285,13 @@ export function peerBlocks(text: string): PeerBlock[] {
  for (const raw of text.split(NL)) {
   const header = MESH_HEADER_RE.exec(raw);
   if (header) {
-   current = { from: header[2].trim(), body: "" };
+   current = { from: header[2].trim(), body: "", id: header[1] };
    out.push(current);
    continue;
   }
   const legacy = LEGACY_MESH_HEADER_RE.exec(raw.trim());
   if (legacy && !current) {
-   current = { from: legacy[1].trim(), body: "" };
+   current = { from: legacy[1].trim(), body: "", id: null };
    out.push(current);
    continue;
   }
@@ -270,6 +300,7 @@ export function peerBlocks(text: string): PeerBlock[] {
  return out.map((block) => ({
   from: block.from.replace(/[^\w .@-]/g, "").slice(0, 64),
   body: block.body.replace(/\n+$/, ""),
+  id: block.id ?? null,
  }));
 }
 
@@ -336,18 +367,18 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
  const commands = new Set<string>();
  // One literal per distinct text and role: two calls of the same command are one reference.
  const seen = new Set<string>();
- const add = (text: string, m: number, role: BlockLiteral["role"], origin: BlockOrigin, from?: string): void => {
+ const add = (text: string, m: number, role: BlockLiteral["role"], origin: BlockOrigin, from?: string, messageId?: string): void => {
   const key = role + NUL + text;
   if (seen.has(key)) return;
   seen.add(key);
-  literals.set("L" + literals.size, { text, entryId: entryIds[m] ?? "", role, origin, ...(from ? { from } : {}) });
+  literals.set("L" + literals.size, { text, entryId: entryIds[m] ?? "", role, origin, ...(from ? { from } : {}), ...(messageId ? { messageId } : {}) });
  };
  for (let i = 0; i < messages.length; i++) {
   const message = messages[i];
   if (message.customType === "agent_mesh") {
    for (const block of peerBlocks(extractText(message.content))) {
     steering.push({ m: i, origin: "peer", from: block.from });
-    add(scrubText(block.body), i, "constraint", "peer", block.from);
+    add(scrubText(block.body), i, "constraint", "peer", block.from, block.id ?? undefined);
    }
    continue;
   }

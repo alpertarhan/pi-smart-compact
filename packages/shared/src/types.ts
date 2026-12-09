@@ -346,6 +346,9 @@ export interface CompactMetricsEntry extends YieldEvidence {
  /** Block entries passed over as bases because their block could not be read; maps not sent because the request would not fit the model's context window. */
  basesSkipped?: number;
  mapsSkipped?: number;
+ /** Peer requests closed because the agent's own reply succeeded; peer requests still open two or more generations after they arrived. */
+ peerAnswered?: number;
+ peerOpenOver2?: number;
  parseFailures?: number;
  opsApplied?: number;
  opsRejected?: number;
@@ -796,6 +799,8 @@ export interface BlockEntry {
  born: number;
  /** peer only: sender name copied from the message header */
  from?: string;
+ /** peer only: the id in the message header; the agent's own successful reply to it closes the entry */
+ messageId?: string;
  closedGen?: number;
 }
 
@@ -842,6 +847,7 @@ export interface BlockLiteral {
  role: "constraint" | "path" | "command" | "error";
  origin: BlockOrigin;
  from?: string;
+ messageId?: string;
 }
 
 /** Structured machine-readable compaction state */
