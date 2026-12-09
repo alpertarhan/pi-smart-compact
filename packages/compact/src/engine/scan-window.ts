@@ -30,7 +30,7 @@ export interface ScanInput {
  branch: readonly unknown[];
  navigationEnabled: boolean;
  batchMaxTokens: number;
- /** Map calls the budget still allows; the band is sized so there are at most this many batches. */
+ /** Map calls the budget still allows; the window is packed into at most this many batches. */
  maxMaps: number;
  estimator: TokenEstimator;
  scrubText: (text: string) => string;
@@ -228,6 +228,16 @@ export function packBatches(
   let seen = 0;
   const split = Math.min(last.to - 1, Math.max(previous.from + 1, units.findIndex((_unit, index) => index >= previous.from && (seen += unitCost[index]) >= half) + 1));
   batches.push({ from: previous.from, to: split }, { from: split, to: last.to });
+ }
+ // The map budget allows at most maxMaps batches: the smallest neighbouring pair is merged until they
+ // fit, so every batch is still summarized and the reducer keeps its call.
+ const batchCost = (batch: { from: number; to: number }) => unitCost.slice(batch.from, batch.to).reduce((sum, unit) => sum + unit, 0);
+ while (batches.length > Math.max(1, maxMaps)) {
+  let pair = 0;
+  for (let index = 0; index < batches.length - 1; index++) {
+   if (batchCost(batches[index]) + batchCost(batches[index + 1]) < batchCost(batches[pair]) + batchCost(batches[pair + 1])) pair = index;
+  }
+  batches.splice(pair, 2, { from: batches[pair].from, to: batches[pair + 1].to });
  }
  return batches.map(messagesOf);
 }

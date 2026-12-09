@@ -8,6 +8,7 @@
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { BlockLiteral, BlockOp, ContinuityBlock, LlmChunk, LlmMessage, ReducerOutput } from "../../../shared/src/types.ts";
+import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { extractText } from "../utils/extraction.ts";
 import { peerBlocks, renderForMap, type ObservedFact } from "./scan-window.ts";
 
@@ -153,12 +154,16 @@ export const MAP_PROMPT = [
 export interface MapCall {
  model: Model<Api>;
  maxTokens: number;
+ /** Token estimate of the request text; with it, an input the model cannot hold is not sent. */
+ estimate?: (text: string) => number;
 }
 
 /** A parsed note, or null with the reason when the call failed or its output did not parse; the caller marks the batch by its range. */
 export interface MapOutcome {
  note: MapNote | null;
  error?: string;
+ /** Set when no request was made: the input would not fit the model's context window. */
+ skipped?: boolean;
 }
 
 function taggedBatch(batch: LlmChunk): string {
@@ -178,6 +183,12 @@ export async function runMap(
  anchors: string[] = [],
 ): Promise<MapOutcome> {
  const input = [taggedBatch(batch), factsInRange(facts, batch.startIndex, batch.endIndex), anchors.length ? "Anchors: " + anchors.join("; ") : ""].filter(Boolean).join(NL);
+ // An input the model cannot hold is not sent. The batch keeps a marker naming the reason, and its
+ // facts still reach the reducer: the batch is never cut to fit.
+ if (call.estimate) {
+  const reason = modelRequestCapacityReason(call.model, call.estimate(MAP_PROMPT + NL + NL + input), call.maxTokens);
+  if (reason) return { note: null, error: reason, skipped: true };
+ }
  try {
   const response = await complete(call.model, promptContext(MAP_PROMPT + NL + NL + input), { maxTokens: call.maxTokens, phase: "batch" });
   const text = response.content.filter((block) => block.type === "text").map((block) => (block as { text: string }).text).join("");

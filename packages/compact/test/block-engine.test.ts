@@ -7,6 +7,7 @@ import { applyObserved, findBase, runBlockEngine, type EngineOptions } from "../
 import { emptyBlock } from "../src/engine/block.ts";
 import type { ScanResult } from "../src/engine/scan-window.ts";
 import { YieldGateError } from "../src/domain/error-classes.ts";
+import { BudgetExceededError } from "../src/infra/services.ts";
 import { getPreviousCompactionContext } from "../src/utils/helpers.ts";
 import { makeTieredRc } from "./fixtures.ts";
 import { isCompactionStateRecord, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
@@ -172,6 +173,58 @@ describe("runBlockEngine", () => {
    expect(found.base).toBeNull();
    expect(found.legacy).toEqual(legacy as never);
    expect(found.baseIsNewest).toBe(false);
+  });
+ });
+
+ describe("the map budget", () => {
+  const many = (count: number, size: number) => Array.from({ length: count }, () => user("x".repeat(size)));
+  const narrative = JSON.stringify({ ops: [], done: [{ t: "Kept the notes", s: "observed" }], inFlight: [], next: [] });
+  /** An automatic run's budget: four calls in all, the last one kept for the reducer. */
+  const budgeted = (calls: string[], prompts: string[], over: Partial<EngineOptions> = {}) => {
+   let left = 4;
+   return options({
+    allowRung2: async () => left >= 1,
+    complete: async (_m, body) => {
+     const prompt = promptOf(body);
+     const reducer = /NOTES/.test(prompt);
+     if (left === 0) throw new BudgetExceededError("calls");
+     left--;
+     calls.push(reducer ? "reducer" : "map");
+     if (reducer) prompts.push(prompt);
+     return reply(reducer ? narrative : mapNote);
+    },
+    ...over,
+   });
+  };
+  const run = (messages: LlmMessage[], over: Partial<EngineOptions>) => {
+   const rc = extractWithCache(makeTieredRc(messages));
+   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+   return runBlockEngine(rc, options(over));
+  };
+
+  it("a window that packs into four batches under three maps: three maps, every batch summarized, the reducer on rung 1", async () => {
+   const calls: string[] = [];
+   const prompts: string[] = [];
+   const out = await run([...many(31, 400), user("tail")], budgeted(calls, prompts, { maxMaps: 3, batchMaxTokens: 1_000 }));
+   expect(calls).toEqual(["map", "map", "map", "reducer"]);
+   expect(out.counters).toMatchObject({ rung: 1, mapCalls: 3, mapFallbacks: 0 });
+   expect(out.rc.details).toMatchObject({ chunkCount: 3, llmCalls: 4, summarySource: "llm", engineRung: 1 });
+   // Three batch notes and no marker: nothing was dropped from the reducer's input.
+   expect(prompts[0].match(/^Batch \d+:/gm)).toHaveLength(3);
+   expect(prompts[0].match(/^batch \d+ \(m\d+-m\d+\) not summarized/m)).toBeNull();
+  });
+
+  it("a batch the map model cannot hold is not sent: the batch is marked with the reason and the run stays on rung 1", async () => {
+   const calls: string[] = [];
+   const prompts: string[] = [];
+   const small = { provider: "openai", id: "small", contextWindow: 8_192 } as Model<Api>;
+   const out = await run([...many(24, 2_000), user("tail")], budgeted(calls, prompts, { mapModel: small, maxMaps: 6, batchMaxTokens: 5_000 }));
+   // Two of the three batches exceed the window and are not sent; the third is mapped and the reducer runs.
+   expect(calls).toEqual(["map", "reducer"]);
+   expect(out.counters).toMatchObject({ rung: 1, mapCalls: 1, mapFallbacks: 2 });
+   expect(out.rc.details).toMatchObject({ chunkCount: 3, llmCalls: 2, summarySource: "llm", engineRung: 1 });
+   const markers = prompts[0].match(/^batch \d+ \(m\d+-m\d+\) not summarized: openai\/small: estimated request needs .*context limit 8,192\./gm) ?? [];
+   expect(markers).toHaveLength(2);
   });
  });
 
