@@ -210,23 +210,26 @@ export function packBatches(
    bestScore = scoreAfter(n);
   }
  }
- const ranges: Array<{ from: number; to: number }> = [];
+ // Batches as unit ranges, to exclusive: the balance below works in units; message indexes come from the edges.
+ const batches: Array<{ from: number; to: number }> = [];
  let from = 0;
  for (const cut of [...cuts, units.length]) {
-  ranges.push({ from: units[from].from, to: units[cut - 1].to });
+  batches.push({ from, to: cut });
   from = cut;
  }
+ const messagesOf = (batch: { from: number; to: number }) => ({ from: units[batch.from].from, to: units[batch.to - 1].to });
  // A trailing batch below the minimum is balanced against the one before it, so both stay inside the band.
- const last = ranges.at(-1)!;
- if (ranges.length > 1 && cost(last.from, last.to) < bandMin) {
-  ranges.pop();
-  const previous = ranges.pop()!;
-  const half = unitCost.slice(previous.from, last.to).reduce((sum, cost) => sum + cost, 0) / 2;
+ const last = batches.at(-1)!;
+ const lastMessages = messagesOf(last);
+ if (batches.length > 1 && cost(lastMessages.from, lastMessages.to) < bandMin) {
+  batches.pop();
+  const previous = batches.pop()!;
+  const half = unitCost.slice(previous.from, last.to).reduce((sum, unit) => sum + unit, 0) / 2;
   let seen = 0;
   const split = Math.min(last.to - 1, Math.max(previous.from + 1, units.findIndex((_unit, index) => index >= previous.from && (seen += unitCost[index]) >= half) + 1));
-  ranges.push({ from: previous.from, to: units[split - 1].to }, { from: units[split].from, to: last.to });
+  batches.push({ from: previous.from, to: split }, { from: split, to: last.to });
  }
- return ranges;
+ return batches.map(messagesOf);
 }
 
 // ── Peer messages (spec 3.4 rule 8) ─────────────────────────────────────────
