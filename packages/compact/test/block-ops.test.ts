@@ -406,6 +406,13 @@ describe("issue signatures, as reviewed", () => {
   expect(isBlockRecord(block)).toBe(false);
  });
 
+ it("a goal imported from the earlier version is one line and bounded, tighter on a small budget", () => {
+  const legacy = { goal: "Ship   it.\n\nNow. " + "G".repeat(5_000), constraints: [], decisions: [], unresolvedErrors: [], openLoops: [] };
+  const whole = "Ship it. Now. " + "G".repeat(5_000);
+  expect(importLegacyState(emptyBlock(), legacy).goal).toBe(whole.slice(0, 300));
+  expect(importLegacyState(emptyBlock(), legacy, 3_000).goal).toBe(whole.slice(0, 240));
+ });
+
  it("an issue imported from the earlier version has no signature: after the upgrade only a reducer op closes it", () => {
   const block = importLegacyState(emptyBlock(), { goal: null, constraints: [], decisions: [], unresolvedErrors: [{ message: "tsc fails", tool: "bash" }], openLoops: [] });
   expect(block.entries.filter((entry) => entry.kind === "issue").map((entry) => [entry.text, entry.sig])).toEqual([["bash: tsc fails", undefined]]);

@@ -259,6 +259,12 @@ describe("renderReducerInput", () => {
   expect(render(long, 6_000).split(NL).find((line) => line.startsWith("c1 "))).toMatch(/^c1 \[constraint\/user\] Line one\. y+…$/);
  });
 
+ it("the header states the goal as one line, cut to its bound with an ellipsis", () => {
+  const block = longBlock(2, 0, 0);
+  block.goal = "Fix\n\nthe parser. " + "y".repeat(1_000);
+  expect(render(block, 6_000).split(NL).find((line) => line.startsWith("PREVIOUS HANDOFF"))).toMatch(/^PREVIOUS HANDOFF \(gen \d+, goal: Fix the parser\. y+…\)$/);
+ });
+
  it("beyond 240 short lines a count line names the rest and the stored total", () => {
   const text = render(longBlock(300, 0, 0), 6_000);
   const listed = listedIds(text);

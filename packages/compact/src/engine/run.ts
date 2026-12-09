@@ -16,7 +16,7 @@ import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
 import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
-import { applyOps, clipText, emptyBlock, fitBlock, GOAL_CHARS, importLegacyState, isBlockRecord, type EvidenceContext } from "./block.ts";
+import { applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, isBlockRecord, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
 import { meshReplies, renderForMap, scanWindow, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
@@ -177,7 +177,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   danglingEv += entry.ev.length - kept.length;
   entry.ev = kept;
  }
- const imported = found.legacy ? importLegacyState(block, found.legacy) : block;
+ const imported = found.legacy ? importLegacyState(block, found.legacy, options.budgetTokens) : block;
  const scrub = (text: string) => rc.services.scrubber.scrubText(text).value;
  const entryIds = rc.currentKeptEntryIds as readonly (string | null)[];
  const scan = scanWindow({
@@ -241,7 +241,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  // The goal is bounded once, to its share of the handoff budget; one that scrubs to nothing clears it instead of resurrecting the carried one.
  if (output?.goal) {
   const goal = "lit" in output.goal ? literals.get(output.goal.lit)?.text ?? imported.goal : scrub(output.goal.text);
-  imported.goal = goal?.replace(/\s+/g, " ").trim().slice(0, Math.min(GOAL_CHARS, Math.floor(0.08 * options.budgetTokens))) || null;
+  imported.goal = goal ? boundGoal(goal, options.budgetTokens) : null;
  }
  imported.cover = { from: entryIds[0] ?? "", to: entryIds[entryIds.length - 1] ?? "" };
  // A peer request the agent has answered closes in code: its own successful reply is the evidence. A pinned one stays open.
