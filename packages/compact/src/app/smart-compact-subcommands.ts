@@ -1,0 +1,325 @@
+import { readerUsage } from "./context-usage.ts";
+import type {
+ ExtensionCommandContext,
+} from "@earendil-works/pi-coding-agent";
+import {
+ buildRestoreMessage,
+ listBackups,
+ readConversationBackup,
+} from "../utils/backups.ts";
+import { readMetricsLog } from "../utils/cache.ts";
+import { loadConfig, writeGlobalConfigValues } from "../../../shared/src/utils/config.ts";
+import { createModelFeasibilityResolver, type ModelFeasibility } from "./model-feasibility.ts";
+import { inspectArtifactStorage } from "./artifact-storage.ts";
+import { formatStorageReport } from "../ui/storage-report.ts";
+import { type HomeAction, showSmartCompactHome } from "../ui/home-overlay.ts";
+import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
+import { errorDetail, formatRecentIssues, notifyUser } from "../../../shared/src/utils/issues.ts";
+import * as log from "../../../shared/src/utils/logger.ts";
+import {
+ applyLoopOverrides,
+ loadScopedCompactionState,
+ saveCompactionState,
+} from "../utils/state.ts";
+import { effectiveContextWindow, estimateTokens, safeContextPercent } from "../../../shared/src/utils/tokens.ts";
+import {
+ branchEntryIds,
+ isUnresolvedSessionId,
+ resolveSessionId,
+} from "../../../shared/src/infra/session-identity.ts";
+import {
+ buildLocalDashboardInsights,
+ buildMetricsReport,
+} from "../ui/metrics-report.ts";
+import { showMetricsDashboardUI } from "../ui/metrics-dashboard-overlay.ts";
+import {
+ GlobalSettingsCoordinator,
+} from "../ui/settings-overlay.ts";
+import { showBackupViewer, showRestoreAction, showRestorePicker } from "../ui/backup-overlays.ts";
+import { showOpenLoopsUI } from "../ui/open-loops-overlay.ts";
+import { resolveModels } from "./model-routing.ts";
+import { describeEffectiveState, describeReadiness } from "./effective-state.ts";
+import type { GlobalConfigPath } from "../../../shared/src/utils/config.ts";
+
+import type { SmartCompactCommandDependencies } from "./register-smart-compact-command.ts";
+
+export const NO_USABLE_MODEL =
+ "Smart Compact: no model is available with credentials, so nothing was compacted. Log in with /login or set a provider API key, then run /smart-compact again.";
+
+/** Local, read-only effective state (no provider or Hindsight contact). */
+export function effectiveState(
+ ctx: ExtensionCommandContext,
+ dependencies: SmartCompactCommandDependencies,
+): Promise<string> {
+ return describeEffectiveState(
+  ctx,
+  loadConfig(),
+  dependencies.policy.snapshot(),
+  dependencies.getRuntimeState?.(ctx),
+ );
+}
+
+export async function showMetrics(
+ ctx: ExtensionCommandContext,
+ action: "metrics" | "dashboard",
+ dependencies: SmartCompactCommandDependencies,
+): Promise<void> {
+ if (action === "dashboard" && (ctx.mode !== "tui" || !ctx.hasUI)) {
+  notifyUser(ctx,
+   "The metrics dashboard needs TUI mode. Use /smart-compact metrics for the text report.",
+   "warning",
+  );
+  return;
+ }
+ const state = "Effective state\n" + await effectiveState(ctx, dependencies);
+ if (action === "metrics") {
+  showReport(ctx, state + "\n\n" + formatRecentIssues() + "\n\n" + buildMetricsReport());
+  return;
+ }
+ const entries = readMetricsLog(200);
+ const resolved = resolveSessionId(ctx);
+ const sessionId = isUnresolvedSessionId(resolved) ? "(no session)" : resolved;
+ const insights = buildLocalDashboardInsights(entries);
+ await showMetricsDashboardUI(ctx, {
+  entries,
+  currentSessionId: sessionId,
+  report: state + "\n\n" + formatRecentIssues() + "\n\n" + buildMetricsReport(entries, insights),
+  insights,
+ });
+}
+
+export async function restoreBackup(ctx: ExtensionCommandContext): Promise<void> {
+ const backups = listBackups();
+ if (!backups.length) {
+  notifyUser(ctx, "No smart-compact backups found", "info");
+  return;
+ }
+ const selected = await showRestorePicker(ctx, backups);
+ if (!selected) {
+  notifyUser(ctx, "Cancelled", "info");
+  return;
+ }
+ const backup = readConversationBackup(selected);
+ if (!backup) {
+  notifyUser(ctx, "Could not read backup " + selected + "; it is missing or not a readable backup file", "error");
+  return;
+ }
+ const action = await showRestoreAction(ctx, selected);
+ if (action === "view") {
+  await showBackupViewer(ctx, backup.content, selected);
+  return;
+ }
+ if (action !== "restore") return;
+
+ const estimatedTokens =
+  backup.contextTokens ??
+  estimateTokens(backup.content, ctx.model?.provider, ctx.model?.id);
+ const contextWindow = ctx.model?.contextWindow ?? 0;
+ if (contextWindow > 0 && estimatedTokens > contextWindow * 0.9) {
+  notifyUser(ctx,
+   "Restore blocked: backup context is about " +
+   estimatedTokens.toLocaleString() +
+   " tokens, above the safe limit for this " +
+   contextWindow.toLocaleString() +
+   "-token model.",
+   "warning",
+  );
+  await showBackupViewer(ctx, backup.content, selected);
+  return;
+ }
+
+ if (backup.branchLeafId) {
+  try {
+   const result = await ctx.fork(backup.branchLeafId, {
+    position: "at",
+    withSession: async (restored) => {
+     notifyUser(restored,
+      "Restored the exact pre-compaction branch",
+      "info",
+     );
+    },
+   });
+   if (result.cancelled) notifyUser(ctx, "Restore cancelled", "info");
+   return;
+  } catch (error) {
+   log.debugError("Exact backup restore fork unavailable", error);
+   if (
+    !/Invalid entry ID for forking/i.test(
+     error instanceof Error ? error.message : String(error),
+    )
+   ) {
+    notifyUser(ctx,
+     "Exact restore failed: " +
+     errorDetail(error),
+     "error",
+    );
+    return;
+   }
+  }
+ }
+
+ try {
+  const result = await ctx.newSession({
+   withSession: async (restored) => {
+    await restored.sendMessage(
+     buildRestoreMessage(backup.content, selected),
+     {
+      deliverAs: "nextTurn",
+     },
+    );
+    notifyUser(restored, "Restored backup into a new session", "info");
+   },
+  });
+  if (result.cancelled) notifyUser(ctx, "Restore cancelled", "info");
+ } catch (error) {
+  log.debugError("Backup restore into new session failed", error);
+  notifyUser(ctx,
+   "Restore failed: " +
+   errorDetail(error),
+   "error",
+  );
+ }
+}
+
+export async function manageOpenLoops(ctx: ExtensionCommandContext): Promise<void> {
+ const projectId = deriveProjectIdFromCwd(ctx.cwd);
+ if (!projectId) {
+  notifyUser(ctx,
+   "Project loops must be managed from a project directory",
+   "warning",
+  );
+  return;
+ }
+ const sessionId = resolveSessionId(ctx);
+ const ancestry = branchEntryIds(
+  ctx.sessionManager.getBranch() as Array<{ id?: string }>,
+ );
+ const state = isUnresolvedSessionId(sessionId)
+  ? null
+  : loadScopedCompactionState({ projectId, sessionId }, ancestry);
+ if (!state?.openLoops.length) {
+  notifyUser(ctx, "No persisted open loops for this project", "info");
+  return;
+ }
+ const overrides = await showOpenLoopsUI(
+  ctx,
+  state.openLoops,
+  state.loopOverrides ?? [],
+ );
+ if (!overrides) {
+  notifyUser(ctx, "Open-loop manager closed without changes", "info");
+  return;
+ }
+ // The UI can stay open for minutes; a compaction may have committed meanwhile.
+ const current = loadScopedCompactionState({ projectId, sessionId }, ancestry) ?? state;
+ current.loopOverrides = overrides;
+ current.openLoops = applyLoopOverrides(current.openLoops, overrides);
+ const branchHeadId = ancestry.at(-1);
+ if (branchHeadId) {
+  current.scope = {
+   ...current.scope,
+   schemaVersion: 2,
+   projectId,
+   sessionId,
+   branchHeadId,
+   branchAncestryIds: ancestry.slice(-100),
+  };
+ }
+ current.updatedAt = Date.now();
+ if (!saveCompactionState(projectId, current)) {
+  notifyUser(ctx, "Open-loop overrides could not be saved; see /smart-compact metrics for the reason", "error");
+  return;
+ }
+ notifyUser(ctx, "Open-loop overrides saved", "info");
+}
+
+/**
+ * Queue local cleanup (no model call). Nothing is changed now: it applies at
+ * the next natural turn boundary, so the next provider request is untrimmed.
+ */
+export function queueLocalCleanup(ctx: ExtensionCommandContext, dependencies: SmartCompactCommandDependencies): void {
+ const result = dependencies.requestManualTrim?.(ctx) ??
+ { state: "unavailable" as const, notice: "Local cleanup is not available in this session." };
+ notifyUser(ctx, result.notice, result.state === "queued" ? "info" : "warning");
+}
+
+/**
+ * A read-only text report, also without a UI. Info notices are dropped
+ * without a UI; plain print mode owns a text stdout, so the report goes there.
+ * JSON/SDK stdout is a protocol: untouched, so the report goes to stderr.
+ */
+function showReport(ctx: ExtensionCommandContext, report: string): void {
+ if (ctx.mode === "print") process.stdout.write(report + "\n");
+ else if (ctx.hasUI) notifyUser(ctx, report, "info");
+ else process.stderr.write(report + "\n");
+}
+
+/** Read-only storage inventory; works without a UI (print/RPC/JSON) as a message. */
+export async function showStorage(ctx: ExtensionCommandContext): Promise<void> {
+ showReport(ctx, formatStorageReport(await inspectArtifactStorage()));
+}
+
+/** Value of the Home "Compact now" row, or why it cannot run. */
+function compactNowState(ctx: ExtensionCommandContext, dependencies: SmartCompactCommandDependencies): { value: string; blocked?: string } {
+ const config = loadConfig();
+ const tokens = readerUsage(ctx)?.tokens;
+ const window = effectiveContextWindow(ctx.model, config);
+ const value = tokens == null ? "not measured yet"
+  : Math.round(tokens / 1000) + "k tokens · " + Math.round(safeContextPercent(tokens, window)) + "%"
+    + (window !== ctx.model?.contextWindow ? " of " + window?.toLocaleString("en-US") + " policy window" : "");
+ const runtime = dependencies.getRuntimeState?.(ctx);
+ if (runtime?.running) return { value, blocked: "Compaction is already running. Wait for it to finish." };
+ if (runtime?.paused) return { value, blocked: "A context change is pending. Finish or cancel it before compacting." };
+ if (!ctx.modelRegistry.getAvailable().length || !resolveModels(ctx, ctx.model, config).sumModel) {
+  return { value, blocked: "No model is ready. Close this menu and use /login, then choose a model in Pi. Status & help explains the available routes." };
+ }
+ return { value };
+}
+
+export async function showHome(
+ ctx: ExtensionCommandContext,
+ dependencies: SmartCompactCommandDependencies,
+ coordinator: GlobalSettingsCoordinator,
+): Promise<HomeAction | undefined> {
+ // Local capacity snapshot (no provider, auth or memory-backend calls). It is
+ // rebuilt after every successful settings write on this screen, so readiness
+ // and model rows never judge against the config they were opened with.
+ let snapshot: ModelFeasibility | undefined;
+ let pending: Promise<void> = Promise.resolve();
+ const rebuild = (): Promise<void> => {
+  snapshot = undefined;
+  const next = createModelFeasibilityResolver(ctx, loadConfig()).then((value) => {
+   if (pending === next) snapshot = value;
+  });
+  pending = next;
+  return next;
+ };
+ await rebuild();
+ const feasibility: ModelFeasibility = (model, stage, mode) =>
+  snapshot?.(model, stage, mode) ?? { selectable: false, reason: "Request sizes are being rechecked after a settings change; try again" };
+ const onApplied = async (path: GlobalConfigPath) => {
+  await dependencies.onGlobalSettingsApplied?.([path], ctx);
+  await rebuild();
+ };
+ return showSmartCompactHome({
+  ctx,
+  policy: dependencies.policy,
+  coordinator,
+  onApplied,
+  applyPatch: async (patch) => {
+   const config = await writeGlobalConfigValues(patch);
+   await dependencies.onGlobalSettingsApplied?.(Object.keys(patch) as GlobalConfigPath[], ctx);
+   await rebuild();
+   return config;
+  },
+  compactNow: () => compactNowState(ctx, dependencies),
+  readiness: async () => {
+   await pending;
+   return describeReadiness(ctx, { ...loadConfig(), autoTrigger: dependencies.policy.snapshot().autoTrigger }, dependencies.getRuntimeState?.(ctx), snapshot);
+  },
+  feasibility,
+  effectiveState: () => effectiveState(ctx, dependencies),
+  navigation: dependencies.navigation?.panel(ctx),
+  toolSummary: dependencies.toolSummary,
+ });
+}
