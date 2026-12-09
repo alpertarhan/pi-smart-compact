@@ -294,7 +294,23 @@ export function getLlmClient(): LlmClient | undefined {
 }
 
 export function setLlmClient(client: LlmClient): void {
-  _override = client;
+  // Every fake sees what the runtime sees. A caller that hands over anything but a Context fails
+  // here, in whichever test installs a client, instead of at the runtime in production.
+  _override = {
+    complete: async (model, body, opts) => {
+      assertContext(body);
+      return client.complete(model, body, opts);
+    },
+  };
+}
+
+function assertContext(body: unknown): asserts body is Context {
+  const messages = (body as { messages?: unknown } | null | undefined)?.messages;
+  if (!Array.isArray(messages)) throw new TypeError("Smart Compact: a model request must be a Context with a messages array");
+  for (const message of messages as Array<{ role?: unknown; content?: unknown }>) {
+    if (typeof message?.role !== "string" || !message.role) throw new TypeError("Smart Compact: a message in a model request has no role");
+    if (typeof message.content !== "string" && !Array.isArray(message.content)) throw new TypeError("Smart Compact: a message in a model request has no content");
+  }
 }
 
 /** Remove the override. Tests should always pair `setLlmClient` with this. */

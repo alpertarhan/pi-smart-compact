@@ -5,7 +5,7 @@
  * only) and never leaves the handoff empty.
  */
 
-import type { Api, Model } from "@earendil-works/pi-ai";
+import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { BlockLiteral, BlockOp, ContinuityBlock, LlmChunk, LlmMessage, ReducerOutput } from "../../../shared/src/types.ts";
 import { extractText } from "../utils/extraction.ts";
@@ -134,6 +134,14 @@ export function resolveLiterals(
 
 // ── Map pool (spec 4.2) ─────────────────────────────────────────────────────
 
+/** One engine call: a pi-ai Context, which is what the host runtime reads (its messages, first of all). */
+export type Complete = (model: Model<Api>, body: Context, opts: { maxTokens: number; reasoning?: string; signal?: AbortSignal; phase?: "batch" | "assemble" }) => Promise<AssistantMessage>;
+
+/** A prompt and its input as one user message, built the way the synthesis step builds its messages. */
+function promptContext(text: string): Context {
+ return { messages: [{ role: "user", content: [{ type: "text", text }], timestamp: Date.now() }] };
+}
+
 export const MAP_PROMPT = [
  "You see one slice of a coding session; messages are tagged m<i>. Observed facts o<n> are ground truth.",
  "Report only what happened in this slice: done, decided (with the rejected alternative), fail-to-fix pairs (cite both message ids), files touched, literal candidates by message id and span.",
@@ -166,12 +174,12 @@ export async function runMap(
  batch: LlmChunk,
  call: MapCall,
  facts: ObservedFact[],
- complete: (model: Model<Api>, body: Array<{ role: string; content: string }>, opts: { maxTokens: number; reasoning?: string; phase?: "batch" | "assemble" }) => Promise<AssistantMessage>,
+ complete: Complete,
  anchors: string[] = [],
 ): Promise<MapOutcome> {
  const input = [taggedBatch(batch), factsInRange(facts, batch.startIndex, batch.endIndex), anchors.length ? "Anchors: " + anchors.join("; ") : ""].filter(Boolean).join(NL);
  try {
-  const response = await complete(call.model, [{ role: "user", content: MAP_PROMPT + NL + NL + input }], { maxTokens: call.maxTokens, phase: "batch" });
+  const response = await complete(call.model, promptContext(MAP_PROMPT + NL + NL + input), { maxTokens: call.maxTokens, phase: "batch" });
   const text = response.content.filter((block) => block.type === "text").map((block) => (block as { text: string }).text).join("");
   const parsed = parseLooseJson(text) as MapNote | undefined;
   if (!parsed || typeof parsed !== "object") return { note: null, error: "unparsable" };
@@ -285,13 +293,13 @@ export async function runLadder(
  primary: Model<Api>,
  secondary: Model<Api> | null,
  maxTokens: number,
- complete: (model: Model<Api>, body: Array<{ role: string; content: string }>, opts: { maxTokens: number; reasoning?: string; phase?: "batch" | "assemble" }) => Promise<AssistantMessage>,
+ complete: Complete,
  onRung?: (rung: EngineRung) => Promise<boolean>,
 ): Promise<LadderResult> {
  let parseFailures = 0;
  const attempt = async (model: Model<Api>): Promise<{ output: ReducerOutput | null; failure?: string }> => {
   try {
-   const response = await complete(model, [{ role: "user", content: REDUCER_PROMPT + NL + NL + input }], { maxTokens, phase: "assemble" });
+   const response = await complete(model, promptContext(REDUCER_PROMPT + NL + NL + input), { maxTokens, phase: "assemble" });
    const text = response.content.filter((block) => block.type === "text").map((block) => (block as { text: string }).text).join("");
    if (response.stopReason === "length") return { output: null, failure: "truncated" };
    const validated = validateReducerOutput(parseLooseJson(text));

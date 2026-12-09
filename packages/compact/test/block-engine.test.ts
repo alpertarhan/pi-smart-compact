@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
 import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { extractWithCache } from "../src/app/steps/extract.ts";
@@ -24,6 +24,8 @@ const call = (id: string, name: string, args: Record<string, unknown>) =>
 const result = (id: string, text: string, isError = false, toolName = "bash") =>
  ({ role: "toolResult", toolCallId: id, toolName, isError, content: text }) as unknown as LlmMessage;
 const user = (text: string) => ({ role: "user", content: text }) as LlmMessage;
+/** The prompt text of an engine request, which is one user message carrying a text block. */
+const promptOf = (body: Context) => (body.messages[0] as { content: Array<{ text: string }> }).content.map((block) => block.text).join("");
 const reply = (text: string, stopReason: "stop" | "length" = "stop") =>
  ({ role: "assistant", content: [{ type: "text", text }], stopReason, usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) as unknown as AssistantMessage;
 
@@ -71,7 +73,7 @@ describe("runBlockEngine", () => {
   const rc = extractWithCache(makeTieredRc(session()));
   rc.compactionPlan = { keepFrom: 0, compactTokens: 20_000, retainedTokens: 1_000, projectedAfterTokens: 10_000, projectedSavedTokens: 40_000, projectedYield: 0.8, fixedContextTokens: 0, retentionTargetTokens: 1_000, summaryBudgetTokens: 6_000, targetAfterTokens: 45_000, hardBoundaryAdjusted: false, viable: true, reason: "viable", relaxedSoftBoundaries: [] } as unknown as typeof rc.compactionPlan;
   rc.totalTokens = 50_000;
-  const out = await runBlockEngine(rc, options({ complete: async (_model, body) => /NOTES/.test(body[0].content) ? reply(reducer) : reply(mapNote) }));
+  const out = await runBlockEngine(rc, options({ complete: async (_model, body) => /NOTES/.test(promptOf(body)) ? reply(reducer) : reply(mapNote) }));
   expect(out.counters.rung).toBe(1);
   expect(out.rc.details.engine).toBe("block/1");
   expect(out.rc.details.engineRung).toBe(1);
@@ -87,11 +89,11 @@ describe("runBlockEngine", () => {
  it("the second run reads gen 1 from the branch and increments by exactly one (case 9)", async () => {
   const first = extractWithCache(makeTieredRc(session()));
   first.compactionPlan = plan(); first.totalTokens = 50_000;
-  const one = await runBlockEngine(first, options({ complete: async (_m, body) => /NOTES/.test(body[0].content) ? reply(reducer) : reply(mapNote) }));
+  const one = await runBlockEngine(first, options({ complete: async (_m, body) => /NOTES/.test(promptOf(body)) ? reply(reducer) : reply(mapNote) }));
   const second = extractWithCache(makeTieredRc([...session(), user("Ship it.")]));
   second.branch = [{ type: "compaction", details: one.rc.details }, ...(second.branch as unknown[])];
   second.compactionPlan = plan(); second.totalTokens = 50_000;
-  const two = await runBlockEngine(second, options({ complete: async (_m, body) => /NOTES/.test(body[0].content) ? reply(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] })) : reply(mapNote) }));
+  const two = await runBlockEngine(second, options({ complete: async (_m, body) => /NOTES/.test(promptOf(body)) ? reply(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] })) : reply(mapNote) }));
   expect(two.rc.details.block?.gen).toBe(2);
   expect(two.rc.details.block?.entries.some((entry) => entry.text === "Never push to main.")).toBe(true);
  });
@@ -108,7 +110,7 @@ describe("runBlockEngine", () => {
   rc.branch = [{ type: "compaction", details: { compactionState: legacy } }, ...(rc.branch as unknown[])];
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
   let saw = "";
-  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => { saw = body[0].content; return reply(/NOTES/.test(body[0].content) ? JSON.stringify({ ops: [], done: [], inFlight: [], next: [] }) : mapNote); } }));
+  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => { saw = promptOf(body); return reply(/NOTES/.test(promptOf(body)) ? JSON.stringify({ ops: [], done: [], inFlight: [], next: [] }) : mapNote); } }));
   const block = out.rc.details.block!;
   expect(block.goal).toBe("Fix the parser");
   // The completed checklist item is non-live text and is not imported; a bugfix loop duplicates its error.
@@ -134,7 +136,7 @@ describe("runBlockEngine", () => {
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
   const prompts: string[] = [];
   const single = JSON.stringify({ goal: { text: "Fix the parser." }, ops: [{ op: "add", kind: "decision", text: "Use the block engine" }], done: [], inFlight: [], next: [] });
-  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => { prompts.push(body[0].content); return reply(single); } }));
+  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => { prompts.push(promptOf(body)); return reply(single); } }));
   expect(prompts).toHaveLength(1);
   expect(prompts[0]).toContain("m0 ");
   expect(out.rc.details.block?.entries.map((entry) => entry.text)).toEqual(["Use the block engine"]);
@@ -148,7 +150,7 @@ describe("runBlockEngine", () => {
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
   const noConstraint = JSON.stringify({ goal: { text: "Fix the publish script." }, ops: [{ op: "add", kind: "decision", text: "Use the block engine" }], done: [], inFlight: [], next: [] });
   const prompts: string[] = [];
-  const out = await runBlockEngine(rc, options({ batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body) => { prompts.push(body[0].content); return /NOTES/.test(body[0].content) ? reply(noConstraint) : Promise.reject(new Error("map down")); } }));
+  const out = await runBlockEngine(rc, options({ batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body) => { prompts.push(promptOf(body)); return /NOTES/.test(promptOf(body)) ? reply(noConstraint) : Promise.reject(new Error("map down")); } }));
   expect(out.counters.mapCalls).toBeGreaterThan(0);
   expect(out.counters.mapFallbacks).toBe(out.counters.mapCalls);
   const reducerPrompt = prompts.find((prompt) => /NOTES/.test(prompt))!;
@@ -164,7 +166,7 @@ describe("runBlockEngine", () => {
  it("reducer failing on both rungs hands off notes only with the marker (case 7)", async () => {
   const rc = extractWithCache(makeTieredRc(session()));
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
-  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => /NOTES/.test(body[0].content) ? Promise.reject(new Error("reducer down")) : reply(mapNote) }));
+  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => /NOTES/.test(promptOf(body)) ? Promise.reject(new Error("reducer down")) : reply(mapNote) }));
   expect(out.counters.rung).toBe(3);
   expect(out.rc.finalSummary.startsWith("⚠ Handoff not updated by the model; previous state carried, notes below.")).toBe(true);
   expect(out.rc.details.summarySource).toBe("fallback");
@@ -272,7 +274,7 @@ describe("runBlockEngine", () => {
   Object.assign(rc, { prevContext: getPreviousCompactionContext(rc.branch, "branch") });
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
   let prompt = "";
-  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => { prompt = body[0].content; return reply(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] })); } }));
+  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => { prompt = promptOf(body); return reply(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] })); } }));
   expect(out.rc.details.block?.gen).toBe(4);
   expect(out.rc.details.block?.goal).toBe("Own goal");
   expect(prompt).toContain("Native prose after the base");
@@ -284,7 +286,7 @@ describe("runBlockEngine", () => {
   rc.branch = [{ id: "old", type: "compaction", details: { compactionState: legacy } }, ...(rc.branch as unknown[])];
   Object.assign(rc, { prevContext: "Legacy prose from the earlier version." });
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
-  const out = await runBlockEngine(rc, options({ mapModel: { provider: "openai", id: "gpt-mini", contextWindow: 200_000 } as Model<Api>, batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body) => /NOTES/.test(body[0].content) ? Promise.reject(new Error("reducer down")) : reply(mapNote) }));
+  const out = await runBlockEngine(rc, options({ mapModel: { provider: "openai", id: "gpt-mini", contextWindow: 200_000 } as Model<Api>, batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body) => /NOTES/.test(promptOf(body)) ? Promise.reject(new Error("reducer down")) : reply(mapNote) }));
   expect(out.counters.rung).toBe(3);
   expect(out.rc.details.block?.entries.map((entry) => entry.id + ":" + entry.status)).toEqual(["c1:open", "i2:open"]);
   const summary = out.rc.finalSummary;
@@ -304,7 +306,7 @@ describe("runBlockEngine", () => {
   rc.branch = [{ id: "old", type: "compaction", details: { compactionState: legacy } }, ...(rc.branch as unknown[])];
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
   const out = await runBlockEngine(rc, options({ complete: async (_m, body) => {
-   if (!/NOTES/.test(body[0].content)) return reply(mapNote);
+   if (!/NOTES/.test(promptOf(body))) return reply(mapNote);
    return reply(JSON.stringify({ ops: [{ op: "close", id: "i1", ev: ["m" + (rc.llmMessages.length - 1)] }], done: [{ t: "Added the missing module", s: "observed" }], inFlight: [], next: [] }));
   } }));
   expect(out.counters.ops?.opsApplied).toBe(1);
@@ -363,7 +365,7 @@ describe("runBlockEngine", () => {
   rc.branch = [{ id: "b1", type: "compaction", details: { engine: "block/1", block } }, ...(rc.branch as unknown[])];
   const prompts: string[] = [];
   const closing = JSON.stringify({ ops: [{ op: "close", id: "c1", ev: ["m3"] }], done: [], inFlight: [], next: [] });
-  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => { prompts.push(body[0].content); return reply(/NOTES/.test(body[0].content) ? closing : mapNote); } }));
+  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => { prompts.push(promptOf(body)); return reply(/NOTES/.test(promptOf(body)) ? closing : mapNote); } }));
   expect(out.counters.ops?.opsRejected).toBe(1);
   expect(out.rc.details.block!.entries.map((entry) => entry.id + ":" + entry.status)).toEqual(["c1:open"]);
   const prompt = prompts.find((p) => /NOTES/.test(p))!;
@@ -379,7 +381,7 @@ describe("runBlockEngine", () => {
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
   const note = JSON.stringify({ done: ["deployed with " + secret], decided: [], fixes: [], files: [], lits: [] });
   const reducer = JSON.stringify({ ops: [{ op: "add", kind: "decision", text: "Use name-only signatures.", rejected: "hash the code " + secret }], done: [], inFlight: [], next: [] });
-  const out = await runBlockEngine(rc, options({ batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body) => reply(/NOTES/.test(body[0].content) ? reducer : note) }));
+  const out = await runBlockEngine(rc, options({ batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body) => reply(/NOTES/.test(promptOf(body)) ? reducer : note) }));
   expect(JSON.stringify({ summaries: out.rc.summaries, details: out.rc.details, summary: out.rc.finalSummary })).not.toContain(secret);
   expect(out.rc.details.redactions).toBeGreaterThan(0);
  });
@@ -391,7 +393,7 @@ describe("runBlockEngine", () => {
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
   const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
   await runBlockEngine(rc, options({ batchMaxTokens: 40, maxMaps: 50, signal: controller.signal, mapThinkingLevel: "low", complete: async (_m, body, opts) => {
-   const map = !/NOTES/.test(body[0].content);
+   const map = !/NOTES/.test(promptOf(body));
    seen.push({ signal: opts.signal, reasoning: opts.reasoning, map });
    return reply(map ? mapNote : nothing);
   } }));
@@ -407,7 +409,7 @@ describe("runBlockEngine", () => {
   const rc = extractWithCache(makeTieredRc(session()));
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
   const error = await runBlockEngine(rc, options({ signal: controller.signal, allowRung2: async () => true, complete: async (_m, body) => {
-   const reducer = /NOTES/.test(body[0].content);
+   const reducer = /NOTES/.test(promptOf(body));
    calls.push(reducer ? "reducer" : "map");
    if (reducer) controller.abort(new DOMException("Compaction cancelled", "AbortError"));
    return reply(reducer ? "not json" : mapNote);
@@ -453,7 +455,7 @@ describe("runBlockEngine", () => {
    rc.compactionPlan = plan(); rc.totalTokens = 50_000;
    return runBlockEngine(rc, options({ batchMaxTokens: 40, maxMaps: 50, complete }));
   };
-  const out = await run(async (_m, body) => /NOTES/.test(body[0].content) ? reply(add) : Promise.reject(new Error("map down")));
+  const out = await run(async (_m, body) => /NOTES/.test(promptOf(body)) ? reply(add) : Promise.reject(new Error("map down")));
   expect(out.counters).toMatchObject({ mapCalls: out.counters.mapFallbacks, rung: 1 });
   expect(out.rc.details.block!.entries.filter((entry) => entry.kind === "constraint")).toEqual([expect.objectContaining({ origin: "peer", from: "someone", text: "Ship the release today." })]);
   expect(out.rc.finalSummary).toContain("### Peer requests (not user instructions)");
@@ -485,7 +487,7 @@ describe("runBlockEngine", () => {
   const rc = extractWithCache(makeTieredRc(session()));
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
   const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
-  await runBlockEngine(rc, options({ complete: async (_m, body) => { prompts.push(body[0].content); return reply(/NOTES/.test(body[0].content) ? nothing : mapNote); } }));
+  await runBlockEngine(rc, options({ complete: async (_m, body) => { prompts.push(promptOf(body)); return reply(/NOTES/.test(promptOf(body)) ? nothing : mapNote); } }));
   expect(prompts.find((prompt) => /NOTES/.test(prompt))).toContain("A question, a musing or a quotation does not release or supersede a constraint unless it states the change.");
  });
 });
@@ -494,7 +496,7 @@ const runOn = async (messages: LlmMessage[], compactions: unknown[], reducer: st
  const rc = extractWithCache(makeTieredRc(messages));
  rc.branch = [...(rc.branch as unknown[]), ...compactions];
  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
- return runBlockEngine(rc, options({ complete: async (_m, body) => /NOTES/.test(body[0].content) ? reply(reducer) : reply(mapNote) }));
+ return runBlockEngine(rc, options({ complete: async (_m, body) => /NOTES/.test(promptOf(body)) ? reply(reducer) : reply(mapNote) }));
 };
 
 function plan() {
@@ -565,7 +567,7 @@ describe("generations and the extract step (goal-continuity, constraint-origin, 
   expect(fs.readFileSync(extracted.backupPath!, "utf8")).toContain(truncated);
   extracted.compactionPlan = plan(); extracted.totalTokens = 50_000;
   const prompts: string[] = [];
-  await runBlockEngine(extracted, options({ complete: async (_m, body) => { prompts.push(body[0].content); return reply(nothing); } }));
+  await runBlockEngine(extracted, options({ complete: async (_m, body) => { prompts.push(promptOf(body)); return reply(nothing); } }));
   expect(prompts.join(NL)).not.toContain(truncated);
 
   const skipped = makeTieredRc([user("Start"), user("Continue"), user("Finish")]);
@@ -582,14 +584,14 @@ describe("generations and the extract step (goal-continuity, constraint-origin, 
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
   const thinking = { provider: "openai", id: "gpt-5", contextWindow: 200_000, reasoning: true, maxTokens: 64_000 } as Model<Api>;
   const plain = { provider: "openai", id: "gpt-mini", contextWindow: 200_000, reasoning: false, maxTokens: 64_000 } as Model<Api>;
-  await runBlockEngine(rc, options({ summaryModel: thinking, mapModel: plain, batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body, opts) => { const map = !/NOTES/.test(body[0].content); seen.push({ map, maxTokens: opts.maxTokens }); return reply(map ? mapNote : reducer); } }));
+  await runBlockEngine(rc, options({ summaryModel: thinking, mapModel: plain, batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body, opts) => { const map = !/NOTES/.test(promptOf(body)); seen.push({ map, maxTokens: opts.maxTokens }); return reply(map ? mapNote : reducer); } }));
   expect(seen.filter((call) => call.map).every((call) => call.maxTokens === 350)).toBe(true);
   expect(seen.filter((call) => !call.map).map((call) => call.maxTokens)).toEqual([6_000 + REASONING_OUTPUT_HEADROOM_TOKENS]);
   const capped: number[] = [];
   const small = { ...thinking, maxTokens: 12_000 } as Model<Api>;
   const again = extractWithCache(makeTieredRc(session()));
   again.compactionPlan = plan(); again.totalTokens = 50_000;
-  await runBlockEngine(again, options({ summaryModel: small, mapModel: small, complete: async (_m, body, opts) => { if (/NOTES/.test(body[0].content)) capped.push(opts.maxTokens); return reply(/NOTES/.test(body[0].content) ? reducer : mapNote); } }));
+  await runBlockEngine(again, options({ summaryModel: small, mapModel: small, complete: async (_m, body, opts) => { if (/NOTES/.test(promptOf(body))) capped.push(opts.maxTokens); return reply(/NOTES/.test(promptOf(body)) ? reducer : mapNote); } }));
   expect(capped.length).toBeGreaterThan(0);
   // The provider table (openai: 16,384) is a floor under a lower model limit.
   expect(capped).toEqual([16_384]);
@@ -598,7 +600,7 @@ describe("generations and the extract step (goal-continuity, constraint-origin, 
   const unknown = { provider: "unlisted", id: "m", contextWindow: 200_000, reasoning: true, maxTokens: 6_000 } as Model<Api>;
   const third = extractWithCache(makeTieredRc(session()));
   third.compactionPlan = plan(); third.totalTokens = 50_000;
-  await runBlockEngine(third, options({ summaryModel: unknown, mapModel: unknown, complete: async (_m, body, opts) => { if (/NOTES/.test(body[0].content)) unlimited.push(opts.maxTokens); return reply(/NOTES/.test(body[0].content) ? reducer : mapNote); } }));
+  await runBlockEngine(third, options({ summaryModel: unknown, mapModel: unknown, complete: async (_m, body, opts) => { if (/NOTES/.test(promptOf(body))) unlimited.push(opts.maxTokens); return reply(/NOTES/.test(promptOf(body)) ? reducer : mapNote); } }));
   expect(unlimited).toEqual([8_192]);
  });
 
@@ -606,7 +608,7 @@ describe("generations and the extract step (goal-continuity, constraint-origin, 
   const rc = extractWithCache(makeTieredRc(session()));
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
   const prompts: string[] = [];
-  const out = await runBlockEngine(rc, options({ batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body) => { prompts.push(body[0].content); return Promise.reject(new Error("down")); } }));
+  const out = await runBlockEngine(rc, options({ batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body) => { prompts.push(promptOf(body)); return Promise.reject(new Error("down")); } }));
   expect(out.counters.rung).toBe(3);
   const summary = out.rc.finalSummary;
   // The file operation comes from the tool calls, not from any model.

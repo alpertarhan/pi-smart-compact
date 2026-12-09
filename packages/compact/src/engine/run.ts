@@ -6,7 +6,7 @@
  * after it (dry run, approval, staging, metrics) is unchanged.
  */
 
-import type { Api, Model, AssistantMessage } from "@earendil-works/pi-ai";
+import type { Api, Model } from "@earendil-works/pi-ai";
 import type { BlockLiteral, ChunkSummary, ContinuityBlock, LlmMessage, OpenLoop, ReducerOutput, SmartCompactDetails } from "../../../shared/src/types.ts";
 import type { ExtractedRc, ReducedRc, StatedRc } from "../app/run-context.ts";
 import { advance } from "../app/run-context.ts";
@@ -19,11 +19,10 @@ import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { applyOps, clipText, emptyBlock, fitBlock, importLegacyState, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
 import { renderForMap, scanWindow, type ScanResult } from "./scan-window.ts";
-import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote } from "./reduce.ts";
+import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
 const NUL = String.fromCharCode(0);
-type Complete = (model: Model<Api>, body: Array<{ role: string; content: string }>, opts: { maxTokens: number; reasoning?: string; signal?: AbortSignal; phase?: "batch" | "assemble" }) => Promise<AssistantMessage>;
 type BranchEntry = { type?: unknown; details?: { engine?: unknown; block?: unknown; compactionState?: unknown } };
 type LegacyState = Parameters<typeof importLegacyState>[1];
 

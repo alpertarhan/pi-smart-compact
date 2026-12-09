@@ -11,7 +11,6 @@ import type { SessionRunLock } from "../../../shared/src/app/session-run-lock.ts
 import { acquireRunLock, releaseRunLock } from "../../../shared/src/app/session-run-lock.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
 import type { Model, Api } from "@earendil-works/pi-ai";
-import type { Context } from "@earendil-works/pi-ai";
 import type { CompactionMode } from "../../../shared/src/types.ts";
 import { MODE_POLICIES, modeFromLegacyProfile, resolveMode } from "./mode-policy.ts";
 import { clearCompactProgress, showProgressOverlay, showResultScreen } from "../ui/overlays.ts";
@@ -360,7 +359,7 @@ export async function runSmartCompact(opts: SmartCompactOptions): Promise<Compac
    mapCredentialsUnavailable: !mapCredentials,
    signal: extracted.cancellation.signal,
    mapThinkingLevel: extracted.services.thinkingLevels.segmentationThinkingLevel ?? undefined,
-   complete: (model, body, opts) => trackedComplete(opts.phase ?? "assemble", model, body as unknown as Context, opts as CacheAwareOptions, extracted.services),
+   complete: (model, body, opts) => trackedComplete(opts.phase ?? "assemble", model, body, opts as CacheAwareOptions, extracted.services),
   });
   stated.rc.engineRun = { counters: stated.counters };
   stated.rc.failureKind = failureKind;
