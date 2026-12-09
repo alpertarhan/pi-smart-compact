@@ -2,6 +2,8 @@ import { describe, it, expect } from "bun:test";
 import {
   contextMessageEntries,
 } from "../src/infra/ai-messages.ts";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { makeCompactionEntry } from "./fixtures.ts";
 import { computeToolCharPercentage } from "../src/utils/helpers.ts";
 import { boundText } from "../../shared/src/utils/text.ts";
 
@@ -19,12 +21,13 @@ describe("boundText", () => {
 
 describe("host-visible context projection", () => {
   it("applies replacements and omissions without changing source IDs", () => {
+    const at = "2026-01-01T00:00:00.000Z";
     const branch = [
-      { type: "message", id: "replace", parentId: null, message: { role: "user", content: "OBSOLETE_REPLACED" } },
-      { type: "message", id: "omit", parentId: "replace", message: { role: "user", content: "OBSOLETE_OMITTED" } },
-      { type: "context_edit", id: "edit", parentId: "omit", targetId: "replace", replacement: { content: "Current facts" } },
-      { type: "context_edit", id: "delete", parentId: "edit", targetId: "omit", replacement: null },
-    ];
+      { type: "message", id: "replace", parentId: null, timestamp: at, message: { role: "user", content: "OBSOLETE_REPLACED", timestamp: 0 } },
+      { type: "message", id: "omit", parentId: "replace", timestamp: at, message: { role: "user", content: "OBSOLETE_OMITTED", timestamp: 0 } },
+      { type: "context_edit", id: "edit", parentId: "omit", timestamp: at, targetId: "replace", replacement: { content: "Current facts" } },
+      { type: "context_edit", id: "delete", parentId: "edit", timestamp: at, targetId: "omit", replacement: null },
+    ] as const satisfies readonly SessionEntry[];
     const projected = contextMessageEntries(branch);
     expect(projected.map(entry => entry.id)).toEqual(["replace"]);
     expect(projected[0].message).toMatchObject({ content: "Current facts" });
@@ -33,13 +36,14 @@ describe("host-visible context projection", () => {
   });
 
   it("preserves prior compaction and anchor IDs while excluding private and context-disabled entries", () => {
-    const branch = [
-      { type: "compaction", id: "compaction", timestamp: "2026-01-01T00:00:00Z", summary: "Previous facts", tokensBefore: 100 },
-      { type: "message", id: "hidden", message: { role: "bashExecution", command: "hidden", output: "PRIVATE_SENTINEL", exitCode: 0, excludeFromContext: true } },
-      { type: "message", id: "anchor", message: { role: "toolResult", toolName: "context", toolCallId: "anchor-1", content: [{ type: "text", text: "Decision checkpoint" }], details: { anchor: "checkpoint" }, timestamp: 0 } },
-      { type: "message", id: "tool", message: { role: "toolResult", toolName: "read", toolCallId: "call-1", content: [{ type: "text", text: "x".repeat(200) }], timestamp: 0 } },
-      { type: "custom", id: "private", customType: "state", data: "PRIVATE_SENTINEL" },
-    ].map((entry, index, entries) => ({ ...entry, parentId: entries[index - 1]?.id ?? null }));
+    const at = "2026-01-01T00:00:00.000Z";
+    const branch: SessionEntry[] = [
+      makeCompactionEntry("compaction", { summary: "Previous facts", tokensBefore: 100 }),
+      { type: "message", id: "hidden", parentId: "compaction", timestamp: at, message: { role: "bashExecution", command: "hidden", output: "PRIVATE_SENTINEL", exitCode: 0, cancelled: false, truncated: false, timestamp: 0, excludeFromContext: true } },
+      { type: "message", id: "anchor", parentId: "hidden", timestamp: at, message: { role: "toolResult", toolName: "context", toolCallId: "anchor-1", content: [{ type: "text", text: "Decision checkpoint" }], details: { anchor: "checkpoint" }, isError: false, timestamp: 0 } },
+      { type: "message", id: "tool", parentId: "anchor", timestamp: at, message: { role: "toolResult", toolName: "read", toolCallId: "call-1", content: [{ type: "text", text: "x".repeat(200) }], isError: false, timestamp: 0 } },
+      { type: "custom", id: "private", parentId: "tool", timestamp: at, customType: "state", data: "PRIVATE_SENTINEL" },
+    ];
     const msgs = contextMessageEntries(branch);
     expect(msgs.map(entry => entry.id)).toEqual(["compaction", "anchor", "tool"]);
     expect(JSON.stringify(msgs)).not.toContain("PRIVATE_SENTINEL");
