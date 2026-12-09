@@ -1,6 +1,6 @@
 import { createServices } from "../src/infra/services.ts";
 import { makeReaderTokenEstimator, makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
-import type { Api, Model } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import type { CompactionEntry } from "@earendil-works/pi-coding-agent";
 import type { TieredRc } from "../src/app/run-context.ts";
 import type { CompactionState, LlmMessage, StructuredExtraction } from "../../shared/src/types.ts";
@@ -111,20 +111,70 @@ export function makeBuildStateRc(overrides: Record<string, any> = {}, staged = t
 	};
 }
 
-export function makeLlmExec(id: string, command = "bun test"): LlmMessage {
+/**
+ * A user turn. Provenance and timestamp travel in opts; absent keys stay absent,
+ * matching what the per-file factories built.
+ */
+export function makeUserMessage(
+	text: string | Array<{ type: "text"; text: string }>,
+	opts?: { customType?: string; timestamp?: number },
+): LlmMessage {
 	return {
-		role: "assistant",
-		content: [{ type: "toolCall", id, name: "bash", arguments: { command } }],
-	} as unknown as LlmMessage;
+		role: "user",
+		content: text,
+		...(opts?.customType !== undefined ? { customType: opts.customType } : {}),
+		...(opts?.timestamp !== undefined ? { timestamp: opts.timestamp } : {}),
+	};
 }
 
-export function makeLlmResult(id: string, text: string, isError = false): LlmMessage {
+/** A single tool call as the model sent it. */
+export function makeToolCallMessage(id: string, name: string, args: unknown): LlmMessage {
+	return { role: "assistant", content: [{ type: "toolCall", id, name, arguments: args }] };
+}
+
+/**
+ * A tool result. `name` stays absent when the caller does not know it;
+ * `content` is text or text blocks, as the factories built both.
+ */
+export function makeToolResultMessage(
+	id: string,
+	name?: string,
+	content: string | Array<{ type: "text"; text: string }> = "",
+	isError = false,
+): LlmMessage {
 	return {
 		role: "toolResult",
 		toolCallId: id,
+		...(name !== undefined ? { toolName: name } : {}),
 		isError,
-		content: text,
-	} as unknown as LlmMessage;
+		content,
+	};
+}
+
+/**
+ * An assistant turn: plain text, or the raw tool-call blocks of a model request.
+ * One `as unknown as`: the test double omits the host-required api, provider,
+ * model and timestamp, and keeps the legacy partial usage the engine tolerates;
+ * stopReason and usage may also be absent on the bare text and block forms.
+ */
+export function makeAssistantMessage(
+	content: string | Array<{ type: string; id: string; name: string; arguments: unknown }>,
+	opts?: { stopReason?: AssistantMessage["stopReason"]; usage?: unknown },
+): AssistantMessage {
+	return {
+		role: "assistant",
+		content: typeof content === "string" ? [{ type: "text", text: content }] : content,
+		...(opts?.stopReason !== undefined ? { stopReason: opts.stopReason } : {}),
+		...(opts?.usage !== undefined ? { usage: opts.usage } : {}),
+	} as unknown as AssistantMessage;
+}
+
+export function makeLlmExec(id: string, command = "bun test"): LlmMessage {
+	return makeToolCallMessage(id, "bash", { command });
+}
+
+export function makeLlmResult(id: string, text: string, isError = false): LlmMessage {
+	return makeToolResultMessage(id, undefined, text, isError);
 }
 
 /** A compaction entry as the host records it; `overrides` replace the neutral defaults. */
