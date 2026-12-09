@@ -1,8 +1,8 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { HandoffRecall } from "../../shared/src/app/navigation-types.ts";
 import { HANDOFF_RECALL_LIMIT } from "../../shared/src/constants.ts";
 import { loadConfig } from "../../shared/src/utils/config.ts";
 import { bindIssueHost } from "../../shared/src/utils/issues.ts";
-import type { HandoffRecall } from "../../session/src/index.ts";
 import { executeRecall, registerMemoryTools } from "./app/register-memory-tools.ts";
 
 export { resolveHindsightTarget } from "./app/hindsight-memory.ts";
