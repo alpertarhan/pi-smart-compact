@@ -253,11 +253,20 @@ describe("packBatches fills the band and cuts at its best boundary", () => {
     expect(sizes(packBatches(messages, estimator, 18_000, 2, () => false))).toEqual([450, 450]);
   });
 
+  it("merges the smallest neighbouring pair until at most maxMaps batches remain, over the whole window", () => {
+   // Three anchors inside the band cut four batches where two maps are allowed.
+   const anchored = (index: number) => index === 250 || index === 500 || index === 750;
+   const merged = packBatches(messages, estimator, 18_000, 2, anchored);
+   expect(sizes(merged)).toEqual([501, 399]);
+   expect(merged[0].from).toBe(0);
+   expect(merged.at(-1)!.to).toBe(messages.length);
+  });
+
   it("cuts at an anchor inside the band, and not at one below the band's lower edge", () => {
     const anchored = packBatches(messages, estimator, 18_000, 2, (index) => index === 300);
-    // The cut lands after the anchored unit; the rest is balanced so no batch leaves the band.
+    // The cut lands after the anchored unit; the rest is one batch, because two maps are allowed.
     expect(anchored[0]).toEqual({ from: 0, to: 301 });
-    expect(sizes(anchored)).toEqual([301, 300, 299]);
+    expect(sizes(anchored)).toEqual([301, 599]);
     // Unit 200 lies below the lower edge of the band (unit 225): the band rule comes first.
     expect(packBatches(messages, estimator, 18_000, 2, (index) => index === 200)[0]).toEqual({ from: 0, to: 450 });
   });

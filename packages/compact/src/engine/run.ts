@@ -174,6 +174,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  // Every call carries the run's signal, and maps take the segmentation thinking level (E7).
  const complete: Complete = (model, body, opts) => options.complete(model, body, { ...opts, ...(options.signal ? { signal: options.signal } : {}), ...(opts.phase === "batch" && options.mapThinkingLevel ? { reasoning: options.mapThinkingLevel } : {}) });
  let mapFallbacks = 0;
+ let mapsSkipped = 0;
  if (scan.batches.length <= 1) {
   notes = [scan.batches[0] ? scan.batches[0].messages.map((message, offset) => "m" + (scan.batches[0].startIndex + offset) + " " + renderForMap(message)).join(NL) : ""];
  } else {
@@ -182,8 +183,9 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   const outcomes: MapOutcome[] = noSummary ? []
    : options.mapCredentialsUnavailable ? scan.batches.map(() => ({ note: null, error: "map credentials unavailable" }))
    : await Promise.all(scan.batches.map((batch) =>
-    runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, 350) }, scan.facts, complete, anchors)));
-  mapCalls = outcomes.length;
+    runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, 350), estimate: (value) => rc.readerEstimator.text(value) }, scan.facts, complete, anchors)));
+  mapsSkipped = outcomes.filter((outcome) => outcome.skipped).length;
+  mapCalls = outcomes.length - mapsSkipped;
   // A failed map leaves one marker naming its range; the facts of that range still reach the reducer.
   notes = outcomes.map((outcome, index) => {
    if (outcome.note) { mapNotes.push(outcome.note); return JSON.stringify(outcome.note); }
@@ -253,7 +255,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   topics: [imported.goal ?? "", ...imported.entries.filter((entry) => entry.status === "open").map((entry) => entry.text.slice(0, 60))].filter(Boolean).slice(0, 10),
   readFiles: scan.fileOps.read, modifiedFiles: scan.fileOps.modified.map((file) => file.path),
   totalMessages: rc.toCompact.length, totalTokensSummarized: rc.convTokens,
-  llmCalls: noSummary ? 0 : (options.mapCredentialsUnavailable ? 0 : Math.min(scan.batches.length, options.maxMaps)) + (ladder.rung > 1 && ladder.rung < 3 ? 2 : 1),
+  llmCalls: noSummary ? 0 : (options.mapCredentialsUnavailable ? 0 : Math.min(scan.batches.length, options.maxMaps) - mapsSkipped) + (ladder.rung > 1 && ladder.rung < 3 ? 2 : 1),
   profile: rc.profile, mode: rc.mode, backupPath: rc.backupPath, tokensSaved: yieldEstimate.estimatedSavedTokens,
   verified: true, gaps: [], explorationRounds: 0, explorationBoundaries: 0, model: rc.modelLabel,
   providerRoutes: { explore: route(options.mapModel), synthesize: route(options.summaryModel), verify: route(options.summaryModel) },
