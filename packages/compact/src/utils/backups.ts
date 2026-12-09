@@ -4,7 +4,6 @@ import crypto from "node:crypto";
 import {
   BACKUP_MAX_FILES,
   BACKUP_MAX_AGE_MS,
-  ONE_HOUR_MS,
   RESTORE_CUSTOM_TYPE,
   TRUNC,
 } from "../../../shared/src/constants.ts";

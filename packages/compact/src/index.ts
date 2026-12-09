@@ -57,7 +57,6 @@ import { createNativeContinuityBridge } from "./app/native-continuity-bridge.ts"
 import { createSettledAutoTrigger } from "./app/settled-auto-trigger.ts";
 import { contextPressure, createBackgroundPreparation } from "./app/background-preparation.ts";
 import { createHostCacheLedger, formatCacheLedgerSummary } from "./app/host-cache-ledger.ts";
-import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
 import { compactionUsage } from "./domain/compaction-usage.ts";
 import { registerArtifactOffload } from "./app/tool-artifacts.ts";
 import type { handoffRecall, registerMemory } from "../../memory/src/index.ts";

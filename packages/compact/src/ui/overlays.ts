@@ -256,7 +256,6 @@ export function recommendPreflight(
  mode: EffectiveCompactionMode;
  reason: string;
 } {
- const thorough = plans.get("thorough");
  const balanced = plans.get("balanced");
  const fast = plans.get("fast");
  if (

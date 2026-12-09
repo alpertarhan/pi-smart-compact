@@ -365,7 +365,7 @@ function commandFileOperations(words: string[]): ShellFileOperations {
         const tree = flags.some(word => word === "--worktree" || /^-[A-Za-z]*W/.test(word));
         if (index && !tree) return { modified, deleted };
         // A separate source value ("-s main", "--source main") is no path.
-        const paths = rest.filter((word, i) => !(i > 0 && (rest[i - 1] === "-s" || rest[i - 1] === "--source")));
+        const paths = rest.filter((_, i) => !(i > 0 && (rest[i - 1] === "-s" || rest[i - 1] === "--source")));
         return gitPathspecOperations(paths, 0);
       }
       if (words[operandStart] === "rm") {

@@ -3,7 +3,6 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { AUTO_TRIGGER_TIMEOUT_CAP_MS, LARGE_CONTEXT_WINDOW_TOKENS, MIN_TOKEN_THRESHOLD, SETTLED_TRIGGER_COOLDOWN_MS } from "../../../shared/src/constants.ts";
 import { isChatGptCodex } from "../infra/llm-client.ts";
-import { componentInstalled, installCommand } from "../../../shared/src/infra/optional-components.ts";
 import { home } from "../../../shared/src/infra/paths.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
 import type { CompactConfig } from "../../../shared/src/types.ts";
