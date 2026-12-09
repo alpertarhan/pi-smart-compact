@@ -106,7 +106,7 @@ function defaultConfig(): CompactConfig {
  return cloneConfig({
   ...DEFAULT_CONFIG,
   backupDir: defaultBackupDir(),
- } as CompactConfig);
+ });
 }
 
 function cloneGlobalConfigValue(value: GlobalConfigValue): GlobalConfigValue {

@@ -2,7 +2,7 @@
  * Constants, prompts, and profile defaults.
  */
 
-import type { CompressionProfile, ProfileConfig } from "./types.ts";
+import type {CompactConfig, CompressionProfile, ProfileConfig} from "./types.ts";
 
 /**
  * Single-source-of-truth note: this literal is rewritten in place by
@@ -139,12 +139,12 @@ export const CONFIG_NUMERIC_LIMITS = {
  hindsightTimeoutMs: { min: 1_000, max: 60_000, integer: true },
 } as const;
 
-export const DEFAULT_CONFIG = {
+export const DEFAULT_CONFIG: CompactConfig = {
  mode: "auto" as const,
  profiles: PROFILES,
- summaryModel: null as string | null,
- segmentationModel: null as string | null,
- verificationModel: null as string | null,
+ summaryModel: null,
+ segmentationModel: null,
+ verificationModel: null,
  summaryThinkingLevel: "minimal" as const,
  segmentationThinkingLevel: "minimal" as const,
  agentToolAccess: "inherit" as const,
@@ -156,7 +156,7 @@ export const DEFAULT_CONFIG = {
  backupEnabled: true,
  backupDir: "",
  minContextPercent: 80, // Two phases: early cleanup, then compaction; tool share is not fullness.
- prepareContextPercent: null as number | null, // Auto: adaptive lead before minContextPercent
+ prepareContextPercent: null, // Auto: adaptive lead before minContextPercent
  maxContextTokens: 0, // 0 = off; else caps the window used by automatic trigger/preparation percentages
  requireApproval: true,
  scrubSecrets: true,
@@ -167,17 +167,17 @@ export const DEFAULT_CONFIG = {
  pendingTtlMs: 300000,
  zeroCallEnabled: true,
  memoryBackend: "mnemopi" as const,
- hindsightBaseUrl: null as string | null,
- hindsightBankId: null as string | null,
- hindsightApiKeyEnv: null as string | null,
+ hindsightBaseUrl: null,
+ hindsightBankId: null,
+ hindsightApiKeyEnv: null,
  hindsightTimeoutMs: 12000,
- mnemopiDataDir: null as string | null,
+ mnemopiDataDir: null,
  artifactOffloadEnabled: false,
  contextHygieneEnabled: true,
  contextNavigationEnabled: true,
  contextRecallEnabled: true,
  contextPivotEnabled: true,
- pinPaths: [] as string[],
+ pinPaths: [],
 };
 
 export const NO_OP_RE =
