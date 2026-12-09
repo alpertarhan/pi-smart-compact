@@ -23,7 +23,7 @@ import type { LlmMessage, UsagePricing } from "../../../shared/src/types.ts";
 
 type Estimate = (message: Parameters<typeof estimateTokens>[0]) => number;
 
-function estimatedTokens(entries: readonly unknown[], estimate: Estimate): number {
+function estimatedTokens(entries: readonly SessionEntry[], estimate: Estimate): number {
   // SAFETY: contextMessageEntries yields convertToLlm() output, i.e. real LLM messages.
   return contextMessageEntries(entries).reduce((sum, entry) => sum + estimate(entry.message as Parameters<Estimate>[0]), 0);
 }

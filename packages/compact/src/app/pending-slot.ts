@@ -3,7 +3,7 @@
 import { contextUsage, estimateReaderMessageTokens } from "./context-usage.ts";
 import { contextMessageEntries } from "../infra/ai-messages.ts";
 import { createHash } from "node:crypto";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { MIN_COMPACTION_SAVING_RATIO } from "../../../shared/src/constants.ts";
 import { exceedsYieldTarget } from "../domain/yield-gate.ts";
 import type { PendingCompaction, SessionMessageEntry } from "../../../shared/src/types.ts";
@@ -18,14 +18,15 @@ export function fingerprintContext(messages: readonly SessionMessageEntry[]): No
 }
 
 /** Permit append-only growth, never branch changes or edits to the captured context. */
-export function pendingMatchesBranch(pending: PendingCompaction, branch: readonly { id?: unknown }[]): boolean {
+export function pendingMatchesBranch(pending: PendingCompaction, branch: readonly SessionEntry[]): boolean {
   const ids = new Set(branchEntryIds(branch));
   if (!ids.has(pending.originBranchHeadId) || !ids.has(pending.firstKeptEntryId)) return false;
   // A summary staged on a block base stays valid only while that base is still the last block-bearing compaction (4.5).
   if (pending.blockBaseEntryId !== undefined) {
    const last = branch.findLast((entry) => {
-    const details = (entry as { type?: unknown; details?: { engine?: unknown; block?: unknown } }).details;
-    return (entry as { type?: unknown }).type === "compaction" && !!details?.engine && isBlockRecord(details.block);
+    if (entry.type !== "compaction") return false;
+    const details = entry.details as { engine?: unknown; block?: unknown } | undefined;
+    return !!details?.engine && isBlockRecord(details.block);
    });
    if ((last?.id ?? null) !== pending.blockBaseEntryId) return false;
   }

@@ -23,8 +23,9 @@ import type { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
 import { EXTENSION_MESSAGE_LABEL, RESTORE_CUSTOM_TYPE } from "../../../shared/src/constants.ts";
 
 /** Project a full selected branch, preserving source IDs and intentional edits. */
-export function contextMessageEntries(entries: readonly unknown[]): SessionMessageEntry[] {
+export function contextMessageEntries(entries: readonly SessionEntry[]): SessionMessageEntry[] {
   // SAFETY: getBranch() returns host SessionManager entries in ancestry order.
+  // The host's projection declares a mutable array and only reads it.
   const projection = buildSessionProjection(entries as SessionEntry[]);
   const editedIds = new Set(projection.entries.flatMap(({ sourceEntry }) =>
     sourceEntry.type === "context_edit" ? [sourceEntry.targetId] : [],
