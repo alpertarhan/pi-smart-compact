@@ -1,18 +1,26 @@
 import { describe, expect, it } from "bun:test";
 import smartCompactExtension from "../src/index.ts";
-import { registerSmartCompactTool } from "../packages/compact/src/app/register-smart-compact-tool.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 import { recordIssue, resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
+import {
+  captureSmartCompactCommand,
+  captureSmartCompactTool,
+  fakePendingSlot,
+  fakePi,
+  fakePolicy,
+  fakeRunLock,
+  toolFromPi,
+} from "./helpers/fake-pi.ts";
 
 describe("smart_compact tool cancellation", () => {
   it("keeps fullness numbers out of the agent's text and points it to the manual option", async () => {
-    let tool: any;
-    registerSmartCompactTool({ registerTool: (definition: any) => { tool = definition; } } as any, {
-      pendingRef: { peek: () => undefined } as any, runLock: {} as any,
-      onNativeApplyError: () => false, policy: { isAgentToolEnabled: () => true } as any,
+    const { tool } = captureSmartCompactTool({
+      pendingRef: fakePendingSlot(() => null),
+      runLock: fakeRunLock(),
+      onNativeApplyError: () => false, policy: fakePolicy(true),
     });
     const result = await tool.execute("low-usage", {}, undefined, () => {}, {
       model: { contextWindow: 272_000 }, getContextUsage: () => ({ tokens: 102_957 }),
@@ -24,10 +32,10 @@ describe("smart_compact tool cancellation", () => {
     expect(tool.description).toContain("stages");
   });
   it("reports unmeasured or invalid usage as unknown, not as a small context", async () => {
-    let tool: any;
-    registerSmartCompactTool({ registerTool: (definition: any) => { tool = definition; } } as any, {
-      pendingRef: { peek: () => undefined } as any, runLock: {} as any,
-      onNativeApplyError: () => false, policy: { isAgentToolEnabled: () => true } as any,
+    const { tool } = captureSmartCompactTool({
+      pendingRef: fakePendingSlot(() => null),
+      runLock: fakeRunLock(),
+      onNativeApplyError: () => false, policy: fakePolicy(true),
     });
     for (const usage of [undefined, { tokens: Number.NaN }, { tokens: -1 }]) {
       const result = await tool.execute("unknown-usage", {}, undefined, () => {}, {
@@ -43,10 +51,10 @@ describe("smart_compact tool cancellation", () => {
     process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), "smart-compact-tool-report-"));
     resetIssuesForTests();
     try {
-      let tool: any;
-      registerSmartCompactTool({ registerTool: (definition: any) => { tool = definition; } } as any, {
-        pendingRef: { peek: () => undefined } as any, runLock: {} as any,
-        onNativeApplyError: () => false, policy: { isAgentToolEnabled: () => true } as any,
+      const { tool } = captureSmartCompactTool({
+        pendingRef: fakePendingSlot(() => null),
+        runLock: fakeRunLock(),
+        onNativeApplyError: () => false, policy: fakePolicy(true),
       });
       recordIssue({ key: "verify.gate", message: "Verification gate rejected summary (60/100, 2 unresolved gaps): Inconsistency: rule A" });
       const result = await tool.execute("report", { report: true }, undefined, () => {}, {});
@@ -68,10 +76,10 @@ describe("smart_compact tool cancellation", () => {
     process.env.HOME = home;
     resetConfigCache();
     try {
-      let tool: any;
-      registerSmartCompactTool({ registerTool: (definition: any) => { tool = definition; } } as any, {
-        pendingRef: { peek: () => undefined } as any, runLock: {} as any,
-        onNativeApplyError: () => false, policy: { isAgentToolEnabled: () => true } as any,
+      const { tool } = captureSmartCompactTool({
+        pendingRef: fakePendingSlot(() => null),
+        runLock: fakeRunLock(),
+        onNativeApplyError: () => false, policy: fakePolicy(true),
       });
       const result = await tool.execute("capped", {}, undefined, () => {}, {
         model: { contextWindow: 1_000_000 }, getContextUsage: () => ({ tokens: 100_000 }),
@@ -88,12 +96,11 @@ describe("smart_compact tool cancellation", () => {
     }
   });
   it("checks the staged slot and rate-limits dry runs", async () => {
-    let tool: any;
     let staged: unknown;
-    registerSmartCompactTool({ registerTool: (definition: any) => { tool = definition; } } as any, {
-      pendingRef: { peek: () => staged } as any,
-      runLock: { acquire: () => { throw new Error("synthetic pipeline failure"); } } as any,
-      onNativeApplyError: () => false, policy: { isAgentToolEnabled: () => true } as any,
+    const { tool } = captureSmartCompactTool({
+      pendingRef: fakePendingSlot(() => staged),
+      runLock: fakeRunLock({ acquire: () => { throw new Error("synthetic pipeline failure"); } }),
+      onNativeApplyError: () => false, policy: fakePolicy(true),
     });
     const model = { provider: "openai", id: "test", contextWindow: 100_000 };
     const ctx = {
@@ -116,10 +123,10 @@ describe("smart_compact tool cancellation", () => {
     process.env.HOME = home;
     resetConfigCache();
     try {
-      let tool: any;
-      registerSmartCompactTool({ registerTool: (definition: any) => { tool = definition; } } as any, {
-        pendingRef: { peek: () => undefined } as any, runLock: {} as any,
-        onNativeApplyError: () => false, policy: { isAgentToolEnabled: () => true } as any,
+      const { tool } = captureSmartCompactTool({
+        pendingRef: fakePendingSlot(() => null),
+        runLock: fakeRunLock(),
+        onNativeApplyError: () => false, policy: fakePolicy(true),
       });
       await expect(tool.execute("off", {}, undefined, () => {}, {})).rejects.toThrow("disabled in Pi settings");
     } finally {
@@ -131,15 +138,10 @@ describe("smart_compact tool cancellation", () => {
   });
 
   it("keeps manual settings explicit when TUI is unavailable", async () => {
-    let command: any;
     const notifications: Array<{ message: string; level: string }> = [];
-    smartCompactExtension({
-      registerCommand: (name: string, definition: any) => {
-        if (name === "smart-compact") command = definition;
-      },
-      registerTool: () => {},
-      on: () => {},
-    } as any);
+    const pi = fakePi();
+    smartCompactExtension(pi);
+    const command = captureSmartCompactCommand(pi, "smart-compact");
 
     await command.handler("settings", {
       mode: "rpc",
@@ -161,14 +163,9 @@ describe("smart_compact tool cancellation", () => {
   });
 
   it("publishes mode without per-run budget knobs (configured ceilings apply)", () => {
-    let tool: any;
-    smartCompactExtension({
-      registerCommand: () => {},
-      registerTool: (definition: any) => {
-        if (definition.name === "smart_compact") tool = definition;
-      },
-      on: () => {},
-    } as any);
+    const pi = fakePi();
+    smartCompactExtension(pi);
+    const tool = toolFromPi(pi);
 
     expect(tool.parameters.properties.mode.description).toContain(
       "fast, balanced, thorough",
@@ -183,20 +180,12 @@ describe("smart_compact tool cancellation", () => {
   });
 
   it("fails closed when a stale call arrives after the agent tool was hidden", async () => {
-    let tool: any;
-    registerSmartCompactTool(
-      {
-        registerTool: (definition: any) => {
-          tool = definition;
-        },
-      } as any,
-      {
-        pendingRef: {} as any,
-        runLock: {} as any,
-        onNativeApplyError: () => false,
-        policy: { isAgentToolEnabled: () => false } as any,
-      },
-    );
+    const { tool } = captureSmartCompactTool({
+      pendingRef: fakePendingSlot(() => null),
+      runLock: fakeRunLock(),
+      onNativeApplyError: () => false,
+      policy: fakePolicy(false),
+    });
 
     const result = await tool.execute(
       "stale-call",
@@ -210,24 +199,16 @@ describe("smart_compact tool cancellation", () => {
   });
 
   it("throws when the compaction pipeline fails so Pi marks the tool result as an error", async () => {
-    let tool: any;
-    registerSmartCompactTool(
-      {
-        registerTool: (definition: any) => {
-          tool = definition;
+    const { tool } = captureSmartCompactTool({
+      pendingRef: fakePendingSlot(() => null),
+      runLock: fakeRunLock({
+        acquire: () => {
+          throw new Error("synthetic pipeline failure");
         },
-      } as any,
-      {
-        pendingRef: { peek: () => undefined } as any,
-        runLock: {
-          acquire: () => {
-            throw new Error("synthetic pipeline failure");
-          },
-        } as any,
-        onNativeApplyError: () => false,
-        policy: { isAgentToolEnabled: () => true } as any,
-      },
-    );
+      }),
+      onNativeApplyError: () => false,
+      policy: fakePolicy(true),
+    });
     const model = { provider: "openai", id: "test", contextWindow: 100_000 };
     let failure: unknown;
     try {
@@ -250,27 +231,16 @@ describe("smart_compact tool cancellation", () => {
       failure = error;
     }
     expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toContain("internal");
+    if (!(failure instanceof Error)) throw new Error("expected a pipeline failure");
+    expect(failure.message).toContain("internal");
     // Literal first error line is shown (scrubbed, bounded) so failures are diagnosable.
-    expect((failure as Error).message).toContain("(synthetic pipeline failure)");
+    expect(failure.message).toContain("(synthetic pipeline failure)");
   });
 
   it("does not start the pipeline when the host signal is already aborted", async () => {
-    let tool: any;
-    smartCompactExtension({
-      registerCommand: () => {
-        /* noop */
-      },
-      registerTool: (definition: any) => {
-        if (definition.name === "smart_compact") tool = definition;
-      },
-      on: () => {
-        /* noop */
-      },
-      getActiveTools: () => ["smart_compact"],
-      setActiveTools: () => {},
-      appendEntry: () => {},
-    } as any);
+    const pi = fakePi({ active: ["smart_compact"] });
+    smartCompactExtension(pi);
+    const tool = toolFromPi(pi);
 
     const model = { provider: "openai", id: "test", contextWindow: 100_000 };
     const ctx = {
