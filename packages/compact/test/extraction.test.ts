@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { makeLlmExec, makeLlmResult } from "./fixtures.ts";
+import { makeAssistantMessage, makeLlmExec, makeLlmResult, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 import {
   extractText,
   buildToolCallIndex,
@@ -104,20 +104,16 @@ describe("extractMediaAttachments", () => {
 });
 
 describe("malformed tool arguments", () => {
-  const call = (name: string, id: string, args: unknown) =>
-    ({ role: "assistant", content: [{ type: "toolCall", name, id, arguments: args }] }) as unknown as LlmMessage;
-  const result = (id: string, name: string, content: string, isError = false) =>
-    ({ role: "toolResult", toolCallId: id, toolName: name, content, isError }) as unknown as LlmMessage;
 
   it("does not throw on a non-string ask_user question", () => {
-    const msgs = [call("ask_user", "a", { question: { text: "x" } }), result("a", "ask_user", "answer")];
+    const msgs = [makeToolCallMessage("a", "ask_user", { question: { text: "x" } }), makeToolResultMessage("a", "ask_user", "answer")];
     expect(() => extractDecisions(msgs)).not.toThrow();
     expect(extractDecisions(msgs)).toEqual([]);
   });
 
   it("does not throw on a non-string nested recipient or id", () => {
     const msgs = [
-      call("multi_tool_use.parallel", "w", { tool_uses: [{ recipient_name: 17, parameters: {} }, { recipient_name: "functions.read", id: 5, parameters: { path: "a.ts" } }] }),
+      makeToolCallMessage("w", "multi_tool_use.parallel", { tool_uses: [{ recipient_name: 17, parameters: {} }, { recipient_name: "functions.read", id: 5, parameters: { path: "a.ts" } }] }),
     ];
     expect(() => buildToolCallIndex(msgs)).not.toThrow();
     expect(() => trackFileOps(msgs)).not.toThrow();
@@ -125,30 +121,26 @@ describe("malformed tool arguments", () => {
 
   it("keeps later extraction working after a malformed call", () => {
     const msgs = [
-      call("ask_user", "a", { question: 7 }), result("a", "ask_user", "x"),
-      call("write", "b", { path: "ok.ts", content: "c" }), result("b", "write", "done"),
+      makeToolCallMessage("a", "ask_user", { question: 7 }), makeToolResultMessage("a", "ask_user", "x"),
+      makeToolCallMessage("b", "write", { path: "ok.ts", content: "c" }), makeToolResultMessage("b", "write", "done"),
     ];
     expect(trackFileOps(msgs).modified.map((f) => f.path)).toEqual(["ok.ts"]);
   });
 });
 
 describe("duplicate tool call ids", () => {
-  const call = (name: string, id: string, args: unknown) =>
-    ({ role: "assistant", content: [{ type: "toolCall", name, id, arguments: args }] }) as unknown as LlmMessage;
-  const result = (id: string, name: string, content: string, isError = false) =>
-    ({ role: "toolResult", toolCallId: id, toolName: name, content, isError }) as unknown as LlmMessage;
 
   it("binds each result to the nearest preceding call with that id", () => {
     const msgs = [
-      call("write", "id", { path: "a.ts", content: "real change" }), result("id", "write", "done"),
-      call("write", "id", { path: "b.ts", content: "attempted change" }), result("id", "write", "failed", true),
+      makeToolCallMessage("id", "write", { path: "a.ts", content: "real change" }), makeToolResultMessage("id", "write", "done"),
+      makeToolCallMessage("id", "write", { path: "b.ts", content: "attempted change" }), makeToolResultMessage("id", "write", "failed", true),
     ];
     expect(trackFileOps(msgs).modified.map((f) => f.path)).toEqual(["a.ts"]);
   });
 
   it("keeps every binding when one id is used by three calls", () => {
     const msgs = ["a.ts", "b.ts", "c.ts"].flatMap((path) => [
-      call("write", "id", { path, content: "x" }), result("id", "write", "done"),
+      makeToolCallMessage("id", "write", { path, content: "x" }), makeToolResultMessage("id", "write", "done"),
     ]);
     expect(trackFileOps(msgs).modified.map((f) => f.path).sort()).toEqual(["a.ts", "b.ts", "c.ts"]);
     expect(buildToolCallIndex(msgs).size).toBe(1);
@@ -156,8 +148,8 @@ describe("duplicate tool call ids", () => {
 
   it("describes an error with the call that failed, not the later call with the same id", () => {
     const msgs = [
-      call("write", "id", { path: "a.ts", content: "x" }), result("id", "write", "EACCES: permission denied", true),
-      call("write", "id", { path: "b.ts", content: "x" }), result("id", "write", "done"),
+      makeToolCallMessage("id", "write", { path: "a.ts", content: "x" }), makeToolResultMessage("id", "write", "EACCES: permission denied", true),
+      makeToolCallMessage("id", "write", { path: "b.ts", content: "x" }), makeToolResultMessage("id", "write", "done"),
     ];
     const [err] = catalogErrors(msgs);
     expect(err.operationSignature).toContain("a.ts");
@@ -169,19 +161,10 @@ describe("trackFileOps", () => {
   it("records no file effects for an exit-1 chain: later commands never ran", () => {
     // A non-zero exit means the chain stopped early; the rm/sed may never have
     // executed, so their file effects are unknowable (isError or not).
-    const chain = (command: string) =>
-      [
-        {
-          role: "assistant",
-          content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command } }],
-        },
-        {
-          role: "toolResult",
-          toolCallId: "c1",
-          isError: true,
-          content: "Command exited with code 1",
-        },
-      ] as unknown as LlmMessage[];
+    const chain = (command: string): LlmMessage[] => [
+      makeToolCallMessage("c1", "bash", { command }),
+      makeToolResultMessage("c1", undefined, "Command exited with code 1", true),
+    ];
     expect(trackFileOps(chain("test -f old.ts && rm old.ts")).deleted).toEqual([]);
     expect(
       trackFileOps(chain("grep -q TODO src/a.ts && sed -i 's/TODO/DONE/' src/a.ts")).modified,
@@ -381,14 +364,10 @@ describe("trackFileOps", () => {
 });
 
 describe("catalogErrors", () => {
-  const run = (id: string, command: string, output: string, isError = false) =>
-    [
-      {
-        role: "assistant",
-        content: [{ type: "toolCall", id, name: "bash", arguments: { command } }],
-      },
-      { role: "toolResult", toolCallId: id, isError, content: output },
-    ] as unknown as LlmMessage[];
+  const run = (id: string, command: string, output: string, isError = false): LlmMessage[] => [
+    makeToolCallMessage(id, "bash", { command }),
+    makeToolResultMessage(id, undefined, output, isError),
+  ];
 
   const benignExitOne: Array<[string, string, string]> = [
     [
@@ -768,28 +747,21 @@ describe("extractDecisions", () => {
   });
 
   it("binds the ask_user result by tool-call id past interleaved parallel results (A06)", () => {
-    const assistant = {
-      role: "assistant",
-      content: [
-        { type: "toolCall", id: "decision", name: "ask_user", arguments: { question: "Which database should we use?" } },
-        ...Array.from({ length: 3 }, (_, i) => ({
-          type: "toolCall",
-          id: "other-" + i,
-          name: "read",
-          arguments: { path: "file-" + i + ".ts" },
-        })),
-      ],
-    };
+    const assistant = makeAssistantMessage([
+      { type: "toolCall", id: "decision", name: "ask_user", arguments: { question: "Which database should we use?" } },
+      ...Array.from({ length: 3 }, (_, i) => ({
+        type: "toolCall",
+        id: "other-" + i,
+        name: "read",
+        arguments: { path: "file-" + i + ".ts" },
+      })),
+    ]);
     const msgs = [
       assistant,
-      ...Array.from({ length: 3 }, (_, i) => ({
-        role: "toolResult",
-        toolCallId: "other-" + i,
-        content: "Read completed",
-      })),
-      { role: "toolResult", toolCallId: "decision", content: "User answered: PostgreSQL" },
+      ...Array.from({ length: 3 }, (_, i) => makeToolResultMessage("other-" + i, undefined, "Read completed")),
+      makeToolResultMessage("decision", undefined, "User answered: PostgreSQL"),
     ];
-    const decisions = extractDecisions(msgs as unknown as LlmMessage[]);
+    const decisions = extractDecisions(msgs);
     expect(decisions).toHaveLength(1);
     expect(decisions[0].type).toBe("explicit");
     expect(decisions[0].summary).toContain("Which database should we use?");
@@ -798,17 +770,14 @@ describe("extractDecisions", () => {
 
   it("keeps each ask_user answer bound to its own call id (A06)", () => {
     const msgs = [
-      {
-        role: "assistant",
-        content: [
-          { type: "toolCall", id: "a", name: "ask_user", arguments: { question: "First question?" } },
-          { type: "toolCall", id: "b", name: "ask_user", arguments: { question: "Second question?" } },
-        ],
-      },
-      { role: "toolResult", toolCallId: "b", content: "Answer two" },
-      { role: "toolResult", toolCallId: "a", content: "Answer one" },
+      makeAssistantMessage([
+        { type: "toolCall", id: "a", name: "ask_user", arguments: { question: "First question?" } },
+        { type: "toolCall", id: "b", name: "ask_user", arguments: { question: "Second question?" } },
+      ]),
+      makeToolResultMessage("b", undefined, "Answer two"),
+      makeToolResultMessage("a", undefined, "Answer one"),
     ];
-    const decisions = extractDecisions(msgs as unknown as LlmMessage[]);
+    const decisions = extractDecisions(msgs);
     expect(decisions).toHaveLength(2);
     const first = decisions.find((d) => d.summary.includes("First"));
     const second = decisions.find((d) => d.summary.includes("Second"));
@@ -818,16 +787,13 @@ describe("extractDecisions", () => {
 
   it("leaves the decision open when no matching result ever arrives (A06)", () => {
     const msgs = [
-      {
-        role: "assistant",
-        content: [
-          { type: "toolCall", id: "decision", name: "ask_user", arguments: { question: "Which database?" } },
-          { type: "toolCall", id: "other", name: "read", arguments: { path: "x.ts" } },
-        ],
-      },
-      { role: "toolResult", toolCallId: "other", content: "Read completed" },
+      makeAssistantMessage([
+        { type: "toolCall", id: "decision", name: "ask_user", arguments: { question: "Which database?" } },
+        { type: "toolCall", id: "other", name: "read", arguments: { path: "x.ts" } },
+      ]),
+      makeToolResultMessage("other", undefined, "Read completed"),
     ];
-    expect(extractDecisions(msgs as unknown as LlmMessage[])).toEqual([]);
+    expect(extractDecisions(msgs)).toEqual([]);
   });
 });
 
@@ -1392,21 +1358,17 @@ describe("harness-injected follow-ups", () => {
 });
 
 describe("trackFileOps unknown writes", () => {
-  const call = (name: string, id: string, args: unknown) =>
-    ({ role: "assistant", content: [{ type: "toolCall", name, id, arguments: args }] }) as unknown as LlmMessage;
-  const result = (id: string, name: string, content: string, isError = false) =>
-    ({ role: "toolResult", toolCallId: id, toolName: name, content, isError }) as unknown as LlmMessage;
   const reads = (command: string, output = "done", isError = false) => [
-    call("read", "r1", { path: "src/a.ts" }), result("r1", "read", "old"),
-    call("write", "w1", { path: "src/b.ts", content: "x" }), result("w1", "write", "done"),
-    call("bash", "s1", { command }), result("s1", "bash", output, isError),
+    makeToolCallMessage("r1", "read", { path: "src/a.ts" }), makeToolResultMessage("r1", "read", "old"),
+    makeToolCallMessage("w1", "write", { path: "src/b.ts", content: "x" }), makeToolResultMessage("w1", "write", "done"),
+    makeToolCallMessage("s1", "bash", { command }), makeToolResultMessage("s1", "bash", output, isError),
   ];
 
   it("clears tracked reads after a clean git reset --hard, keeping modified, deleted and referenced", () => {
     const msgs = [
-      call("bash", "d1", { command: "rm gone.ts" }), result("d1", "bash", ""),
+      makeToolCallMessage("d1", "bash", { command: "rm gone.ts" }), makeToolResultMessage("d1", "bash", ""),
       ...reads("git reset --hard"),
-      { role: "user", content: "see src/a.ts" } as LlmMessage,
+      makeUserMessage("see src/a.ts"),
     ];
     const ops = trackFileOps(msgs);
     expect(ops.read).toEqual([]);
@@ -1416,7 +1378,7 @@ describe("trackFileOps unknown writes", () => {
   });
 
   it("keeps reads made after the unknown write", () => {
-    const msgs = [...reads("git switch main"), call("read", "r2", { path: "src/c.ts" }), result("r2", "read", "new")];
+    const msgs = [...reads("git switch main"), makeToolCallMessage("r2", "read", { path: "src/c.ts" }), makeToolResultMessage("r2", "read", "new")];
     expect(trackFileOps(msgs).read).toEqual(["src/c.ts"]);
   });
 
@@ -1437,13 +1399,9 @@ describe("trackFileOps unknown writes", () => {
 });
 
 describe("incremental extraction after an unknown write", () => {
-  const call = (name: string, id: string, args: unknown) =>
-    ({ role: "assistant", content: [{ type: "toolCall", name, id, arguments: args }] }) as unknown as LlmMessage;
-  const result = (id: string, name: string, content: string) =>
-    ({ role: "toolResult", toolCallId: id, toolName: name, content }) as unknown as LlmMessage;
-  const prefix = [call("read", "r1", { path: "src/a.ts" }), result("r1", "read", "old")];
+  const prefix = [makeToolCallMessage("r1", "read", { path: "src/a.ts" }), makeToolResultMessage("r1", "read", "old")];
   const select = (command: string) => {
-    const messages = [...prefix, call("bash", "s1", { command }), result("s1", "bash", "ok")];
+    const messages = [...prefix, makeToolCallMessage("s1", "bash", { command }), makeToolResultMessage("s1", "bash", "ok")];
     const ids = messages.map((_, i) => "m-" + i);
     const prefixIds = ids.slice(0, prefix.length);
     return selectCachedExtraction({
@@ -1488,23 +1446,16 @@ describe("catalogErrors retry resolution for free-form tools", () => {
   // Tool shapes copied from a real session: the codemode harness takes the
   // script as `code`, and a syntax error comes back as an error result
   // whose text names the error class.
-  const call = (id: string, code: string) =>
-    ({
-      role: "assistant",
-      content: [{ type: "toolCall", id, name: "codemode", arguments: { code } }],
-    }) as unknown as LlmMessage;
-  const result = (id: string, text: string, isError: boolean) =>
-    ({ role: "toolResult", toolCallId: id, isError, content: text }) as unknown as LlmMessage;
   const fails = (id: string, code: string, message = "SyntaxError: unexpected end of string") => [
-    call(id, code),
-    result(id, "Script error:\n" + message + "\n    at codemode.js:5:45\n\nNo tool calls were made.", true),
+    makeToolCallMessage(id, "codemode", { code }),
+    makeToolResultMessage(id, undefined, "Script error:\n" + message + "\n    at codemode.js:5:45\n\nNo tool calls were made.", true),
   ];
 
   it("closes an error on the next success of the same tool when the script changed", () => {
     const errors = catalogErrors([
       ...fails("1", "text(await tools.bash({ command: \"git status\" })"),
-      call("2", "text(await run(\"git status\"));"),
-      result("2", "Script completed\nWall time 0.0 seconds\nOutput:\nnothing to commit", false),
+      makeToolCallMessage("2", "codemode", { code: "text(await run(\"git status\"));" }),
+      makeToolResultMessage("2", undefined, "Script completed\nWall time 0.0 seconds\nOutput:\nnothing to commit", false),
     ]);
     expect(errors).toHaveLength(1);
     expect(errors[0].resolved).toBe(true);
@@ -1514,8 +1465,8 @@ describe("catalogErrors retry resolution for free-form tools", () => {
     const errors = catalogErrors([
       ...fails("1", "text(\"unterminated"),
       ...fails("2", "text(await run(\"git log\");"),
-      call("3", "text(await run(\"git status\"));"),
-      result("3", "Script completed", false),
+      makeToolCallMessage("3", "codemode", { code: "text(await run(\"git status\"));" }),
+      makeToolResultMessage("3", undefined, "Script completed", false),
     ]);
     expect(errors.map((error) => error.resolved)).toEqual([true, true]);
   });
@@ -1533,8 +1484,8 @@ describe("catalogErrors retry resolution for free-form tools", () => {
     const errors = catalogErrors([
       ...fails("1", "text(\"unterminated", "SyntaxError: unexpected end of string"),
       ...fails("2", "text(undefinedFn())", "ReferenceError: undefinedFn is not defined"),
-      call("3", "text(await run(\"git status\"));"),
-      result("3", "Script completed", false),
+      makeToolCallMessage("3", "codemode", { code: "text(await run(\"git status\"));" }),
+      makeToolResultMessage("3", undefined, "Script completed", false),
     ]);
     expect(errors.map((error) => error.resolved)).toEqual([true, true]);
   });
@@ -1542,11 +1493,8 @@ describe("catalogErrors retry resolution for free-form tools", () => {
   it("does not close an error on a success of a different tool", () => {
     const errors = catalogErrors([
       ...fails("1", "text(\"unterminated"),
-      {
-        role: "assistant",
-        content: [{ type: "toolCall", id: "2", name: "bash", arguments: { command: "git status" } }],
-      } as unknown as LlmMessage,
-      result("2", "nothing to commit", false),
+      makeToolCallMessage("2", "bash", { command: "git status" }),
+      makeToolResultMessage("2", undefined, "nothing to commit", false),
     ]);
     expect(errors).toHaveLength(1);
     expect(errors[0].resolved).toBe(false);
@@ -1556,24 +1504,18 @@ describe("catalogErrors retry resolution for free-form tools", () => {
     // A script that runs a failing test returns a successful tool result; the
     // failure text is data, not a tool-level error, so nothing is catalogued.
     const clean = [
-      call("1", "text(await run(\"bun test\"));"),
-      result("1", "Script completed\nOutput:\nFAIL: parser\n2 fail", false),
+      makeToolCallMessage("1", "codemode", { code: "text(await run(\"bun test\"));" }),
+      makeToolResultMessage("1", undefined, "Script completed\nOutput:\nFAIL: parser\n2 fail", false),
     ];
     expect(catalogErrors(clean)).toEqual([]);
   });
 
   it("keeps the exact command rule for shell tools", () => {
     const errors = catalogErrors([
-      {
-        role: "assistant",
-        content: [{ type: "toolCall", id: "1", name: "bash", arguments: { command: "bun test" } }],
-      } as unknown as LlmMessage,
-      result("1", "1 fail", true),
-      {
-        role: "assistant",
-        content: [{ type: "toolCall", id: "2", name: "bash", arguments: { command: "bun test a.ts" } }],
-      } as unknown as LlmMessage,
-      result("2", "1 pass", false),
+      makeToolCallMessage("1", "bash", { command: "bun test" }),
+      makeToolResultMessage("1", undefined, "1 fail", true),
+      makeToolCallMessage("2", "bash", { command: "bun test a.ts" }),
+      makeToolResultMessage("2", undefined, "1 pass", false),
     ]);
     expect(errors.map((error) => error.resolved)).toEqual([false]);
   });
