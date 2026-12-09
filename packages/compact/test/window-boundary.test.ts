@@ -426,7 +426,7 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     expect(result.firstKeptId).not.toBe("long-turn-user");
     expect(result.toCompact.some(entry => entry.id === "long-turn-user")).toBeTrue();
     expect(result.compactionPlan.relaxedSoftBoundaries).toContain("recent-user-turn");
-    expect((result.msgs[result.keepFrom].message as any).role).not.toBe("toolResult");
+    expect(result.msgs[result.keepFrom].message.role).not.toBe("toolResult");
     expect(result.compactionPlan.projectedYield).toBeGreaterThanOrEqual(0.1);
   });
 

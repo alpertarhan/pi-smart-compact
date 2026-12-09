@@ -11,7 +11,6 @@ import type {
 import { advance } from "../run-context.ts";
 import type {
  EffectiveCompactionMode,
- LlmMessage,
  ProfileConfig,
  ProviderCapabilities,
  SessionMessageEntry,
@@ -107,12 +106,7 @@ function advancePastNonPortableToolExchanges(
  const exchangeEnds = new Map<number, number>();
  for (let index = keepFrom; index < msgs.length; index++) {
   const message = msgs[index].message;
-  if (
-   !isRecord(message) ||
-   message.role !== "toolResult" ||
-   typeof message.toolCallId !== "string"
-  )
-   continue;
+  if (message.role !== "toolResult" || typeof message.toolCallId !== "string") continue;
   const callIndex = toolCallIndex.get(message.toolCallId);
   if (callIndex === undefined || callIndex < keepFrom) continue;
   exchangeEnds.set(
@@ -124,7 +118,6 @@ function advancePastNonPortableToolExchanges(
  let adjusted = keepFrom;
  for (let index = keepFrom; index < msgs.length; index++) {
   const message = msgs[index].message;
-  if (!isRecord(message)) continue;
   if (message.role === "assistant" && Array.isArray(message.content)) {
    const nonPortable = message.content.some(
     (block) =>
@@ -246,9 +239,9 @@ export function planCompactionWindow(
  let protectedUserIndex: number | undefined;
  for (let index = msgs.length - 1; index >= 0; index--) {
   const message = msgs[index].message;
-  if (!isRecord(message) || message.role !== "user") continue;
+  if (message.role !== "user") continue;
   // Custom messages arrive as user turns; only a human turn earns this protection.
-  if (msgs[index].customType || isInjectedMessage(message as unknown as LlmMessage)) continue;
+  if (msgs[index].customType || isInjectedMessage(message)) continue;
   userOrdinal++;
   protectedUserIndex = index;
   if (userOrdinal === 2) break;
@@ -299,7 +292,7 @@ export function planCompactionWindow(
  const firstKeptMessage = msgs[keepFrom]?.message;
  if (
   nonPortableTailBlocked ||
-  (isRecord(firstKeptMessage) && firstKeptMessage.role === "toolResult")
+  (firstKeptMessage?.role === "toolResult")
  )
   reason = "unsafe-tool-boundary";
  else if (keepFrom <= 0) reason = "no-eligible-prefix";
