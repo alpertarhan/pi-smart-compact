@@ -23,7 +23,6 @@ import type { RunContext } from "../run-context.ts";
 import type {
   MetricsSnapshot,
   PendingCompaction,
-  LlmMessage,
 } from "../../../../shared/src/types.ts";
 import { isSharedProjectId, saveProjectFingerprint } from "../../../../shared/src/utils/fingerprint.ts";
 import { carryNewerOverrides, saveCompactionState } from "../../utils/state.ts";
@@ -117,7 +116,7 @@ export function runDamageDetection(rc: RunContext): void {
     const postCompactMsgs = rc.msgs
       .slice(rc.keepFrom)
       .map((e) => convertToLlm([asBranchMessage(e.message)]))
-      .flat() as LlmMessage[];
+      .flat();
     if (postCompactMsgs.length <= 2) return;
 
     const lastCompaction = rc.branch
