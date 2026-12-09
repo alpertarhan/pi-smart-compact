@@ -3,7 +3,8 @@ import { bindIssueHost } from "../../shared/src/utils/issues.ts";
 import { type NavigationController, registerNavigation } from "./app/register-navigation.ts";
 
 export { registerAnchorCache } from "./app/anchor-cache.ts";
-export { type CompactStateReader, type HandoffRecall, openHandoff, prepareHandoff, runHandoff } from "./app/session-handoff.ts";
+export { type CompactStateReader, openHandoff, prepareHandoff, runHandoff } from "./app/session-handoff.ts";
+export type { HandoffRecall } from "../../shared/src/app/navigation-types.ts";
 export type { NavigationController } from "./app/register-navigation.ts";
 export { showHandoffPanel } from "./ui/handoff-overlay.ts";
 export { showNavigationPanel } from "./ui/navigation-overlay.ts";

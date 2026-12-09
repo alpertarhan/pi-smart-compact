@@ -14,6 +14,7 @@ import { errorDetail, notifyUser } from "../../../shared/src/utils/issues.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { lastAnchorBoundary } from "../../../shared/src/app/navigation-data.ts";
 import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry } from "../../../shared/src/app/navigation-data.ts";
+import type { HandoffRecall } from "../../../shared/src/app/navigation-types.ts";
 import { showHandoffPanel } from "../ui/handoff-overlay.ts";
 import { handoffHeader, type Handoff, type HandoffSources, type PreparedHandoff } from "./handoff-model.ts";
 
@@ -23,9 +24,6 @@ const QUERY_MAX_CHARS = 500;
 const TRUNCATED = "[truncated]";
 const RECALL_UNAVAILABLE = "Memory recall unavailable: no recall provider is installed.";
 const LEDGER_UNAVAILABLE = "## Continuity Ledger\nUnavailable: no compaction state reader is installed.";
-
-/** Memory search supplied by the composition root; handoff does not know where memory lives. */
-export type HandoffRecall = (query: string) => Promise<string>;
 
 /** Compaction state access supplied by the composition root; handoff does not know where state lives. */
 export interface CompactStateReader {

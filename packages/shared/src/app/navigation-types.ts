@@ -66,3 +66,6 @@ export interface NavigationPanelActions {
   pivot(target: string, carryover: string, message?: string): Promise<{ ok: boolean; message: string }>;
   guide(): Promise<string>;
 }
+
+/** Memory search supplied by the composition root; handoff does not know where memory lives. */
+export type HandoffRecall = (query: string) => Promise<string>;
