@@ -13,7 +13,7 @@ function ctx(over: Partial<EvidenceContext> = {}): EvidenceContext {
   ["L4", { text: "Ship the release today.", role: "constraint", entryId: "e3", origin: "peer", from: "someone-else" }],
   ["L5", { text: "Ask the lead first.", role: "constraint", entryId: "e5", origin: "user" }],
   ["L6", { text: "Keep diffs under 300 lines.", role: "constraint", entryId: "e1", origin: "user" }],
-  ["L7", { text: "Report at review-ready.", role: "constraint", entryId: "e2", origin: "peer", from: "sc-techlead" }],
+  ["L7", { text: "Report at review-ready.", role: "constraint", entryId: "e2", origin: "peer", from: "sc-techlead", messageId: "92a0dec0aff638d7" }],
  ]);
  return {
   entryIds: ["e0", "e1", "e2", "e3", "e4", "e5"],
@@ -385,6 +385,25 @@ describe("issue signatures, as reviewed", () => {
   expect(counters.opsApplied).toBe(1);
   expect(counters.opsSkipped).toBe(1);
   expect(block.entries.slice(3)).toEqual([{ id: "i4", kind: "issue", text: "bun test fails on the new file", status: "open", origin: "model", ev: ["e2", "e4"], sig: "execute bash bun test", gen: 3, born: 3 }]);
+ });
+
+ it("a peer entry carries the id of the message it quotes, and drops it with the sender when the user's own words replace it", () => {
+  const block = seeded();
+  const context = { ...ctx(), literals: new Map([...ctx().literals, ["L9", { text: "Report at review-ready.", entryId: "e4", role: "constraint", origin: "user" }]]) };
+  run(block, [{ op: "add", kind: "constraint", lit: "L7" }], context);
+  expect(block.entries.at(-1)).toMatchObject({ origin: "peer", from: "sc-techlead", messageId: "92a0dec0aff638d7" });
+  run(block, [{ op: "add", kind: "constraint", lit: "L9" }], context);
+  expect(block.entries.at(-1)).toMatchObject({ origin: "user" });
+  expect(block.entries.at(-1)).not.toHaveProperty("from");
+  expect(block.entries.at(-1)).not.toHaveProperty("messageId");
+ });
+
+ it("a stored peer entry may carry its message id; anything but a string makes the block unreadable", () => {
+  const block = seeded();
+  block.entries[1]!.messageId = "92a0dec0aff638d7";
+  expect(isBlockRecord(JSON.parse(JSON.stringify(block)))).toBe(true);
+  block.entries[1]!.messageId = 7 as unknown as string;
+  expect(isBlockRecord(block)).toBe(false);
  });
 
  it("an issue imported from the earlier version has no signature: after the upgrade only a reducer op closes it", () => {

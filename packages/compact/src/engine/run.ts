@@ -18,7 +18,7 @@ import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts"
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { applyOps, clipText, emptyBlock, fitBlock, GOAL_CHARS, importLegacyState, isBlockRecord, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
-import { renderForMap, scanWindow, type ScanResult } from "./scan-window.ts";
+import { meshReplies, renderForMap, scanWindow, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
@@ -71,6 +71,9 @@ export interface EngineCounters {
  neverClosedIssues: number;
  freeFormIssuesCarried2: number;
  proseUnverified: number;
+ /** Peer requests closed in code because the agent's own reply succeeded; peer requests still open two or more generations after they arrived. */
+ peerAnswered: number;
+ peerOpenOver2: number;
 }
 
 /** The base: the latest compaction entry on this branch whose details carry a readable block, the newest legacy entry after it for import, and how many block entries newer than the base were passed over. */
@@ -240,6 +243,21 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   imported.goal = goal?.replace(/\s+/g, " ").trim().slice(0, Math.min(GOAL_CHARS, Math.floor(0.08 * options.budgetTokens))) || null;
  }
  imported.cover = { from: entryIds[0] ?? "", to: entryIds[entryIds.length - 1] ?? "" };
+ // A peer request the agent has answered closes in code: its own successful reply is the evidence. A pinned one stays open.
+ const replied = new Map(meshReplies(rc.llmMessages).filter((reply) => reply.ok).map((reply) => [reply.replyTo, reply.m]));
+ let peerAnswered = 0;
+ for (const entry of imported.entries) {
+  if (entry.status !== "open" || entry.origin !== "peer" || !entry.messageId || options.pinned.has(entry.id)) continue;
+  const at = replied.get(entry.messageId);
+  if (at === undefined) continue;
+  entry.status = "closed";
+  entry.closedGen = imported.gen;
+  entry.gen = imported.gen;
+  const evidence = entryIds[at];
+  if (evidence && !entry.ev.includes(evidence)) entry.ev.push(evidence);
+  (imported.notes ??= []).push("answered by the agent (unverified): " + entry.id);
+  peerAnswered++;
+ }
  fitBlock(imported);
  // Issues that stay open generation after generation (3.6): all open ones past three generations, free-form ones past two.
  const carried = (generations: number, free: boolean) => imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open" && entry.born <= imported.gen - generations && (!free || Boolean(entry.sig?.startsWith("free")))).length;
@@ -300,5 +318,5 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  });
  advance<ExtractedRc, ReducedRc>(rc, "reduced");
  return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls, mapFallbacks, mapsSkipped, basesSkipped: found.basesSkipped, rung: ladder.rung, parseFailures: ladder.parseFailures,
-   mapInputTokens: scan.mapInputTokens, customOmitted: scan.counters.customOmitted, neverClosedIssues: carried(3, false), freeFormIssuesCarried2: carried(2, true), proseUnverified: rendered.proseUnverified } };
+   mapInputTokens: scan.mapInputTokens, customOmitted: scan.counters.customOmitted, neverClosedIssues: carried(3, false), freeFormIssuesCarried2: carried(2, true), proseUnverified: rendered.proseUnverified, peerAnswered, peerOpenOver2: imported.entries.filter((entry) => entry.origin === "peer" && entry.status === "open" && entry.born <= imported.gen - 2).length } };
 }

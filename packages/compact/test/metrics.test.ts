@@ -418,7 +418,7 @@ describe("metrics reporting", () => {
       },
       literals: { nearMisses: 1, wholeMessage: 2, rejectedNoSource: 3, rejectedEmpty: 1, redacted: 1, constraintsLost: 0, malformed: 0 },
       autoClosed: 2, reopened: 1, danglingEv: 5, mapCalls: 3, mapFallbacks: 1, basesSkipped: 1, mapsSkipped: 2, rung: 2 as const, parseFailures: 2,
-      mapInputTokens: 7_000, customOmitted: { compaction: 2 }, neverClosedIssues: 1, freeFormIssuesCarried2: 1, proseUnverified: 2,
+      mapInputTokens: 7_000, customOmitted: { compaction: 2 }, neverClosedIssues: 1, freeFormIssuesCarried2: 1, proseUnverified: 2, peerAnswered: 1, peerOpenOver2: 2,
     };
     const priced = { cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } };
     const run = (call: Record<string, unknown>, engineRun?: object) => {
@@ -439,7 +439,7 @@ describe("metrics reporting", () => {
       const row = buildSuccessMetrics(run({}, { counters }), "success");
       expect(row).toMatchObject({
         engine: "block/1", engineRung: 2, mapCalls: 3, mapFallbacks: 1, basesSkipped: 1, mapsSkipped: 2, parseFailures: 2, opsApplied: 4, opsRejected: 1,
-        literalsRejected: 4, autoClosed: 2, reopened: 1, proseUnverified: 2, mapInputTokens: 7_000, costUsd: 2,
+        literalsRejected: 4, autoClosed: 2, reopened: 1, proseUnverified: 2, peerAnswered: 1, peerOpenOver2: 2, mapInputTokens: 7_000, costUsd: 2,
       });
       expect(row.harm).toMatchObject({
         "literalsRejected.no-source": 3, literalsWholeMessage: 2, literalNearMisses: 1, literalsRedacted: 1,

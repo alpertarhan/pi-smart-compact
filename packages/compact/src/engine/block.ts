@@ -84,7 +84,7 @@ function isBlockEntry(value: unknown, ids: Set<string>): value is BlockEntry {
  return KINDS.has(entry.kind) && STATUSES.has(entry.status) && ORIGINS.has(entry.origin)
   && typeof entry.text === "string" && textList(entry.ev)
   && integer(entry.gen) && integer(entry.born)
-  && optionalText(entry.rejected) && optionalText(entry.sig) && optionalText(entry.by) && optionalText(entry.from)
+  && optionalText(entry.rejected) && optionalText(entry.sig) && optionalText(entry.by) && optionalText(entry.from) && optionalText(entry.messageId)
   && (entry.closedGen === undefined || integer(entry.closedGen));
 }
 
@@ -141,7 +141,7 @@ function literalOf(op: BlockOp, ctx: EvidenceContext): BlockLiteral | undefined 
  return ref ? ctx.literals.get(ref) : undefined;
 }
 
-type Sourced = { text: string; origin: BlockOrigin; from?: string };
+type Sourced = { text: string; origin: BlockOrigin; from?: string; messageId?: string };
 
 /** Stored text: scrubbed, and clipped to the cap its kind allows (a constraint keeps whole, up to 2,000 chars). */
 function storedText(text: string, kind: BlockKind | "rejected", scrub: (text: string) => string): string {
@@ -150,7 +150,7 @@ function storedText(text: string, kind: BlockKind | "rejected", scrub: (text: st
 
 function entryText(op: BlockOp, ctx: EvidenceContext): Sourced | undefined {
  const literal = literalOf(op, ctx);
- if (literal) return { text: literal.text, origin: literal.origin, from: literal.from };
+ if (literal) return { text: literal.text, origin: literal.origin, from: literal.from, messageId: literal.messageId };
  const text = "text" in op && typeof op.text === "string" ? op.text.trim() : "";
  return text ? { text: storedText(text, "decision", ctx.scrub), origin: "model" } : undefined;
 }
@@ -206,6 +206,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
     if (source.origin === "user" && twin.origin === "peer") {
      twin.origin = "user";
      delete twin.from;
+     delete twin.messageId;
      appendEv(twin, op);
     }
     return;
@@ -232,6 +233,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    gen: block.gen,
    born: block.gen,
    ...(source.from ? { from: source.from } : {}),
+   ...(source.messageId ? { messageId: source.messageId } : {}),
    ...("rejected" in op && op.rejected ? { rejected: storedText(op.rejected, "rejected", ctx.scrub) } : {}),
   };
   block.entries.push(entry);
@@ -300,6 +302,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    gen: block.gen,
    born: block.gen,
    ...(source?.from ? { from: source.from } : {}),
+   ...(source?.messageId ? { messageId: source.messageId } : {}),
   };
   entry.status = "superseded";
   entry.closedGen = block.gen;

@@ -86,14 +86,14 @@ export function resolveLiterals(
 ): Map<string, BlockLiteral> {
  const literals = new Map<string, BlockLiteral>();
  const textOf = (index: number) => extractText(messages[index].content);
- const push = (text: string, index: number, role: BlockLiteral["role"], origin: BlockLiteral["origin"], from?: string) => {
+ const push = (text: string, index: number, role: BlockLiteral["role"], origin: BlockLiteral["origin"], from?: string, messageId?: string) => {
   const clean = scrubText(text);
   if (clean !== text) counters.redacted++;
   if (!clean.trim()) {
    counters.rejectedEmpty++;
    return;
   }
-  literals.set("L" + literals.size, { text: clean, entryId: entryIds[index] ?? "", role, origin, ...(from ? { from } : {}) });
+  literals.set("L" + literals.size, { text: clean, entryId: entryIds[index] ?? "", role, origin, ...(from ? { from } : {}), ...(messageId ? { messageId } : {}) });
  };
  const roles: ReadonlySet<unknown> = new Set<BlockLiteral["role"]>(["constraint", "path", "command", "error"]);
  for (const note of notes) {
@@ -134,10 +134,10 @@ export function resolveLiterals(
    if (text === null || text === undefined) {
     // Degrade: the whole message is the quote when the id is a user or peer message.
     counters.wholeMessage++;
-    push(full, index, candidate.role, origin, from);
+    push(full, index, candidate.role, origin, from, block?.id ?? undefined);
     continue;
    }
-   push(candidate.role === "constraint" ? text : text.slice(0, 300), index, candidate.role, origin, from);
+   push(candidate.role === "constraint" ? text : text.slice(0, 300), index, candidate.role, origin, from, block?.id ?? undefined);
   }
  }
  return literals;
