@@ -230,7 +230,7 @@ describe("model output the engine cannot read as written", () => {
   ], done: [], inFlight: [], next: [] })!;
   // Text, id, literal and rejected alternative are strings or absent; evidence keeps its string
   // entries. An unknown verb stays: the applier counts it.
-  expect(out.ops).toEqual([
+  expect(out.ops as unknown[]).toEqual([
    { op: "add", kind: "decision", ev: ["m1"] },
    { op: "add", kind: "decision", text: "a", ev: [] },
    { op: "update", id: "d1", ev: ["m1"] },
