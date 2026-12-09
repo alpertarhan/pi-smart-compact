@@ -109,7 +109,7 @@ function harness(options: { background?: boolean; canTrim?: boolean; session?: S
       context: { pendingMessages: [], contextEntries: buildSessionProjection(session.getBranch()).entries },
       ...batch, ...overrides
     };
-    const result = handlers.get("turn_end")![0](event, ctx);
+    const result = handlers.get("turn_end")![0](event, ctx) as any;
     if (result?.entries && commit) apply(session, result.entries);
     return result;
   };
