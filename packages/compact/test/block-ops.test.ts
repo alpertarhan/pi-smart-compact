@@ -371,6 +371,14 @@ describe("issue signatures, as reviewed", () => {
   expect(uncited.entries.at(-1)?.sig).toBeUndefined();
  });
 
+ it("evidence that names an observed fact resolves to the message carrying it", () => {
+  const block = seeded();
+  const counters = run(block, [{ op: "close", id: "c1", ev: ["o0"] }], ctx({ facts: [{ ...fact, m: 4 }] }));
+  expect(counters.opsApplied).toBe(1);
+  expect(block.entries[0].ev).toEqual(["e0", "e4"]);
+  expect(ids(block)).toEqual(["c1:closed", "c2:open", "i3:open"]);
+ });
+
  it("an issue imported from the earlier version has no signature: after the upgrade only a reducer op closes it", () => {
   const block = importLegacyState(emptyBlock(), { goal: null, constraints: [], decisions: [], unresolvedErrors: [{ message: "tsc fails", tool: "bash" }], openLoops: [] });
   expect(block.entries.filter((entry) => entry.kind === "issue").map((entry) => [entry.text, entry.sig])).toEqual([["bash: tsc fails", undefined]]);

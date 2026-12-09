@@ -129,7 +129,8 @@ function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number[] {
  const refs = Array.isArray(op.ev) ? op.ev : [];
  const out: number[] = [];
  for (const ref of refs) {
-  const index = messageIndex(ref);
+  // A fact is cited by its id in the input and resolves to the message that carries it.
+  const index = messageIndex(ref) ?? ctx.facts.find((fact) => fact.id === ref)?.m ?? null;
   if (index !== null && index < ctx.entryIds.length) out.push(index);
  }
  return out;
