@@ -324,19 +324,17 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  const reopen = (op: Extract<BlockOp, { op: "reopen" }>) => {
   const entry = byId.get(op.id);
   const indexes = evIndexesOf(op, ctx);
-  const eligible = entry && entry.status === "closed" && entry.closedGen === block.gen - 1;
-  const evidenced = eligible && (entry!.kind === "issue"
-   ? indexes.some((index) => ctx.isErrorResult(index))
-   : laterAuthority(entry!, indexes));
+  const evidenced = entry && entry.status === "closed" && entry.closedGen === block.gen - 1
+   && (entry.kind === "issue" ? indexes.some((index) => ctx.isErrorResult(index)) : laterAuthority(entry, indexes));
   if (!evidenced) {
    bump("reopenOpsRejected");
    return bump("opsRejected");
   }
-  entry!.status = "open";
-  entry!.closedGen = undefined;
-  appendEv(entry!, op);
-  entry!.gen = block.gen;
-  (block.notes ??= []).push("reopened " + entry!.id);
+  entry.status = "open";
+  entry.closedGen = undefined;
+  appendEv(entry, op);
+  entry.gen = block.gen;
+  (block.notes ??= []).push("reopened " + entry.id);
   bump("opsApplied");
  };
 

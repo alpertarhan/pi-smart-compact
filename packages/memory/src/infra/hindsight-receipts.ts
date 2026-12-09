@@ -152,9 +152,9 @@ function readLedger(file: string): { receipts: HindsightReceipt[]; pruned: Prune
   if (!isRecord(parsed) || parsed.version !== 1 || !Array.isArray(parsed.receipts)) {
     throw unreadableLedger(file, "unexpected ledger shape");
   }
-  const receipts = (parsed as unknown as ReceiptFile).receipts.filter(
-    (item) =>
-      item &&
+  const receipts = parsed.receipts.filter(
+    (item: unknown): item is HindsightReceipt =>
+      isRecord(item) &&
       typeof item.key === "string" &&
       typeof item.documentId === "string" &&
       typeof item.operationId === "string" &&

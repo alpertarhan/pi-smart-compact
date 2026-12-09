@@ -6,8 +6,9 @@
  */
 
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, TextContent } from "@earendil-works/pi-ai";
 import type { BlockLiteral, BlockOp, ContinuityBlock, LlmChunk, LlmMessage, ReducerOutput } from "../../../shared/src/types.ts";
+import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { extractText } from "../utils/extraction.ts";
 import { clipText, GOAL_CHARS, oneLine } from "./block.ts";
@@ -202,7 +203,7 @@ export async function runMap(
  }
  try {
   const response = await complete(call.model, promptContext(MAP_PROMPT + NL + NL + input), { maxTokens: call.maxTokens, phase: "batch" });
-  const text = response.content.filter((block) => block.type === "text").map((block) => (block as { text: string }).text).join("");
+  const text = response.content.filter((block): block is TextContent => block.type === "text").map((block) => block.text).join("");
   const parsed = parseLooseJson(text) as MapNote | undefined;
   if (!parsed || typeof parsed !== "object") return { note: null, error: "unparsable" };
   return { note: parsed };
@@ -309,6 +310,11 @@ function normalizeOp(raw: Record<string, unknown>): BlockOp {
  return op as BlockOp;
 }
 
+/** One narrative item as the reducer writes it; its other fields are read defensively downstream. */
+function isItem(value: unknown): value is ReducerOutput["done"][number] {
+ return isRecord(value) && typeof value.t === "string";
+}
+
 /** Validate the shape of a parsed reducer output: an op list and narrative fields of the right kinds. */
 export function validateReducerOutput(parsed: unknown): ReducerOutput | null {
  if (!parsed || typeof parsed !== "object") return null;
@@ -317,8 +323,8 @@ export function validateReducerOutput(parsed: unknown): ReducerOutput | null {
  const rawOps = Array.isArray(raw.ops) ? raw.ops : [];
  const droppedOps = rawOps.filter((op) => !op || typeof op !== "object").length;
  const ops = rawOps.filter((op): op is Record<string, unknown> => Boolean(op) && typeof op === "object").map(normalizeOp);
- const items = (value: unknown) => Array.isArray(value) ? value.filter((item) => item && typeof item === "object" && typeof (item as { t?: unknown }).t === "string") as { t: string; s: "observed" | "planned"; ev?: string[] }[] : [];
- const goal = raw.goal && typeof raw.goal === "object" && (typeof (raw.goal as { lit?: unknown }).lit === "string" || typeof (raw.goal as { text?: unknown }).text === "string")
+ const items = (value: unknown) => Array.isArray(value) ? value.filter(isItem) : [];
+ const goal = isRecord(raw.goal) && (typeof raw.goal.lit === "string" || typeof raw.goal.text === "string")
   ? raw.goal as ReducerOutput["goal"] : undefined;
  const next = Array.isArray(raw.next) ? raw.next.filter((step): step is string => typeof step === "string") : [];
  const blocker = typeof raw.blocker === "string" ? raw.blocker : undefined;
@@ -344,7 +350,7 @@ export async function runLadder(
  const attempt = async (model: Model<Api>): Promise<{ output: ReducerOutput | null; failure?: string }> => {
   try {
    const response = await complete(model, promptContext(REDUCER_PROMPT + NL + NL + input), { maxTokens, phase: "assemble" });
-   const text = response.content.filter((block) => block.type === "text").map((block) => (block as { text: string }).text).join("");
+   const text = response.content.filter((block): block is TextContent => block.type === "text").map((block) => block.text).join("");
    if (response.stopReason === "length") return { output: null, failure: "truncated" };
    const validated = validateReducerOutput(parseLooseJson(text));
    if (!validated) {
