@@ -490,6 +490,23 @@ describe("an entry is stored only under one of the engine's kinds", () => {
   expect(findBase(branch).baseEntryId).toBe("B");
  });
 
+ it("a decision or an issue is superseded on later evidence alone; only a constraint or a peer entry needs authority over it", () => {
+  const block = seeded();
+  block.entries.push(
+   { id: "d4", kind: "decision", text: "Use name-only signatures.", status: "open", origin: "model", ev: ["e1"], gen: 2, born: 2 },
+   { id: "i5", kind: "issue", text: "Parser fails on nested lists.", status: "open", origin: "model", sig: "run bun test", ev: ["e1"], gen: 2, born: 2 },
+  );
+  block.seq = 6;
+  // m3 is a peer's later message, with no authority over either entry.
+  const counters = run(block, [
+   { op: "supersede", id: "d4", text: "Use content hashes.", ev: ["m3"] },
+   { op: "supersede", id: "i5", text: "Parser fails on nested lists in v2.", ev: ["m3"] },
+  ]);
+  expect(counters.supersedeOpsRejected).toBe(0);
+  expect(counters.opsApplied).toBe(2);
+  expect(ids(block)).toEqual(["c1:constraint:open", "c2:constraint:open", "i3:issue:open", "d4:decision:superseded", "i5:issue:superseded", "d6:decision:open", "i7:issue:open"]);
+ });
+
  it("a supersede without a kind keeps the entry's kind", () => {
   const block = seeded();
   expect(run(block, [{ op: "supersede", id: "c1", lit: "L2", ev: ["m4"] }])).toMatchObject({ opsApplied: 1, opsInvalid: 0 });
