@@ -82,6 +82,30 @@ describe("the footer state", () => {
     expect(h.read()).toBeUndefined();
   });
 
+  it("shows the first anchor of a session, for exactly one turn", () => {
+    const h = harness({ tokens: 20_000 });
+    h.state.noteSession();
+    expect(h.read()).toBeUndefined();
+    h.options.signal = { kind: "anchor", label: "ship PR C", id: "a1" };
+    expect(h.read()).toEqual({ role: "dim", head: "› anchor", notes: ["ship PR C"] });
+    h.state.noteTurn();
+    expect(h.read()).toBeUndefined();
+  });
+
+  it("does not show as fresh an anchor made while a higher state was showing", () => {
+    const h = harness({ tokens: 20_000 });
+    h.options.signal = { kind: "anchor", label: "first", id: "a0" };
+    h.state.noteSession();
+    expect(h.read()).toBeUndefined();
+    h.options.tokens = 88_000;
+    expect(h.read()).toEqual({ role: "warning", head: "• 88%", notes: ["compaction due"] });
+    h.options.signal = { kind: "anchor", label: "ship PR C", id: "a1" };
+    expect(h.read()).toEqual({ role: "warning", head: "• 88%", notes: ["compaction due"] });
+    h.state.noteTurn();
+    h.options.tokens = 20_000;
+    expect(h.read()).toBeUndefined();
+  });
+
   it("is silent when healthy, and says trigger off only when a compaction is due", () => {
     expect(harness({ tokens: 39_000 }).read()).toBeUndefined();
     expect(harness({ tokens: 74_000, autoTrigger: false }).read()).toEqual({ role: "dim", head: "• 74%", notes: ["cleanup available"] });

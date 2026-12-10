@@ -55,12 +55,21 @@ export function createFooterState(deps: {
   let turns = 0;
   let failed: string | undefined;
   let result: { text: string; until: number } | undefined;
-  let seenSignal: string | undefined;
+  /** The last signal read: an entry id, null for none, undefined until the session's first read. */
+  let seenSignal: string | null | undefined;
   let freshSignal: { id: string; until: number } | undefined;
 
   return {
     read(ctx) {
       if (!deps.policy.snapshot().showStatus) return undefined;
+      // News is a change since the last read, whatever else the footer showed meanwhile.
+      // The first read of a session only records what is there.
+      const event = deps.navigation()?.signal(ctx);
+      const current = event?.id ?? null;
+      if (seenSignal === undefined) seenSignal = current;
+      else if (current !== null && current !== seenSignal) freshSignal = { id: current, until: turns + SIGNAL_TURNS };
+      seenSignal = current;
+
       const gate = deps.gate(ctx);
       if (gate?.phase === "compacting" || gate?.phase === "resuming") {
         return { role: "accent", head: "• compacting", ...(gate.queued ? { notes: [gate.queued + " queued"] } : {}) };
@@ -82,12 +91,6 @@ export function createFooterState(deps: {
       if (pressure.cleanup) return { role: "dim", head: percent, notes: ["cleanup available"] };
       if (result && turns < result.until) return { role: "success", head: "• " + result.text };
 
-      const event = deps.navigation()?.signal(ctx);
-      if (event && seenSignal !== event.id) {
-        // The first signal seen in a session is history, not news.
-        if (seenSignal !== undefined) freshSignal = { id: event.id, until: turns + SIGNAL_TURNS };
-        seenSignal = event.id;
-      }
       if (event && freshSignal?.id === event.id && turns < freshSignal.until) {
         return { role: "dim", head: event.kind === "anchor" ? "› anchor" : "‹ rewound", notes: [event.label] };
       }
