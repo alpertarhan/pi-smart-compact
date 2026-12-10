@@ -781,6 +781,18 @@ export interface ContinuityScope {
  branchAncestryIds?: string[];
 }
 
+/** One line of the block's history: what a generation finished, or what was said in its window. History, not state: no status, no authority, never read by applyOps. */
+export interface BlockRecentItem {
+ kind: "done" | "said";
+ /** done: one line of the reducer's outcome text; said: a verbatim quote of one peer or user message */
+ text: string;
+ gen: number;
+ /** said only: the sender named in the message header, or "user" */
+ from?: string;
+ /** said only, peer only: the id in the message header, so a window overlap does not quote a message twice */
+ messageId?: string;
+}
+
 /** The continuity block: the only state the block engine carries between compactions (engine "block/1"). */
 export type BlockKind = "constraint" | "decision" | "issue";
 export type BlockOrigin = "user" | "peer" | "model" | "observed";
@@ -822,6 +834,8 @@ export interface ContinuityBlock {
  entries: BlockEntry[];
  /** this generation's drop / reject notices, rendered into the handoff, then cleared */
  notes?: string[];
+ /** The newest outcomes and quotes, bounded by fitBlock; absent on blocks written before it existed, which read as no history */
+ recent?: BlockRecentItem[];
 }
 
 export type BlockOp =

@@ -53,6 +53,7 @@ export interface ScanResult {
  facts: ObservedFact[];
  literals: Map<string, BlockLiteral>;
  steering: SteeringCandidate[];
+ quotes: SaidCandidate[];
  paths: Set<string>;
  commands: Set<string>;
  fileOps: ReturnType<typeof trackFileOps>;
@@ -359,14 +360,20 @@ function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalog
 export interface LiteralIndex {
  literals: Map<string, BlockLiteral>;
  steering: SteeringCandidate[];
+ /** every peer block and live user message, with who said it */
+ quotes: SaidCandidate[];
  paths: Set<string>;
  commands: Set<string>;
 }
+
+/** A peer block or a live user message of the window: what the history may quote, and who said it. */
+export interface SaidCandidate { text: string; from: string; messageId?: string }
 
 /** Every live user message and every agent_mesh block is a constraint source; paths and commands come from tool-call arguments. */
 export function literalIndex(messages: LlmMessage[], entryIds: readonly (string | null)[], scrubText: (text: string) => string): LiteralIndex {
  const literals = new Map<string, BlockLiteral>();
  const steering: SteeringCandidate[] = [];
+ const quotes: SaidCandidate[] = [];
  const paths = new Set<string>();
  const commands = new Set<string>();
  // One literal per distinct text and role: two calls of the same command are one reference.
@@ -382,6 +389,7 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
   if (message.customType === AGENT_MESH_TYPE) {
    for (const block of peerBlocks(extractText(message.content))) {
     steering.push({ m: i, origin: "peer", from: block.from });
+    quotes.push({ text: scrubText(block.body), from: block.from, ...(block.id ? { messageId: block.id } : {}) });
     add(scrubText(block.body), i, "constraint", "peer", block.from, block.id ?? undefined);
    }
    continue;
@@ -392,6 +400,7 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
    // Its Constraints section is partly the previous model's inference, and a user origin would launder that.
    if (!HISTORY_SUMMARY_RE.test(text) && !isInjectedMessage(message) && text.trim() && !text.startsWith("/") && !isNonLiveConstraintText(text)) {
     steering.push({ m: i, origin: "user" });
+    quotes.push({ text: scrubText(text), from: "user" });
     add(scrubText(text), i, "constraint", "user");
    }
   }
@@ -402,7 +411,7 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
    if (command) { commands.add(command); add(command, i, "command", "model"); }
   }
  }
- return { literals, steering, paths, commands };
+ return { literals, steering, paths, commands, quotes };
 }
 
 // ── The scan ────────────────────────────────────────────────────────────────
@@ -434,7 +443,7 @@ export function scanWindow(input: ScanInput): ScanResult {
   if (custom !== undefined && omittedFromMap(custom)) customOmitted[custom] = (customOmitted[custom] ?? 0) + 1;
  }
  return {
-  batches, facts, literals: index.literals, steering: index.steering, paths: index.paths, commands: index.commands,
+  batches, facts, literals: index.literals, steering: index.steering, quotes: index.quotes, paths: index.paths, commands: index.commands,
   fileOps, errors, mapInputTokens: batches.reduce((sum, batch) => sum + batch.tokenEstimate, 0), counters: { customOmitted },
  };
 }

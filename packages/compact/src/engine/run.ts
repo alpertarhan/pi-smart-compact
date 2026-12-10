@@ -16,7 +16,7 @@ import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
 import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
-import { applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, identifierLoss, isBlockRecord, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
+import { appendRecent, applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, identifierLoss, isBlockRecord, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
 import { meshReplies, renderForMap, scanWindow, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
@@ -259,13 +259,16 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   (imported.notes ??= []).push("answered by the agent (unverified): " + entry.id);
   peerAnswered++;
  }
+ const notesOnly = ladder.notesOnly;
+ const narrative: ReducerOutput = output ?? { ops: [], done: [], inFlight: [], next: [] };
+ // The history quotes the window's peer and user messages by code, whatever the reducer made of them.
+ appendRecent(imported, narrative, scan.quotes);
  fitBlock(imported);
  // Issues that stay open generation after generation (3.6): all open ones past three generations, free-form ones past two.
  const carried = (generations: number, free: boolean) => imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open" && entry.born <= imported.gen - generations && (!free || Boolean(entry.sig?.startsWith("free")))).length;
  for (const entry of imported.entries) entry.text = scrub(entry.text);
+ for (const item of imported.recent ?? []) item.text = scrub(item.text);
 
- const notesOnly = ladder.notesOnly;
- const narrative: ReducerOutput = output ?? { ops: [], done: [], inFlight: [], next: [] };
  // Rung 3 (4.4): batch notes newest first, the newest 6 user messages, then the previous summary prose.
  // A single batch has no note: the reducer read the rendered batch directly, and it is not carried here.
  const noteLines = (scan.batches.length > 1 ? notes : []).map((note, index) => (note.startsWith("batch ") ? note : "batch " + (index + 1) + ": " + note)).reverse();
