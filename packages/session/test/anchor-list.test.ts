@@ -28,7 +28,7 @@ interface Options {
   editor?: (title: string, prefill?: string) => string | undefined;
   input?: () => string | undefined;
   hits?: AnchorRecallHit[];
-  confirm?: () => boolean;
+  answer?: (title: string, choices: string[]) => string | undefined;
   createResults?: Array<{ ok: boolean; message: string }>;
 }
 
@@ -49,7 +49,7 @@ function harness(options: Options = {}) {
     pivot: [] as Array<[string, string]>,
     notices: [] as Array<[string, string | undefined]>,
     editors: [] as Array<[string, string | undefined]>,
-    confirms: [] as string[][],
+    selects: [] as string[][],
     opened: 0,
     customOpen: false,
     openAtCall: [] as Array<[string, boolean]>,
@@ -104,10 +104,10 @@ function harness(options: Options = {}) {
         log.openAtCall.push(["input", log.customOpen]);
         return options.input?.();
       },
-      confirm: async (title: string, message: string) => {
-        log.openAtCall.push(["confirm", log.customOpen]);
-        log.confirms.push([title, message]);
-        return options.confirm?.() ?? false;
+      select: async (title: string, choices: string[]) => {
+        log.openAtCall.push(["select", log.customOpen]);
+        log.selects.push([title, ...choices]);
+        return options.answer?.(title, choices);
       },
       notify: (message: string, type?: string) => { log.notices.push([message, type]); },
     },
@@ -178,32 +178,45 @@ describe("anchors list", () => {
     expect(h.log.pivot).toEqual([]);
     expect(h.log.create).toEqual([]);
     expect(h.log.editors).toEqual([]);
-    expect(h.log.confirms).toEqual([]);
+    expect(h.log.selects).toEqual([]);
   });
 
-  it("returns after the list closed, needs a carryover, and asks for consent", async () => {
-    const h = harness({ editor: () => "keep the parser fix", confirm: () => true });
+  it("returns after the list closed, needs a carryover, and offers Go back first", async () => {
+    const h = harness({ editor: () => "keep the parser fix", answer: (_title, choices) => choices[1] });
     h.press(DOWN, ENTER);
     await h.run;
     expect(h.log.pivot).toEqual([["entry-1", "keep the parser fix"]]);
     expect(h.log.editors[0]?.[0]).toBe("Carry over to anchor-1: facts, decisions, next steps");
-    expect(h.log.confirms[0]?.[0]).toBe("Return to anchor-1?");
-    expect(h.log.confirms[0]?.[1]).toContain("keep the parser fix");
-    expect(h.log.confirms[0]?.[1]).toContain("nothing is rolled back");
-    expect(h.log.openAtCall).toEqual([["editor", false], ["confirm", false], ["pivot", false]]);
+    const [title, ...choices] = h.log.selects[0]!;
+    expect(choices).toEqual(["Go back", "Return to this anchor"]);
+    expect(title.startsWith("Return to anchor-1?\n")).toBe(true);
+    expect(title).toContain("keep the parser fix");
+    expect(title).toContain("nothing is rolled back");
+    expect(h.log.openAtCall).toEqual([["editor", false], ["select", false], ["pivot", false]]);
     expect(h.log.notices.at(-1)).toEqual(["Returned.", "info"]);
   });
 
-  it("changes nothing when the carryover is empty, cancelled or the confirmation is declined", async () => {
+  it("does not return on Go back, on the first choice by default, or on Esc", async () => {
+    const answers = [() => "Go back", (_title: string, choices: string[]) => choices[0], () => undefined];
+    for (const answer of answers) {
+      const h = harness({ editor: () => "carry", answer });
+      h.press(ENTER);
+      await h.run;
+      expect(h.log.selects.map(([, ...choices]) => choices)).toEqual([["Go back", "Return to this anchor"]]);
+      expect(h.log.pivot).toEqual([]);
+    }
+  });
+
+  it("changes nothing when the carryover is empty or cancelled, or the choice is Go back", async () => {
     for (const editor of [() => "  \n ", () => undefined]) {
       const h = harness({ editor });
       h.press(ENTER);
       await h.run;
-      expect(h.log.confirms).toEqual([]);
+      expect(h.log.selects).toEqual([]);
       expect(h.log.pivot).toEqual([]);
       expect(h.log.notices.length).toBe(1);
     }
-    const declined = harness({ editor: () => "carry", confirm: () => false });
+    const declined = harness({ editor: () => "carry", answer: () => "Go back" });
     declined.press(ENTER);
     await declined.run;
     expect(declined.log.pivot).toEqual([]);

@@ -176,8 +176,9 @@ async function returnTo(ctx: ExtensionCommandContext, actions: NavigationPanelAc
   if (block) return ctx.ui.notify(block, "info");
   const carryover = await ctx.ui.editor("Carry over to " + name + ": facts, decisions, next steps");
   if (!carryover?.trim()) return ctx.ui.notify("Nothing was carried over, so the conversation stays where it is.", "info");
-  const confirmed = await ctx.ui.confirm("Return to " + name + "?", clip(carryover, SUMMARY_CHARS) + "\n\n" + WARNING);
-  if (!confirmed) return;
+  // Pi's confirm starts on Yes; one more Enter would return. The first choice here is the way out.
+  const choice = await ctx.ui.select("Return to " + name + "?\n" + clip(carryover, SUMMARY_CHARS) + "\n\n" + WARNING, ["Go back", "Return to this anchor"]);
+  if (choice !== "Return to this anchor") return;
   try {
     const result = await actions.pivot(anchor.id, carryover);
     ctx.ui.notify(result.message, result.ok ? "info" : "error");
