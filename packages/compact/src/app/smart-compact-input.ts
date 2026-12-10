@@ -8,6 +8,8 @@ interface SmartCompactInput {
   verbose: boolean;
   dryRun: boolean;
   action?:
+    | "status"
+    | "undo"
     | "metrics"
     | "dashboard"
     | "restore"
@@ -115,6 +117,8 @@ const MAX_TOOL_FOCUS_CHARS = 500;
 const TOOL_FOCUS_CUT_NOTE = "Focus was cut to the first 500 characters.";
 
 const ACTIONS: Record<string, SmartCompactInput["action"]> = {
+  status: "status",
+  undo: "undo",
   metrics: "metrics",
   dashboard: "dashboard",
   restore: "restore",
@@ -141,6 +145,8 @@ const VERBS = [RUN, ...Object.keys(ACTIONS), "context"];
 const USAGE = [
   "Smart compact usage:",
   "  run [auto|fast|balanced|thorough] [model] [flags]   compact now",
+  "  status   state, open issues, the last runs, storage",
+  "  undo     restore a backup",
   "  settings · restore · trim · storage · loops · metrics · dashboard · context",
   "  handoff [dry-run] [-- note]",
   "  flags: verbose · dry-run · --focus=topic · --note=text · --max-calls=N",

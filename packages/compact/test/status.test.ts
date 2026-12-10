@@ -1,0 +1,157 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { buildStatus, formatStatusText } from "../src/app/status-data.ts";
+import { deriveProjectIdFromCwd } from "../../shared/src/utils/fingerprint.ts";
+import { scopedCompactionStateFile, settingsFile } from "../../shared/src/infra/paths.ts";
+import { resetConfigCache, writeGlobalConfigValue } from "../../shared/src/utils/config.ts";
+import { VERSION } from "../../shared/src/constants.ts";
+import { appendMetricsSnapshot } from "../src/utils/metrics-log.ts";
+import { loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
+import type { OpenLoop } from "../../shared/src/types.ts";
+import { fakeModel } from "./fixtures.ts";
+
+const loop: OpenLoop = {
+  id: "loop-1", type: "follow-up", priority: "normal", status: "open",
+  summary: "Finish authentication tests", files: ["src/auth.ts"],
+};
+
+const MODEL = fakeModel("model", 100_000);
+const originalHome = process.env.HOME;
+let root = "";
+let cwd = "";
+let projectId = "";
+let seq = 0;
+
+beforeAll(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "status-"));
+  process.env.HOME = path.join(root, "home");
+  cwd = path.join(root, "proj");
+  fs.mkdirSync(cwd, { recursive: true });
+  projectId = deriveProjectIdFromCwd(cwd)!;
+});
+afterAll(() => {
+  process.env.HOME = originalHome;
+  resetConfigCache();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+beforeEach(() => resetConfigCache());
+afterEach(() => fs.rmSync(settingsFile(), { force: true }));
+
+function state(sessionId: string, goal: string, updatedAt: number) {
+  const scope = { schemaVersion: 2 as const, projectId, sessionId, branchHeadId: "H", branchAncestryIds: ["H"] };
+  return {
+    goal, decisions: [], constraints: [], modifiedFiles: [], readFiles: [], deletedFiles: [],
+    unresolvedErrors: [], resolvedErrors: [], openLoops: [loop], topics: [], nextActions: [], criticalContext: [],
+    sessionType: "implementation", compactionVersion: VERSION, updatedAt, scope,
+  } as never;
+}
+
+function context(sessionId: string) {
+  return {
+    cwd, hasUI: true, mode: "tui", model: MODEL,
+    sessionManager: { getSessionId: () => sessionId, getBranch: () => [{ id: "H" }] },
+    modelRegistry: { getAvailable: () => [MODEL], find: () => MODEL },
+    getContextUsage: () => ({ tokens: 10, percent: 0.01, contextWindow: 100_000 }),
+  } as never;
+}
+
+function deps(snapshot: Record<string, unknown> = {}) {
+  return {
+    policy: { snapshot: () => ({ autoTrigger: true, agentToolAccess: "inherit", agentToolEnabled: true, showStatus: true, ...snapshot }) },
+  } as never;
+}
+
+const rowsOf = (data: Awaited<ReturnType<typeof buildStatus>>, title: string) =>
+  [...data.before, ...data.after].find((section) => section.title === title)?.rows ?? [];
+
+describe("status data", () => {
+  it("names the mode and the trigger, then the agent tool in its three states", async () => {
+    const on = await buildStatus(context("s-state"), deps());
+    expect(rowsOf(on, "State")[0]?.value).toBe("auto · automatic on pressure");
+    expect(rowsOf(on, "Agent tool")).toEqual([{ label: "Agent tool", value: "available" }]);
+
+    const off = await buildStatus(context("s-state"), deps({ autoTrigger: false, agentToolEnabled: false, agentToolAccess: "disabled" }));
+    expect(rowsOf(off, "State")[0]?.value).toBe("auto · trigger off");
+    expect(rowsOf(off, "Agent tool")[0]?.value).toBe("hidden · Agent can compact is off in Settings");
+
+    const eager = await buildStatus(context("s-state"), deps({ agentToolEnabled: false }));
+    expect(rowsOf(eager, "Agent tool")[0]?.value).toBe("hidden · Pi's /tools does not include smart_compact");
+
+    fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+    await writeGlobalConfigValue("toolLoading", "lazy");
+    const lazy = await buildStatus(context("s-state"), deps({ agentToolEnabled: false }));
+    expect(rowsOf(lazy, "Agent tool")[0]?.value).toBe("on-demand · the loader offers it when a compaction is due");
+  });
+
+  it("lists the open loops with files and state, and a pin, a dismissal and a priority persist", async () => {
+    expect(saveCompactionState(projectId, state("s-loops", "g", Date.now() - 5000))).toBe(true);
+    const data = await buildStatus(context("s-loops"), deps());
+    expect(data.loops.rows()).toEqual([
+      { id: "loop-1", label: "Finish authentication tests", value: "", description: "Files: src/auth.ts", dismissed: false },
+    ]);
+
+    expect(data.loops.change("loop-1", "pin")).toBe(true);
+    expect(data.loops.rows()[0]?.value).toBe("pinned");
+    expect(data.loops.change("loop-1", "priority")).toBe(true);
+    expect(data.loops.rows()[0]?.value).toBe("pinned · high");
+    expect(data.loops.change("loop-1", "dismiss")).toBe(true);
+    expect(data.loops.rows()[0]).toMatchObject({ dismissed: true, value: "dismissed" });
+
+    const saved = loadScopedCompactionState({ projectId, sessionId: "s-loops", branchHeadId: "H" }, ["H"]);
+    expect(saved?.loopOverrides?.[0]).toMatchObject({ pinned: true, priority: "high", status: "resolved" });
+
+    expect(data.loops.change("loop-1", "dismiss")).toBe(true);
+    expect(data.loops.rows()[0]?.dismissed).toBe(false);
+  });
+
+  it("keeps a compaction committed while the list was open, and survives a vanished state file", async () => {
+    expect(saveCompactionState(projectId, state("s-race", "old goal", Date.now() - 5000))).toBe(true);
+    const data = await buildStatus(context("s-race"), deps());
+    expect(saveCompactionState(projectId, state("s-race", "new goal", Date.now() + 1000))).toBe(true);
+    expect(data.loops.change("loop-1", "pin")).toBe(true);
+    const after = loadScopedCompactionState({ projectId, sessionId: "s-race", branchHeadId: "H" }, ["H"]);
+    expect(after?.goal).toBe("new goal");
+    expect(after?.loopOverrides?.[0]?.pinned).toBe(true);
+
+    expect(saveCompactionState(projectId, state("s-gone", "g", Date.now() - 5000))).toBe(true);
+    const gone = await buildStatus(context("s-gone"), deps());
+    fs.rmSync(path.dirname(scopedCompactionStateFile(projectId, "s-gone", "x")), { recursive: true, force: true });
+    expect(gone.loops.change("loop-1", "dismiss")).toBe(true);
+    const fallback = loadScopedCompactionState({ projectId, sessionId: "s-gone", branchHeadId: "H" }, ["H"]);
+    expect(fallback?.openLoops[0]?.status).toBe("resolved");
+  });
+
+  it("has no loops without a saved state", async () => {
+    const data = await buildStatus(context("s-none"), deps());
+    expect(data.loops.rows()).toEqual([]);
+  });
+
+  it("shows this session's last five runs, newest first", async () => {
+    for (let index = 0; index < 7; index++) {
+      await appendMetricsSnapshot("s-runs", { status: "success", tokensBefore: 10_000 + index, tokensSaved: 4_000, durationMs: 1500 } as never);
+    }
+    await appendMetricsSnapshot("other", { status: "error", tokensBefore: 1, durationMs: 1 } as never);
+    const rows = rowsOf(await buildStatus(context("s-runs"), deps()), "Last runs");
+    expect(rows).toHaveLength(5);
+    expect(rows[0]?.value).toBe("success · 10,006 → 6,006 tokens · 1.5s");
+    expect(rows.every((row) => !row.value.startsWith("error"))).toBe(true);
+  });
+
+  it("reads backups with their retention, the cache and the session files as rows", async () => {
+    const rows = rowsOf(await buildStatus(context("s-storage"), deps()), "Storage");
+    expect(rows.map((row) => row.label)).toEqual(["Backups", "Cache", "Session files"]);
+    expect(rows[0]?.value).toBe("0 · keeps up to 20 files for 14 days");
+    expect(rows[1]?.value).toBe("pruned after 7 days");
+  });
+
+  it("prints every section as text, then the metrics report and the storage inventory", async () => {
+    const data = await buildStatus(context("s-text"), deps());
+    const text = formatStatusText(data);
+    for (const title of ["State", "Agent tool", "Open issues", "Recent issues", "Last runs", "Storage"]) {
+      expect(text).toContain(title);
+    }
+    expect(text).toContain("Smart Compact storage — read-only");
+  });
+});

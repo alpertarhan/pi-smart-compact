@@ -20,9 +20,8 @@ import { errorDetail, formatRecentIssues, notifyUser } from "../../../shared/src
 import { showReceipt } from "../ui/receipts.ts";
 import * as log from "../../../shared/src/utils/logger.ts";
 import {
- applyLoopOverrides,
  loadScopedCompactionState,
- saveCompactionState,
+ saveLoopOverrides,
 } from "../utils/state.ts";
 import { effectiveContextWindow, estimateTokens, safeContextPercent } from "../../../shared/src/utils/tokens.ts";
 import {
@@ -39,6 +38,8 @@ import {
  GlobalSettingsCoordinator,
 } from "../ui/settings-overlay.ts";
 import { showBackupViewer, showRestoreAction, showRestorePicker } from "../ui/backup-overlays.ts";
+import { showStatusList } from "../ui/status-list.ts";
+import { buildStatus, formatStatusText, fullReport } from "./status-data.ts";
 import { showOpenLoopsUI } from "../ui/open-loops-overlay.ts";
 import { resolveModels } from "./model-routing.ts";
 import { describeEffectiveState, describeReadiness, type EffectiveRuntimeState } from "./effective-state.ts";
@@ -247,23 +248,7 @@ export async function manageOpenLoops(ctx: ExtensionCommandContext): Promise<voi
   notifyUser(ctx, "Open-loop manager closed without changes", "info");
   return;
  }
- // The UI can stay open for minutes; a compaction may have committed meanwhile.
- const current = loadScopedCompactionState({ projectId, sessionId }, ancestry) ?? state;
- current.loopOverrides = overrides;
- current.openLoops = applyLoopOverrides(current.openLoops, overrides);
- const branchHeadId = ancestry.at(-1);
- if (branchHeadId) {
-  current.scope = {
-   ...current.scope,
-   schemaVersion: 2,
-   projectId,
-   sessionId,
-   branchHeadId,
-   branchAncestryIds: ancestry.slice(-100),
-  };
- }
- current.updatedAt = Date.now();
- if (!saveCompactionState(projectId, current)) {
+ if (!saveLoopOverrides({ projectId, sessionId }, ancestry, state, overrides)) {
   notifyUser(ctx, "Open-loop overrides could not be saved; see /smart-compact metrics for the reason", "error");
   return;
  }
@@ -288,10 +273,24 @@ export type ReportSink = Pick<ExtensionAPI, "appendEntry">;
  * mode owns a text stdout, so the report goes there. Without a UI info notices
  * are dropped, and JSON/SDK stdout is a protocol: the report goes to stderr.
  */
-function showReport(pi: ReportSink, ctx: ExtensionCommandContext, report: string): void {
+export function showReport(pi: ReportSink, ctx: ExtensionCommandContext, report: string): void {
  if (ctx.mode === "print") process.stdout.write(report + "\n");
  else if (ctx.hasUI) showReceipt(pi, ctx, { kind: "report", level: "info", text: report });
  else process.stderr.write(report + "\n");
+}
+
+/** The status screen with a TUI; the same sections as one text report without one (print, RPC, SDK). */
+export async function showStatus(
+ pi: ReportSink,
+ ctx: ExtensionCommandContext,
+ dependencies: SmartCompactCommandDependencies,
+): Promise<void> {
+ const data = await buildStatus(ctx, dependencies);
+ if (ctx.hasUI && ctx.mode === "tui") {
+  await showStatusList(ctx, data, () => showReport(pi, ctx, fullReport(data)));
+  return;
+ }
+ showReport(pi, ctx, formatStatusText(data));
 }
 
 /** Read-only storage inventory; works without a UI (print/RPC/JSON) as a message. */

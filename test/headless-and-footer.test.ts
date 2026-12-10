@@ -169,6 +169,22 @@ describe("no-UI modes", () => {
     expect(stdout.join("")).toContain("Effective state");
   });
 
+  it("prints the status report without a UI, ending with the storage inventory", async () => {
+    const { commands } = extension();
+    const stdout: string[] = [];
+    const originalStdout = process.stdout.write.bind(process.stdout);
+    (process.stdout as any).write = (chunk: string) => { stdout.push(String(chunk)); return true; };
+    try {
+      await commands.get("smart-compact").handler("status", context(false).ctx);
+    } finally {
+      (process.stdout as any).write = originalStdout;
+    }
+    const report = stdout.join("");
+    expect(report).toContain("Smart compact status");
+    expect(report).toContain("Agent tool");
+    expect(report).toContain("Smart Compact storage — read-only");
+  });
+
   it("still opens the interactive picker when a UI exists", async () => {
     const { commands } = extension();
     const harness = context(true);
