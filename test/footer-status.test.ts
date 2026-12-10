@@ -68,4 +68,10 @@ describe("the footer status owner", () => {
     expect(() => gone.footer.refresh(gone.ctx)).not.toThrow();
     expect(() => gone.footer.clear(gone.ctx)).not.toThrow();
   });
+
+  it("uses a key that Pi sorts ahead of other extensions, so the segment is the last to be cut", () => {
+    for (const other of ["agm", "compact", "ponytail", "smart-compact"]) {
+      expect(FOOTER_STATUS_KEY.localeCompare(other)).toBeLessThan(0);
+    }
+  });
 });

@@ -620,7 +620,8 @@ while there is something to do:
 
 Compacting is accent, a failure error, due and cancelled warning, cleanup and
 navigation dim, a fresh result success. A narrow terminal drops the notes from the
-right and keeps the dot and the key words.
+right and keeps the dot and the key words. Pi sorts the statuses by key and cuts
+their line from its end, so this key sorts first and its segment is the last to go.
 This part needs the root package and a UI; the standalone packages write no segment.
 
 Legacy `context` tool anchors recorded in earlier sessions stay readable in
