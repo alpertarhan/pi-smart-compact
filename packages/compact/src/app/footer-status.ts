@@ -48,12 +48,6 @@ export interface FooterState {
 const RESULT_TURNS = 2;
 const SIGNAL_TURNS = 1;
 
-/**
- * The turn count at which a state raised now expires. Fresh states age only by turns that start
- * after they appeared: an agent anchors at the end of a unit of work, and the user reads the
- * footer of an idle session, so the turn in progress does not count.
- */
-
 export function createFooterState(deps: {
   config: () => CompactConfig;
   policy: Pick<SmartCompactPolicy, "isAutoTriggerEnabled" | "snapshot">;
@@ -67,6 +61,11 @@ export function createFooterState(deps: {
   /** The last signal read: an entry id, null for none, undefined until the session's first read. */
   let seenSignal: string | null | undefined;
   let freshSignal: { id: string; until: number } | undefined;
+  /**
+   * The turn count at which a state raised now expires. Fresh states age only by turns that start
+   * after they appeared: an agent anchors at the end of a unit of work, and the user reads the
+   * footer of an idle session, so the turn in progress does not count.
+   */
   const expiry = (turnsToLive: number): number => turns + (turnOpen ? 1 : 0) + turnsToLive;
 
   return {
