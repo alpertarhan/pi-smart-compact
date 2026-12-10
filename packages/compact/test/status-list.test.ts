@@ -1,10 +1,9 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { getKeybindings } from "@earendil-works/pi-tui";
+import { fakeCustom } from "./fixtures.ts";
 import { showStatusList } from "../src/ui/status-list.ts";
 import type { LoopRow, StatusData, StatusSection } from "../src/app/status-data.ts";
 
-const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
 const DOWN = "\x1b[B";
 const PAGE_DOWN = "\x1b[6~";
 
@@ -46,21 +45,14 @@ function fullData(loops: number, changes: [string, string][] = [], recent = 5): 
 }
 
 function open(data: StatusData) {
-  let component: { render(width: number): string[]; handleInput(data: string): void } | undefined;
-  const ctx = {
-    ui: {
-      notify: () => {},
-      custom: (factory: (...args: unknown[]) => typeof component) => new Promise<void>((resolve) => {
-        component = factory({ requestRender: () => {}, terminal: { rows: 24, columns: 80 } }, theme, getKeybindings(), resolve);
-      }),
-    },
-  } as never;
+  const fake = fakeCustom<{ render(width: number): string[]; handleInput(data: string): void }>();
+  const ctx = { ui: { notify: () => {}, custom: fake.custom } } as never;
   let reports = 0;
   let closed = false;
   const promise = showStatusList(ctx, data, () => { reports++; }).then(() => { closed = true; });
   const screen = () => {
-    expect(component).toBeDefined();
-    return component!;
+    expect(fake.component).toBeDefined();
+    return fake.component!;
   };
   const text = () => screen().render(80).join("\n");
   return { screen, text, promise, reports: () => reports, closed: () => closed };
