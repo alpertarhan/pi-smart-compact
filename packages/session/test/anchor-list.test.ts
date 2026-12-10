@@ -28,7 +28,8 @@ interface Options {
   editor?: (title: string, prefill?: string) => string | undefined;
   input?: () => string | undefined;
   hits?: AnchorRecallHit[];
-  answer?: (title: string, choices: string[]) => string | undefined;
+  hangRecall?: boolean;
+  answer?: (title: string, choices: string[]) => string | undefined | Promise<string | undefined>;
   createResults?: Array<{ ok: boolean; message: string }>;
 }
 
@@ -50,6 +51,7 @@ function harness(options: Options = {}) {
     notices: [] as Array<[string, string | undefined]>,
     editors: [] as Array<[string, string | undefined]>,
     selects: [] as string[][],
+    selectSignals: [] as Array<AbortSignal | undefined>,
     opened: 0,
     customOpen: false,
     openAtCall: [] as Array<[string, boolean]>,
@@ -65,6 +67,7 @@ function harness(options: Options = {}) {
     },
     recall: async (query = {}) => {
       log.recall.push(query);
+      if (options.hangRecall) await new Promise<never>((_resolve, reject) => query.signal?.addEventListener("abort", () => reject(new Error("The operation was aborted"))));
       const hits = options.hits ?? [];
       const offset = query.offset ?? 0;
       const limit = Math.min(query.limit ?? 30, 100);
@@ -104,10 +107,13 @@ function harness(options: Options = {}) {
         log.openAtCall.push(["input", log.customOpen]);
         return options.input?.();
       },
-      select: async (title: string, choices: string[]) => {
+      select: async (title: string, choices: string[], opts?: { signal?: AbortSignal }) => {
         log.openAtCall.push(["select", log.customOpen]);
         log.selects.push([title, ...choices]);
-        return options.answer?.(title, choices);
+        log.selectSignals.push(opts?.signal);
+        if (!title.startsWith("Searching")) return options.answer?.(title, choices);
+        // Like Pi, a waiting dialog nobody answers stays open until it is aborted.
+        return options.answer?.(title, choices) ?? new Promise<undefined>(() => { });
       },
       notify: (message: string, type?: string) => { log.notices.push([message, type]); },
     },
@@ -315,6 +321,28 @@ describe("anchors list", () => {
     expect(h.log.recall.length).toBe(2);
     expect(h.shown()).toContain("Smart compact anchors · 3");
     expect(h.shown()).not.toContain("parser");
+  });
+
+  it("waits in one of Pi's dialogs and closes it when the scan is done", async () => {
+    const h = harness({ hits: [hit(0)], input: () => "parser" });
+    h.press("s");
+    await tick();
+    expect(h.log.selects.at(-1)).toEqual(["Searching this project for “parser”…", "Cancel"]);
+    expect(h.log.selectSignals.at(-1)?.aborted).toBe(true);
+    expect(h.shown()).toContain("this project · 1");
+    expect(h.log.notices).toEqual([]);
+  });
+
+  it("Esc or Cancel in the waiting dialog stops the scan", async () => {
+    for (const answer of [() => Promise.resolve(undefined), () => Promise.resolve("Cancel")]) {
+      const h = harness({ hits: [hit(0)], input: () => "parser", hangRecall: true, answer });
+      h.press("s");
+      await tick();
+      expect(h.log.recall[0]?.signal?.aborted).toBe(true);
+      expect(h.log.notices).toEqual([["Search cancelled.", "info"]]);
+      expect(h.shown()).toContain("Smart compact anchors · 3");
+      expect(h.shown()).not.toContain("parser");
+    }
   });
 
   it("keeps the key line within eighty columns in all three modes", async () => {

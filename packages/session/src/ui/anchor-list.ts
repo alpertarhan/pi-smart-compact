@@ -81,11 +81,21 @@ export async function showAnchorList(ctx: ExtensionCommandContext, actions: Navi
     const scope: Scope = found ? "all" : "cwd";
     const words = found?.words ?? (await ctx.ui.input("Search this project's anchors", "Words in the name or summary; leave empty for the newest anchors"))?.trim();
     if (words === undefined) continue;
-    try {
-      found = { hits: await search(actions, words, scope, ctx.signal), words, scope };
-    } catch (error) {
-      ctx.ui.notify("Search failed: " + errorDetail(error), "error");
+    // One of Pi's dialogs holds the wait, so a long scan never looks like a frozen editor. The same signal closes the dialog when the scan is done and stops the scan when Esc does.
+    const controller = new AbortController();
+    const waiting: Promise<string | undefined> = ctx.ui.select("Searching " + (scope === "all" ? "all projects" : "this project") + (words ? " for “" + sanitizeVisible(words) + "”" : "") + "…", ["Cancel"], { signal: controller.signal });
+    const outcome = search(actions, words, scope, controller.signal).then((hits) => ({ hits }), (error: unknown) => ({ error }));
+    const first = await Promise.race([outcome, waiting]);
+    controller.abort();
+    if (first === undefined || typeof first === "string") {
+      ctx.ui.notify("Search cancelled.", "info");
+      continue;
     }
+    if ("error" in first) {
+      ctx.ui.notify("Search failed: " + errorDetail(first.error), "error");
+      continue;
+    }
+    found = { hits: first.hits, words, scope };
   }
 }
 
