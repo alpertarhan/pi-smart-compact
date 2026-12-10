@@ -37,6 +37,7 @@ describe("renderHandoff", () => {
   const maximal = (budgetTokens: number) => {
    const block = emptyBlock();
    block.goal = "G".repeat(300);
+   block.recent = Array.from({ length: 14 }, (_, k) => ({ kind: "said" as const, text: ("quote " + k + " ").padEnd(400, "x"), gen: k + 1, from: "peer" }));
    block.entries = [
     ...Array.from({ length: 40 }, (_, k) => entry("c" + (k + 1), "constraint", { text: text("rule " + k, 400), born: k + 1 })),
     ...Array.from({ length: 30 }, (_, k) => entry("d" + (k + 1), "decision", { text: text("decision " + k, 300), rejected: "because " + k, born: k + 1 })),
@@ -57,7 +58,18 @@ describe("renderHandoff", () => {
   for (const budgetTokens of [6_000, 3_000]) expect(maximal(budgetTokens).tokens).toBeLessThanOrEqual(budgetTokens);
  });
 
-  it("renders every canonical section with a body (case 22, for an rc.1 reader)", () => {
+  it("renders the history under Recent record with its generation and sender, and no section when there is none", () => {
+  expect(renderHandoff(emptyBlock(), input()).summary).not.toContain("Recent record");
+  const block = emptyBlock();
+  block.recent = [{ kind: "said", text: "Ship it today.", gen: 3, from: "sc-techlead" }, { kind: "said", text: "kanka kill et", gen: 3, from: "user" }, { kind: "done", text: "Wrote the plan", gen: 4 }];
+  const out = renderHandoff(block, input());
+  const section = out.summary.split("## Recent record\n")[1].split("\n## ")[0].trimEnd();
+  expect(section).toBe("- gen 3 sc-techlead said: Ship it today.\n- gen 3 user said: kanka kill et\n- gen 4 done: Wrote the plan");
+  // An rc.1 reader keeps the section as it finds it.
+  expect(parseSummary(out.summary).sections.map((item) => item.heading)).toContain("## Recent record");
+ });
+
+ it("renders every canonical section with a body (case 22, for an rc.1 reader)", () => {
     const block = emptyBlock();
     block.goal = "Fix the parser";
     block.entries = [entry("c1", "constraint", { text: "Never push to main." }), entry("i2", "issue", { text: "tsc fails" }), entry("d3", "decision", { text: "Use name-only keys", rejected: "hash the code" })];

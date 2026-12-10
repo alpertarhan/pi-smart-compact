@@ -77,6 +77,14 @@ describe("runBlockEngine", () => {
   // Nothing was cited and not named.
   expect(out.rc.details.identifierLoss).toBe(0);
   expect(out.rc.details.block?.gen).toBe(1);
+  // The history quotes the window's user messages by code and keeps the newest outcome.
+  expect(out.rc.details.block?.recent).toEqual([
+   { kind: "said", text: "Fix the publish script.", gen: 1, from: "user" },
+   { kind: "said", text: "Never push to main.", gen: 1, from: "user" },
+   { kind: "done", text: "Fixed the publish script", gen: 1 },
+  ]);
+  expect(out.rc.finalSummary).toContain("- gen 1 user said: Never push to main.");
+  expect(out.rc.finalSummary).toContain("- gen 1 done: Fixed the publish script");
   expect(out.rc.details.block?.entries.map((entry) => entry.id + ":" + entry.text)).toEqual(["c1:Never push to main.", "d2:Use the block engine"]);
   expect(out.rc.finalSummary).toContain("Never push to main. [c1]");
   expect(out.rc.finalSummary).toContain("1. Open the PR");
@@ -92,6 +100,23 @@ describe("runBlockEngine", () => {
   const out = await runBlockEngine(rc, options({ complete: async (_model, body) => /NOTES/.test(promptOf(body)) ? makeAssistantMessage(answer, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) : makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) }));
   // m5 is the write call: its path is named by the second item only.
   expect(out.rc.details.identifierLoss).toBe(1);
+ });
+
+ it("a compaction summary in the window is never quoted, and a secret in a quote is redacted like the rest of the block", async () => {
+  const secret = String.fromCharCode(65, 75, 73, 65) + "ABCDEFGHIJKLMNOP";
+  const rc = extractWithCache(makeTieredRc([...session(),
+   makeUserMessage("The conversation history before this point was compacted into the following summary:\n<summary>## Goal\nOld goal that must not return</summary>"),
+   makeUserMessage("agm message a from sc-techlead:\n  Use key " + secret + " for the staging cluster.", { customType: "agent_mesh" }),
+  ]));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ complete: async (_model, body) => /NOTES/.test(promptOf(body)) ? makeAssistantMessage(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] }), { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) : makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) }));
+  const quoted = (out.rc.details.block?.recent ?? []).filter((item) => item.kind === "said").map((item) => item.text);
+  // The session's two user messages and the peer message: the summary message is the fourth and is not quoted.
+  expect(quoted).toHaveLength(3);
+  expect(quoted.some((text) => text.includes("for the staging cluster."))).toBe(true);
+  expect(JSON.stringify(out.rc.details.block)).not.toContain("Old goal that must not return");
+  expect(JSON.stringify(out.rc.details.block)).not.toContain(secret);
+  expect(out.rc.finalSummary).not.toContain(secret);
  });
 
  it("the second run reads gen 1 from the branch and increments by exactly one (case 9)", async () => {
