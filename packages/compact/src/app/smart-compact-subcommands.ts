@@ -134,12 +134,23 @@ async function restoreFromBackup(
  try {
   const result = await ctx.newSession({
    withSession: async (restored) => {
-    await restored.sendMessage(
-     buildRestoreMessage(backup.content, selected),
-     {
-      deliverAs: "nextTurn",
-     },
-    );
+    // Pi treats a throw in here as fatal, so the step keeps its own error.
+    try {
+     await restored.sendMessage(
+      buildRestoreMessage(backup.content, selected),
+      {
+       deliverAs: "nextTurn",
+      },
+     );
+    } catch (error) {
+     log.debugError("Backup restore message failed", error);
+     notifyUser(restored,
+      "Opened a session but could not restore the backup: " +
+      errorDetail(error),
+      "error",
+     );
+     return;
+    }
     notifyUser(restored, "Restored backup into a new session", "info");
    },
   });

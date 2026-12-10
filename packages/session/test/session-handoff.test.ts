@@ -196,26 +196,50 @@ describe("/smart-compact handoff", () => {
     return registered!;
   }
 
-  function context(sm: SessionManager) {
+  function context(sm: SessionManager, makeNext: () => SessionManager = () => SessionManager.inMemory(cwd)) {
     const notices: Array<{ message: string; level: string }> = [];
     const nextNotices: Array<{ message: string; level: string }> = [];
     const opened: Array<{ parentSession?: string; next: SessionManager }> = [];
+    // Like Pi 1.9: a throw in setup or withSession is fatal, and the caller's catch never runs.
+    const fatal: unknown[] = [];
     const ctx = {
       mode: "rpc", hasUI: true, cwd, sessionManager: sm,
       waitForIdle: async () => {},
       modelRegistry: { getAvailable: () => [] },
       ui: { notify: (message: string, level: string) => notices.push({ message, level }) },
       newSession: async (options: Parameters<ExtensionCommandContext["newSession"]>[0] = {}) => {
-        const next = SessionManager.inMemory(cwd);
+        const next = makeNext();
         opened.push({ parentSession: options.parentSession, next });
-        await options.setup?.(next);
-        await options.withSession?.({ hasUI: true, sessionManager: next, ui: { notify: (message: string, level: string) => nextNotices.push({ message, level }) } } as unknown as Parameters<NonNullable<typeof options.withSession>>[0]);
+        try {
+          await options.setup?.(next);
+          await options.withSession?.({ hasUI: true, sessionManager: next, ui: { notify: (message: string, level: string) => nextNotices.push({ message, level }) } } as unknown as Parameters<NonNullable<typeof options.withSession>>[0]);
+        } catch (error) {
+          fatal.push(error);
+        }
         return { cancelled: false };
       },
     };
     // Fake host: only the members the handoff path reads.
-    return { ctx: ctx as unknown as ExtensionCommandContext, notices, nextNotices, opened };
+    return { ctx: ctx as unknown as ExtensionCommandContext, notices, nextNotices, opened, fatal };
   }
+
+  it("keeps Pi open when the handoff cannot be written into the new session", async () => {
+    const sm = SessionManager.create(cwd, path.join(home, "sessions"));
+    const { ctx, notices, nextNotices, opened, fatal } = context(sm, () => {
+      const next = SessionManager.inMemory(cwd);
+      next.appendLabelChange = () => { throw new Error("label store is read-only"); };
+      return next;
+    });
+
+    await command().handler("handoff -- continue parser", ctx);
+
+    expect(opened).toHaveLength(1);
+    expect(fatal).toEqual([]);
+    expect(notices).toEqual([]);
+    expect(nextNotices).toEqual([
+      { message: "Handoff opened a session but could not finish writing the handoff: label store is read-only", level: "error" },
+    ]);
+  });
 
   it("opens a new session seeded with a resolvable handoff anchor", async () => {
     fs.mkdirSync(path.join(home, ".pi", "agent"), { recursive: true });
