@@ -395,8 +395,9 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  pi.on("session_before_tree", (_event, ctx) => { invalidatePreparation(ctx); });
  pi.on("session_before_fork", (_event, ctx) => { invalidatePreparation(ctx); });
  pi.on("model_select", (_event, ctx) => { invalidatePreparation(ctx, "config"); });
+ pi.on("turn_start", () => { footerState.noteTurnStart(); });
  pi.on("turn_end", (event, ctx) => {
-  footerState.noteTurn();
+  footerState.noteTurnEnd();
   flushIssues(ctx);
   footerStatus.refresh(ctx);
   if (event.entries?.some(entry => entry.type === "context_edit" || entry.type === "compaction")) background.cancel("branch");

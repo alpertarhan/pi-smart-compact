@@ -71,14 +71,14 @@ describe("the footer state", () => {
     h.state.noteSession();
     expect(h.read()).toBeUndefined();
     h.state.noteApplied({ tokensBefore: 41_300, tokensSaved: 32_200 } as SmartCompactDetails);
-    h.state.noteTurn();
+    h.state.noteTurnEnd();
     expect(h.read()).toEqual({ role: "success", head: "• 41.3K › 9.1K" });
-    h.state.noteTurn();
+    h.state.noteTurnEnd();
     expect(h.read()).toBeUndefined();
 
     h.options.signal = { kind: "rewound", label: "entry-11", id: "b1" };
     expect(h.read()).toEqual({ role: "dim", head: "‹ rewound", notes: ["entry-11"] });
-    h.state.noteTurn();
+    h.state.noteTurnEnd();
     expect(h.read()).toBeUndefined();
   });
 
@@ -88,7 +88,7 @@ describe("the footer state", () => {
     expect(h.read()).toBeUndefined();
     h.options.signal = { kind: "anchor", label: "ship PR C", id: "a1" };
     expect(h.read()).toEqual({ role: "dim", head: "› anchor", notes: ["ship PR C"] });
-    h.state.noteTurn();
+    h.state.noteTurnEnd();
     expect(h.read()).toBeUndefined();
   });
 
@@ -101,9 +101,38 @@ describe("the footer state", () => {
     expect(h.read()).toEqual({ role: "warning", head: "• 88%", notes: ["compaction due"] });
     h.options.signal = { kind: "anchor", label: "ship PR C", id: "a1" };
     expect(h.read()).toEqual({ role: "warning", head: "• 88%", notes: ["compaction due"] });
-    h.state.noteTurn();
+    h.state.noteTurnEnd();
     h.options.tokens = 20_000;
     expect(h.read()).toBeUndefined();
+  });
+
+  it("ages a fresh signal only by turns that start after it appeared", () => {
+    const anchor = harness({ tokens: 20_000 });
+    anchor.state.noteSession();
+    expect(anchor.read()).toBeUndefined();
+    // An agent anchors at the end of a unit of work, and the user reads the footer of an idle session.
+    anchor.state.noteTurnStart();
+    anchor.options.signal = { kind: "anchor", label: "ship PR C", id: "a1" };
+    expect(anchor.read()).toEqual({ role: "dim", head: "› anchor", notes: ["ship PR C"] });
+    anchor.state.noteTurnEnd();
+    expect(anchor.read()).toEqual({ role: "dim", head: "› anchor", notes: ["ship PR C"] });
+    anchor.state.noteTurnStart();
+    anchor.state.noteTurnEnd();
+    expect(anchor.read()).toBeUndefined();
+
+    const applied = harness({ tokens: 20_000 });
+    applied.state.noteSession();
+    expect(applied.read()).toBeUndefined();
+    applied.state.noteTurnStart();
+    applied.state.noteApplied({ tokensBefore: 41_300, tokensSaved: 32_200 } as SmartCompactDetails);
+    applied.state.noteTurnEnd();
+    expect(applied.read()).toEqual({ role: "success", head: "• 41.3K › 9.1K" });
+    for (let turn = 0; turn < 2; turn++) {
+      applied.state.noteTurnStart();
+      expect(applied.read()).toEqual({ role: "success", head: "• 41.3K › 9.1K" });
+      applied.state.noteTurnEnd();
+    }
+    expect(applied.read()).toBeUndefined();
   });
 
   it("is silent when healthy, and says trigger off only when a compaction is due", () => {

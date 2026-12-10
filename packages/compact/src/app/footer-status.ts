@@ -34,8 +34,10 @@ export function shortReason(message: string): string {
  */
 export interface FooterState {
   read(ctx: ExtensionContext): FooterSegment | undefined;
+  /** A turn started. Fresh states age only by turns that start after they appeared. */
+  noteTurnStart(): void;
   /** A turn ended. */
-  noteTurn(): void;
+  noteTurnEnd(): void;
   /** Another session, or a reload: nothing of the old one is fresh or failed here. */
   noteSession(): void;
   noteRun(outcome: RunOutcome): void;
@@ -46,6 +48,12 @@ export interface FooterState {
 const RESULT_TURNS = 2;
 const SIGNAL_TURNS = 1;
 
+/**
+ * The turn count at which a state raised now expires. Fresh states age only by turns that start
+ * after they appeared: an agent anchors at the end of a unit of work, and the user reads the
+ * footer of an idle session, so the turn in progress does not count.
+ */
+
 export function createFooterState(deps: {
   config: () => CompactConfig;
   policy: Pick<SmartCompactPolicy, "isAutoTriggerEnabled" | "snapshot">;
@@ -53,11 +61,13 @@ export function createFooterState(deps: {
   navigation: () => Pick<NavigationController, "signal"> | undefined;
 }): FooterState {
   let turns = 0;
+  let turnOpen = false;
   let failed: string | undefined;
   let result: { text: string; until: number } | undefined;
   /** The last signal read: an entry id, null for none, undefined until the session's first read. */
   let seenSignal: string | null | undefined;
   let freshSignal: { id: string; until: number } | undefined;
+  const expiry = (turnsToLive: number): number => turns + (turnOpen ? 1 : 0) + turnsToLive;
 
   return {
     read(ctx) {
@@ -67,7 +77,7 @@ export function createFooterState(deps: {
       const event = deps.navigation()?.signal(ctx);
       const current = event?.id ?? null;
       if (seenSignal === undefined) seenSignal = current;
-      else if (current !== null && current !== seenSignal) freshSignal = { id: current, until: turns + SIGNAL_TURNS };
+      else if (current !== null && current !== seenSignal) freshSignal = { id: current, until: expiry(SIGNAL_TURNS) };
       seenSignal = current;
 
       const gate = deps.gate(ctx);
@@ -96,14 +106,19 @@ export function createFooterState(deps: {
       }
       return undefined;
     },
-    noteTurn() {
+    noteTurnStart() {
+      turnOpen = true;
+    },
+    noteTurnEnd() {
       turns++;
+      turnOpen = false;
     },
     noteSession() {
       failed = undefined;
       result = undefined;
       seenSignal = undefined;
       freshSignal = undefined;
+      turnOpen = false;
     },
     noteRun(outcome) {
       if (outcome.failed) failed = outcome.failed;
@@ -113,7 +128,7 @@ export function createFooterState(deps: {
       if (!details) return;
       const before = details.tokensBefore ?? 0;
       const after = details.estimatedAfterTokens ?? Math.max(0, before - (details.tokensSaved ?? 0));
-      result = { text: tokens(before) + " › " + tokens(after), until: turns + RESULT_TURNS };
+      result = { text: tokens(before) + " › " + tokens(after), until: expiry(RESULT_TURNS) };
     },
   };
 }
