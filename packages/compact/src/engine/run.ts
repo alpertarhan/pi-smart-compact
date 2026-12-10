@@ -16,7 +16,7 @@ import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
 import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
-import { applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, isBlockRecord, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
+import { appendRecent, applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, quotableLiterals, isBlockRecord, readableRecent, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
 import { meshReplies, renderForMap, scanWindow, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
@@ -92,7 +92,7 @@ export function findBase(branch: readonly unknown[] | unknown[]): { base: Contin
   if (baseAt < 0 && details?.engine === BLOCK_ENGINE_ID) {
    // A block the engine cannot read is passed over and counted: a wrong rejection would cost every generation since.
    if (isBlockRecord(details.block)) {
-    base = details.block;
+    base = readableRecent(details.block);
     baseAt = i;
     baseEntryId = (entry as { id?: string }).id ?? null;
     continue;
@@ -230,7 +230,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
 
  const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
  const prose = found.baseIsNewest ? "" : rc.prevContext;
- const input = renderReducerInput({ block: imported, notes, literals, facts: scan.facts, prose, lastUserMessage: lastUserIndex === undefined ? null : textOf(rc.llmMessages[lastUserIndex]), focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
+ const input = renderReducerInput({ block: imported, notes, literals, facts: scan.facts, prose, quotes: scan.quotes, lastUserMessage: lastUserIndex === undefined ? null : textOf(rc.llmMessages[lastUserIndex]), focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
  // Rung 2 retries on the map model: without its credentials that call cannot succeed.
  const ladder: LadderResult = noSummary
   ? { output: null, rung: 3, notesOnly: true, parseFailures: 0 }
@@ -259,13 +259,18 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   (imported.notes ??= []).push("answered by the agent (unverified): " + entry.id);
   peerAnswered++;
  }
+ const notesOnly = ladder.notesOnly;
+ const narrative: ReducerOutput = output ?? { ops: [], done: [], inFlight: [], next: [] };
+ // The history quotes the window's peer and user messages by code, whatever the reducer made of them.
+ const nominated = (output?.quotes ?? []).map((ref) => Number(ref.slice(1)));
+ const wrote = scan.fileOps.modified.slice().sort((a, b) => b.lastModifiedIndex - a.lastModifiedIndex).map((file) => file.path);
+ appendRecent(imported, narrative, scan.quotes, nominated, wrote);
  fitBlock(imported);
  // Issues that stay open generation after generation (3.6): all open ones past three generations, free-form ones past two.
  const carried = (generations: number, free: boolean) => imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open" && entry.born <= imported.gen - generations && (!free || Boolean(entry.sig?.startsWith("free")))).length;
  for (const entry of imported.entries) entry.text = scrub(entry.text);
+ for (const item of imported.recent ?? []) item.text = scrub(item.text);
 
- const notesOnly = ladder.notesOnly;
- const narrative: ReducerOutput = output ?? { ops: [], done: [], inFlight: [], next: [] };
  // Rung 3 (4.4): batch notes newest first, the newest 6 user messages, then the previous summary prose.
  // A single batch has no note: the reducer read the rendered batch directly, and it is not carried here.
  const noteLines = (scan.batches.length > 1 ? notes : []).map((note, index) => (note.startsWith("batch ") ? note : "batch " + (index + 1) + ": " + note)).reverse();
@@ -289,6 +294,9 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  ];
  const openLoops: OpenLoop[] = imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open")
   .map((entry) => ({ id: entry.id, type: "follow-up", priority: "normal", status: "open", summary: entry.text, files: [] }));
+ // Identifiers named in user, peer and assistant text (tool results excluded), with the live filter the quote index
+ // uses: a previous handoff or an injected message in the window is not conversation and is not counted.
+ const identifiers = [...new Set([...scan.quotes.map((quote) => quote.text), ...rc.llmMessages.filter((message) => message.role === "assistant").map(textOf)].flatMap(quotableLiterals))];
  const details: SmartCompactDetails = {
   runId: rc.runId, method: "eesv", generationFallbacks, summarySource: notesOnly ? "fallback" : "llm",
   chunkCount: scan.batches.length,
@@ -303,6 +311,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   version: VERSION, qualityScore: 100, tokensBefore: rc.totalTokens, ...yieldEstimate,
   provenance, openLoops, redactions: rc.services.scrubber.count(),
   engine: BLOCK_ENGINE_ID, block: imported, engineRung: ladder.rung, basesSkipped: found.basesSkipped, mapsSkipped,
+   identifiersSeen: identifiers.length, identifiersKept: identifiers.filter((text) => summary.includes(text)).length,
  };
  // Last gate before the session file (E4): the block and its details are scrubbed as one value.
  const safe = rc.services.scrubber.scrubValue({ block: imported, details }).value as { block: ContinuityBlock; details: SmartCompactDetails };

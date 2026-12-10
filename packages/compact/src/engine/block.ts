@@ -1,4 +1,4 @@
-import type { ObservedFact } from "./scan-window.ts";
+import type { ObservedFact, SaidCandidate } from "./scan-window.ts";
 /**
  * The continuity block: code-owned state the reducer edits through ops.
  *
@@ -8,14 +8,18 @@ import type { ObservedFact } from "./scan-window.ts";
  * token budget); everything else labels or degrades.
  */
 
-import type { BlockEntry, BlockKind, BlockLiteral, BlockOp, BlockOrigin, ContinuityBlock, ReducerOutput } from "../../../shared/src/types.ts";
+import type { BlockEntry, BlockKind, BlockLiteral, BlockOp, BlockOrigin, BlockRecentItem, ContinuityBlock, ReducerOutput } from "../../../shared/src/types.ts";
+import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { isNonLiveConstraintText } from "../utils/extraction.ts";
+import { extractFileRefs } from "../utils/file-ref-detect.ts";
 
 const OPS_CAP = 40;
-/** The goal is one line of the handoff: longer text is the previous summary's prose, not a direction. */
-export const GOAL_CHARS = 300;
-/** Share of the summary budget that any one line may take: the goal, the line naming what blocks progress and the backup line. */
+/** The goal is one line of the handoff: text past its bound is the previous summary's prose, not a direction. */
+export const GOAL_CHARS = 1_200;
+/** Share of the summary budget the goal may take, in characters where the budget is known. */
+export const GOAL_SHARE = 0.16;
+/** Share of the summary budget that the other single lines may take: the line naming what blocks progress and the backup line. */
 export const ONE_LINE_SHARE = 0.08;
 /** Share of the summary budget that each of the three short sections (done, in progress, fixed critical lines) may take. */
 export const SECTION_SHARE = 0.02;
@@ -25,13 +29,31 @@ export const MAP_NOTE_MAX_TOKENS = 350;
 /** One stored text is one line wherever it is shown: a text line that looks like another entry would mislead the model. */
 export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** The goal as it is stored or shown: one line of at most GOAL_CHARS characters, which takes at most ONE_LINE_SHARE of the budget in characters where the budget is known. */
-export const boundGoal = (text: string, budgetTokens = Number.POSITIVE_INFINITY) =>
- oneLine(text).slice(0, Math.min(GOAL_CHARS, Math.floor(ONE_LINE_SHARE * budgetTokens))) || null;
+/** The goal's bound in characters: GOAL_CHARS, or its share of the budget in characters where that is smaller. One bound for storing, telling the reducer and rendering. */
+export const goalBound = (budgetTokens = Number.POSITIVE_INFINITY) => Math.min(GOAL_CHARS, Math.floor(GOAL_SHARE * budgetTokens));
+
+/** The goal as it is stored or shown: one line of at most goalBound characters. */
+export const boundGoal = (text: string, budgetTokens = Number.POSITIVE_INFINITY) => oneLine(text).slice(0, goalBound(budgetTokens)) || null;
 const DECISIONS_KEPT = 30;
 const ENTRY_TEXT_CAP = 300;
 const CONSTRAINT_STORE_CAP = 2_000;
 const REJECTED_CAP = 200;
+/** The history is bounded in tokens, not in generations: the newest two keep their whole bucket and older ones compress. */
+const RECENT_TOKENS = 1_500;
+const RECENT_DONE_PER_GEN = 3;
+const RECENT_SAID_PER_GEN = 4;
+const SAID_CHARS = 400;
+const FULL_GENS = 2;
+const OLD_DONE_KEPT = 2;
+const OLD_DONE_CHARS = 120;
+const OLD_SAID_HEAD = 160;
+/** An aged rules quote keeps the head the reducer sees: rules are words, and no literal tail can stand in for them. */
+const OLD_RULES_HEAD = 240;
+const OLD_SAID_LITERALS = 6;
+/** What a history line costs beyond its text: its label, "- gen 15 sc-techlead said: ". */
+const RECENT_LINE_TOKENS = 8;
+/** Modified files the history names when no outcome does: the newest three. */
+const WROTE_PER_GEN = 3;
 
 /** What the model may cite: m<i> is an index into the window, L<n> a literal of the scan. */
 export interface EvidenceContext {
@@ -101,11 +123,21 @@ function isBlockEntry(value: unknown, ids: Set<string>): value is BlockEntry {
   && (entry.closedGen === undefined || integer(entry.closedGen));
 }
 
+function isRecentItem(value: unknown): value is BlockRecentItem {
+ if (!value || typeof value !== "object") return false;
+ const item = value as Record<string, unknown>;
+ return (item.kind === "done" || item.kind === "said") && typeof item.text === "string" && integer(item.gen)
+  && optionalText(item.from) && optionalText(item.messageId) && (item.by === undefined || (typeof item.by === "string" && RECENT_SOURCES.has(item.by)))
+  && (item.origin === undefined || item.origin === "peer" || item.origin === "user");
+}
+const RECENT_SOURCES = new Set(["nominated", "filled", "rules", "outcome", "file"]);
+
 /**
  * Whether a value stored as details.block is a block this engine can read. The
  * branch is foreign input: findBase passes over a compaction entry whose block
  * is not a readable one instead of reading it, and the run continues from an
- * older block or a legacy state.
+ * older block or a legacy state. The history is not judged here: a block is kept whatever its lines hold, and the
+ * lines that cannot be read are dropped when the block is adopted.
  */
 export function isBlockRecord(value: unknown): value is ContinuityBlock {
  if (!value || typeof value !== "object") return false;
@@ -118,9 +150,16 @@ export function isBlockRecord(value: unknown): value is ContinuityBlock {
  const ids = new Set<string>();
  if (!block.entries.every((entry) => isBlockEntry(entry, ids))) return false;
  if (block.notes !== undefined && !textList(block.notes)) return false;
+ if (block.recent !== undefined && !Array.isArray(block.recent)) return false;
  // The counter must stay past every id the block holds: the next entry would otherwise reuse one.
  const largest = block.entries.reduce((max, entry) => Math.max(max, Number(/\d+$/.exec(entry.id)?.[0] ?? 0)), 0);
  return (block.seq as number) > largest;
+}
+
+/** The block as the run adopts it: a history line that cannot be read is dropped, never the block or an entry. */
+export function readableRecent(block: ContinuityBlock): ContinuityBlock {
+ if (!block.recent?.some((item) => !isRecentItem(item))) return block;
+ return { ...block, recent: block.recent.filter(isRecentItem) };
 }
 
 export function clipText(text: string, max: number): string {
@@ -383,6 +422,134 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  return counters;
 }
 
+const HASH_RE = /\b(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/gi;
+
+/** The identifiers a text carries: commit hashes and file references, each once, in order of appearance. */
+export function quotableLiterals(text: string): string[] {
+ const found: Array<{ value: string; at: number }> = [];
+ for (const match of text.matchAll(HASH_RE)) found.push({ value: match[0], at: match.index });
+ let from = 0;
+ for (const ref of extractFileRefs(text)) {
+  const at = text.indexOf(ref, from);
+  if (at < 0) continue;
+  from = at + ref.length;
+  found.push({ value: ref, at });
+ }
+ const out: string[] = [];
+ for (const { value } of found.sort((a, b) => a.at - b.at)) if (!out.includes(value)) out.push(value);
+ return out;
+}
+
+const COMPRESSED_RE = /^ \[… \d+ chars\] /;
+
+/** An older generation's quote: its head, a marked elision, then the identifiers the head cut off. A quote already in this form is left alone. */
+function compressQuote(text: string): string {
+ if (text.length <= OLD_SAID_HEAD || COMPRESSED_RE.test(text.slice(OLD_SAID_HEAD))) return text;
+ const literals = quotableLiterals(text).slice(0, OLD_SAID_LITERALS);
+ return text.slice(0, OLD_SAID_HEAD) + " [… " + (text.length - OLD_SAID_HEAD) + " chars]" + (literals.length ? " " + literals.join(" ") : "");
+}
+
+const recentCost = (item: BlockRecentItem) => estimateTokens(item.text) + RECENT_LINE_TOKENS;
+
+/** Outcomes by worth: the most identifiers first, the newest first among equals. */
+function rankOutcomes(texts: readonly string[]): number[] {
+ return texts.map((text, index) => ({ index, literals: quotableLiterals(text).length }))
+  .sort((a, b) => b.literals - a.literals || b.index - a.index).map((entry) => entry.index);
+}
+
+/**
+ * Generations older than the newest two keep their two best outcomes, their rules quote, and one other quote: the
+ * one with the most identifiers. A rules quote is never evicted here: promotion to constraints is the path that
+ * failed on C1, so history has to carry rules deeper than two generations. The token trim still bounds it.
+ */
+function ageRecent(block: ContinuityBlock): void {
+ const recent = block.recent;
+ if (!recent) return;
+ for (const gen of new Set(recent.map((item) => item.gen))) {
+  if (gen > block.gen - FULL_GENS) continue;
+  const outcomes = recent.filter((item) => item.kind === "done" && item.gen === gen);
+  const kept = new Set(rankOutcomes(outcomes.map((item) => item.text)).slice(0, OLD_DONE_KEPT));
+  outcomes.forEach((item, index) => {
+   if (kept.has(index)) item.text = item.text.slice(0, OLD_DONE_CHARS);
+   else recent.splice(recent.indexOf(item), 1);
+  });
+  const rules = recent.find((item) => item.kind === "said" && item.gen === gen && item.by === "rules");
+  if (rules) rules.text = clipText(rules.text, OLD_RULES_HEAD);
+  const quotes = recent.filter((item) => item.kind === "said" && item.gen === gen && item !== rules);
+  let keep = quotes.length - 1;
+  for (let index = quotes.length - 2; index >= 0; index--) {
+   if (quotableLiterals(quotes[index].text).length > quotableLiterals(quotes[keep].text).length) keep = index;
+  }
+  if (keep >= 0) quotes[keep].text = compressQuote(quotes[keep].text);
+  for (const item of quotes) if (item !== quotes[keep]) recent.splice(recent.indexOf(item), 1);
+ }
+}
+
+/** The history fits its token cap: quotes go before outcomes, the oldest generation first. */
+function trimRecent(block: ContinuityBlock): void {
+ const recent = block.recent;
+ if (!recent) return;
+ let used = recent.reduce((sum, item) => sum + recentCost(item), 0);
+ if (used <= RECENT_TOKENS) return;
+ const order = recent.map((item, index) => ({ item, index }))
+  .sort((a, b) => Number(a.item.kind === "done") - Number(b.item.kind === "done") || a.item.gen - b.item.gen || a.index - b.index);
+ for (const { item } of order) {
+  used -= recentCost(item);
+  recent.splice(recent.indexOf(item), 1);
+  if (used <= RECENT_TOKENS) break;
+ }
+}
+
+/** The words a rule is written with, as whole phrases in any casing. */
+const DIRECTIVE_RE = /\b(?:must not|must|shall|should not|should|never|always|do not|don'?t|does not|read[- ]only|required|forbidden|prohibited|not allowed|ensure|make sure)\b/gi;
+
+/** Directive markers per 200 characters: a short rule outranks a long report with the same number. */
+function directiveDensity(text: string): number {
+ return (text.match(DIRECTIVE_RE)?.length ?? 0) * 200 / Math.max(1, text.length);
+}
+
+/**
+ * The quotes of a generation. One slot is held for the message written most densely as rules, when any carries a
+ * directive marker; the others go to the ones the reducer nominated, then by worth (the most identifiers first,
+ * the newest first among equals), up to the cap, stored in window order.
+ */
+export function selectQuotes(said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number>, cap = RECENT_SAID_PER_GEN): Array<SaidCandidate & { by: "rules" | "nominated" | "filled" }> {
+ const named = new Set<number>();
+ for (const index of nominated) {
+  if (Number.isInteger(index) && index >= 0 && index < said.length) named.add(index);
+ }
+ const rule = said.map((candidate, index) => ({ index, density: directiveDensity(candidate.text) }))
+  .filter((entry) => entry.density > 0).sort((a, b) => b.density - a.density || b.index - a.index)[0]?.index;
+ const chosen = rule === undefined ? [] : [rule];
+ const rest = [...named, ...said.map((_candidate, index) => index).filter((index) => !named.has(index))
+  .sort((a, b) => quotableLiterals(said[b].text).length - quotableLiterals(said[a].text).length || b - a)];
+ for (const index of rest) {
+  if (chosen.length >= cap) break;
+  if (!chosen.includes(index)) chosen.push(index);
+ }
+ return chosen.sort((a, b) => a - b).map((index) => ({ ...said[index], by: named.has(index) ? "nominated" as const : index === rule ? "rules" as const : "filled" as const }));
+}
+
+/**
+ * Add a generation to the history: its quotes and its best outcomes, and a line for a file it modified that no
+ * outcome names. History only: applyOps never reads it, and a quote grants no authority.
+ */
+export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number> = [], wrote: ReadonlyArray<string> = []): void {
+ const recent = (block.recent ??= []);
+ const quotes = selectQuotes(said, nominated)
+  .map((candidate) => ({ kind: "said" as const, text: clipText(oneLine(candidate.text), SAID_CHARS), gen: block.gen, from: candidate.from, origin: candidate.origin, by: candidate.by, ...(candidate.messageId ? { messageId: candidate.messageId } : {}) }))
+  .filter((item) => item.text && !recent.some((kept) => kept.kind === "said" && ((item.messageId !== undefined && kept.messageId === item.messageId) || kept.text === item.text)));
+ const keep = new Set(rankOutcomes(output.done.map((item) => item.t)).slice(0, RECENT_DONE_PER_GEN));
+ const outcomes = output.done.filter((_item, index) => keep.has(index))
+  .map((item) => ({ kind: "done" as const, text: clipText(oneLine(item.t), ENTRY_TEXT_CAP), gen: block.gen, by: "outcome" as const }));
+ // The modified files come newest first; the lines are stored oldest first, as everything in a generation is.
+ // shortcut: top-level tool calls only, so a write nested in a codemode script is invisible; upgrade when the tracker reads nested calls
+ const wrote_ = wrote.slice(0, WROTE_PER_GEN).reverse()
+  .filter((path) => !output.done.some((item) => item.t.includes(path) || item.t.includes(path.slice(path.lastIndexOf("/") + 1))))
+  .map((path) => ({ kind: "done" as const, text: "Wrote " + path, gen: block.gen, by: "file" as const }));
+ recent.push(...quotes, ...outcomes, ...wrote_);
+}
+
 /**
  * Storage bound before render (spec 3.3, 3.5). Nothing open is ever deleted,
  * refused or clipped by count: the newest user instruction always stays.
@@ -397,6 +564,8 @@ export function fitBlock(block: ContinuityBlock): void {
   for (const entry of decisions.slice(0, excess)) block.entries.splice(block.entries.indexOf(entry), 1);
   (block.notes ??= []).push("Dropped: " + excess + " oldest decisions beyond " + DECISIONS_KEPT);
  }
+ ageRecent(block);
+ trimRecent(block);
 }
 
 // ── Legacy import (spec 4.5) ────────────────────────────────────────────────

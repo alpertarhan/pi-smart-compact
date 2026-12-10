@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { applyOps, emptyBlock, fitBlock, importLegacyState, isBlockRecord, type EvidenceContext } from "../src/engine/block.ts";
+import { appendRecent, applyOps, boundGoal, emptyBlock, fitBlock, goalBound, importLegacyState, isBlockRecord, quotableLiterals, selectQuotes, type EvidenceContext } from "../src/engine/block.ts";
 import { validateReducerOutput } from "../src/engine/reduce.ts";
 import { findBase } from "../src/engine/run.ts";
 import type { BlockEntry, BlockLiteral, BlockOp, ContinuityBlock, ReducerOutput } from "../../shared/src/types.ts";
@@ -417,8 +417,18 @@ describe("issue signatures, as reviewed", () => {
  it("a goal imported from the earlier version is one line and bounded, tighter on a small budget", () => {
   const legacy = { goal: "Ship   it.\n\nNow. " + "G".repeat(5_000), constraints: [], decisions: [], unresolvedErrors: [], openLoops: [] };
   const whole = "Ship it. Now. " + "G".repeat(5_000);
-  expect(importLegacyState(emptyBlock(), legacy).goal).toBe(whole.slice(0, 300));
-  expect(importLegacyState(emptyBlock(), legacy, 3_000).goal).toBe(whole.slice(0, 240));
+  expect(importLegacyState(emptyBlock(), legacy).goal).toBe(whole.slice(0, goalBound()));
+  expect(importLegacyState(emptyBlock(), legacy, 3_000).goal).toBe(whole.slice(0, goalBound(3_000)));
+ });
+
+ it("the bound is 1,200 characters, and a sixteenth of the budget in characters where that is smaller", () => {
+  expect(goalBound(Number.POSITIVE_INFINITY)).toBe(1_200);
+  expect(goalBound(7_500)).toBe(1_200);
+  expect(goalBound(7_499)).toBe(1_199);
+  // The smallest profile budget: 480 characters, where it was 240.
+  expect(goalBound(3_000)).toBe(480);
+  expect(boundGoal("G".repeat(2_000), 3_000)).toBe("G".repeat(480));
+  expect(boundGoal("G".repeat(2_000))).toHaveLength(1_200);
  });
 
  it("an issue imported from the earlier version has no signature: after the upgrade only a reducer op closes it", () => {
@@ -474,6 +484,7 @@ describe("isBlockRecord", () => {
   "a rejected alternative that is not a string": block({ entries: [entry({ rejected: ["x"] })] }),
   "a closing generation that is not an integer": block({ entries: [entry({ status: "closed", closedGen: "1" })] }),
   "notes that are not a list of strings": block({ notes: "Dropped: 1" }),
+  "a history that is not an array": block({ recent: "gen 1: done" }),
   "a duplicate id": block({ seq: 3, entries: [entry(), entry()] }),
   "an id counter that would reuse an id": block({ seq: 1 }),
   "an id counter that would reuse the largest id": block({ seq: 10, entries: [entry({ id: "d10" })] }),
@@ -489,6 +500,9 @@ describe("isBlockRecord", () => {
   const peer = { id: "i10", kind: "issue", text: "bash: tsc fails", status: "open", origin: "peer", from: "sc-techlead", ev: ["e3"], gen: 1, born: 1, sig: "bash tsc", extra: "kept" };
   expect(isBlockRecord({ ...block({ seq: 11, entries: [closed, peer] }), goal: "Ship it", notes: ["Dropped: 1"], extra: { kept: true } })).toBe(true);
   expect(isBlockRecord(block({ entries: [entry({ closedGen: undefined, by: undefined })] }))).toBe(true);
+  // A block written before the history existed is one with no history.
+  expect(isBlockRecord({ ...block(), recent: [{ kind: "said", text: "Ship it.", gen: 1, from: "sc-techlead", messageId: "m1" }, { kind: "done", text: "Fixed", gen: 1 }] })).toBe(true);
+  expect(block().recent).toBeUndefined();
  });
 });
 
@@ -580,4 +594,129 @@ describe("an entry is stored only under one of the engine's kinds", () => {
    expect(findBase(branch).baseEntryId).toBe("B");
   }
  });
+});
+
+describe("recent history", () => {
+ const quote = (text: string, from = "sc-techlead", messageId?: string) => ({ text, from, origin: "peer" as const, m: 0, messageId });
+ const outcome = (t: string) => ({ t, s: "observed" as const });
+ const none = { ops: [], done: [], inFlight: [], next: [] };
+ const sourced = (block: ContinuityBlock) => (block.recent ?? []).map((item) => item.text + " " + item.by);
+ const lines = (block: ContinuityBlock) => (block.recent ?? []).map((item) => item.kind + " " + item.gen + (item.from ? " " + item.from : "") + ": " + item.text);
+
+ it("keeps four quotes and three outcomes of a generation, quotes first, with sender and generation", () => {
+  const block = emptyBlock();
+  block.gen = 5;
+  appendRecent(block, { ops: [], done: [outcome("a"), { t: "b", s: "planned" }, outcome("c"), outcome("d\non two lines")], inFlight: [], next: [] },
+   [quote("first", "alice", "m1"), quote("second", "bob", "m2"), quote("third", "alice", "m3"), quote("fourth", "carol", "m4"), quote("fifth", "user")]);
+  // The oldest quote of the five is the one left out.
+  expect(lines(block)).toEqual(["said 5 bob: second", "said 5 alice: third", "said 5 carol: fourth", "said 5 user: fifth", "done 5: b", "done 5: c", "done 5: d on two lines"]);
+  expect(block.recent?.[0]).toEqual({ kind: "said", text: "second", gen: 5, from: "bob", origin: "peer", by: "filled", messageId: "m2" });
+ });
+
+ it("a quote is one line of at most 400 characters, and a message already quoted is not quoted twice", () => {
+  const block = emptyBlock();
+  block.gen = 2;
+  appendRecent(block, none, [quote("x".repeat(900)), quote("again by id", "sc-techlead", "m9")]);
+  block.gen = 3;
+  appendRecent(block, none, [quote("again by id", "sc-techlead", "m9"), quote("x".repeat(900), "user"), quote("new", "sc-techlead", "m10")]);
+  expect(block.recent?.map((item) => item.gen + ":" + item.text.slice(0, 10))).toEqual(["2:" + "x".repeat(10), "2:again by i", "3:new"]);
+  expect(block.recent?.[0].text).toHaveLength(400);
+ });
+
+ it("the newest two generations keep their bucket; an older one keeps two outcomes clipped to 120 chars and its quote with the most literals as head plus literals", () => {
+  const block = emptyBlock();
+  block.gen = 1;
+  // The hashes sit past the 160-char head; only the appended literals can carry them.
+  const task = "TASK from sc-techlead: review memory checkpoint 2, then report back on the thread with the verdict list. " + "detail ".repeat(14) + "range 00a76fc..b927b7e";
+  appendRecent(block, { ops: [], done: [outcome("first " + "x".repeat(200)), outcome("second"), outcome("third")], inFlight: [], next: [] },
+   [quote("no identifiers here at all, just prose that goes on for a while and says nothing quotable"), quote(task, "sc-techlead", "m1")]);
+  block.gen = 2;
+  fitBlock(block);
+  expect(block.recent).toHaveLength(5);
+  block.gen = 3;
+  fitBlock(block);
+  expect(lines(block)).toEqual(["said 1 sc-techlead: " + task.slice(0, 160) + " [… " + (task.length - 160) + " chars] 00a76fc b927b7e", "done 1: second", "done 1: third"]);
+  // Compressing again at a later generation changes nothing.
+  block.gen = 4;
+  fitBlock(block);
+  expect(lines(block)[0]).toContain("[… " + (task.length - 160) + " chars] 00a76fc b927b7e");
+ });
+
+ it("between quotes with as many literals the newest is kept, and a quote shorter than the head is left whole", () => {
+  const block = emptyBlock();
+  block.gen = 1;
+  appendRecent(block, none, [quote("short quote"), quote("see a1b2c3d here", "alice", "m1"), quote("see e4f5a6b there", "bob", "m2")]);
+  block.gen = 3;
+  fitBlock(block);
+  expect(lines(block)).toEqual(["said 1 bob: see e4f5a6b there"]);
+  block.gen = 2;
+  appendRecent(block, none, [quote("short quote")]);
+  block.gen = 4;
+  fitBlock(block);
+  expect(lines(block)).toEqual(["said 1 bob: see e4f5a6b there", "said 2 sc-techlead: short quote"]);
+ });
+
+ it("over 1,500 tokens the oldest quotes go first and the outcomes last", () => {
+  const block = emptyBlock();
+  for (let gen = 1; gen <= 8; gen++) {
+   block.gen = gen;
+   appendRecent(block, { ops: [], done: [outcome("outcome " + gen + " " + "y".repeat(96))], inFlight: [], next: [] },
+    Array.from({ length: 4 }, (_, k) => quote(("quote " + gen + "." + k + " ").padEnd(400, "q"), "peer" + k, "m" + gen + "." + k)));
+   fitBlock(block);
+  }
+  const kinds = lines(block).map((line) => line.split(":")[0]);
+  for (let gen = 1; gen <= 8; gen++) expect(kinds).toContain("done " + gen);
+  const quoted = (block.recent ?? []).filter((item) => item.kind === "said").map((item) => item.gen);
+  expect(Math.min(...quoted)).toBeGreaterThan(1);
+  expect(quoted).toEqual([...quoted].sort((a, b) => a - b));
+ });
+
+ it("quotable literals are commit hashes and file references, once each, in order of appearance", () => {
+  expect(quotableLiterals("review 00a76fc..b927b7e in packages/compact/src/engine/block.ts, see PLAN-STEPS.md and 00a76fc again; not added, effaced, 1.2.3, e.g. this"))
+   .toEqual(["00a76fc", "b927b7e", "packages/compact/src/engine/block.ts", "PLAN-STEPS.md"]);
+ });
+ it("a nominated quote is kept wherever it sits; the other slots go to the quotes with the most identifiers, the newest first among equals", () => {
+  const said = [
+   quote("RULES: read-only, no edits; severity (Must/Should/Nice)", "sc-techlead", "m1"),
+   quote("message two", "bob", "m2"),
+   quote("see 00a76fc and PLAN-STEPS.md", "alice", "m3"),
+   quote("message four", "carol", "m4"),
+   quote("message five", "dave", "m5"),
+   quote("message six", "erin", "m6"),
+  ];
+  const picked = selectQuotes(said, [0]);
+  // Stored in window order: the nominated one, the one with identifiers, then the newest two of the rest.
+  expect(picked.map((item) => item.text.slice(0, 12) + " " + item.by)).toEqual(["RULES: read- nominated", "see 00a76fc  filled", "message five filled", "message six filled"]);
+  // An index off the list, or named twice, changes nothing.
+  expect(selectQuotes(said, [0, 0, 9, -1]).map((item) => item.text)).toEqual(picked.map((item) => item.text));
+  const block = emptyBlock();
+  block.gen = 7;
+  appendRecent(block, none, said, [0]);
+  expect((block.recent ?? []).map((item) => item.by)).toEqual(["nominated", "filled", "filled", "filled"]);
+ });
+
+ it("the outcomes kept are the ones with the most identifiers, the newest first among equals, in their original order", () => {
+  const block = emptyBlock();
+  block.gen = 2;
+  appendRecent(block, { ops: [], done: [outcome("Wrote PLAN-STEPS.md (90 steps, Held table)"), outcome("second"), outcome("third"), outcome("fourth")], inFlight: [], next: [] }, []);
+  expect(sourced(block)).toEqual(["Wrote PLAN-STEPS.md (90 steps, Held table) outcome", "third outcome", "fourth outcome"]);
+ });
+
+ it("aging keeps an older generation's most informative outcomes, not its last ones", () => {
+  const block = emptyBlock();
+  block.gen = 1;
+  appendRecent(block, { ops: [], done: [outcome("Wrote PLAN-STEPS.md (90 steps, Held table)"), outcome("Ran the tests"), outcome("all good")], inFlight: [], next: [] }, []);
+  block.gen = 3;
+  fitBlock(block);
+  expect(sourced(block)).toEqual(["Wrote PLAN-STEPS.md (90 steps, Held table) outcome", "all good outcome"]);
+ });
+
+ it("a file the generation modified that no outcome names is added as an outcome of its own: the newest three at most, once, oldest first", () => {
+  const block = emptyBlock();
+  block.gen = 4;
+  appendRecent(block, { ops: [], done: [outcome("Wrote report-sc-reviewer.md with 9 findings")], inFlight: [], next: [] }, [], [],
+   ["/work/newest.ts", "/work/PLAN-STEPS.md", "/work/report-sc-reviewer.md", "/work/oldest.ts"]);
+  expect(sourced(block)).toEqual(["Wrote report-sc-reviewer.md with 9 findings outcome", "Wrote /work/PLAN-STEPS.md file", "Wrote /work/newest.ts file"]);
+ });
+
 });

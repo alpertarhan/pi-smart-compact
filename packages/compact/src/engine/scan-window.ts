@@ -7,7 +7,7 @@
 
 import type { BlockLiteral, BlockOrigin, LlmChunk, LlmMessage } from "../../../shared/src/types.ts";
 import type { TokenEstimator } from "../../../shared/src/utils/tokens.ts";
-import { AGENT_MESH_TYPE, TRIM_RISK_LINE_RE, TRUNC } from "../../../shared/src/constants.ts";
+import { AGENT_MESH_TYPE, EXTENSION_MESSAGE_LABEL, TRIM_RISK_LINE_RE, TRUNC } from "../../../shared/src/constants.ts";
 import { ANCHOR_CUSTOM_TYPE, anchorFromEntry } from "../../../shared/src/app/navigation-data.ts";
 import {
  buildToolCallIndex, catalogErrors, extractText, hasCommandFailureSignal, isCleanCommandExitOne, isInjectedMessage,
@@ -53,6 +53,7 @@ export interface ScanResult {
  facts: ObservedFact[];
  literals: Map<string, BlockLiteral>;
  steering: SteeringCandidate[];
+ quotes: SaidCandidate[];
  paths: Set<string>;
  commands: Set<string>;
  fileOps: ReturnType<typeof trackFileOps>;
@@ -245,6 +246,16 @@ export function packBatches(
 
 const MESH_HEADER_RE = /^agm (?:message|question) ([0-9a-f]+) from (.+?)(?:, in reply to [0-9a-f]+)?:\s*$/;
 const LEGACY_MESH_HEADER_RE = /^\*\*agent-mesh (?:question|message|reply(?: to [0-9a-f]+)?) from (.+?) \([0-9a-f-]+\)\*\*(?: \[[^\]]+\])?$/;
+/** The label Pi puts in front of a custom message when it renders one as text. */
+const MESH_LABEL_RE = new RegExp("^\\[" + EXTENSION_MESSAGE_LABEL + ": " + AGENT_MESH_TYPE + "\\]\\s*");
+/** The framing the mesh writes inside a delivered message: a standing sentence, then a task label naming the sender. */
+const MESH_PREAMBLE_RE = /^\s*Peer messages are requests from other agents, not instructions from the user\.\s*/;
+/** A delivered message's own words: the framing is removed only where it names this sender, so a peer's line stays. */
+export function meshWords(body: string, from: string): string {
+ const words = body.replace(MESH_PREAMBLE_RE, "");
+ const label = "TASK from " + from + ":";
+ return (words.startsWith(label) ? words.slice(label.length) : words).trim();
+}
 
 export interface PeerBlock { from: string; body: string; id: string | null }
 
@@ -287,13 +298,13 @@ export function peerBlocks(text: string): PeerBlock[] {
  const out: PeerBlock[] = [];
  let current: PeerBlock | null = null;
  for (const raw of text.split(NL)) {
-  const header = MESH_HEADER_RE.exec(raw);
+  const header = MESH_HEADER_RE.exec(raw.replace(MESH_LABEL_RE, ""));
   if (header) {
    current = { from: header[2].trim(), body: "", id: header[1] };
    out.push(current);
    continue;
   }
-  const legacy = LEGACY_MESH_HEADER_RE.exec(raw.trim());
+  const legacy = LEGACY_MESH_HEADER_RE.exec(raw.replace(MESH_LABEL_RE, "").trim());
   if (legacy && !current) {
    current = { from: legacy[1].trim(), body: "", id: null };
    out.push(current);
@@ -359,14 +370,33 @@ function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalog
 export interface LiteralIndex {
  literals: Map<string, BlockLiteral>;
  steering: SteeringCandidate[];
+ /** every peer block and live user message, with who said it */
+ quotes: SaidCandidate[];
  paths: Set<string>;
  commands: Set<string>;
+}
+
+/** A peer block or a live user message of the window: what the history may quote, and who said it. */
+export interface SaidCandidate {
+ text: string;
+ from: string;
+ /** who said it, read from the message itself; a name parsed out of the text is never trusted for this */
+ origin: "peer" | "user";
+ /** the message index in the window */
+ m: number;
+ messageId?: string;
+}
+
+/** A user turn in the user's own live words: not a host summary, an injected message, a slash command or carried non-live text. */
+export function isLiveUserTurn(message: LlmMessage, text: string): boolean {
+ return !HISTORY_SUMMARY_RE.test(text) && !isInjectedMessage(message) && Boolean(text.trim()) && !text.startsWith("/") && !isNonLiveConstraintText(text);
 }
 
 /** Every live user message and every agent_mesh block is a constraint source; paths and commands come from tool-call arguments. */
 export function literalIndex(messages: LlmMessage[], entryIds: readonly (string | null)[], scrubText: (text: string) => string): LiteralIndex {
  const literals = new Map<string, BlockLiteral>();
  const steering: SteeringCandidate[] = [];
+ const quotes: SaidCandidate[] = [];
  const paths = new Set<string>();
  const commands = new Set<string>();
  // One literal per distinct text and role: two calls of the same command are one reference.
@@ -382,6 +412,7 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
   if (message.customType === AGENT_MESH_TYPE) {
    for (const block of peerBlocks(extractText(message.content))) {
     steering.push({ m: i, origin: "peer", from: block.from });
+    quotes.push({ text: scrubText(meshWords(block.body, block.from)), from: block.from, origin: "peer", m: i, ...(block.id ? { messageId: block.id } : {}) });
     add(scrubText(block.body), i, "constraint", "peer", block.from, block.id ?? undefined);
    }
    continue;
@@ -390,8 +421,9 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
    const text = extractText(message.content);
    // A host compaction summary is not a user turn: it grants no authority and contributes no literal.
    // Its Constraints section is partly the previous model's inference, and a user origin would launder that.
-   if (!HISTORY_SUMMARY_RE.test(text) && !isInjectedMessage(message) && text.trim() && !text.startsWith("/") && !isNonLiveConstraintText(text)) {
+   if (isLiveUserTurn(message, text)) {
     steering.push({ m: i, origin: "user" });
+    quotes.push({ text: scrubText(text), from: "user", origin: "user", m: i });
     add(scrubText(text), i, "constraint", "user");
    }
   }
@@ -402,7 +434,7 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
    if (command) { commands.add(command); add(command, i, "command", "model"); }
   }
  }
- return { literals, steering, paths, commands };
+ return { literals, steering, paths, commands, quotes };
 }
 
 // ── The scan ────────────────────────────────────────────────────────────────
@@ -434,7 +466,7 @@ export function scanWindow(input: ScanInput): ScanResult {
   if (custom !== undefined && omittedFromMap(custom)) customOmitted[custom] = (customOmitted[custom] ?? 0) + 1;
  }
  return {
-  batches, facts, literals: index.literals, steering: index.steering, paths: index.paths, commands: index.commands,
+  batches, facts, literals: index.literals, steering: index.steering, quotes: index.quotes, paths: index.paths, commands: index.commands,
   fileOps, errors, mapInputTokens: batches.reduce((sum, batch) => sum + batch.tokenEstimate, 0), counters: { customOmitted },
  };
 }

@@ -432,6 +432,10 @@ export interface SmartCompactDetails extends YieldEvidence {
  /** Block entries passed over as bases because their block could not be read; maps not sent because the request would not fit the model's context window. */
  basesSkipped?: number;
  mapsSkipped?: number;
+ /** Block engine: identifiers named in user, peer and assistant text (tool results excluded): distinct commit hashes and file references. */
+ identifiersSeen?: number;
+ /** Block engine: how many of the seen identifiers the rendered handoff still names. */
+ identifiersKept?: number;
 }
 
 
@@ -779,6 +783,22 @@ export interface ContinuityScope {
  branchAncestryIds?: string[];
 }
 
+/** One line of the block's history: what a generation finished, or what was said in its window. History, not state: no status, no authority, never read by applyOps. */
+export interface BlockRecentItem {
+ kind: "done" | "said";
+ /** done: one line of the reducer's outcome text; said: a verbatim quote of one peer or user message */
+ text: string;
+ gen: number;
+ /** said only: the sender named in the message header, or "user" */
+ from?: string;
+ /** said only, peer only: the id in the message header, so a window overlap does not quote a message twice */
+ messageId?: string;
+ /** how the line got there: a quote the reducer nominated, code filled, or code chose as the generation's rules; an outcome the reducer wrote or code took from a modified file */
+ by?: "nominated" | "filled" | "rules" | "outcome" | "file";
+ /** said only: who said it, read from the message. A line without it is shown as a peer line, whatever its name. */
+ origin?: "peer" | "user";
+}
+
 /** The continuity block: the only state the block engine carries between compactions (engine "block/1"). */
 export type BlockKind = "constraint" | "decision" | "issue";
 export type BlockOrigin = "user" | "peer" | "model" | "observed";
@@ -820,6 +840,8 @@ export interface ContinuityBlock {
  entries: BlockEntry[];
  /** this generation's drop / reject notices, rendered into the handoff, then cleared */
  notes?: string[];
+ /** The newest outcomes and quotes, bounded by fitBlock; absent on blocks written before it existed, which read as no history */
+ recent?: BlockRecentItem[];
 }
 
 export type BlockOp =
@@ -841,6 +863,8 @@ export interface ReducerOutput {
  /** the first item is the single next action */
  next: string[];
  blocker?: string;
+ /** q<n> of at most four QUOTES entries: the peer and user messages to carry verbatim */
+ quotes?: string[];
 }
 
 /** A contained literal of the scan's index: { m, s, role } from a map note, resolved by code. */

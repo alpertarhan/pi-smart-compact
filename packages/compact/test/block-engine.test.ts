@@ -1,16 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import type { Context } from "@earendil-works/pi-ai";
 import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
 import { estimateTokens } from "../../shared/src/utils/tokens.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { extractWithCache } from "../src/app/steps/extract.ts";
 import { applyObserved, findBase, runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
-import { emptyBlock } from "../src/engine/block.ts";
+import { emptyBlock, goalBound } from "../src/engine/block.ts";
 import type { ScanResult } from "../src/engine/scan-window.ts";
 import { YieldGateError } from "../src/domain/error-classes.ts";
 import { BudgetExceededError } from "../src/infra/services.ts";
 import { getPreviousCompactionContext } from "../src/utils/helpers.ts";
-import { makeAssistantMessage, makeTieredRc, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
+import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, promptOf, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 import { isCompactionStateRecord, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
 import { normalizeFactKey } from "../../shared/src/utils/text.ts";
 import { REASONING_OUTPUT_HEADROOM_TOKENS, MAX_TOOL_OUTPUT_CHARS } from "../../shared/src/constants.ts";
@@ -21,8 +20,6 @@ import os from "node:os";
 import path from "node:path";
 
 const NL = String.fromCharCode(10);
-/** The prompt text of an engine request, which is one user message carrying a text block. */
-const promptOf = (body: Context) => (body.messages[0] as { content: Array<{ text: string }> }).content.map((block) => block.text).join("");
 
 /** A session of three closed tool groups: enough for more than one batch at a small band. */
 function session(): LlmMessage[] {
@@ -47,15 +44,7 @@ const reducer = JSON.stringify({
 });
 
 function options(over: Partial<EngineOptions> = {}): EngineOptions {
- return {
-  summaryModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
-  mapModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
-  maxMaps: 4, budgetTokens: 6_000, batchMaxTokens: 200, navigationEnabled: false,
-  pinned: new Set(), anchors: [], focus: null, userNote: null,
-  allowRung2: async () => true,
-  complete: async () => makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }),
-  ...over,
- };
+ return makeBlockEngineOptions(async () => makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }), over);
 }
 
 describe("runBlockEngine", () => {
@@ -74,13 +63,42 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.engineRung).toBe(1);
   // Nothing was passed over and nothing was held back.
   expect(out.rc.details).toMatchObject({ basesSkipped: 0, mapsSkipped: 0 });
+  // The conversation text names no hash or file reference, so there is nothing to keep.
+  expect(out.rc.details).toMatchObject({ identifiersSeen: 0, identifiersKept: 0 });
   expect(out.rc.details.block?.gen).toBe(1);
+  // The history quotes the window's user messages by code and keeps the newest outcome.
+  expect(out.rc.details.block?.recent).toEqual([
+   { kind: "said", text: "Fix the publish script.", gen: 1, from: "user", origin: "user", by: "filled" },
+   { kind: "said", text: "Never push to main.", gen: 1, from: "user", origin: "user", by: "rules" },
+   { kind: "done", text: "Fixed the publish script", gen: 1, by: "outcome" },
+   // The write call changed CHANGELOG.md and no outcome named it.
+   { kind: "done", text: "Wrote CHANGELOG.md", gen: 1, by: "file" },
+  ]);
+  expect(out.rc.finalSummary).toContain("- gen 1 user said: Never push to main.");
+  expect(out.rc.finalSummary).toContain("- gen 1 done: Fixed the publish script");
   expect(out.rc.details.block?.entries.map((entry) => entry.id + ":" + entry.text)).toEqual(["c1:Never push to main.", "d2:Use the block engine"]);
   expect(out.rc.finalSummary).toContain("Never push to main. [c1]");
   expect(out.rc.finalSummary).toContain("1. Open the PR");
   expect(out.rc.method).toBe("eesv");
   expect(out.rc.details.summarySource).toBe("llm");
   expect(out.rc.stage).toBe("stated");
+ });
+
+ it("a compaction summary in the window is never quoted, and a secret in a quote is redacted like the rest of the block", async () => {
+  const secret = String.fromCharCode(65, 75, 73, 65) + "ABCDEFGHIJKLMNOP";
+  const rc = extractWithCache(makeTieredRc([...session(),
+   makeUserMessage("The conversation history before this point was compacted into the following summary:\n<summary>## Goal\nOld goal that must not return</summary>"),
+   makeUserMessage("agm message a from sc-techlead:\n  Use key " + secret + " for the staging cluster.", { customType: "agent_mesh" }),
+  ]));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ complete: async (_model, body) => /NOTES/.test(promptOf(body)) ? makeAssistantMessage(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] }), { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) : makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) }));
+  const quoted = (out.rc.details.block?.recent ?? []).filter((item) => item.kind === "said").map((item) => item.text);
+  // The session's two user messages and the peer message: the summary message is the fourth and is not quoted.
+  expect(quoted).toHaveLength(3);
+  expect(quoted.some((text) => text.includes("for the staging cluster."))).toBe(true);
+  expect(JSON.stringify(out.rc.details.block)).not.toContain("Old goal that must not return");
+  expect(JSON.stringify(out.rc.details.block)).not.toContain(secret);
+  expect(out.rc.finalSummary).not.toContain(secret);
  });
 
  it("the second run reads gen 1 from the branch and increments by exactly one (case 9)", async () => {
@@ -348,6 +366,18 @@ describe("runBlockEngine", () => {
   expect(notCarried.rc.finalSummary).not.toContain("pppp");
 });
 
+ it("carries a quote the reducer nominated wherever it sits in the window, and fills the other slots", async () => {
+  // Five user messages: q0 is the oldest and has no identifiers; q1 to q4 would win on position alone.
+  const rc = extractWithCache(makeTieredRc([...session(), makeUserMessage("third"), makeUserMessage("fourth"), makeUserMessage("fifth")]));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const answer = JSON.stringify({ ops: [], done: [], inFlight: [], next: [], quotes: ["q0", "q0", "q7"] });
+  const out = await runBlockEngine(rc, options({ complete: async (_model, body) => /NOTES/.test(promptOf(body)) ? makeAssistantMessage(answer, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) : makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) }));
+  const quoted = (out.rc.details.block?.recent ?? []).filter((item) => item.kind === "said").map((item) => item.text + " " + item.by);
+  // The rules slot takes the one message written as a rule before the newest four fill the rest.
+  expect(quoted).toEqual(["Fix the publish script. nominated", "Never push to main. rules", "fourth filled", "fifth filled"]);
+  expect(out.rc.finalSummary).toContain("- gen 1 user said: Fix the publish script.");
+ });
+
  it("reads the base from its own branch; two paths that share a history each read their own (case 2)", async () => {
   const blockOf = (goal: string, gen: number) => ({ v: 1, gen, seq: 1, goal, cover: { from: "", to: "" }, entries: [] });
   const history = extractWithCache(makeTieredRc([makeUserMessage("Fix the parser.")])).branch as unknown[];
@@ -458,7 +488,7 @@ describe("runBlockEngine", () => {
   const out = await runBlockEngine(rc, options({ complete: async (_m, body) => /NOTES/.test(promptOf(body))
    ? makeAssistantMessage(JSON.stringify({ ops: [], goal: form === "lit" ? { lit: "L0" } : { text: long }, done: items, inFlight: items, next: items.map((item) => item.t) }), { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } })
    : makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) }));
-  expect(out.rc.details.block?.goal).toBe((form === "lit" ? "Fix the parser. " + long : long).slice(0, 300));
+  expect(out.rc.details.block?.goal).toBe((form === "lit" ? "Fix the parser. " + long : long).slice(0, goalBound(6_000)));
   expect(out.rc.finalSummary.split("\n").filter((line) => line.includes("Step ")).length).toBeLessThan(40);
   expect(estimateTokens(out.rc.finalSummary)).toBeLessThanOrEqual(6_000);
  });
@@ -604,8 +634,8 @@ describe("runBlockEngine", () => {
   const carried = [{ id: "b1", type: "compaction", details: { engine: "block/1", block: { ...emptyBlock(), goal: "Old goal." } } }];
   const quiet = [makeUserMessage("Continue."), makeToolCallMessage("c1", "bash", { command: "bun test" }), makeToolResultMessage("c1", "bash", "3 pass")];
   const huge = await runOn(quiet, carried, JSON.stringify({ goal: { text: "G".repeat(200_000) }, ops: [], done: [], inFlight: [], next: [] }));
-  expect(huge.rc.details.block!.goal).toHaveLength(300);
-  expect(huge.rc.finalSummary).toContain("## Goal\n" + "G".repeat(300));
+  expect(huge.rc.details.block!.goal).toHaveLength(goalBound(6_000));
+  expect(huge.rc.finalSummary).toContain("## Goal\n" + "G".repeat(goalBound(6_000)));
   const cleared = await runOn(quiet, [{ id: "b2", type: "compaction", details: huge.rc.details }, ...carried], JSON.stringify({ goal: { text: "   " }, ops: [], done: [], inFlight: [], next: [] }));
   expect(cleared.rc.details.block!.goal).toBeNull();
   expect(cleared.rc.finalSummary).toContain("## Goal\nContinue the current task.");
