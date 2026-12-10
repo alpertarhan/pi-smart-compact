@@ -103,7 +103,7 @@ and unknown prices leave history unchanged. Hits still depend on provider cachin
 - **Pivot** revisits an anchor on a new branch with required carryover.
 - **Handoff** opens a fresh session seeded from recorded state; no model writes it.
 - **Recall** searches this project's anchors from earlier sessions; the
-  navigation panel can also search all projects.
+  anchors list (`/smart-compact context`) can also search all projects.
 
 These operations move conversation context, not files or processes.
 [Checkpoint and rewind](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#checkpoint-and-rewind) ·
