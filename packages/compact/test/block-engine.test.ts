@@ -68,8 +68,8 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.block?.gen).toBe(1);
   // The history quotes the window's user messages by code and keeps the newest outcome.
   expect(out.rc.details.block?.recent).toEqual([
-   { kind: "said", text: "Fix the publish script.", gen: 1, from: "user", by: "filled" },
-   { kind: "said", text: "Never push to main.", gen: 1, from: "user", by: "rules" },
+   { kind: "said", text: "Fix the publish script.", gen: 1, from: "user", origin: "user", by: "filled" },
+   { kind: "said", text: "Never push to main.", gen: 1, from: "user", origin: "user", by: "rules" },
    { kind: "done", text: "Fixed the publish script", gen: 1, by: "outcome" },
    // The write call changed CHANGELOG.md and no outcome named it.
    { kind: "done", text: "Wrote CHANGELOG.md", gen: 1, by: "file" },

@@ -194,7 +194,7 @@ describe("renderReducerInput", () => {
     const block = emptyBlock();
     block.gen = 2;
     block.entries = [{ id: "c1", kind: "constraint", text: "Ship it today.", status: "open", origin: "peer", from: "sc-techlead", ev: ["e2"], gen: 1, born: 1 }];
-    const quotes = [{ text: "RULES: read-only, no edits; severity (Must/Should/Nice)", from: "sc-techlead", m: 3, messageId: "m1" }, { text: "kanka kill et", from: "user", m: 9 }];
+    const quotes = [{ text: "RULES: read-only, no edits; severity (Must/Should/Nice)", from: "sc-techlead", origin: "peer" as const, m: 3, messageId: "m1" }, { text: "kanka kill et", from: "user", origin: "user" as const, m: 9 }];
     const text = renderReducerInput({ block, quotes, notes: ["note one"], literals: new Map([["L0", { text: "Never push", entryId: "e0", role: "constraint", origin: "user" }]]), facts: [{ id: "o0", kind: "run", tool: "bash", text: "passed", m: 3, ok: true }], lastUserMessage: "Ship it.", focus: "packages/compact", userNote: "be brief", budgetTokens: 6_000, pinned: new Set() });
     expect(text).toContain("c1 [constraint/peer/sc-techlead]");
     expect(text).toContain("L0 [constraint/user] Never push");
