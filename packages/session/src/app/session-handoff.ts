@@ -179,19 +179,27 @@ export async function prepareHandoff(
 /** Open the new session seeded with `prepared`. Call only with no overlay open. */
 export async function openHandoff(ctx: ExtensionCommandContext, prepared: PreparedHandoff): Promise<void> {
  const { sources, handoff, names } = prepared;
+ // Pi treats a throw inside setup as fatal, so setup keeps its error for the notice below.
+ let unwritten: unknown;
  try {
   const result = await ctx.newSession({
    parentSession: ctx.sessionManager.getSessionFile(),
    setup: async sm => {
-    const targetId = sm.getLeafId() ?? "";
-    const id = sm.appendCustomMessageEntry(ANCHOR_CUSTOM_TYPE, handoff.content, true, {
-     anchor: { name: handoff.name, summary: handoff.summary, targetId },
-     handoff: { fromSessionId: sources.lineage.sessionId, branchHeadId: sources.lineage.branchHeadId, sources: names },
-    });
-    sm.appendLabelChange(id, handoff.name);
+    try {
+     const targetId = sm.getLeafId() ?? "";
+     const id = sm.appendCustomMessageEntry(ANCHOR_CUSTOM_TYPE, handoff.content, true, {
+      anchor: { name: handoff.name, summary: handoff.summary, targetId },
+      handoff: { fromSessionId: sources.lineage.sessionId, branchHeadId: sources.lineage.branchHeadId, sources: names },
+     });
+     sm.appendLabelChange(id, handoff.name);
+    } catch (error) {
+     unwritten = error;
+    }
    },
    withSession: async next => {
-    notifyUser(next, `Handoff opened a new session (${handoff.content.length} chars: ${names.join(", ")}).`, "info");
+    notifyUser(next, unwritten
+     ? "Handoff opened a session but could not write the handoff: " + errorDetail(unwritten)
+     : `Handoff opened a new session (${handoff.content.length} chars: ${names.join(", ")}).`, unwritten ? "error" : "info");
    },
   });
   if (result.cancelled) notifyUser(ctx, "Handoff cancelled; no session was opened.", "warning");

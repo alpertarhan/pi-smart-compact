@@ -110,12 +110,29 @@ describe("/smart-compact undo", () => {
       {} as never,
     );
     const calls = { sessions: 0, viewers: 0 };
+    // Like Pi 1.9: the steps run inside newSession and fork, and a throw in one is fatal.
+    const pi = { fatal: [] as unknown[], nextNotices: [] as Array<{ message: string; level: string }> };
+    type Steps = { setup?: (sm: unknown) => Promise<void>; withSession?: (next: never) => Promise<void> };
+    const replaced = async (steps: Steps = {}) => {
+      const next = {
+        hasUI: true, sessionManager: {}, sendMessage: (extra.sendMessage as (() => Promise<void>) ?? (async () => {})),
+        ui: { notify: (message: string, level: string) => pi.nextNotices.push({ message, level }) },
+      };
+      try {
+        await steps.setup?.(next);
+        await steps.withSession?.(next as never);
+      } catch (error) {
+        pi.fatal.push(error);
+      }
+      return { cancelled: false };
+    };
     // The first custom screen is the list; any later one is the viewer.
     const keys = { list: "" };
     const ctx = {
       hasUI: true, mode: "tui", waitForIdle: async () => {},
       modelRegistry: { getAvailable: () => [] },
-      newSession: async () => { calls.sessions++; return { cancelled: false }; },
+      newSession: async (steps?: Steps) => { calls.sessions++; return replaced(steps); },
+      fork: async (_id: string, steps?: Steps) => replaced(steps),
       ...extra,
       ui: {
         notify: () => {},
@@ -125,7 +142,7 @@ describe("/smart-compact undo", () => {
         }),
       },
     };
-    return { run: (key: string) => { keys.list = key; return registered!.handler("undo", ctx); }, calls };
+    return { run: (key: string) => { keys.list = key; return registered!.handler("undo", ctx); }, calls, pi };
   }
 
   it("Enter restores the selected backup and v opens the viewer instead", async () => {
@@ -133,10 +150,23 @@ describe("/smart-compact undo", () => {
     const restore = command();
     await restore.run("\r");
     expect(restore.calls).toEqual({ sessions: 1, viewers: 0 });
+    expect(restore.pi.fatal).toEqual([]);
+    expect(restore.pi.nextNotices).toEqual([{ message: "Restored backup into a new session", level: "info" }]);
 
     const view = command();
     await view.run("v");
     expect(view.calls).toEqual({ sessions: 0, viewers: 1 });
+  });
+
+  it("keeps Pi open when the restored backup cannot be queued in the new session", async () => {
+    writeBackup("s1.md", "2026-06-01T00:00:00.000Z", "s1", "body");
+    const restore = command({ sendMessage: async () => { throw new Error("queue is closed"); } });
+    await restore.run("\r");
+    expect(restore.calls.sessions).toBe(1);
+    expect(restore.pi.fatal).toEqual([]);
+    expect(restore.pi.nextNotices).toEqual([
+      { message: "Opened a session but could not restore the backup: queue is closed", level: "error" },
+    ]);
   });
 
   it("forks only a leaf this session still has, and otherwise restores into a new session", async () => {

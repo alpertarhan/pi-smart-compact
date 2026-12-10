@@ -21,6 +21,7 @@
 ### Fixed
 
 - Restoring a backup from another session with undo closed Pi.
+- A failing step while a session opens closed Pi in the same way: queueing the restored backup in undo, or writing the handoff seed. The session now opens and its notice names the failure.
 
 ## [11.0.0-rc.1] - 2026-12-07
 
