@@ -154,6 +154,25 @@ function literalOf(op: BlockOp, ctx: EvidenceContext): BlockLiteral | undefined 
  return ref ? ctx.literals.get(ref) : undefined;
 }
 
+/**
+ * Identifiers a done or inFlight item cites but does not name: for each cited message, every path, command or
+ * error literal whose text is not in the item text. It measures the reducer against the identifier rule of its
+ * prompt and changes nothing. A quote is not an identifier; a hash is not in the literal table.
+ */
+export function identifierLoss(output: ReducerOutput, ctx: EvidenceContext): number {
+ let lost = 0;
+ for (const item of [...output.done, ...output.inFlight]) {
+  const cited = new Set(resolveEv(item, ctx));
+  if (!cited.size) continue;
+  const missing = new Set<string>();
+  for (const literal of ctx.literals.values()) {
+   if (literal.role !== "constraint" && cited.has(literal.entryId) && !item.t.includes(literal.text)) missing.add(literal.text);
+  }
+  lost += missing.size;
+ }
+ return lost;
+}
+
 type Sourced = { text: string; origin: BlockOrigin; from?: string; messageId?: string };
 
 /** Stored text: scrubbed, and clipped to the cap its kind allows (a constraint keeps whole, up to 2,000 chars). */

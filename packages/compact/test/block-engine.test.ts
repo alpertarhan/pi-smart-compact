@@ -74,6 +74,8 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.engineRung).toBe(1);
   // Nothing was passed over and nothing was held back.
   expect(out.rc.details).toMatchObject({ basesSkipped: 0, mapsSkipped: 0 });
+  // Nothing was cited and not named.
+  expect(out.rc.details.identifierLoss).toBe(0);
   expect(out.rc.details.block?.gen).toBe(1);
   expect(out.rc.details.block?.entries.map((entry) => entry.id + ":" + entry.text)).toEqual(["c1:Never push to main.", "d2:Use the block engine"]);
   expect(out.rc.finalSummary).toContain("Never push to main. [c1]");
@@ -81,6 +83,15 @@ describe("runBlockEngine", () => {
   expect(out.rc.method).toBe("eesv");
   expect(out.rc.details.summarySource).toBe("llm");
   expect(out.rc.stage).toBe("stated");
+ });
+
+ it("counts the identifiers a progress item cites but does not name (identifierLoss)", async () => {
+  const rc = extractWithCache(makeTieredRc(session()));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const answer = JSON.stringify({ ops: [], done: [{ t: "Updated the changelog file", s: "observed", ev: ["m5"] }, { t: "Wrote CHANGELOG.md", s: "observed", ev: ["m5"] }], inFlight: [], next: [] });
+  const out = await runBlockEngine(rc, options({ complete: async (_model, body) => /NOTES/.test(promptOf(body)) ? makeAssistantMessage(answer, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) : makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) }));
+  // m5 is the write call: its path is named by the second item only.
+  expect(out.rc.details.identifierLoss).toBe(1);
  });
 
  it("the second run reads gen 1 from the branch and increments by exactly one (case 9)", async () => {
