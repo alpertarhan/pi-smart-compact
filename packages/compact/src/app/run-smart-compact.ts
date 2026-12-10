@@ -470,7 +470,7 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
    let decision: "apply" | "cancel" | "closed" = "cancel";
    try {
     decision = stated.ctx.hasUI
-     ? await showResultScreen(stated.ctx, stated.details, stated.extraction, stated.services, { approval: true, summary: stated.finalSummary })
+     ? await showResultScreen(stated.ctx, stated.details, { approval: true, summary: stated.finalSummary })
      : "cancel";
    } catch (err) {
     log.debugError("Approval UI stopped", err);

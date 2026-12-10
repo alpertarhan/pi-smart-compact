@@ -120,6 +120,29 @@ describe("SessionRunLock", () => {
     other.value = false;
   }));
 
+  it("frees at once a lease whose owner is gone, and only on the host that wrote it", () => withLeaseDir(dir => {
+    if (!fs.existsSync("/proc/sys/kernel/pid_max")) return; // a PID above the ceiling exists nowhere
+    const gone = Number(fs.readFileSync("/proc/sys/kernel/pid_max", "utf8")) + 1;
+    const other = createSessionRunLock(2, { leaseDir: dir });
+    const write = (pid: number, host: string) => {
+      const hash = createHash("sha256").update("a").digest("hex").slice(0, 24);
+      fs.writeFileSync(path.join(dir, "session-" + hash + ".lock"),
+        JSON.stringify({ pid, createdAt: Date.now(), token: "t", start: "1", host }) + "\n");
+    };
+
+    write(gone, os.hostname());
+    expect(other.acquire("a")).toBe(true);
+    other.value = false;
+
+    // A PID that exists is alive, or was reused: either way the lease waits for the stale ceiling.
+    write(process.pid, os.hostname());
+    expect(other.acquire("a")).toBe(false);
+
+    // Another host's PID says nothing here.
+    write(gone, "another-host");
+    expect(other.acquire("a")).toBe(false);
+  }));
+
   it("releases the session lease when slot creation throws", () => withLeaseDir(dir => {
     const open = fs.openSync;
     const spy = spyOn(fs, "openSync").mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {

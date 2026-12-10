@@ -20,9 +20,10 @@ import { effectiveContextWindow, getProviderCaps, safeContextPercent } from "../
 import { appendMetricsSnapshot, readMetricsLog } from "./utils/cache.ts";
 import { onRunOutcome, runSmartCompact } from "./app/run-smart-compact.ts";
 import { registerCompactionDelivery } from "./app/compaction-delivery.ts";
+import { registerEntryRenderers, showReceipt } from "./ui/receipts.ts";
 import {
  clearCompactProgress,
- notifyAppliedCompaction,
+ appliedReceipt,
  notifySummaryFallback,
 } from "./ui/overlays.ts";
 import { registerMessageRenderers } from "./ui/message-renderers.ts";
@@ -142,6 +143,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  registerMessageRenderers(pi);
  let readFooter: (ctx: ExtensionContext) => FooterSegment | undefined = () => undefined;
  const footerStatus = createFooterStatus(ctx => readFooter(ctx));
+ registerEntryRenderers(pi);
  const delivery = registerCompactionDelivery(pi, { footer: footerStatus });
  const pendingRef: PendingSlot = createPendingSlot({
   ttlMs: () => loadConfig().pendingTtlMs,
@@ -581,11 +583,11 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
    try {
     const persistenceFailures = await commitAppliedCompaction(candidate);
     clearCompactProgress(ctx);
-    footerState.noteApplied(candidate.details);
-    footerStatus.refresh(ctx);
-    notifyAppliedCompaction(ctx, candidate.details);
+ footerState.noteApplied(candidate.details);
+ footerStatus.refresh(ctx);
+ showReceipt(pi, ctx, appliedReceipt(candidate.details));
     // Every committed summary reports its source: an LLM summary ends the fallback streak.
-    notifySummaryFallback(ctx, sessionId, candidate.details, candidate.details.summarySource === "fallback"
+    notifySummaryFallback(pi, ctx, sessionId, candidate.details, candidate.details.summarySource === "fallback"
      ? readMetricsLog(200).filter(entry => entry.sessionId === sessionId && entry.runId !== candidate.runId)
      : []);
     // Summary pseudo-anchor (best-effort): recall surface + pivot target for

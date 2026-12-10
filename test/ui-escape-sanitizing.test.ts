@@ -1,11 +1,10 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { initTheme, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
+import { type ExtensionContext, initTheme, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
 import { getKeybindings, type TUI } from "@earendil-works/pi-tui";
-import { createServices } from "../packages/compact/src/infra/services.ts";
 import { showBackupViewer } from "../packages/compact/src/ui/backup-overlays.ts";
 import { createNavigationPanel } from "../packages/session/src/ui/navigation-overlay.ts";
 import { showResultScreen } from "../packages/compact/src/ui/overlays.ts";
-import type { SmartCompactDetails, StructuredExtraction } from "../packages/shared/src/types.ts";
+import type { SmartCompactDetails } from "../packages/shared/src/types.ts";
 
 beforeAll(() => initTheme("dark", false));
 const ENTER = "\r";
@@ -72,21 +71,17 @@ describe("terminal escape handling for session text", () => {
       model: "openai/test", qualityScore: 60, tokensBefore: 1500,
       provenance: { initialScore: 95, deterministicPatched: [], llmPatched: false, finalScore: 100, remainingGaps: [] },
     };
-    const extraction: StructuredExtraction = {
-      modifiedFiles: [], readFiles: [], deletedFiles: [], errors: [], decisions: [], constraints: [], topics: [],
-      timeline: [], mainGoal: "auth", lastUserMessages: [], lastErrors: [], messageCount: 10,
-    };
-    let component: any = null;
-    const ctx: any = {
+    let component: { render(width: number): string[] } | undefined;
+    const ctx = {
       ui: {
-        custom: (factory: any) => {
-          component = factory({ requestRender: () => { } }, theme, { matches: () => false }, () => { });
-          return Promise.resolve("closed");
+        custom: async (factory: (...args: unknown[]) => { render(width: number): string[] }) => {
+          component = factory({ requestRender: () => {} }, theme, { matches: () => false }, () => {});
+          return "closed" as const;
         },
       },
-    };
-    void showResultScreen(ctx, details, extraction, createServices(), { summary: "ok\x1b[2J hidden" });
-    const out = component.render(100).join("\n");
+    } as unknown as ExtensionContext;
+    void showResultScreen(ctx, details, { summary: "ok\x1b[2J hidden" });
+    const out = component!.render(100).join("\n");
     expect(out).toContain("hidden");
     expect(out).not.toContain("\x1b[2J");
   });
