@@ -1,4 +1,3 @@
-import { readerUsage } from "./context-usage.ts";
 import type {
  ExtensionAPI,
  ExtensionCommandContext,
@@ -10,11 +9,9 @@ import {
  readConversationBackup,
 } from "../utils/backups.ts";
 import { readMetricsLog } from "../utils/cache.ts";
-import { loadConfig, writeGlobalConfigValues, type GlobalConfigPath } from "../../../shared/src/utils/config.ts";
-import { createModelFeasibilityResolver, type ModelFeasibility } from "./model-feasibility.ts";
+import { loadConfig, type GlobalConfigPath } from "../../../shared/src/utils/config.ts";
 import { inspectArtifactStorage } from "./artifact-storage.ts";
 import { formatStorageReport } from "../ui/storage-report.ts";
-import { type HomeAction, showSmartCompactHome } from "../ui/home-overlay.ts";
 import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
 import { errorDetail, formatRecentIssues, notifyUser } from "../../../shared/src/utils/issues.ts";
 import { showReceipt } from "../ui/receipts.ts";
@@ -23,7 +20,7 @@ import {
  loadScopedCompactionState,
  saveLoopOverrides,
 } from "../utils/state.ts";
-import { effectiveContextWindow, estimateTokens, safeContextPercent } from "../../../shared/src/utils/tokens.ts";
+import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import {
  branchEntryIds,
  isUnresolvedSessionId,
@@ -34,15 +31,11 @@ import {
  buildMetricsReport,
 } from "../ui/metrics-report.ts";
 import { showMetricsDashboardUI } from "../ui/metrics-dashboard-overlay.ts";
-import {
- GlobalSettingsCoordinator,
-} from "../ui/settings-overlay.ts";
 import { showBackupViewer, showRestoreAction, showRestorePicker, showUndoList } from "../ui/backup-overlays.ts";
 import { showStatusList } from "../ui/status-list.ts";
 import { buildStatus, formatStatusText, fullReport } from "./status-data.ts";
 import { showOpenLoopsUI } from "../ui/open-loops-overlay.ts";
-import { resolveModels } from "./model-routing.ts";
-import { describeEffectiveState, describeReadiness, type EffectiveRuntimeState } from "./effective-state.ts";
+import { describeEffectiveState, type EffectiveRuntimeState } from "./effective-state.ts";
 import type { ManualTrimRequest } from "./context-trim-queue.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import type { runSmartCompact } from "./run-smart-compact.ts";
@@ -69,7 +62,6 @@ export interface SmartCompactCommandDependencies {
  recall?: (ctx: ExtensionContext) => HandoffRecall;
  /** Compaction state for the handoff ledger; absent, the seed says the ledger is unavailable. */
  compactState?: CompactStateReader;
- toolSummary?: () => string;
  /**
   * Runtime refresh after any global settings write, applied once for all
   * written paths (a one-key edit passes [path]).
@@ -323,69 +315,4 @@ export async function showStatus(
 /** Read-only storage inventory; works without a UI (print/RPC/JSON) as a message. */
 export async function showStorage(pi: ReportSink, ctx: ExtensionCommandContext): Promise<void> {
  showReport(pi, ctx, formatStorageReport(await inspectArtifactStorage()));
-}
-
-/** Value of the Home "Compact now" row, or why it cannot run. */
-function compactNowState(ctx: ExtensionCommandContext, dependencies: SmartCompactCommandDependencies): { value: string; blocked?: string } {
- const config = loadConfig();
- const tokens = readerUsage(ctx)?.tokens;
- const window = effectiveContextWindow(ctx.model, config);
- const value = tokens == null ? "not measured yet"
-  : Math.round(tokens / 1000) + "k tokens · " + Math.round(safeContextPercent(tokens, window)) + "%"
-    + (window !== ctx.model?.contextWindow ? " of " + window?.toLocaleString("en-US") + " policy window" : "");
- const runtime = dependencies.getRuntimeState?.(ctx);
- if (runtime?.running) return { value, blocked: "Compaction is already running. Wait for it to finish." };
- if (runtime?.paused) return { value, blocked: "A context change is pending. Finish or cancel it before compacting." };
- if (!ctx.modelRegistry.getAvailable().length || !resolveModels(ctx, ctx.model, config).sumModel) {
-  return { value, blocked: "No model is ready. Close this menu and use /login, then choose a model in Pi. Status & help explains the available routes." };
- }
- return { value };
-}
-
-export async function showHome(
- ctx: ExtensionCommandContext,
- dependencies: SmartCompactCommandDependencies,
- coordinator: GlobalSettingsCoordinator,
-): Promise<HomeAction | undefined> {
- // Local capacity snapshot (no provider, auth or memory-backend calls). It is
- // rebuilt after every successful settings write on this screen, so readiness
- // and model rows never judge against the config they were opened with.
- let snapshot: ModelFeasibility | undefined;
- let pending: Promise<void> = Promise.resolve();
- const rebuild = (): Promise<void> => {
-  snapshot = undefined;
-  const next = createModelFeasibilityResolver(ctx, loadConfig()).then((value) => {
-   if (pending === next) snapshot = value;
-  });
-  pending = next;
-  return next;
- };
- await rebuild();
- const feasibility: ModelFeasibility = (model, stage, mode) =>
-  snapshot?.(model, stage, mode) ?? { selectable: false, reason: "Request sizes are being rechecked after a settings change; try again" };
- const onApplied = async (path: GlobalConfigPath) => {
-  await dependencies.onGlobalSettingsApplied?.([path], ctx);
-  await rebuild();
- };
- return showSmartCompactHome({
-  ctx,
-  policy: dependencies.policy,
-  coordinator,
-  onApplied,
-  applyPatch: async (patch) => {
-   const config = await writeGlobalConfigValues(patch);
-   await dependencies.onGlobalSettingsApplied?.(Object.keys(patch) as GlobalConfigPath[], ctx);
-   await rebuild();
-   return config;
-  },
-  compactNow: () => compactNowState(ctx, dependencies),
-  readiness: async () => {
-   await pending;
-   return describeReadiness(ctx, { ...loadConfig(), autoTrigger: dependencies.policy.snapshot().autoTrigger }, dependencies.getRuntimeState?.(ctx), snapshot);
-  },
-  feasibility,
-  effectiveState: () => effectiveState(ctx, dependencies),
-  navigation: dependencies.navigation?.panel(ctx),
-  toolSummary: dependencies.toolSummary,
- });
 }

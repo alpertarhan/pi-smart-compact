@@ -267,7 +267,7 @@ function updateSessionSetting(
   }
 }
 
-export function modelPicker(
+function modelPicker(
   ctx: ExtensionCommandContext,
   feasibility: ModelFeasibility | undefined,
   apply: (patch: ConfigPatch) => Promise<unknown>,

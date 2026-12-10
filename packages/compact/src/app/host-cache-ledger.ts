@@ -230,7 +230,7 @@ export function createHostCacheLedger(): HostCacheLedger {
 const tokens = (value: number) => value >= 1_000_000 ? (value / 1_000_000).toFixed(1) + "M"
   : value >= 1_000 ? Math.round(value / 1_000) + "k" : String(value);
 
-/** 1–3 short Home lines; empty until the host reported usage for a request. */
+/** 1–3 short lines for the status report; empty until the host reported usage for a request. */
 export function formatCacheLedgerSummary(summary: LedgerSummary): string[] {
   if (!summary.requests) return [];
   const prompt = summary.input + summary.cacheRead + summary.cacheWrite;

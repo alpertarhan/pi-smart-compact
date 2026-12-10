@@ -35,7 +35,6 @@ export interface ContextToolExposure {
  /** Whether the agent can call the group now or load it through the visible loader. */
  reachable(group: ContextToolGroup): boolean;
  unload(group: ContextToolGroup): void;
- summary(): string;
  status(): { mode: CompactConfig["toolLoading"]; groups: Array<{ group: ContextToolGroup; available: boolean; active: string[] }> };
 }
 
@@ -138,11 +137,6 @@ export function createContextToolExposure(pi: Pick<ExtensionAPI, "getActiveTools
    }
   },
   status,
-  summary() {
-   const value = status();
-   const count = value.groups.reduce((total, group) => total + group.active.length, 0);
-   return value.mode === "off" ? "Agent tools off" : `${value.mode === "lazy" ? "On demand" : "Eager"} · ${count} detail tools loaded`;
-  },
  };
 }
 

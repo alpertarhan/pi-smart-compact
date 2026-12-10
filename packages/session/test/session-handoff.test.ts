@@ -263,7 +263,7 @@ describe("/smart-compact handoff", () => {
     await command().handler("handoff", ctx);
 
     expect(opened).toEqual([]);
-    expect(notices).toEqual([{ message: "Nothing to hand off yet. Mark this point (Home › History & recovery › Session navigation) or add a note: /smart-compact handoff -- <note>", level: "warning" }]);
+    expect(notices).toEqual([{ message: "Nothing to hand off yet. Mark this point with /smart-compact context or add a note: /smart-compact handoff -- <note>", level: "warning" }]);
   });
 
   it("dry-run shows the seed in a non-TUI UI and opens nothing", async () => {

@@ -154,6 +154,17 @@ const USAGE = [
   "  a note goes after -- or in --note=text",
 ].join("\n");
 
+/** The answer to a bare command: the five verbs, one line each. */
+export const MENU = [
+  "Smart compact",
+  "  run [auto|fast|balanced|thorough] [model]   compact now",
+  // Pi shows this menu in a notice, which wraps past the terminal width.
+  "  status     state, open issues, recent runs, storage",
+  "  undo       restore a backup",
+  "  settings   mode, models, trigger",
+  "  handoff    start a new session from this one",
+].join("\n");
+
 function editDistance(a: string, b: string): number {
   let previous = Array.from({ length: b.length + 1 }, (_value, index) => index);
   for (let i = 1; i <= a.length; i++) {
