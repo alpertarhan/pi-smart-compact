@@ -167,7 +167,7 @@ content-free diagnostics.
 
 ### Data Confidence
 
-A completeness heuristic, not statistical confidence. `/smart-compact dashboard`
+A completeness heuristic, not statistical confidence. The metrics report (`m` in `/smart-compact status`)
 scores recent sample 25, schema-v2 share 25, quality coverage 20, field
 completeness 20 and freshness 10 (last complete run within 7 days).
 Legacy or incompatible evidence stays missing and lowers it. Dashboards also

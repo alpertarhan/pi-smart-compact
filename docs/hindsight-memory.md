@@ -56,7 +56,7 @@ What this feature does **not** do:
    `/smart-compact settings` → **Memory**: set *Memory store* to *Hindsight
    server*, then fill the *› Hindsight server* submenu (Server URL, Memory
    bank, API key variable, Request timeout (ms)).
-4. Open Home → **Status & help** → **Readiness & details**. `configuration
+4. Run `/smart-compact status`. `configuration
    complete` means the values are present; it does not prove the server is
    reachable or the key is valid.
 5. Ask the agent to save one fact. Approve the dialog if `requireApproval`
@@ -260,7 +260,7 @@ fallback. The tool text and `details.remote` always carry the remote state;
 
 ## Readiness
 
-Home → **Status & help** → **Readiness & details** reports memory readiness
+`/smart-compact status` reports memory readiness
 for the selected store only. It is read-only and sends nothing:
 
 - **Hindsight:** checks that the server URL and an explicit bank are

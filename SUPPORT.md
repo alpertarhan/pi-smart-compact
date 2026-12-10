@@ -21,7 +21,7 @@ Helpful things to include:
   description, or in `package.json`), and whether it is a published npm
   release or a source checkout
 - Pi Coding Agent version
-- the surface involved: `/smart-compact` Home or a subcommand, an agent tool
+- the surface involved: a `/smart-compact` subcommand, an agent tool
   (`smart_tools`, `smart_navigation`, `smart_compact`, `smart_context`,
   `smart_recall` or `smart_save_memory`), or automatic compaction (and which
   `autoTriggerStrategy`)
@@ -33,13 +33,9 @@ Helpful things to include:
 
 ## Self-service diagnostics
 
-- `/smart-compact` → **Status & help** → **Readiness & details**: local
-  readiness and effective settings; nothing is sent to a provider
-- `/smart-compact metrics`: effective state, recent issues and the metrics
-  report
-- `/smart-compact dashboard`: interactive dashboard (TUI only)
-- `/smart-compact storage`: read-only inventory of saved tool output; nothing
-  is deleted
+- `/smart-compact status`: local readiness, effective settings, recent issues
+  and a storage summary; nothing is sent to a provider. `m` writes the metrics
+  report and the read-only storage inventory into the transcript
 - Restart Pi with `DEBUG=smart-compact` to see full stacks for a failure
 
 For security issues, see [`SECURITY.md`](./SECURITY.md); please do **not**
