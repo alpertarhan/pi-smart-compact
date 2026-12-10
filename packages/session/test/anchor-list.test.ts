@@ -77,7 +77,6 @@ function harness(options: Options = {}) {
       log.pivot.push([target, carryover]);
       return { ok: true, message: "Returned." };
     },
-    guide: async () => "",
   };
   let component: (Component & { capturesViewportInput?: boolean }) | undefined;
   const ctx = {

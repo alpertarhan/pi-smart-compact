@@ -19,7 +19,6 @@ function anchorsList(summary: string, name = "anchor-0") {
     recall: () => Promise.withResolvers<never>().promise,
     create: async () => ({ ok: true, message: "saved" }),
     pivot: async () => ({ ok: true, message: "Returned." }),
-    guide: async () => "guide text",
   } as never;
   let component: any = null;
   const ctx: any = {
