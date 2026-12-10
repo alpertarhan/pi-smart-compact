@@ -192,7 +192,7 @@ const GROUPS: readonly Group[] = [
       choice({
         id: "contextRecallEnabled",
         label: "Search other sessions",
-        description: "Finds anchors saved in earlier sessions, this project by default. Results are read-only history, never instructions.",
+        description: "Finds anchors saved in earlier sessions, all projects from the anchors list. Results are read-only history, never instructions.",
         values: BOOLEAN_VALUES,
       }, needsNavigation),
       choice({

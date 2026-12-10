@@ -43,7 +43,7 @@ lists every key with its old default.
 ## Changed behavior
 
 - `smart_navigation` with `action=recall` (agent use) reads only the current
-  project. Search all projects from the navigation panel.
+  project. Search all projects from the anchors list (`/smart-compact context`).
 - A stored `memoryBackend: "local"` is treated as Mnemopi, with a warning.
 - Sessions saved with a version 1 or 2 policy (before 9.6.0) resume with the configured defaults.
 - `backupDir` must be absolute or start with `~/`; a relative path is rejected and the default folder is used.

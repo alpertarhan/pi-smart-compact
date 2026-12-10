@@ -434,10 +434,10 @@ The `Agent` and `Session` groups of `/smart-compact settings`.
 | Key | TUI label | Default | Effect |
 | --- | --- | --- | --- |
 | `toolLoading` | `Agent tools` | `eager` | `eager` (Always available): permitted tools are present from the start, keeping their prefix stable; the `smart_tools` loader itself stays hidden, since every group is already loaded. `lazy` (On demand): load groups through `smart_tools`; late loading can rebuild the cache. Loaded groups reset at session start/branch change, not compaction. `off`: no agent context tools; human commands and navigation keep working. |
-| `contextNavigationEnabled` | `Session navigation` | `true` | Anchors, search and returning to an anchor. Off hides the panel and `smart_navigation`; recorded anchors and the keys below are kept. |
-| `contextRecallEnabled` | `Search other sessions` | `true` | Read-only search of anchors saved by earlier sessions, this project by default. |
+| `contextNavigationEnabled` | `Session navigation` | `true` | Anchors, search and returning to an anchor. Off hides the anchors list and `smart_navigation`; recorded anchors and the keys below are kept. |
+| `contextRecallEnabled` | `Search other sessions` | `true` | Read-only search of anchors saved by earlier sessions. The agent's recall stays in this project; the anchors list searches all. |
 | `contextPivotEnabled` | `Return to an anchor` | `true` | Returning to an anchor on a new branch with a required carryover. |
-The navigation guide opens on request from the panel or `smart_tools guide`; it is never injected automatically. Context fullness is never reported to the agent: pressure is acted on by the host (automatic cleanup/compaction) and shown to you in the status line and Home.
+The navigation guide opens on request from `smart_tools guide`; it is never injected automatically. Context fullness is never reported to the agent: pressure is acted on by the host (automatic cleanup/compaction) and shown to you in the status line and Home.
 
 Group permissions apply in both `lazy` and `eager` modes: `compaction` follows
 `agentToolAccess`, `memory` is always permitted, and `navigation` needs `contextNavigationEnabled`. Tools hidden
