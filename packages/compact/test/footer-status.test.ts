@@ -176,13 +176,15 @@ describe("a run's end", () => {
 
   it("keeps a background preparation run off the failed state", async () => {
     const seen: Array<RunOutcome> = [];
+    let failure: unknown;
     onRunOutcome(outcome => { seen.push(outcome); });
     await runSmartCompact({
       ctx: closedHost(),
       config: { ...DEFAULT_CONFIG }, autoTriggered: true, background: true,
       summaryModel: fakeModel("summary", 100_000), segModel: fakeModel("segment", 100_000),
       pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false },
-    }).catch(() => {});
+    }).catch((error: unknown) => { failure = error; });
+    expect(failure).toBeInstanceOf(Error);
     expect(seen).toEqual([]);
   });
 
