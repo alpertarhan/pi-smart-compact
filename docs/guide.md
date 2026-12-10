@@ -1042,6 +1042,7 @@ Without a UI, warnings and errors go to stderr.
 
 ```text
 /smart-compact                         Home (TUI); compact picker (RPC); compact with defaults (no UI)
+/smart-compact run [mode] [model]      compact now with these choices; opens no picker
 /smart-compact trim                    queue local cleanup; no model call
 /smart-compact storage                 read-only artifact inventory
 /smart-compact settings                categorized settings (TUI only)
@@ -1054,9 +1055,11 @@ Without a UI, warnings and errors go to stderr.
 /smart-compact handoff dry-run [-- note]   preview the seed; opens nothing
 ```
 
-Direct compaction takes, in any order at the start: a model
+A direct compaction starts with `run`, or directly with a model
 (`provider/model`), a mode (`auto`, `fast`, `balanced`, `thorough`),
-`dry-run`, and `verbose` (or `debug`). Options:
+`dry-run`, or `verbose` (or `debug`); after that only those controls may
+follow. Any other first word, `help` included, prints the usage with the
+nearest verb and starts nothing. Options:
 
 | Option | Range | Effect |
 | --- | --- | --- |
@@ -1073,9 +1076,10 @@ Direct compaction takes, in any order at the start: a model
 /smart-compact -- fast is part of this note, not a mode
 ```
 
-Controls are read only from the left. Once note text starts, words like `fast`
-or paths are part of the note. Unknown `--` options and out-of-range budgets
-return an error instead of silently using defaults. Call and input budget
+A note is what follows `--` or `--note=`; words like `fast` or a path in it
+stay note text. A free word after the controls is refused with a hint to use
+`--`. Unknown `--` options and out-of-range budgets return an error instead
+of silently using defaults. Call and input budget
 exhaustion falls back to a deterministic summary. A timeout or cancellation
 stops the run with no staged summary.
 

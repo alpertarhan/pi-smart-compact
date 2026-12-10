@@ -110,9 +110,10 @@ export function registerSmartCompactCommand(
   description:
    "Smart compaction v" +
    VERSION +
-   ". Usage: /smart-compact [model|settings|handoff [dry-run] [-- note]] [mode] [flags] [--focus=topic] [--max-calls=N] [--max-input-tokens=N] [--note=text | -- text]",
+   ". Usage: /smart-compact [run] [model|mode] [verbose] [dry-run] [flags] [--note=text | -- text] | settings | handoff [dry-run] [-- note] | restore | trim | storage | loops | metrics | dashboard | context. An unknown first word prints this usage.",
   getArgumentCompletions(prefix: string) {
    const matches = [
+    "run",
     "verbose",
     "debug",
     "dry-run",
@@ -142,7 +143,8 @@ export function registerSmartCompactCommand(
    flushIssues(ctx);
    try {
     if (await dependencies.navigation?.handleCommand(args.trim(), ctx)) return;
-    if (args.trim() === "context") {
+    // The first word names the intent: extra words after context open its screen too, never a run.
+    if (/^context(?:\s|$)/i.test(args.trim())) {
      if (!dependencies.navigation) throw new Error("Context navigation is not attached.");
      if (!ctx.hasUI || ctx.mode !== "tui") {
       notifyUser(ctx, "Context navigation UI needs TUI mode. Agent workflows can load navigation with smart_tools.", "warning");
@@ -164,7 +166,7 @@ export function registerSmartCompactCommand(
      );
     });
     if (!parsed.ok) {
-     notifyUser(ctx, parsed.error, "error");
+     notifyUser(ctx, parsed.error, parsed.level ?? "error");
      return;
     }
     const input = parsed.value;
