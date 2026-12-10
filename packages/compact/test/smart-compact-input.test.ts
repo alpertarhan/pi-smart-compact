@@ -14,9 +14,13 @@ describe("smart compact input parsing", () => {
   });
 
   it("lists the five verbs once for the usage and the menu, and none of the retired words", () => {
-    for (const word of ["metrics", "dashboard", "loops", "storage", "restore"]) expect(USAGE).not.toContain(word);
-    expect(USAGE).toContain("trim");
-    expect(USAGE).toContain("context");
+    const offered = USAGE.split("\n").filter((line) => line.startsWith("  ")).map((line) => line.trim());
+    for (const word of ["metrics", "dashboard", "loops", "storage", "restore"]) {
+      expect(offered.some((line) => line.startsWith(word))).toBe(false);
+    }
+    expect(offered).toContain("trim · context");
+    expect(offered[1]).toMatch(/^status\s+.*\bstorage$/);
+    expect(offered[2]).toMatch(/^undo\s+.*\brestore a backup$/);
     const verbLines = MENU.split("\n").slice(1);
     expect(verbLines).toHaveLength(5);
     expect(USAGE.split("\n").slice(1, 6)).toEqual(verbLines);

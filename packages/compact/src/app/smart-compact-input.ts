@@ -157,8 +157,8 @@ export const MOVED: Record<string, string> = {
 // Pi shows these lines in a notice, which wraps past the terminal width.
 const VERB_LINES = [
   "  run [auto|fast|balanced|thorough] [model]   compact now",
-  "  status     state, open issues, recent runs, backups",
-  "  undo       roll back to a backup",
+  "  status     state, open issues, recent runs, storage",
+  "  undo       restore a backup",
   "  settings   mode, models, trigger",
   "  handoff    start a new session from this one",
 ];
