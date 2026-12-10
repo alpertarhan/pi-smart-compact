@@ -7,7 +7,7 @@
 ### Changed
 
 - `/smart-compact` alone prints a five-verb menu (`run`, `status`, `undo`, `settings`, `handoff`) in every mode: a notice in the TUI, text without a UI. **A bare command without a UI no longer compacts; use `/smart-compact run`.** No mode compacts implicitly.
-- `status` is one list: state, agent tool, open issues (pin, dismiss, priority), recent issues, last runs and storage. `m` writes the metrics report and the storage inventory into the transcript. Without a UI it prints one text report.
+- `status` is one list: state, agent tool, open issues (pin, dismiss, priority), recent issues, last runs and storage. `m` writes the effective state, every recent issue, the metrics report (with the last 30 runs across sessions and the phase timings of the latest run) and the storage inventory into the transcript. Without a UI it prints one text report.
 - `undo` is one list of backups, newest first: Enter restores into a new session, `v` shows the backup.
 - `settings` is one list instead of tabs: this session's overrides first (`inherits` uses the saved setting), then presets, models and the rest. `r` resets a row; retention rows are read-only.
 - Bare `handoff` in the TUI opens the handoff panel.
@@ -15,6 +15,7 @@
 ### Removed
 
 - The Home screen, the settings tabs, the metrics dashboard, the open-loops and storage screens, the readiness panels and the compaction picker. `/smart-compact run` with a mode and a model covers the picker.
+- The plan-fit pre-check ("Not started: <stage> model ... cannot run <mode>") lived only in the compaction picker and is gone with it.
 - Until 11.1.0, `metrics`, `dashboard`, `loops` and `storage` answer with one line that points at `status`, and `restore` answers "restore is now undo". None of them forwards.
 
 ### Fixed
