@@ -1200,8 +1200,7 @@ All external-world interaction.
 | `packages/compact/src/ui/backup-overlays.ts` | backup picker, viewer and restore action |
 | `packages/compact/src/ui/open-loops-overlay.ts` | persisted open-loop manager |
 | `packages/session/src/ui/handoff-overlay.ts` | Home handoff panel: note, seed preview, open |
-| `packages/compact/src/ui/settings-overlay.ts` | settings content: task-grouped categories, named values, dependency rules, branch overrides; `Exp ·` prefixes experimental rows |
-| `packages/compact/src/ui/settings-tabs.ts` | the settings screen: one tab per category, lists built on first visit, `•` on a tab with changed values |
+| `packages/compact/src/ui/settings-overlay.ts` | the settings list: one list over every key, named values, dependency rules, branch overrides, presets, read-only retention rows; `Exp ·` prefixes experimental rows |
 | `packages/compact/src/ui/settings-complex.ts` | input, model and profile-budget rows with inline validation |
 | `packages/compact/src/ui/error-format.ts` | one-line failure text with the scrubbed first provider error line |
 | `packages/compact/src/ui/dashboard-format.ts` | shared pure formatters for metrics surfaces |

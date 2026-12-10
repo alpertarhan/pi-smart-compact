@@ -53,7 +53,7 @@ export async function describeReadiness(
   if (!eesvReady) {
     if (!available.length) blockers.push("No model credentials are available. Use /login or configure a provider API key.");
     else if (eesvCapacity?.selectable === false) blockers.push("Summary model: " + (eesvCapacity.reason ?? "the planned request does not fit").replace(/[.\s]+$/, "") + ". Choose another model in Models.");
-    else blockers.push("The summary model has no credentials. Choose an available model in Models.");
+    else blockers.push("The summary model has no credentials. Choose an available model in /smart-compact settings.");
   }
   if (eesvReady) warnings.push("Request sizes are locally estimated; generated follow-up requests are checked again before dispatch.");
   if (config.autoTrigger && config.autoTriggerStrategy === "native-hook") {

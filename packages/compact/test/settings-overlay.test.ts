@@ -19,9 +19,8 @@ import type {
   SmartCompactPolicy,
 } from "../src/app/smart-compact-policy.ts";
 import {
-  createSettingsTabs,
+  createSettingsList,
   GlobalSettingsCoordinator,
-  settingsCategoryItems,
   updateGlobalChoiceSetting,
 } from "../src/ui/settings-overlay.ts";
 import {
@@ -60,8 +59,6 @@ function policyHarness() {
   return { policy, updates, resets };
 }
 
-const plainTheme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
-
 const ctx = {
   ui: { notify: () => { } },
 } as unknown as ExtensionCommandContext;
@@ -89,34 +86,31 @@ describe("Smart Compact settings navigation", () => {
   it("Escape closes an open editor first, then the screen", () => {
     const { policy } = policyHarness();
     let closed = false;
-    const tabs = createSettingsTabs(policy, ctx, plainTheme, () => {
+    const list = createSettingsList({ policy, ctx }, () => {
       closed = true;
     });
 
-    (tabs.submenuComponent as SettingsList).selectItem("minContextPercent");
-    tabs.handleInput("\r");
-    tabs.handleInput("\x1b");
+    list.selectItem("minContextPercent");
+    list.handleInput("\r");
+    list.handleInput("\x1b");
     expect(closed).toBe(false);
-    tabs.handleInput("\x1b");
+    list.handleInput("\x1b");
     expect(closed).toBe(true);
   });
 
 });
 
 
-/** Open a global category list and select one row. */
+/** Open the settings list and select one row; `reopen` builds a fresh list over the same coordinator. */
 function openRow(
-  categoryId: string,
   rowId: string,
   coordinator = new GlobalSettingsCoordinator(),
   context = ctx,
   renders: () => void = () => { },
 ) {
-  const category = settingsCategoryItems(policyHarness().policy, context, renders, coordinator).find(
-    (item) => item.id === categoryId,
-  )!;
+  const policy = policyHarness().policy;
   const open = () => {
-    const list = category.submenu?.("", () => { }) as SettingsList;
+    const list = createSettingsList({ policy, ctx: context, requestRender: renders, coordinator }, () => { }, { maxVisible: 100 });
     list.selectItem(rowId);
     return list;
   };
@@ -128,14 +122,14 @@ describe("global boolean and enum settings", () => {
   const storedProfile = () =>
     JSON.parse(fs.readFileSync(path.join(home, ".pi", "agent", "settings.json"), "utf8")).smartCompact.profile;
 
-  it("resets to the built-in default and rejects cross-category routing", async () => {
-    await updateGlobalChoiceSetting("compaction", "mode", "Thorough");
+  it("resets to the built-in default and rejects a key that is not a choice row", async () => {
+    await updateGlobalChoiceSetting("mode", "Thorough");
     expect(readGlobalConfigValue("mode")).toBe("thorough");
-    await updateGlobalChoiceSetting("compaction", "mode", "default · Auto (recommended)");
+    await updateGlobalChoiceSetting("mode", "default · Auto (recommended)");
     expect(readGlobalConfigValue("mode")).toBeUndefined();
     await expect(
-      updateGlobalChoiceSetting("privacy", "mode", "Fast"),
-    ).rejects.toThrow("Unknown global choice setting: mode");
+      updateGlobalChoiceSetting("minContextPercent", "75"),
+    ).rejects.toThrow("Unknown global choice setting: minContextPercent");
   });
 
   it("keeps a legacy-only profile effective until Mode is saved and never rewrites it", async () => {
@@ -145,7 +139,7 @@ describe("global boolean and enum settings", () => {
     );
     resetConfigCache();
     expect(loadConfig().mode).toBe("thorough");
-    const { list, coordinator } = openRow("compaction", "mode");
+    const { list, coordinator } = openRow("mode");
     list.handleInput("\r");
     await coordinator.settled();
     expect(loadConfig().mode).toBe("auto");
@@ -161,12 +155,12 @@ describe("global boolean and enum settings", () => {
   it("keeps the last committed setting after a queued failure and resumes from that value", async () => {
     await writeGlobalConfigValue("autoTrigger", false);
     let calls = 0;
-    const coordinator = new GlobalSettingsCoordinator(async (group, id, display) => {
+    const coordinator = new GlobalSettingsCoordinator(async (id, display) => {
       calls++;
       if (calls === 2) throw new Error("second write failed");
-      return updateGlobalChoiceSetting(group, id, display);
+      return updateGlobalChoiceSetting(id, display);
     });
-    const { list } = openRow("compaction", "autoTrigger", coordinator);
+    const { list } = openRow("autoTrigger", coordinator);
     list.handleInput("\r");
     list.handleInput("\r");
     await coordinator.settled();
@@ -179,12 +173,12 @@ describe("global boolean and enum settings", () => {
   it("keeps the newest cross-setting config after a queued failure", async () => {
     await writeGlobalConfigValue("autoTrigger", false);
     let calls = 0;
-    const coordinator = new GlobalSettingsCoordinator(async (group, id, display) => {
+    const coordinator = new GlobalSettingsCoordinator(async (id, display) => {
       calls++;
       if (calls === 3) throw new Error("third write failed");
-      return updateGlobalChoiceSetting(group, id, display);
+      return updateGlobalChoiceSetting(id, display);
     });
-    const { list } = openRow("compaction", "autoTrigger", coordinator);
+    const { list } = openRow("autoTrigger", coordinator);
     list.handleInput("\r");
     list.selectItem("mode");
     list.handleInput("\r");
@@ -207,16 +201,16 @@ describe("global boolean and enum settings", () => {
     const second = new Promise<void>((resolve) => (releaseSecond = resolve));
     const secondStart = new Promise<void>((resolve) => (secondStarted = resolve));
     const calls: string[] = [];
-    const coordinator = new GlobalSettingsCoordinator(async (group, id, display) => {
+    const coordinator = new GlobalSettingsCoordinator(async (id, display) => {
       calls.push(display);
       if (calls.length === 1) await first;
       else {
         secondStarted();
         await second;
       }
-      return updateGlobalChoiceSetting(group, id, display);
+      return updateGlobalChoiceSetting(id, display);
     });
-    const { list, reopen } = openRow("compaction", "mode", coordinator);
+    const { list, reopen } = openRow("mode", coordinator);
     list.handleInput("\r");
     list.handleInput("\x1b");
 
@@ -244,7 +238,7 @@ describe("global boolean and enum settings", () => {
     const failingCtx = {
       ui: { notify: (message: string) => notifications.push(message) },
     } as unknown as ExtensionCommandContext;
-    const { list } = openRow("compaction", "mode", coordinator, failingCtx, () => renders++);
+    const { list } = openRow("mode", coordinator, failingCtx, () => renders++);
     const before = renders;
     list.handleInput("\r");
     await coordinator.settled();
@@ -256,11 +250,11 @@ describe("global boolean and enum settings", () => {
   it("refreshes the rollback baseline after an intervening external change", async () => {
     await writeGlobalConfigValue("mode", "fast");
     let fail = false;
-    const coordinator = new GlobalSettingsCoordinator(async (group, id, display) => {
+    const coordinator = new GlobalSettingsCoordinator(async (id, display) => {
       if (fail) throw new Error("write failed");
-      return updateGlobalChoiceSetting(group, id, display);
+      return updateGlobalChoiceSetting(id, display);
     });
-    const { list, reopen } = openRow("compaction", "mode", coordinator);
+    const { list, reopen } = openRow("mode", coordinator);
     list.handleInput("\r");
     await coordinator.settled();
     list.handleInput("\x1b");
@@ -276,21 +270,22 @@ describe("global boolean and enum settings", () => {
 });
 
 describe("experimental setting marks", () => {
-  const labelOf = (category: string, row: string) =>
-    ((openRow(category, row).list as unknown as { items: Array<{ id: string; label: string }> }).items.find(
+  const labelOf = (row: string) =>
+    ((openRow(row).list as unknown as { items: Array<{ id: string; label: string }> }).items.find(
       (item) => item.id === row,
     ))!.label;
 
   it("marks experimental rows and leaves core rows unmarked", () => {
-    expect(labelOf("hygiene", "artifactOffloadEnabled")).toStartWith("Exp · ");
-    expect(labelOf("hygiene", "contextHygieneEnabled")).not.toStartWith("Exp · ");
+    expect(labelOf("artifactOffloadEnabled")).toContain("Exp · Offload huge outputs");
+    expect(labelOf("contextHygieneEnabled")).not.toContain("Exp · ");
   });
 
   it("keeps the prefix when a narrow width truncates the label", () => {
-    const { list } = openRow("hygiene", "artifactOffloadEnabled");
+    const { list } = openRow("artifactOffloadEnabled");
     const lines = list.render(40).map((line) => line.replace(/\x1b\[[0-9;]*m/g, ""));
     const selected = lines.find((line) => line.includes("→"))!;
-    expect(selected).toContain("Exp · Offload huge ou…");
+    expect(selected).toContain("Exp · ");
+    expect(selected).toContain("…");
     expect(selected).not.toContain("Exp · Offload huge outputs");
     expect(lines.join("\n")).toContain("Exp · Offload huge outputs");
   });

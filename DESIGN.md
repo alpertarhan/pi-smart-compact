@@ -4,22 +4,22 @@ Mode: operate. These screens are used repeatedly to complete a task, so they
 are quiet, aligned and predictable. Nothing is decorative.
 
 ## Colour roles
-Only the theme's existing roles: accent (title, active tab, frame, the footer
+Only the theme's existing roles: accent (title, the footer
 segment while compacting), dim (hints, subtitles, footer), warning (notices, the
 footer segment when a compaction is due), success (a fresh compaction result in the
 footer segment), error (a failed one), borderMuted (inner rules). No new colours.
 
 ## Settings screen
-Top to bottom:
-1. Accent rule, then the title `Smart Compact Settings`.
-2. Tab header: the active tab in brackets and accent bold, others dim, two spaces
-   apart. ` •` after a name means a setting on that tab differs from its default.
-   If the header does not fit, it collapses to `‹ [Models] ›  2/8`.
-3. Muted rule, then dim lines: the tab's description and its save scope (Branch has one line: its description is the scope).
-4. Optional warning (wrapped to the width), a blank line, then the list.
-5. Dim footer with the keys: `←→/Tab tab · ↑↓ move · Enter change/open · r reset · Esc close`.
-   It is hidden while an editor is open; editors print their own key hint.
-6. Accent rule.
+One list of rows, no tabs. Top to bottom:
+1. The title `Smart Compact settings`, an optional warning about ignored settings.json values (wrapped to the width), a blank line.
+2. The list. The first row of a group carries the group name as `<Group> · <label>`; the other rows keep their label. Groups in order: This session, Presets, Models, Compaction, Agent, Session, Output, Memory, Privacy, Backups, Thinking, Mode budgets.
+3. This session comes first: the overrides for the current branch, valued `inherits` or the override. Every other row is saved for all projects; ` •` after a label means the saved value differs from the default.
+4. A row with no effect now is dimmed with `inactive ·` before its value, and its description starts with the reason.
+5. Rows that need more than a toggle open a nested list: the presets, model routing, the model pickers and the three mode budgets (six keys each). `Exp ·` marks an experimental row.
+6. The Backups group ends with two read-only rows, backup and cache retention, taken from the code; their description says they cannot be changed.
+7. The selected row's description, then the dim hint `↑↓ choose · Enter select · Esc close`. `r` resets the selected row to its default, or a This session row to `inherits`; it is passed through while an editor is open, so typing "r" never resets anything. There is no search: it would take the `r` key.
+
+The list shows as many rows as fit (`rows - 16`, between 6 and 20) and claims the page keys, so PageUp/PageDown scroll it and not the transcript.
 
 ## Rules for every screen
 - Every rendered line is cut with truncateToWidth to the terminal width.
@@ -27,4 +27,4 @@ Top to bottom:
 - Scrolling screens share ScrollState: ↑↓, PgUp/PgDn, Home/End; the text panel has no "a–b of n" position line.
 - Esc goes back one level; on the top level of a screen it closes it.
 - Changes are written when made. There is no draft and nothing to confirm on close.
-- Glyphs are limited to `─`, `·`, `•`, `›`, `‹`; no new emoji, boxes or icons; the dashboard header keeps its existing `📊`.
+- Glyphs are limited to `─`, `·`, `•`, `›`; no new emoji, boxes or icons; the dashboard header keeps its existing `📊`.

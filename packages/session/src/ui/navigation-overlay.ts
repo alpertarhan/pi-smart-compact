@@ -170,7 +170,7 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
   const anchorDetail = (anchor: AnchorRecord): Screen => {
     const availability = actions.availability();
     const blocked = !availability.pivot
-      ? "Return to an anchor is off in Settings › Agent tools & navigation."
+      ? "Return to an anchor is off in /smart-compact settings."
       : availability.mutationBlocked;
     const inactive = new Set(blocked ? ["pivot"] : []);
     const items: SettingItem[] = [{
@@ -387,7 +387,7 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
 
   const root = (): Screen => {
     if (!actions.availability().enabled) {
-      return textScreen(() => ["Session navigation is off.", "", "Turn it on in Settings › Agent tools & navigation."]);
+      return textScreen(() => ["Session navigation is off.", "", "Turn it on in /smart-compact settings."]);
     }
     const anchors: SettingItem = {
       id: "anchors",
@@ -416,7 +416,7 @@ export function createNavigationPanel(actions: NavigationPanelActions, env: Navi
       recall.currentValue = availability.recall ? "" : "off";
       recall.description = availability.recall
         ? "Read-only search of anchors saved in earlier sessions, this project first."
-        : "Search other sessions is off in Settings › Agent tools & navigation.";
+        : "Search other sessions is off in /smart-compact settings.";
       if (availability.mutationBlocked) inactive.add("create");
       else inactive.delete("create");
       if (availability.recall) inactive.delete("recall");
