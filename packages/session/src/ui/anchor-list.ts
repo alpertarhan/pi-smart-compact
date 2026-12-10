@@ -104,7 +104,9 @@ async function openList(ctx: ExtensionCommandContext, actions: NavigationPanelAc
         : when(anchor.timestamp) + (anchor.onBranch ? "" : " · other branch"),
       description: clip(anchor.data.summary, SUMMARY_CHARS),
     }));
-    if (!items.length) items.push({ id: "empty", label: "No anchors yet", currentValue: "", description: "Press n to mark this point." });
+    if (!items.length) items.push(found
+      ? { id: "empty", label: "No matching anchors", currentValue: "", description: "Other words may match: " + (found.scope === "all" ? "s returns to this session." : "s searches all projects.") }
+      : { id: "empty", label: "No anchors yet", currentValue: "", description: "Press n to mark this point." });
 
     const selected = () => {
       const id = list.selectedId();
