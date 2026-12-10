@@ -10,7 +10,7 @@ import type {
  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { DynamicBorder, type ThemeColor } from "@earendil-works/pi-coding-agent";
-import { POST_SUMMARY_RESERVE_RATIO, TRUNC } from "../../../shared/src/constants.ts";
+import { POST_SUMMARY_RESERVE_RATIO } from "../../../shared/src/constants.ts";
 import { rangeText, ScrollState } from "../../../shared/src/ui/scroll.ts";
 import { rule } from "../../../shared/src/ui/rule.ts";
 import {
@@ -35,15 +35,10 @@ import type {
  ModelOption,
  ProgressState,
  SmartCompactDetails,
- StructuredExtraction,
 } from "../../../shared/src/types.ts";
-import {
- createProductionServices,
- type SmartCompactServices,
-} from "../infra/services.ts";
+import { createProductionServices } from "../infra/services.ts";
 import {
  effectivePromptInputTokens,
- getMetricsSummary,
 } from "../utils/cache.ts";
 import { getProviderCaps } from "../../../shared/src/utils/tokens.ts";
 import { sanitizeVisible } from "../../../shared/src/ui/tool-rows.ts";
@@ -526,14 +521,13 @@ export function resetSummaryFallbackNoticesForTests(): void {
 }
 
 /**
- * Review (approval) or completion screen. Outcome, warnings and the full summary
- * are always visible; engine, extraction and pipeline diagnostics sit behind D.
+ * Review (approval) or completion screen: outcome, warnings and the full summary.
+ * The run's engine and pipeline diagnostics are not shown here; the receipt follows
+ * in the transcript once the compaction is applied.
  */
 export async function showResultScreen(
  ctx: ExtensionContext,
  details: SmartCompactDetails,
- extraction: StructuredExtraction,
- services: SmartCompactServices,
  opts: { approval?: boolean; summary?: string } = {},
 ): Promise<"apply" | "cancel" | "closed"> {
  const before = details.tokensBefore ?? 0;
@@ -543,184 +537,14 @@ export async function showResultScreen(
  const savedPercent = before > 0 ? Math.round((1 - after / before) * 100) : 0;
  const gaps = details.gaps;
  const provenance = details.provenance;
- const metrics = getMetricsSummary(services);
- const extractionCache = services.extractionCacheStats.snapshot();
  return ctx.ui.custom<"apply" | "cancel" | "closed">(
   (tui, theme, keybindings, done) => {
-   let showDetails = false;
    const body = new Container();
    const line = (text: string, color: ThemeColor = "dim") =>
     body.addChild(new Text(theme.fg(color, sanitizeVisible(text)), 2, 0));
    const heading = (text: string) =>
     body.addChild(new Text(theme.fg("accent", theme.bold(text)), 1, 0));
    const blank = () => body.addChild(new Text("", 0, 0));
-
-   const addDetails = () => {
-    blank();
-    heading("Details");
-    line(
-     "Tokens  before " +
-     tokenCount(before) +
-     (details.plannedAfterTokens !== undefined
-      ? " · planned after ~" + tokenCount(details.plannedAfterTokens)
-      : "") +
-     " · estimated after ~" +
-     tokenCount(after) +
-     " · saved " +
-     tokenCount(details.tokensSaved ?? 0),
-    );
-    line(
-     "Engine  " +
-     details.method.toUpperCase() +
-     " · " +
-     details.llmCalls +
-     " LLM call(s)",
-    );
-    if (details.providerRoutes)
-     line(
-      "Routes  explore " +
-      details.providerRoutes.explore +
-      " · synthesize " +
-      details.providerRoutes.synthesize +
-      " · verify " +
-      details.providerRoutes.verify,
-     );
-    if (provenance)
-     line(
-      "Provenance  source " +
-      provenance.initialScore +
-      " → deterministic " +
-      provenance.deterministicPatched.length +
-      (provenance.llmPatched ? " → LLM patch" : "") +
-      " → verified " +
-      provenance.finalScore +
-      " (" +
-      provenance.remainingGaps.length +
-      " remaining)",
-     );
-    if (metrics.totalCalls > 0) {
-     const promptInput = effectivePromptInputTokens(
-      metrics.totalInput,
-      metrics.totalCacheHit,
-      metrics.totalCacheWrite,
-     );
-     line(
-      "LLM  " +
-      metrics.totalCalls +
-      " calls · " +
-      (metrics.totalCacheHit > 0
-       ? tokenCount(promptInput) +
-       " prompt (" +
-       tokenCount(metrics.totalInput) +
-       " new, " +
-       tokenCount(metrics.totalCacheHit) +
-       " cached)"
-       : tokenCount(metrics.totalInput) + " in") +
-      " · " +
-      Math.round(metrics.cacheHitRate * 100) +
-      "% provider cache · " +
-      Math.round(extractionCache.hitRate * 100) +
-      "% extraction cache · " +
-      metrics.avgLatency +
-      "ms avg",
-     );
-    }
-    line(
-     "Files  " +
-     details.modifiedFiles.length +
-     " modified · " +
-     details.readFiles.length +
-     " read · " +
-     details.totalMessages +
-     " messages",
-    );
-    const resolvedErrors = extraction.errors.filter((e) => e.resolved).length;
-    if (extraction.errors.length > 0)
-     line(
-      "Errors  " +
-      extraction.errors.length +
-      " total · " +
-      resolvedErrors +
-      " resolved · " +
-      (extraction.errors.length - resolvedErrors) +
-      " unresolved",
-      extraction.errors.length > resolvedErrors ? "warning" : "dim",
-     );
-    if (extraction.decisions.length > 0) {
-     const explicit = extraction.decisions.filter((d) => d.type === "explicit").length;
-     line(
-      "Decisions  " +
-      extraction.decisions.length +
-      " (" +
-      explicit +
-      " explicit, " +
-      (extraction.decisions.length - explicit) +
-      " implicit)",
-     );
-    }
-    if (extraction.constraints.length > 0) {
-     const count = (category: string) =>
-      extraction.constraints.filter((cc) => cc.category === category).length;
-     line(
-      "Constraints  " +
-      extraction.constraints.length +
-      " (" +
-      count("requirement") +
-      " req, " +
-      count("prohibition") +
-      " prohibit, " +
-      count("preference") +
-      " pref)",
-     );
-    }
-    if (details.modifiedFiles.length > 0) {
-     blank();
-     heading("Modified files");
-     for (const file of details.modifiedFiles) {
-      const tracked = extraction.modifiedFiles.find((e) => e.path === file);
-      line(
-       "✎ " +
-       path.basename(file) +
-       (tracked ? " (" + tracked.toolCalls + "x)" : "") +
-       " → " +
-       file,
-      );
-     }
-    }
-    if (details.topics.length > 0) {
-     blank();
-     heading("Topics");
-     details.topics.forEach((topic, index) => line(index + 1 + ". " + topic));
-    }
-    blank();
-    heading("Pipeline");
-    line("Extract     ✓");
-    line(
-     "Explore     " +
-     (details.explorationRounds > 0
-      ? "✓ " + details.explorationRounds + " rounds"
-      : "not required") +
-     (details.explorationBoundaries > 0
-      ? " (" + details.explorationBoundaries + " boundaries)"
-      : " (no model boundaries)"),
-    );
-    line(
-     "Synthesize  " +
-     (details.generationFallbacks?.length ? "fallback · " : "✓ ") +
-     details.chunkCount +
-     " chunks",
-     details.generationFallbacks?.length ? "warning" : "dim",
-    );
-    line(
-     "Verify      " +
-     (details.verified
-      ? "✓ passed"
-      : gaps.length > 0
-       ? gaps.length + (gaps.length === 1 ? " gap remains" : " gaps remain")
-       : "—"),
-     details.verified ? "dim" : "warning",
-    );
-   };
 
    const build = () => {
     body.clear();
@@ -757,10 +581,7 @@ export async function showResultScreen(
         ? "warning"
         : "error",
     );
-    const shownGaps = showDetails ? gaps.length : TRUNC.RESULT_GAPS;
-    for (const gap of gaps.slice(0, shownGaps)) line("  • " + gap);
-    if (gaps.length > shownGaps)
-     line("  + " + (gaps.length - shownGaps) + " more (D details)");
+    for (const gap of gaps) line("  • " + gap);
     if (provenance?.qualityFloorUsed)
      line("⚠ Safety fallback used · coverage is not raw synthesis quality", "warning");
     // The quality-floor case already has its safety-fallback warning above.
@@ -781,7 +602,6 @@ export async function showResultScreen(
       .join(" · "),
     );
     if (details.backupPath) line("Backup after apply: " + details.backupPath);
-    if (showDetails) addDetails();
     if (opts.summary) {
      blank();
      heading(opts.approval ? "Summary to apply" : "Summary");
@@ -801,8 +621,7 @@ export async function showResultScreen(
      const keys =
       (opts.approval
        ? theme.fg("accent", theme.bold("A apply")) + theme.fg("dim", " · C/Esc cancel")
-       : theme.fg("accent", theme.bold("Enter/Q/Esc close"))) +
-      theme.fg("dim", " · D " + (showDetails ? "hide details" : "details"));
+       : theme.fg("accent", theme.bold("Enter/Q/Esc close")));
      const scrollKeys = theme.fg("dim", " · ↑↓ PgUp/PgDn scroll");
      const rows = tui.terminal?.rows;
      // Size with the longest footer so the viewport never outgrows the cap.
@@ -836,12 +655,8 @@ export async function showResultScreen(
       tui.requestRender();
       return;
      }
-     if (letterKey(data, "d")) {
-      showDetails = !showDetails;
-      build();
-     }
      // Approval is explicit: only A applies; Enter never does.
-     else if (opts.approval && letterKey(data, "a")) return done("apply");
+     if (opts.approval && letterKey(data, "a")) return done("apply");
      else if (
       opts.approval &&
       (letterKey(data, "c") ||
