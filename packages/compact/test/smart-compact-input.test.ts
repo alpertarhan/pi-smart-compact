@@ -16,9 +16,9 @@ describe("smart compact input parsing", () => {
     }
   });
 
-  it("consumes only leading control tokens and preserves mode-like note words", () => {
+  it("keeps mode-like words in a note that follows the double dash", () => {
     const result = parseSmartCompactCommand(
-      "openai/gpt-5 balanced --max-calls=4 focus on fast startup in src/auth.ts",
+      "openai/gpt-5 balanced --max-calls=4 -- focus on fast startup in src/auth.ts",
       modelToken,
     );
     expect(result).toEqual({
@@ -61,8 +61,17 @@ describe("smart compact input parsing", () => {
   });
 
   it("does not reinterpret file paths as provider/model arguments", () => {
-    const result = parseSmartCompactCommand(
+    const refused = parseSmartCompactCommand(
       "src/auth.ts must stay reversible",
+      modelToken,
+    );
+    expect(refused).toEqual({
+      ok: false,
+      level: "warning",
+      error: expect.stringContaining('Unknown: "src/auth.ts".'),
+    });
+    const result = parseSmartCompactCommand(
+      "-- src/auth.ts must stay reversible",
       modelToken,
     );
     expect(result.ok).toBe(true);
@@ -87,9 +96,9 @@ describe("smart compact input parsing", () => {
 
   it("treats inherited object keys as ordinary words", () => {
     const command = parseSmartCompactCommand("constructor toString", () => false);
-    expect(command.ok && command.value.action).toBeUndefined();
-    expect(command.ok && command.value.mode).toBeUndefined();
-    expect(command.ok && command.value.note).toBe("constructor toString");
+    expect(command.ok).toBe(false);
+    const afterRun = parseSmartCompactCommand("run constructor", () => false);
+    expect(afterRun.ok).toBe(false);
     expect(parseSmartCompactTool({ mode: "constructor" }).ok).toBe(false);
     expect(parseSmartCompactTool({ mode: "__proto__" }).ok).toBe(false);
   });
