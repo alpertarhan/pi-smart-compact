@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { Cell } from "../types.ts";
 import { runLocksDir } from "../infra/paths.ts";
 import { ONE_HOUR_MS } from "../constants.ts";
-import { ownerState, processStart } from "../infra/fs.ts";
+import { ownerState, processAlive, processStart } from "../infra/fs.ts";
 
 export interface SessionRunLock extends Cell<boolean> {
   /** A background run starts only when two slots are free, so it never takes the last one. */
@@ -17,10 +18,26 @@ export interface SessionRunLock extends Cell<boolean> {
 interface FileLease { file: string; token: string; heartbeat?: NodeJS.Timeout; }
 interface RunLease { session?: FileLease; slot?: FileLease; }
 
-/** What a lease file records: its owner's pid, Linux start time and token. */
-interface LeaseRecord { pid?: number; createdAt?: number; token?: string; start?: string; }
+/** What a lease file records: its owner's pid, Linux start time, host and token. */
+interface LeaseRecord { pid?: number; createdAt?: number; token?: string; start?: string; host?: string; }
 
 const RECLAIM_GUARD_MS = 10_000;
+const HOST = os.hostname();
+
+/** A PID only means something on the host that wrote it. A lease without a host predates the field. */
+function fromThisHost(lease: LeaseRecord | null): boolean {
+  return !lease?.host || lease.host === HOST;
+}
+
+/**
+ * The owner is gone for good: its PID no longer exists here. A PID that exists may have been
+ * reused, so it counts as alive and the lease waits for the stale ceiling.
+ * shortcut: a PID is judged per hostname, not per PID namespace, upgrade when containers that
+ * carry the host's name share a lease directory with it.
+ */
+function deadOwner(lease: LeaseRecord | null): boolean {
+  return fromThisHost(lease) && typeof lease?.pid === "number" && !processAlive(lease.pid);
+}
 
 function readLease(file: string): LeaseRecord | null {
   try { return JSON.parse(fs.readFileSync(file, "utf8")) as LeaseRecord; }
@@ -34,7 +51,7 @@ function acquireFileLease(file: string, staleMs: number): FileLease | null {
     try {
       const fd = fs.openSync(file, "wx", 0o600);
       try {
-        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, createdAt: Date.now(), token, start: processStart(process.pid) } satisfies LeaseRecord) + "\n");
+        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, createdAt: Date.now(), token, start: processStart(process.pid), host: HOST } satisfies LeaseRecord) + "\n");
       } catch (error) {
         try { fs.unlinkSync(file); } catch { /* best effort */ }
         throw error;
@@ -72,7 +89,7 @@ function acquireFileLease(file: string, staleMs: number): FileLease | null {
   // Without a recorded start time a live PID proves nothing, so such a lease expires at staleMs.
   const liveOwner = (lease: LeaseRecord | null): boolean =>
     lease?.pid && lease.start ? ownerState(lease.pid, lease.start) !== "gone" : false;
-  if (age <= staleMs || (liveOwner(current) && age <= livePidCeiling)) return null;
+  if (!deadOwner(current) && (age <= staleMs || (liveOwner(current) && age <= livePidCeiling))) return null;
 
   // Only one process at a time may reclaim, or two could each unlink the
   // other's fresh lease and both hold it. A guard left by a crash expires.
@@ -94,7 +111,7 @@ function acquireFileLease(file: string, staleMs: number): FileLease | null {
   try { latestStat = fs.statSync(file); } catch { return null; }
   const latestAt = Math.max(Number(latest?.createdAt ?? 0), latestStat.mtimeMs);
   const latestAge = Date.now() - latestAt;
-  if (latestAge <= staleMs || (liveOwner(latest) && latestAge <= livePidCeiling)) return null;
+  if (!deadOwner(latest) && (latestAge <= staleMs || (liveOwner(latest) && latestAge <= livePidCeiling))) return null;
   if (current?.token
     ? latest?.token !== current.token
     : latestStat.dev !== observedStat.dev || latestStat.ino !== observedStat.ino
@@ -115,10 +132,10 @@ function releaseFileLease(lease?: FileLease): void {
 
 /**
  * Same-session serialization plus a filesystem-backed process-global
- * semaphore. A crashed process leaves a lease that is reclaimed once its PID
- * is gone or, on Linux, belongs to another process. A live owner keeps it for
- * at most a day when its start time was recorded; an unreadable lease, or one
- * without a start time, only until the stale ceiling.
+ * semaphore. A crashed process leaves a lease that is reclaimed at once on its
+ * host once its PID is gone. A PID that still exists keeps the lease: a live
+ * owner for at most a day when its start time was recorded, a reused PID, an
+ * unreadable lease or one without a start time only until the stale ceiling.
  */
 export function createSessionRunLock(
   maxConcurrent = 2,

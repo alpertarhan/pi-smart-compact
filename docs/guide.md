@@ -346,6 +346,11 @@ Compact picker keys:
 | `PgUp` / `PgDn` | Page the details on short terminals |
 | `Esc` | Back to Home; nothing changes |
 
+After an applied compaction the run's receipt stays in the transcript (`Smart compact
+applied — …`: estimates, never the measured context), and `/smart-compact metrics` prints its
+report there too. Both are display-only entries, not sent to the model. In print mode the
+report goes to stdout.
+
 Review keys: `A` applies. `C` or `Esc` cancels. `Enter` never applies. `D`
 toggles details; arrows, `PgUp`/`PgDn` and `Home`/`End` scroll. The review is
 on by default (`requireApproval: true`). Review time does not count against the
@@ -1026,7 +1031,7 @@ What is not covered:
 | Settings do not save; `settings.json.lock` exists | A Pi process died while writing. Stale locks are normally reclaimed after 60 seconds; if it persists, verify no Pi process is writing settings, then remove the lock directory by hand. |
 | Edited `settings.json` by hand, tool list or footer not updated | External edits are read on the next operation; tool and footer state refresh on `/reload` or session restore. |
 | Warning line at the top of Settings | Some `settings.json` values were invalid or converted and are being ignored; the line names them. |
-| Synthesis fallback in progress or metrics | Intermediate recovery, not an apply result. The final `Smart compact applied` notice discloses fallback use. Generation error details remain in `/smart-compact metrics` and verbose output. |
+| Synthesis fallback in progress or metrics | Intermediate recovery, not an apply result. The final `Smart compact applied` receipt in the transcript discloses fallback use. Generation error details remain in `/smart-compact metrics` and verbose output. |
 | `Smart Compact: summary fell back to deterministic text (cause: …; summary model …)` | The applied summary is the deterministic fallback, not an LLM summary; its `100/100` is coverage, not LLM quality. An isolated fallback is noted once per session and summary model; consecutive fallbacks warn every time. The effective state shows `LLM summaries x/y this session`; Recent issues in `/smart-compact metrics` show the literal error. A Fast zero-call summary is planned, not a fallback. |
 | Timeout or verification failure | No Smart Compact summary was applied. During host-triggered compaction, Pi may then produce its own summary; that is a separate outcome. A single `Smart Compact: ...` line explains the failure. Details: `/smart-compact metrics`. Stack traces: `DEBUG=smart-compact`. |
 | `Cache miss: … tokens re-billed (~$…)` | Pi's own notice, not a compaction failure. The amount is a token-price estimate, not a verified invoice. Smart Compact records rebuild attribution in Home → Readiness & details and metrics without a duplicate toast. |

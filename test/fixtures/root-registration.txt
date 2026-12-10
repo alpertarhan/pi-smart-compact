@@ -1,5 +1,6 @@
 pi.registerMessageRenderer(smart-compact-memory-status,function)
 pi.registerMessageRenderer(smart-context-anchor,function)
+pi.registerEntryRenderer(smart-compact-receipt,function)
 pi.on(session_before_compact,function)
 pi.on(session_compact,function)
 pi.on(session_compact_failed,function)

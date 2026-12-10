@@ -171,7 +171,7 @@ export function registerSmartCompactCommand(
     }
     const input = parsed.value;
     if (input.action === "metrics" || input.action === "dashboard") {
-     await showMetrics(ctx, input.action, dependencies);
+     await showMetrics(pi, ctx, input.action, dependencies);
      return;
     }
     if (input.action === "restore") {
@@ -187,7 +187,7 @@ export function registerSmartCompactCommand(
      return;
     }
     if (input.action === "storage") {
-     await showStorage(ctx);
+     await showStorage(pi, ctx);
      return;
     }
     if (input.action === "handoff") {
@@ -218,10 +218,10 @@ export function registerSmartCompactCommand(
       const action = await showHome(ctx, dependencies, settingsCoordinator);
       if (action === "compact") {
        if (!await runInteractiveCompaction(ctx, loadConfig(), dependencies)) continue;
-      } else if (action === "metrics" || action === "dashboard") await showMetrics(ctx, action, dependencies);
+      } else if (action === "metrics" || action === "dashboard") await showMetrics(pi, ctx, action, dependencies);
       else if (action === "restore") await restoreBackup(ctx);
       else if (action === "loops") await manageOpenLoops(ctx);
-      else if (action === "storage") await showStorage(ctx);
+      else if (action === "storage") await showStorage(pi, ctx);
       else if (action === "trim") queueLocalCleanup(ctx, dependencies);
       else if (action === "navigation" && dependencies.navigation) await showNavigationPanel(ctx, dependencies.navigation.panel(ctx));
       else if (action === "handoff") {
