@@ -97,6 +97,29 @@ function configDefaults(): DesiredSmartCompactPolicy {
   };
 }
 
+/** Whether the agent can compact, and why not when it cannot. */
+export type AgentToolState =
+  | { state: "available" }
+  | { state: "on-demand"; reason: string }
+  | { state: "hidden"; reason: string };
+
+/**
+ * The one source the status report names for the agent's compaction tool: the policy snapshot
+ * and the tool loading mode, the two the footer note once read.
+ */
+export function agentToolState(
+  snapshot: Pick<SmartCompactPolicySnapshot, "agentToolAccess" | "agentToolEnabled">,
+  toolLoading: CompactConfig["toolLoading"],
+): AgentToolState {
+  if (snapshot.agentToolEnabled) return { state: "available" };
+  if (snapshot.agentToolAccess === "disabled") {
+    return { state: "hidden", reason: "Agent can compact is off in Settings" };
+  }
+  if (toolLoading === "lazy") return { state: "on-demand", reason: "the loader offers it when a compaction is due" };
+  if (toolLoading === "off") return { state: "hidden", reason: "Agent tools are off" };
+  return { state: "hidden", reason: "Pi's /tools does not include smart_compact" };
+}
+
 export function createSmartCompactPolicy(
   pi: ExtensionAPI,
   syncTools: () => void,
