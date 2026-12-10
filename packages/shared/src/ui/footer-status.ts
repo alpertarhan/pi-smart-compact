@@ -2,11 +2,11 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as log from "../utils/logger.ts";
 
 /**
- * Smart Compact's one footer segment. Pi sorts the statuses by key and cuts their line
- * from its end, so the key starts with a digit: it sorts ahead of letter-named extensions
- * and is the last to be cut.
+ * Smart Compact's one footer segment. The plain key keeps Pi's natural status order: the
+ * segment appears after the statuses before it without moving the others, and its leading
+ * dot sets it apart from the status in front.
  */
-export const FOOTER_STATUS_KEY = "0smart-compact";
+export const FOOTER_STATUS_KEY = "smart-compact";
 
 /** The theme roles this segment uses. Success and error were added to DESIGN.md for it. */
 export type FooterRole = "accent" | "error" | "warning" | "dim" | "success";
