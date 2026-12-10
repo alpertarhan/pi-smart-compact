@@ -421,7 +421,6 @@ export function registerNavigation(pi: ExtensionAPI, options: {
      return { ok: true, message: `Anchor ${data.name} saved; history was not compacted. ${cleanup}` };
     },
     async pivot(target, carryover, message) { return applyPivot(preparePivot(ctx, target, carryover, message), ctx); },
-    guide: readContextGuide,
    };
   },
  };
