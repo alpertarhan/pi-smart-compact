@@ -253,8 +253,8 @@ export interface ReducerInput {
 
 /** Older open entries get one short line each, so their ids stay addressable whatever the count. */
 const SHORT_TEXT = 80;
-/** Head of a quote candidate as the reducer sees it. */
-const QUOTE_HEAD = 160;
+/** Head of a quote candidate as the reducer sees it: past a task label and its first rules. */
+const QUOTE_HEAD = 240;
 const SHORT_LINES_CAP = 240;
 
 /** The reducer input: the block's render window in full, older open entries one line each, the notes, the literals, the facts, the steering. */
