@@ -237,6 +237,10 @@ describe("anchors list", () => {
   it("marks this point: an empty name does nothing", async () => {
     const h = harness({ input: () => "  " });
     h.press("n");
+    await tick();
+    // Esc on the prompt is one step back: the list is open again.
+    expect(h.log.opened).toBe(2);
+    h.press("\x1b");
     await h.run;
     expect(h.log.editors).toEqual([]);
     expect(h.log.create).toEqual([]);
@@ -250,6 +254,9 @@ describe("anchors list", () => {
       createResults: [{ ok: false, message: "Session is busy." }, { ok: true, message: "Anchor saved." }],
     });
     h.press("n");
+    await tick();
+    expect(h.log.opened).toBe(2);
+    h.press("\x1b");
     await h.run;
     expect(h.log.create).toEqual([["before-refactor", "parser works"], ["before-refactor", "parser works (edited)"]]);
     expect(h.log.editors.map(([, prefill]) => prefill)).toEqual([undefined, "parser works"]);

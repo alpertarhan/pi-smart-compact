@@ -66,9 +66,12 @@ export async function showAnchorList(ctx: ExtensionCommandContext, actions: Navi
   let found: Found | undefined;
   for (;;) {
     const choice = await openList(ctx, actions, found);
+    if (choice.kind === "mark") {
+      await mark(ctx, actions);
+      continue;
+    }
     if (choice.kind !== "search") {
       if (choice.kind === "return") await returnTo(ctx, actions, choice.anchor);
-      else if (choice.kind === "mark") await mark(ctx, actions);
       return;
     }
     if (found) { found = undefined; continue; }
