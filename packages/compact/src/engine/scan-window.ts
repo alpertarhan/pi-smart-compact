@@ -367,7 +367,7 @@ export interface LiteralIndex {
 }
 
 /** A peer block or a live user message of the window: what the history may quote, and who said it. */
-export interface SaidCandidate { text: string; from: string; messageId?: string }
+export interface SaidCandidate { text: string; from: string; /** the message index in the window */ m: number; messageId?: string }
 
 /** Every live user message and every agent_mesh block is a constraint source; paths and commands come from tool-call arguments. */
 export function literalIndex(messages: LlmMessage[], entryIds: readonly (string | null)[], scrubText: (text: string) => string): LiteralIndex {
@@ -389,7 +389,7 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
   if (message.customType === AGENT_MESH_TYPE) {
    for (const block of peerBlocks(extractText(message.content))) {
     steering.push({ m: i, origin: "peer", from: block.from });
-    quotes.push({ text: scrubText(block.body), from: block.from, ...(block.id ? { messageId: block.id } : {}) });
+    quotes.push({ text: scrubText(block.body), from: block.from, m: i, ...(block.id ? { messageId: block.id } : {}) });
     add(scrubText(block.body), i, "constraint", "peer", block.from, block.id ?? undefined);
    }
    continue;
@@ -400,7 +400,7 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
    // Its Constraints section is partly the previous model's inference, and a user origin would launder that.
    if (!HISTORY_SUMMARY_RE.test(text) && !isInjectedMessage(message) && text.trim() && !text.startsWith("/") && !isNonLiveConstraintText(text)) {
     steering.push({ m: i, origin: "user" });
-    quotes.push({ text: scrubText(text), from: "user" });
+    quotes.push({ text: scrubText(text), from: "user", m: i });
     add(scrubText(text), i, "constraint", "user");
    }
   }

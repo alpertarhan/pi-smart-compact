@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { appendRecent, applyOps, boundGoal, emptyBlock, fitBlock, goalBound, importLegacyState, identifierLoss, isBlockRecord, quotableLiterals, type EvidenceContext } from "../src/engine/block.ts";
+import { appendRecent, applyOps, boundGoal, emptyBlock, fitBlock, goalBound, importLegacyState, identifierLoss, isBlockRecord, quotableLiterals, selectQuotes, type EvidenceContext } from "../src/engine/block.ts";
 import { validateReducerOutput } from "../src/engine/reduce.ts";
 import { findBase } from "../src/engine/run.ts";
 import type { BlockEntry, BlockLiteral, BlockOp, ContinuityBlock, ReducerOutput } from "../../shared/src/types.ts";
@@ -487,7 +487,8 @@ describe("isBlockRecord", () => {
   "a history that is not an array": block({ recent: "gen 1: done" }),
   "a history item of an unknown kind": block({ recent: [{ kind: "rule", text: "Keep this.", gen: 1 }] }),
   "a history item whose generation is not an integer": block({ recent: [{ kind: "done", text: "Fixed", gen: "1" }] }),
-  "a history item whose sender is not a string": block({ recent: [{ kind: "said", text: "Ship it.", gen: 1, from: 7 }] }),
+    "a history item whose sender is not a string": block({ recent: [{ kind: "said", text: "Ship it.", gen: 1, from: 7 }] }),
+ "a history item with an unknown source": block({ recent: [{ kind: "done", text: "Fixed", gen: 1, by: "guess" }] }),
   "a duplicate id": block({ seq: 3, entries: [entry(), entry()] }),
   "an id counter that would reuse an id": block({ seq: 1 }),
   "an id counter that would reuse the largest id": block({ seq: 10, entries: [entry({ id: "d10" })] }),
@@ -599,15 +600,15 @@ describe("an entry is stored only under one of the engine's kinds", () => {
  });
 });
 
+/** m1 carries a path, a command and a user quote; m2 carries an error; m4 carries another path. */
+const identifiers = () => ctx({ literals: new Map<string, BlockLiteral>([
+ ["L1", { text: "packages/compact/src/engine/block.ts", role: "path", entryId: "e1", origin: "model" }],
+ ["L2", { text: "bun test packages/compact", role: "command", entryId: "e1", origin: "model" }],
+ ["L3", { text: "tsc fails in src/b.ts", role: "error", entryId: "e2", origin: "model" }],
+ ["L4", { text: "Never push to main.", role: "constraint", entryId: "e1", origin: "user" }],
+ ["L5", { text: "src/known.ts", role: "path", entryId: "e4", origin: "model" }],
+]) });
 describe("identifierLoss", () => {
- /** m1 carries a path, a command and a user quote; m2 carries an error; m4 carries another path. */
- const identifiers = () => ctx({ literals: new Map<string, BlockLiteral>([
-  ["L1", { text: "packages/compact/src/engine/block.ts", role: "path", entryId: "e1", origin: "model" }],
-  ["L2", { text: "bun test packages/compact", role: "command", entryId: "e1", origin: "model" }],
-  ["L3", { text: "tsc fails in src/b.ts", role: "error", entryId: "e2", origin: "model" }],
-  ["L4", { text: "Never push to main.", role: "constraint", entryId: "e1", origin: "user" }],
-  ["L5", { text: "src/known.ts", role: "path", entryId: "e4", origin: "model" }],
- ]) });
 
  const loss = (done: ReducerOutput["done"], inFlight: ReducerOutput["inFlight"] = []) => identifierLoss({ ops: [], done, inFlight, next: [] }, identifiers());
 
@@ -632,19 +633,19 @@ describe("identifierLoss", () => {
 });
 
 describe("recent history", () => {
- const quote = (text: string, from = "sc-techlead", messageId?: string) => ({ text, from, messageId });
+ const quote = (text: string, from = "sc-techlead", messageId?: string) => ({ text, from, m: 0, messageId });
  const outcome = (t: string) => ({ t, s: "observed" as const });
  const none = { ops: [], done: [], inFlight: [], next: [] };
  const lines = (block: ContinuityBlock) => (block.recent ?? []).map((item) => item.kind + " " + item.gen + (item.from ? " " + item.from : "") + ": " + item.text);
 
- it("keeps the newest four quotes and the newest three outcomes of a generation, quotes first, with sender and generation", () => {
+ it("keeps four quotes and three outcomes of a generation, quotes first, with sender and generation", () => {
   const block = emptyBlock();
   block.gen = 5;
   appendRecent(block, { ops: [], done: [outcome("a"), { t: "b", s: "planned" }, outcome("c"), outcome("d\non two lines")], inFlight: [], next: [] },
    [quote("first", "alice", "m1"), quote("second", "bob", "m2"), quote("third", "alice", "m3"), quote("fourth", "carol", "m4"), quote("fifth", "user")]);
   // The oldest quote of the five is the one left out.
   expect(lines(block)).toEqual(["said 5 bob: second", "said 5 alice: third", "said 5 carol: fourth", "said 5 user: fifth", "done 5: b", "done 5: c", "done 5: d on two lines"]);
-  expect(block.recent?.[0]).toEqual({ kind: "said", text: "second", gen: 5, from: "bob", messageId: "m2" });
+  expect(block.recent?.[0]).toEqual({ kind: "said", text: "second", gen: 5, from: "bob", by: "filled", messageId: "m2" });
  });
 
  it("a quote is one line of at most 400 characters, and a message already quoted is not quoted twice", () => {
@@ -709,4 +710,24 @@ describe("recent history", () => {
   expect(quotableLiterals("review 00a76fc..b927b7e in packages/compact/src/engine/block.ts, see PLAN-STEPS.md and 00a76fc again; not added, effaced, 1.2.3, e.g. this"))
    .toEqual(["00a76fc", "b927b7e", "packages/compact/src/engine/block.ts", "PLAN-STEPS.md"]);
  });
+ it("a nominated quote is kept wherever it sits; the other slots go to the quotes with the most identifiers, the newest first among equals", () => {
+  const said = [
+   quote("RULES: read-only, no edits; severity (Must/Should/Nice)", "sc-techlead", "m1"),
+   quote("message two", "bob", "m2"),
+   quote("see 00a76fc and PLAN-STEPS.md", "alice", "m3"),
+   quote("message four", "carol", "m4"),
+   quote("message five", "dave", "m5"),
+   quote("message six", "erin", "m6"),
+  ];
+  const picked = selectQuotes(said, [0]);
+  // Stored in window order: the nominated one, the one with identifiers, then the newest two of the rest.
+  expect(picked.map((item) => item.text.slice(0, 12) + " " + item.by)).toEqual(["RULES: read- nominated", "see 00a76fc  filled", "message five filled", "message six filled"]);
+  // An index off the list, or named twice, changes nothing.
+  expect(selectQuotes(said, [0, 0, 9, -1]).map((item) => item.text)).toEqual(picked.map((item) => item.text));
+  const block = emptyBlock();
+  block.gen = 7;
+  appendRecent(block, none, said, [0]);
+  expect((block.recent ?? []).map((item) => item.by)).toEqual(["nominated", "filled", "filled", "filled"]);
+ });
+
 });

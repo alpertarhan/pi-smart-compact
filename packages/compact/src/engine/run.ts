@@ -230,7 +230,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
 
  const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
  const prose = found.baseIsNewest ? "" : rc.prevContext;
- const input = renderReducerInput({ block: imported, notes, literals, facts: scan.facts, prose, lastUserMessage: lastUserIndex === undefined ? null : textOf(rc.llmMessages[lastUserIndex]), focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
+ const input = renderReducerInput({ block: imported, notes, literals, facts: scan.facts, prose, quotes: scan.quotes, lastUserMessage: lastUserIndex === undefined ? null : textOf(rc.llmMessages[lastUserIndex]), focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
  // Rung 2 retries on the map model: without its credentials that call cannot succeed.
  const ladder: LadderResult = noSummary
   ? { output: null, rung: 3, notesOnly: true, parseFailures: 0 }
@@ -262,7 +262,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const notesOnly = ladder.notesOnly;
  const narrative: ReducerOutput = output ?? { ops: [], done: [], inFlight: [], next: [] };
  // The history quotes the window's peer and user messages by code, whatever the reducer made of them.
- appendRecent(imported, narrative, scan.quotes);
+ const nominated = (output?.quotes ?? []).map((ref) => Number(ref.slice(1)));
+ appendRecent(imported, narrative, scan.quotes, nominated);
  fitBlock(imported);
  // Issues that stay open generation after generation (3.6): all open ones past three generations, free-form ones past two.
  const carried = (generations: number, free: boolean) => imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open" && entry.born <= imported.gen - generations && (!free || Boolean(entry.sig?.startsWith("free")))).length;
