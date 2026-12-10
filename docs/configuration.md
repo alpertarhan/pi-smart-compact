@@ -527,7 +527,7 @@ Notes on specific keys:
 - `minContextPercent` is relative to the **active model's** window, or to
   `maxContextTokens` for automatic runs when that is smaller. It is the
   apply gate for automatic and agent runs and the replacement gate for
-  `native-hook`. Manual `/smart-compact` shows a warning and ignores it. A
+  `native-hook`. Manual `/smart-compact run` shows a warning and ignores it. A
   5,000-token floor always applies.
 - `pendingTtlMs` governs staged and ready background summaries (default five
   minutes), as well as how long a staged result waits for host confirmation. Changing it
@@ -537,7 +537,7 @@ Notes on specific keys:
   only while a compaction is due and automatic compaction is off; background
   preparation is never shown there.
 - `agentToolAccess: "inherit"` (`Follow Pi`) respects Pi's `/tools`, host
-  allowlists and other extensions. Manual `/smart-compact` works regardless.
+  allowlists and other extensions. Manual `/smart-compact run` works regardless.
 
 `profiles` accepts, per profile (`light` for `thorough`, `balanced` for
 `balanced`, `aggressive` for `fast`; `› Mode budgets` shows them by mode):

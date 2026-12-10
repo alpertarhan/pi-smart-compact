@@ -365,7 +365,7 @@ stored preview; full files are retrieved only on explicit agent calls.
 
 ### Storage inventory
 
-`packages/compact/src/app/artifact-storage.ts` backs `/smart-compact storage` with a strictly
+`packages/compact/src/app/artifact-storage.ts` backs the storage inventory in the `m` report of `/smart-compact status` with a strictly
 read-only inventory of the spill store. It streams every `*.jsonl` under the
 native sessions root with bounded memory and classifies each origin directory
 against two lineage anchors that only Pi maintains: session headers
