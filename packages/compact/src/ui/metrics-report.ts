@@ -1,4 +1,4 @@
-import type { CompactMetricsEntry } from "../../../shared/src/types.ts";
+import type { CompactMetricsEntry, PipelinePhaseTiming } from "../../../shared/src/types.ts";
 import { formatSummaryCounts, summarySourceSplit } from "../domain/telemetry.ts";
 import { buildDashboardInsights, type DashboardInsights, metricDuration } from "./dashboard-insights.ts";
 import { readMetricsLog } from "../utils/cache.ts";
@@ -13,6 +13,18 @@ export function metricMs(ms: number): string {
 
 export function metricPct(value: number | undefined): string {
   return typeof value === "number" && Number.isFinite(value) ? Math.round(Math.max(0, Math.min(1, value)) * 100) + "%" : "—";
+}
+
+const metricNum = (value: number | undefined): string => typeof value === "number" && Number.isFinite(value) ? value.toLocaleString() : "—";
+
+function formatMetricRun(entry: CompactMetricsEntry, index: number): string {
+  const score = typeof entry.verificationScore === "number" && Number.isFinite(entry.verificationScore) ? entry.verificationScore + "/100" : "—";
+  return String(index).padStart(2, " ") + ". " + (entry.ts ? new Date(entry.ts).toLocaleString() : "unknown time") + " | " + (entry.mode ?? entry.profile ?? "?")
+    + " | " + (entry.provider ?? entry.model ?? "?") + " | " + (entry.method ?? "?") + " | " + (entry.status ?? "?") + " | score " + score + " | saved " + metricNum(entry.tokensSaved) + "t";
+}
+
+function formatPhaseTiming(phase: PipelinePhaseTiming, total: number): string {
+  return "- " + phase.phase + ": " + metricMs(phase.durationMs) + " (" + (total > 0 ? Math.round((phase.durationMs / total) * 100) : 0) + "%)";
 }
 
 /** Nearest-rank percentile: the smallest value covering p% of the samples. */
@@ -243,6 +255,14 @@ export function buildMetricsReport(
       "- Discarded spend (counted once, never applied evidence): " + preparation.discardedCost.calls + " calls, "
         + preparation.discardedCost.inputTokens + "t in, " + preparation.discardedCost.cacheReadTokens + "t cache read, "
         + preparation.discardedCost.cacheWriteTokens + "t cache write, " + preparation.discardedCost.outputTokens + "t out",
+    ] : []),
+    "",
+    "## Recent runs (last 30, all sessions)",
+    ...entries.slice(-30).reverse().map((entry, i) => formatMetricRun(entry, i + 1)),
+    ...(entries.at(-1)?.phaseTimings?.length ? [
+      "",
+      "## Latest run phase timings",
+      ...entries.at(-1)!.phaseTimings!.map(phase => formatPhaseTiming(phase, metricDuration(entries.at(-1)!))),
     ] : []),
     ...engineSection(entries, damage),
   ].join("\n");
