@@ -530,4 +530,16 @@ describe("metrics reporting", () => {
     expect(report).toContain("Latency: avg 1050ms, p95 1900ms");
     expect(metricsReport.buildMetricsReport(entries.slice(0, 1))).toContain("p95 100ms");
   });
+
+  it("formats long durations consistently", () => {
+    expect(metricsReport.metricMs(1_500)).toBe("1.5s");
+    expect(metricsReport.metricMs(90_000)).toBe("1.5m");
+  });
+
+  it("clamps displayed ratio percentages", () => {
+    expect(metricsReport.metricPct(0.42)).toBe("42%");
+    expect(metricsReport.metricPct(2.5)).toBe("100%");
+    expect(metricsReport.metricPct(-1)).toBe("0%");
+    expect(metricsReport.metricPct(undefined)).toBe("—");
+  });
 });

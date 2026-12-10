@@ -856,7 +856,7 @@ function isDiagnosticConstraintText(text: string): boolean {
   * legitimately share: the ambiguous phrase alone is NOT own output.
   */
 const OWN_OUTPUT_CONTEXT_RE =
-  /(?:verification stopped apply|yield check stopped apply|smart compact failed|conversation unchanged|review \/smart-compact metrics|restart pi with debug=smart-compact|smart compact: )/i;
+  /(?:verification stopped apply|yield check stopped apply|smart compact failed|conversation unchanged|review \/smart-compact (?:status|metrics)|restart pi with debug=smart-compact|smart compact: )/i;
 const OWN_OUTPUT_PHRASE_RE = /do not bypass verification/i;
 
 /** `[x] Did the thing` is a completion record, not a live rule. `[ ]` stays. */

@@ -137,36 +137,47 @@ describe("no-UI modes", () => {
     expect(stderr.join("")).not.toContain("Cancelled");
   });
 
-  it("points /smart-compact dashboard at the text report outside the TUI", async () => {
-    const { commands } = extension();
-    const rpc = context(true);
-    rpc.ctx.mode = "rpc";
-    await commands.get("smart-compact").handler("dashboard", rpc.ctx);
-    expect(rpc.customCalls).toHaveLength(0);
-    expect(rpc.notices.join("\n")).toContain("The metrics dashboard needs TUI mode. Use /smart-compact metrics for the text report");
+  const MOVED_VERBS: Array<[string, string]> = [
+    ["metrics", "status"],
+    ["dashboard", "status"],
+    ["loops", "status"],
+    ["storage", "status"],
+    ["restore", "undo"],
+  ];
 
-    const print = context(false);
-    await commands.get("smart-compact").handler("dashboard", print.ctx);
-    expect(print.customCalls).toHaveLength(0);
-    expect(stderr.join("")).toContain("Smart Compact: The metrics dashboard needs TUI mode.");
+  it.each(MOVED_VERBS)("answers the retired verb %s in the TUI with one line naming %s, no screen and no run", async (verb, target) => {
+    const { commands } = extension();
+    const harness = context(true);
+    await commands.get("smart-compact").handler(verb, harness.ctx);
+    expect(harness.notices).toHaveLength(1);
+    expect(harness.notices[0]).toContain(target);
+    expect(harness.notices[0]).not.toContain("Unknown");
+    expect(harness.notices[0].split("\n")).toHaveLength(1);
+    expect(harness.customCalls).toHaveLength(0);
+    expect(harness.branchReads()).toBe(0);
+    expect(stderr).toEqual([]);
   });
 
-  it("reports storage and metrics without a UI instead of dropping them", async () => {
+  it.each(MOVED_VERBS)("answers the retired verb %s without a UI with one line naming %s and no run", async (verb, target) => {
     const { commands } = extension();
-    const json = context(false);
-    json.ctx.mode = "json";
-    await commands.get("smart-compact").handler("storage", json.ctx);
-    expect(stderr.join("")).toContain("Smart Compact storage — read-only");
-
     const stdout: string[] = [];
     const originalStdout = process.stdout.write.bind(process.stdout);
     (process.stdout as any).write = (chunk: string) => { stdout.push(String(chunk)); return true; };
+    const harness = context(false);
     try {
-      await commands.get("smart-compact").handler("metrics", context(false).ctx);
+      await commands.get("smart-compact").handler(verb, harness.ctx);
     } finally {
       (process.stdout as any).write = originalStdout;
     }
-    expect(stdout.join("")).toContain("Effective state");
+    expect(stdout.join("")).toContain(target);
+    expect(stdout.join("").trimEnd().split("\n")).toHaveLength(1);
+    expect(harness.customCalls).toHaveLength(0);
+    expect(harness.branchReads()).toBe(0);
+
+    const json = context(false);
+    json.ctx.mode = "json";
+    await commands.get("smart-compact").handler(verb, json.ctx);
+    expect(stderr.join("")).toContain(target);
   });
 
   it("prints the status report without a UI, ending with the storage inventory", async () => {

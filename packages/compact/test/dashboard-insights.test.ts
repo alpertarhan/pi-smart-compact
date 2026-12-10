@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   buildDashboardInsights, calculateDashboardDataConfidence,
-  formatDashboardProviders, formatDashboardQuality,
 } from "../src/ui/dashboard-insights.ts";
 import type { CompactMetricsEntry } from "../../shared/src/types.ts";
 
@@ -93,7 +92,5 @@ describe("dashboard trust insights", () => {
     });
     expect(insights.failures.provider).toBe(1);
     expect(insights.failures.yield).toBe(1);
-    expect(formatDashboardQuality(insights).join("\n")).toContain("Data Confidence");
-    expect(formatDashboardProviders(insights).join("\n")).toContain("openai/gpt");
   });
 });

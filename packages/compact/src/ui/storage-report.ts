@@ -1,4 +1,4 @@
-/** Read-only text for `/smart-compact storage`; never suggests that anything is safe to delete. */
+/** Read-only storage inventory, shown by `/smart-compact status`; never suggests that anything is safe to delete. */
 import os from "node:os";
 import type { ArtifactOwnerStatus, ArtifactStorageReport } from "../app/artifact-storage.ts";
 

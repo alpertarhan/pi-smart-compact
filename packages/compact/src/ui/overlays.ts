@@ -511,7 +511,7 @@ export function notifySummaryFallback(
    "Smart Compact: " + (repeated ? streak + " summaries in a row fell back" : "summary fell back")
    + " to deterministic text (cause: " + summaryFallbackCause(details) + "; summary model " + route + "). "
    + formatSummarySplit(split) + " this session. "
-   + (repeated ? "/smart-compact metrics shows the errors; choose another summary model if this continues." : "Details: /smart-compact metrics."),
+   + (repeated ? "/smart-compact status shows the errors; choose another summary model if this continues." : "Details: /smart-compact status."),
  });
 }
 

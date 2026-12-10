@@ -605,7 +605,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
     if (persistenceFailures.length) {
      reportIssue({
       key: "apply.persistence",
-      message: "Compaction applied, but saving " + persistenceFailures.join(", ") + " failed. Recall/restore may miss this compaction. /smart-compact metrics lists the causes; check disk space and permissions.",
+      message: "Compaction applied, but saving " + persistenceFailures.join(", ") + " failed. Recall/restore may miss this compaction. /smart-compact status lists the causes; check disk space and permissions.",
      }, ctx);
     }
    } catch (error) {
@@ -704,7 +704,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   if (entry.inactive) {
    recordIssue({
     key: "cache.inactive-route",
-    message: "Prompt caching never hits on " + entry.provider + "/" + entry.model + " after " + CACHE_INACTIVE_ROUTE_MIN_REQUESTS + " large requests, though the provider documents caching. Its cache markers or request fields are likely ignored; continuity edits still apply but their cache savings do not. Check /smart-compact metrics and the provider's caching contract.",
+    message: "Prompt caching never hits on " + entry.provider + "/" + entry.model + " after " + CACHE_INACTIVE_ROUTE_MIN_REQUESTS + " large requests, though the provider documents caching. Its cache markers or request fields are likely ignored; continuity edits still apply but their cache savings do not. Check /smart-compact status and the provider's caching contract.",
    });
    return;
   }

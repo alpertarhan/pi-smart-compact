@@ -1,10 +1,19 @@
 import type { CompactMetricsEntry } from "../../../shared/src/types.ts";
 import { formatSummaryCounts, summarySourceSplit } from "../domain/telemetry.ts";
-import { buildDashboardInsights, type DashboardInsights } from "./dashboard-insights.ts";
+import { buildDashboardInsights, type DashboardInsights, metricDuration } from "./dashboard-insights.ts";
 import { readMetricsLog } from "../utils/cache.ts";
 import { readDamageReports } from "../utils/damage.ts";
-import { metricDuration, metricMs, metricPct } from "./dashboard-format.ts";
 import { BLOCK_ENGINE_ID } from "../../../shared/src/constants.ts";
+
+export function metricMs(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "0ms";
+  if (ms >= 60_000) return (ms / 60_000).toFixed(ms >= 600_000 ? 0 : 1) + "m";
+  return ms >= 1000 ? (ms / 1000).toFixed(ms >= 10000 ? 0 : 1) + "s" : Math.round(ms) + "ms";
+}
+
+export function metricPct(value: number | undefined): string {
+  return typeof value === "number" && Number.isFinite(value) ? Math.round(Math.max(0, Math.min(1, value)) * 100) + "%" : "—";
+}
 
 /** Nearest-rank percentile: the smallest value covering p% of the samples. */
 function percentile(values: number[], p: number): number {
@@ -154,12 +163,6 @@ function engineSection(all: CompactMetricsEntry[], damage: () => { runId: string
   ];
 }
 
-export function buildLocalDashboardInsights(
-  entries = readMetricsLog(200),
-): DashboardInsights {
-  return buildDashboardInsights(entries);
-}
-
 export function buildMetricsReport(
   entries = readMetricsLog(100),
   prebuiltInsights?: DashboardInsights,
@@ -167,7 +170,7 @@ export function buildMetricsReport(
 ): string {
   if (!entries.length) return "No smart-compact metrics recorded yet.";
   const summary = summarizeDashboard(entries);
-  const insights = prebuiltInsights ?? buildLocalDashboardInsights(entries);
+  const insights = prebuiltInsights ?? buildDashboardInsights(entries);
   const byMode = groupMetrics(entries, e => e.mode);
   const byProfile = groupMetrics(entries, e => e.profile);
   const byProvider = groupMetrics(entries, e => e.provider ?? e.model?.split("/")[0]);
