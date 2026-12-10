@@ -318,8 +318,6 @@ export interface SettingsEnv {
 
 interface SettingsListOptions {
   maxVisible?: number;
-  /** Item ids to show, without group names; a host screen that lists only part of the settings. */
-  only?: readonly string[];
 }
 
 const dayWord = (days: number) => days + (days === 1 ? " day" : " days");
@@ -337,7 +335,7 @@ function retentionRow(id: "backup" | "cache"): Pick<SettingItem, "currentValue" 
     };
 }
 
-/** The settings screen: every row in one list; part of it when `options.only` names ids. */
+/** The settings screen: every row in one list. */
 export function createSettingsList(settings: SettingsEnv, onClose: () => void, options: SettingsListOptions = {}): SmartSettingsList {
   const { policy, ctx } = settings;
   const requestRender = settings.requestRender ?? (() => { });
@@ -346,7 +344,7 @@ export function createSettingsList(settings: SettingsEnv, onClose: () => void, o
   const baseWriter = settings.writeConfig ?? writeGlobalConfigValue;
   const writePatch = settings.writePatch ?? appliedPatchWriter(onApplied);
   const onError = (message: string) => notifyUser(ctx, message, "error");
-  const entries = ROWS.filter(({ row }) => !options.only || options.only.includes(rowId(row)));
+  const entries = ROWS;
   const items: SettingItem[] = [];
   const inactiveIds = new Set<string>();
   const rowsById = new Map(entries.map(({ row }) => [rowId(row), row]));
@@ -363,7 +361,7 @@ export function createSettingsList(settings: SettingsEnv, onClose: () => void, o
   };
   const changed = (path: GlobalConfigPath) => readGlobalConfigValue(path) !== undefined;
   const title = (index: number, label: string, mark = false) =>
-    (options.only || !entries[index]!.first ? "" : entries[index]!.group + " · ") + label + (mark ? CHANGED_MARK : "");
+    (!entries[index]!.first ? "" : entries[index]!.group + " · ") + label + (mark ? CHANGED_MARK : "");
 
   /** A preset or routing write changed keys other rows show; re-read them. */
   const patchAndRefresh = async (patch: ConfigPatch) => {
