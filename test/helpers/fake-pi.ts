@@ -9,7 +9,8 @@ import type { SessionRunLock } from "../../packages/shared/src/app/session-run-l
 import type { SmartCompactPolicy } from "../../packages/compact/src/app/smart-compact-policy.ts";
 import { registerSmartCompactTool } from "../../packages/compact/src/app/register-smart-compact-tool.ts";
 
-/** The eight host members the smart_compact registration touches. */
+/** The host members the smart_compact registration touches. */
+
 type SmartCompactHost = Pick<
   ExtensionAPI,
   | "registerTool"
@@ -21,7 +22,7 @@ type SmartCompactHost = Pick<
   | "appendEntry"
   | "registerMessageRenderer"
   | "getAllTools"
->;
+> & { registerEntryRenderer?: ExtensionAPI["registerEntryRenderer"] };;
 
 /** What the converted tests assert on: text content plus the display detail. */
 export interface ToolCallResult {
@@ -83,6 +84,8 @@ export function fakePi(options?: { active?: string[] }): {
   tools: Map<string, unknown>;
   commands: Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>;
   handlers: Map<string, Array<(...args: unknown[]) => unknown>>;
+  /** Every appendEntry the extension made, in order. */
+  appended: Array<{ customType: string; data?: unknown }>;
 } {
   const tools = new Map<string, unknown>();
   const commands = new Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>();
@@ -91,6 +94,7 @@ export function fakePi(options?: { active?: string[] }): {
     (...args: unknown[]) => handler(...(args as never[]));
   const appended: Array<{ customType: string; data?: unknown }> = [];
   const messageRenderers = new Map<string, unknown>();
+  const entryRenderers = new Map<string, unknown>();
   const active = new Set(options?.active ?? []);
   const base = {
     registerTool<TParams extends TSchema = TSchema, TDetails = unknown, TState = any>(
@@ -124,6 +128,9 @@ export function fakePi(options?: { active?: string[] }): {
     registerMessageRenderer<T = unknown>(customType: string, renderer: MessageRenderer<T>): void {
       messageRenderers.set(customType, renderer);
     },
+    registerEntryRenderer(customType: string, renderer: unknown): void {
+      entryRenderers.set(customType, renderer);
+    },
   } satisfies SmartCompactHost;
   const pi = new Proxy(base, {
     get(target, property) {
@@ -134,7 +141,7 @@ export function fakePi(options?: { active?: string[] }): {
       };
     },
   }) as unknown as ExtensionAPI;
-  return { pi, tools, commands, handlers };
+  return { pi, tools, commands, handlers, appended };
 }
 /** Pending slot: every member the test does not supply throws by name. */
 export function fakePendingSlot(peek?: (sessionId?: string) => unknown): PendingSlot {

@@ -388,18 +388,22 @@ describe("extension lifecycle end to end", () => {
 
   it("marks committed summary fallbacks and warns when they repeat in the session", async () => {
     resetSummaryFallbackNoticesForTests();
-    const { pi, handlers } = fakePi();
+    const { pi, handlers, appended } = fakePi();
     smartCompactExtension(pi);
     const branch: any[] = activeBranch();
     const model = { provider: "openai", id: "lifecycle", api: "openai-responses", input: ["text"], contextWindow: 300_000, maxTokens: 16_384 };
     const tokens = branch.reduce((sum, entry) => sum + makeTokenEstimator("openai", "lifecycle", new TokenCalibrationStore()).message(entry.message), 0);
-    const notices: Array<[string, string]> = [];
+    // Receipts are transcript entries: the level and the text are what this test reads.
+    const receipts = (): Array<[string, string]> => appended
+      .filter(entry => entry.customType === "smart-compact-receipt")
+      .map(entry => entry.data as { level: string; text: string })
+      .map(data => [data.level, data.text]);
     const ctx = {
       hasUI: true, cwd, model,
       modelRegistry: { getAvailable: () => [model], find: () => model, getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "k", headers: {} }) },
       sessionManager: { getBranch: () => branch, buildContextEntries: () => branch, getSessionId: () => "fallback-session" },
       getContextUsage: () => ({ tokens, contextWindow: model.contextWindow, percent: tokens / model.contextWindow * 100 }),
-      ui: { notify: (message: string, type: string) => notices.push([type, message]), setWidget: () => {}, setStatus: () => {}, custom: async () => null },
+      ui: { notify: () => {}, setWidget: () => {}, setStatus: () => {}, custom: async () => null },
     };
     setLlmClient({ complete: async () => { throw new Error("simulated provider outage"); } });
     const compactOnce = async () => {
@@ -413,12 +417,12 @@ describe("extension lifecycle end to end", () => {
     expect(readMetricsLog().find(entry => entry.runId === first)).toMatchObject({
       summarySource: "fallback", ...(blockEngineEnabled() ? {} : { verificationScore: expect.any(Number) }),
     });
-    const firstNotice = notices.find(([, message]) => message.includes("fell back to deterministic text"));
+    const firstNotice = receipts().find(([, message]) => message.includes("fell back to deterministic text"));
     expect(firstNotice?.[0]).toBe("info");
     expect(firstNotice?.[1]).toContain("summary model openai/lifecycle");
     expect(firstNotice?.[1]).toMatch(/cause: [a-z0-9 ()-]+;/);
     await compactOnce();
-    const warnings = notices.filter(([type, message]) => type === "warning" && message.includes("2 summaries in a row fell back"));
+    const warnings = receipts().filter(([type, message]) => type === "warning" && message.includes("2 summaries in a row fell back"));
     expect(warnings).toHaveLength(1);
     expect(warnings[0][1]).toContain("LLM summaries 0/2 (2 deterministic fallback) this session");
     const status = await describeEffectiveState(ctx as any, loadConfig(), { agentToolAccess: "inherit", agentToolEnabled: false, autoTrigger: true, showStatus: false });
