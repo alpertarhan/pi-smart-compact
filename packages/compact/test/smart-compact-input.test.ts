@@ -65,7 +65,11 @@ describe("smart compact input parsing", () => {
       "src/auth.ts must stay reversible",
       modelToken,
     );
-    expect(refused.ok).toBe(false);
+    expect(refused).toEqual({
+      ok: false,
+      level: "warning",
+      error: expect.stringContaining('Unknown: "src/auth.ts".'),
+    });
     const result = parseSmartCompactCommand(
       "-- src/auth.ts must stay reversible",
       modelToken,

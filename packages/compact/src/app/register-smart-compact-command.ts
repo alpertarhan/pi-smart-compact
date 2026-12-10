@@ -165,7 +165,7 @@ export function registerSmartCompactCommand(
      );
     });
     if (!parsed.ok) {
-     notifyUser(ctx, parsed.error, parsed.usage ?? "error");
+     notifyUser(ctx, parsed.error, parsed.level ?? "error");
      return;
     }
     const input = parsed.value;

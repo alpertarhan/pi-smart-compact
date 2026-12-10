@@ -14,7 +14,7 @@ describe("the first word of /smart-compact is strict", () => {
     const result = parseSmartCompactCommand(args, modelToken);
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.usage).toBe("info");
+      expect(result.level).toBe("info");
       expect(result.error).toContain("run");
     }
   });
@@ -28,7 +28,7 @@ describe("the first word of /smart-compact is strict", () => {
     const result = parseSmartCompactCommand(args, modelToken);
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.usage).toBe("warning");
+      expect(result.level).toBe("warning");
       expect(result.error).toContain(verb);
     }
   });
@@ -38,7 +38,7 @@ describe("the first word of /smart-compact is strict", () => {
     (args) => {
       const result = parseSmartCompactCommand(args, modelToken);
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.usage).toBe("warning");
+      if (!result.ok) expect(result.level).toBe("warning");
     },
   );
 
@@ -87,7 +87,7 @@ describe("the first word of /smart-compact is strict", () => {
       const result = parseSmartCompactCommand(args, modelToken);
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.usage).toBeUndefined();
+        expect(result.level).toBeUndefined();
         expect(result.error).toContain("--note=");
       }
     },

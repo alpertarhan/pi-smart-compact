@@ -26,7 +26,7 @@ interface SmartCompactInput {
 
 type SmartCompactInputResult =
   | { ok: true; value: SmartCompactInput }
-  | { ok: false; error: string; usage?: "info" | "warning" };
+  | { ok: false; error: string; level?: "info" | "warning" };
 
 interface Token {
   value: string;
@@ -223,7 +223,7 @@ export function parseSmartCompactCommand(
       maxLatency = token.value.slice(14);
       continue;
     }
-    if (token.value === "--help") return { ok: false, error: USAGE, usage: "info" };
+    if (token.value === "--help") return { ok: false, error: USAGE, level: "info" };
     if (token.value.startsWith("--"))
       return { ok: false, error: "Unknown option: " + token.value };
     positional.push(token.value);
@@ -235,7 +235,7 @@ export function parseSmartCompactCommand(
   const [first, ...rest] = positional;
   const lowerFirst = first?.toLowerCase();
   if (lowerFirst && HELP_WORDS.has(lowerFirst))
-    return { ok: false, error: USAGE, usage: "info" };
+    return { ok: false, error: USAGE, level: "info" };
 
   // The first word names the intent: run, a mode, a model or a modifier ask for a compaction,
   // an action word opens its screen. Anything else is a typo, never a run.
@@ -247,7 +247,7 @@ export function parseSmartCompactCommand(
     const nearest = nearestVerb(lowerFirst);
     return {
       ok: false,
-      usage: "warning",
+      level: "warning",
       error:
         'Unknown: "' + first + '".' +
         (nearest ? " Nearest: " + nearest + "." : "") +
