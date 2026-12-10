@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { listBackups, readConversationBackup, buildRestoreMessage } from "../src/utils/backups.ts";
+import { getKeybindings } from "@earendil-works/pi-tui";
+import { registerSmartCompactCommand } from "../src/app/register-smart-compact-command.ts";
 import { resetConfigCache } from "../../shared/src/utils/config.ts";
 
 let prevHome: string | undefined;
@@ -96,5 +98,42 @@ describe("buildRestoreMessage", () => {
   it("preserves the original content verbatim (no truncation)", () => {
     const body = "line1\nline2\nline3";
     expect(buildRestoreMessage(body, "x").content).toContain(body);
+  });
+});
+
+describe("/smart-compact undo", () => {
+  function command() {
+    let registered: { handler(args: string, ctx: unknown): Promise<void> } | undefined;
+    registerSmartCompactCommand(
+      { registerCommand: (_name: string, options: typeof registered) => { registered = options; } } as never,
+      {} as never,
+    );
+    const calls = { sessions: 0, viewers: 0 };
+    // The first custom screen is the list; any later one is the viewer.
+    const keys = { list: "" };
+    const ctx = {
+      hasUI: true, mode: "tui", waitForIdle: async () => {},
+      modelRegistry: { getAvailable: () => [] },
+      newSession: async () => { calls.sessions++; return { cancelled: false }; },
+      ui: {
+        notify: () => {},
+        custom: (factory: (...args: unknown[]) => { handleInput(data: string): void }) => new Promise<unknown>((resolve) => {
+          const screen = factory({ requestRender: () => {}, terminal: { rows: 24, columns: 80 } }, { fg: (_c: string, t: string) => t, bold: (t: string) => t }, getKeybindings(), resolve);
+          if (keys.list) { screen.handleInput(keys.list); keys.list = ""; } else { calls.viewers++; screen.handleInput("\x1b"); }
+        }),
+      },
+    };
+    return { run: (key: string) => { keys.list = key; return registered!.handler("undo", ctx); }, calls };
+  }
+
+  it("Enter restores the selected backup and v opens the viewer instead", async () => {
+    writeBackup("s1.md", "2026-06-01T00:00:00.000Z", "s1", "body");
+    const restore = command();
+    await restore.run("\r");
+    expect(restore.calls).toEqual({ sessions: 1, viewers: 0 });
+
+    const view = command();
+    await view.run("v");
+    expect(view.calls).toEqual({ sessions: 0, viewers: 1 });
   });
 });

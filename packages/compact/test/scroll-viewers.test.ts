@@ -19,7 +19,7 @@ function capture() {
     ui: {
       custom: (factory: (...args: unknown[]) => Component) =>
         new Promise((resolve) => {
-          component = factory({ requestRender: () => { } }, theme, getKeybindings(), resolve);
+          component = factory({ requestRender: () => { }, terminal: { rows: 50, columns: 80 } }, theme, getKeybindings(), resolve);
         }),
     },
   } as never;

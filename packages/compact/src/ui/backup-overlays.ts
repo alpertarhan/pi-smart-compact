@@ -21,6 +21,8 @@ function pickOne<T extends string>(
   subtitle: string,
   items: SelectItem[],
   hint: string,
+  /** A key beside Enter and Esc: a defined result closes the list with it. */
+  onKey?: (data: string, selected: SelectItem | undefined) => T | undefined,
 ): Promise<T | null> {
   return ctx.ui.custom<T | null>((tui, theme, _keybindings, done) => {
     const border = () => new DynamicBorder((value: string) => theme.fg("accent", value));
@@ -36,7 +38,7 @@ function pickOne<T extends string>(
     const container = new Container();
     for (const child of [
       border(),
-      new Text(theme.fg("accent", theme.bold(title)), 1, 0),
+      new Text(theme.fg("accent", theme.bold(title)), 0, 0),
       new Text(theme.fg("dim", subtitle), 0, 0),
       new Text("", 0, 0),
       select,
@@ -46,14 +48,31 @@ function pickOne<T extends string>(
     ])
       container.addChild(child);
     return {
+      // Pi gives page and prompt-jump keys to the transcript unless the focused component claims them.
+      capturesViewportInput: true,
       render: (width: number) => container.render(width),
       invalidate: () => container.invalidate(),
       handleInput(data: string) {
+        const result = onKey?.(data, select.getSelectedItem() ?? undefined);
+        if (result !== undefined) return done(result);
         select.handleInput(data);
         tui.requestRender();
       },
     };
   });
+}
+
+function backupItems(backups: BackupEntry[]): SelectItem[] {
+  return backups.map((backup) => ({
+    value: backup.path,
+    // Backups live fourteen days, and the list gives this column two fifths of the width.
+    label:
+      new Date(backup.date).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" }) +
+      "  ·  " +
+      Math.max(1, Math.round(backup.sizeBytes / 1_024)) +
+      "KB",
+    description: backup.sessionId.slice(0, TRUNC.SESSION_ID_DISPLAY),
+  }));
 }
 
 /** Picker for `/smart-compact restore` — list backups, return the chosen path. */
@@ -65,17 +84,30 @@ export function showRestorePicker(
     ctx,
     "  ↩ Smart Compact — Restore",
     "  Pick a backup to view its pre-compaction content",
-    backups.map((backup) => ({
-      value: backup.path,
-      label:
-        new Date(backup.date).toLocaleString() +
-        "  ·  " +
-        Math.max(1, Math.round(backup.sizeBytes / 1_024)) +
-        "KB",
-      description: backup.sessionId.slice(0, TRUNC.SESSION_ID_DISPLAY),
-    })),
+    backupItems(backups),
     "  ↑↓ navigate · enter view · esc cancel",
   );
+}
+
+/** The `/smart-compact undo` list: Enter restores the selected backup, v views its content. */
+export async function showUndoList(
+  ctx: ExtensionCommandContext,
+  backups: BackupEntry[],
+): Promise<{ path: string; action: "restore" | "view" } | null> {
+  let action: "restore" | "view" = "restore";
+  const path = await pickOne(
+    ctx,
+    "  Smart compact undo",
+    "  Restore a backup into a new session",
+    backupItems(backups),
+    "  ↑↓ move · Enter restore · v view · Esc close",
+    (data, selected) => {
+      if (data !== "v" || !selected) return undefined;
+      action = "view";
+      return selected.value;
+    },
+  );
+  return path ? { path, action } : null;
 }
 
 /** Scrollable viewer for a restored backup's content. */
@@ -87,14 +119,14 @@ export async function showBackupViewer(
   await ctx.ui.custom<void>(
     (tui, theme, keybindings, done) => {
       const lines = sanitizeVisible(content).split("\n");
-      const pageSize = 40;
+      const pageSize = Math.max(6, Math.min(40, tui.terminal.rows - 10));
       const scroll = new ScrollState();
       const maxScroll = Math.max(0, lines.length - pageSize);
       return {
         render(width: number) {
           const output: string[] = [
             truncateToWidth(
-              theme.fg("accent", theme.bold("  ↩ Restored backup")) +
+              theme.fg("accent", theme.bold("  Backup content")) +
                 theme.fg(
                   "dim",
                   "  ·  " +
