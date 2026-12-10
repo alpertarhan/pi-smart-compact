@@ -1,5 +1,7 @@
+import type { EngineOptions } from "../src/engine/run.ts";
 import { createServices } from "../src/infra/services.ts";
 import { makeReaderTokenEstimator, makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
+import type { Context } from "@earendil-works/pi-ai";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import type { CompactionEntry } from "@earendil-works/pi-coding-agent";
 import type { TieredRc } from "../src/app/run-context.ts";
@@ -189,6 +191,27 @@ export function makeLlmExec(id: string, command = "bun test"): LlmMessage {
 
 export function makeLlmResult(id: string, text: string, isError = false): LlmMessage {
 	return makeToolResultMessage(id, undefined, text, isError);
+}
+
+/** The prompt text of an engine request, which is one user message carrying a text block. */
+export function promptOf(body: Context): string {
+	return (body.messages[0] as { content: Array<{ text: string }> }).content.map((block) => block.text).join("");
+}
+
+/** Options of a block-engine run in tests: the smallest budgets, and a model that answers as the case says. */
+export function makeBlockEngineOptions(
+	complete: EngineOptions["complete"],
+	over: Partial<EngineOptions> = {},
+): EngineOptions {
+	return {
+		summaryModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
+		mapModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
+		maxMaps: 4, budgetTokens: 6_000, batchMaxTokens: 200, navigationEnabled: false,
+		pinned: new Set(), anchors: [], focus: null, userNote: null,
+		allowRung2: async () => true,
+		complete,
+		...over,
+	};
 }
 
 /** A compaction entry as the host records it; `overrides` replace the neutral defaults. */

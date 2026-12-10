@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import type { LlmMessage } from "../../shared/src/types.ts";
 import { makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import { extractWithCache } from "../src/app/steps/extract.ts";
@@ -8,7 +7,7 @@ import { renderReducerInput } from "../src/engine/reduce.ts";
 import { renderHandoff, type RenderInput } from "../src/engine/render.ts";
 import { runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
 import { scanWindow } from "../src/engine/scan-window.ts";
-import { makeAssistantMessage, makeTieredRc, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
+import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, makeToolCallMessage, promptOf, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 
 // The synthetic round of the block engine. The case list and its pass criteria were fixed before the first run;
 // no window here is taken from a recorded session.
@@ -49,19 +48,10 @@ const none = { ops: [], done: [], inFlight: [], next: [] };
 
 const usage = { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } } as const;
 const mapNote = JSON.stringify({ done: ["ran tests"], decided: [], fixes: [], files: [], lits: [] });
-const promptOf = (body: Context) => (body.messages[0] as { content: Array<{ text: string }> }).content.map((block) => block.text).join("");
 const toolGroup = (n: number): LlmMessage[] => [makeToolCallMessage("t" + n, "bash", { command: "ls" }), makeToolResultMessage("t" + n, "bash", "ok")];
 
 function engineOptions(answer: () => string, over: Partial<EngineOptions> = {}): EngineOptions {
-  return {
-    summaryModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
-    mapModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
-    maxMaps: 4, budgetTokens: 6_000, batchMaxTokens: 200, navigationEnabled: false,
-    pinned: new Set(), anchors: [], focus: null, userNote: null,
-    allowRung2: async () => true,
-    complete: async (_model, body) => makeAssistantMessage(/NOTES/.test(promptOf(body)) ? answer() : mapNote, usage),
-    ...over,
-  };
+  return makeBlockEngineOptions(async (_model, body) => makeAssistantMessage(/NOTES/.test(promptOf(body)) ? answer() : mapNote, usage), over);
 }
 
 function engineRc(messages: LlmMessage[]) {
