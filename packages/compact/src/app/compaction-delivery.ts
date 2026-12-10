@@ -1,6 +1,7 @@
 import type { CompactOptions, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { runSmartCompact, type SmartCompactOptions, type CompactOutcome } from "./run-smart-compact.ts";
 import { notifyUser, reportIssue } from "../../../shared/src/utils/issues.ts";
+import { type FooterStatus, createFooterStatus } from "../../../shared/src/ui/footer-status.ts";
 
 /** Optional synchronous protocol; participating senders retain their normal delivery semantics. */
 interface DeliveryRequest {
@@ -23,43 +24,48 @@ interface Gate {
   releaseNative?: () => void;
 }
 
-const STATUS = "smart-compact-inbox";
+const NO_FOOTER = createFooterStatus(() => ({}));
 
 /** Hold external messages, not the agent loop or speculative background preparation. */
-export function registerCompactionDelivery(pi: ExtensionAPI): {
+export function registerCompactionDelivery(pi: ExtensionAPI, options: { footer?: FooterStatus } = {}): {
   runManual: (options: SmartCompactOptions) => Promise<CompactOutcome>;
   guard: (ctx: ExtensionContext) => ExtensionContext;
   /** Return an idle-checked recovery callback for the automatic request's watchdog. */
   compact: (ctx: ExtensionContext, options?: CompactOptions) => () => void;
+  /** The footer's state while notifications are held: the count and the phase. */
+  held: (ctx: ExtensionContext) => string | undefined;
 } {
   if (typeof pi.events?.on !== "function") return {
     runManual: runSmartCompact, guard: ctx => ctx,
     compact: (ctx, options) => { ctx.compact(options); return () => {}; },
+    held: () => undefined,
   };
   let current: Gate | undefined;
+  const footer = options.footer ?? NO_FOOTER;
 
   const clear = () => {
     const gate = current;
     current = undefined;
     if (gate?.timer) clearTimeout(gate.timer);
-    try { if (gate?.ctx.hasUI) gate.ctx.ui.setStatus(STATUS, undefined); }
-    catch { /* Disposed UI must not retain the delivery state. */ }
+    // Disposed UI must not retain the delivery state; the owner logs a write that fails.
+    if (gate) footer.refresh(gate.ctx);
   };
   const matches = (gate: Gate, ctx = gate.ctx): boolean => {
     if (current !== gate) return false;
     try { return ctx.sessionManager.getSessionId() === gate.sessionId; }
     catch { clear(); return false; } // Pi can invalidate a captured ctx before shutdown handlers run.
   };
-  const showStatus = (gate: Gate) => {
-    if (!matches(gate) || !gate.ctx.hasUI) return;
+  const held = (ctx: ExtensionContext): string | undefined => {
+    const gate = current;
+    if (!gate || !gate.queue.length || !matches(gate, ctx)) return undefined;
     const phase = gate.scopes.size ? "compacting" : gate.pause === "cancelled"
       ? "cancelled; send a message to resume" : gate.pause === "delivery-error"
         ? "delivery failed; retry on next run" : "resuming";
-    try {
-      gate.ctx.ui.setStatus(STATUS, gate.queue.length
-        ? `${gate.queue.length} notification${gate.queue.length === 1 ? "" : "s"} queued · ${phase}`
-        : undefined);
-    } catch { /* A rendering failure must not prevent delivery. */ }
+    return `${gate.queue.length} notification${gate.queue.length === 1 ? "" : "s"} queued · ${phase}`;
+  };
+  const showStatus = (gate: Gate) => {
+    if (!matches(gate)) return;
+    footer.refresh(gate.ctx);
   };
   const pauseCancelled = (gate: Gate) => {
     if (!matches(gate)) return;
@@ -221,6 +227,7 @@ export function registerCompactionDelivery(pi: ExtensionAPI): {
   return {
     compact,
     guard,
+    held,
     async runManual(options) {
       const { gate, release } = acquire(options.ctx);
       try {

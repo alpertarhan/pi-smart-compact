@@ -44,6 +44,7 @@ function policyHarness() {
     }),
     branchOverrides: () => ({ ...overrides }),
     isAgentToolEnabled: () => true,
+    footerNote: () => undefined,
     isAutoTriggerEnabled: () => overrides.autoTrigger ?? true,
     restore: () => { },
     update: (patch) => {

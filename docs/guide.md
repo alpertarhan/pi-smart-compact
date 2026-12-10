@@ -213,8 +213,9 @@ screen with the tabs Compaction, Models, Memory, Tools, Cleanup, Privacy, Advanc
 Branch (this branch only). `←`/`→` or `Tab` switches tab,
 `Esc` closes it, and changes save as you make them. Experimental settings are prefixed
 `Exp ·`. **Footer status** (Advanced tab, `showStatus`, also a per-branch override) shows
-a short footer note such as `smart-compact: manual only` or `smart-compact: auto off`
-when automatic compaction or the agent tool is off or unavailable, and nothing when both are on.
+a short warning on the footer line, such as `auto off` or `manual only`, right after the
+context pressure, when automatic compaction or the agent tool is off or unavailable, and
+nothing when both are on.
 
 `Readiness & details` uses local evidence only. "local checks pass" means no
 local blocker was found. It does not mean a provider accepted a request,
@@ -605,13 +606,16 @@ prompt-cache marker stays on the newest anchor so an unchanged prefix can be
 reused while later turns change; hits still depend on provider caching and
 expiry.
 
-### Context status line
+### Footer line
 
-While session navigation is on, the
-footer shows the context as a percentage, followed by what is available:
-`ctx 72% · cleanup available` or `ctx 80% · compaction due`. The size of
-the window is on the Home screen. This part needs the root package and a UI;
-the standalone session package does not show it.
+Smart Compact writes one footer line: the context pressure with what is
+available, the last run's token change, the number of recent issues, the mode,
+then the newest anchor or the latest rewind, for example
+`compact 62% · 41.3K to 9.1K · 3 issues · balanced · › anchor: ship PR C` or
+`compact 80% · compaction due`. A narrow terminal loses the mode first, then
+shortens the anchor; the pressure and the token change stay. While a run holds
+notifications, the line starts with their count and the phase. This part needs
+the root package and a UI; the standalone packages write no line.
 
 Legacy `context` tool anchors recorded in earlier sessions stay readable in
 browse and search.

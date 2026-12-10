@@ -3,6 +3,7 @@ import { createEventBus, type ExtensionAPI, type ExtensionContext } from "@earen
 import { registerCompactionDelivery } from "../src/app/compaction-delivery.ts";
 import { createSettledAutoTrigger } from "../src/app/settled-auto-trigger.ts";
 import { DEFAULT_CONFIG } from "../../shared/src/constants.ts";
+import { createFooterStatus } from "../../shared/src/ui/footer-status.ts";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
@@ -32,7 +33,10 @@ function fixture(hasUI = false) {
       handlers.set(name, [...handlers.get(name) ?? [], handler]);
     },
   } as unknown as ExtensionAPI;
-  const controller = registerCompactionDelivery(pi);
+  let controller: ReturnType<typeof registerCompactionDelivery>;
+  // The real owner writes the line, so a broken renderer is still felt here.
+  const footer = createFooterStatus(ctx => ({ state: controller.held(ctx) }));
+  controller = registerCompactionDelivery(pi, { footer });
   const emit = async (name: string, event = {}) => {
     for (const handler of handlers.get(name) ?? []) await handler(event, ctx);
   };

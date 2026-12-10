@@ -10,7 +10,6 @@ import * as log from "../../../shared/src/utils/logger.ts";
 const SMART_COMPACT_TOOL_NAME = "smart_compact";
 const SMART_COMPACT_POLICY_ENTRY = "smart-compact-policy";
 const POLICY_VERSION = 3;
-const STATUS_KEY = "smart-compact-policy";
 
 type AgentToolAccess = CompactConfig["agentToolAccess"];
 
@@ -53,6 +52,8 @@ export interface SmartCompactPolicy {
     field: SmartCompactPolicyField,
     ctx: ExtensionContext,
   ): SmartCompactPolicyUpdate;
+  /** The footer line's warning about a manual-only or disabled state; undefined when all is well or hidden. */
+  footerNote(): string | undefined;
 }
 
 function persistedPolicy(value: unknown): Partial<DesiredSmartCompactPolicy> | null {
@@ -98,23 +99,28 @@ function configDefaults(): DesiredSmartCompactPolicy {
   };
 }
 
+/** The policy's words for the footer line, after the mode they qualify. */
 function statusText(policy: SmartCompactPolicySnapshot): string | undefined {
   if (!policy.agentToolEnabled && policy.agentToolAccess !== "disabled" && loadConfig().toolLoading === "lazy") {
-    return "smart-compact: on-demand tools" + (policy.autoTrigger ? "" : " · auto off");
+    return "on-demand tools" + (policy.autoTrigger ? "" : " · auto off");
   }
   if (policy.agentToolEnabled && policy.autoTrigger) return undefined;
   if (!policy.agentToolEnabled && !policy.autoTrigger) {
-    return "smart-compact: manual only";
+    return "manual only";
   }
   if (!policy.agentToolEnabled) {
     return policy.agentToolAccess === "enabled"
-      ? "smart-compact: agent unavailable · auto on"
-      : "smart-compact: agent hidden · auto on";
+      ? "agent unavailable · auto on"
+      : "agent hidden · auto on";
   }
-  return "smart-compact: auto off";
+  return "auto off";
 }
 
-export function createSmartCompactPolicy(pi: ExtensionAPI, syncTools: () => void): SmartCompactPolicy {
+export function createSmartCompactPolicy(
+  pi: ExtensionAPI,
+  syncTools: () => void,
+  refreshFooter: (ctx: ExtensionContext) => void = () => {},
+): SmartCompactPolicy {
   let overrides: Partial<DesiredSmartCompactPolicy> = {};
 
   const desired = (): DesiredSmartCompactPolicy => ({
@@ -131,10 +137,9 @@ export function createSmartCompactPolicy(pi: ExtensionAPI, syncTools: () => void
   });
 
   const apply = (ctx: ExtensionContext): SmartCompactPolicySnapshot => {
-    const current = desired();
     syncTools();
     const effective = snapshot();
-    ctx.ui.setStatus(STATUS_KEY, current.showStatus ? statusText(effective) : undefined);
+    refreshFooter(ctx);
     return effective;
   };
 
@@ -166,11 +171,7 @@ export function createSmartCompactPolicy(pi: ExtensionAPI, syncTools: () => void
         }, ctx);
       }
       const rolledBack = snapshot();
-      const previousDesired = desired();
-      ctx.ui.setStatus(
-        STATUS_KEY,
-        previousDesired.showStatus ? statusText(rolledBack) : undefined,
-      );
+      refreshFooter(ctx);
       return {
         ok: false,
         policy: rolledBack,
@@ -185,6 +186,7 @@ export function createSmartCompactPolicy(pi: ExtensionAPI, syncTools: () => void
     branchOverrides: () => ({ ...overrides }),
     isAgentToolEnabled: effectiveToolState,
     isAutoTriggerEnabled: () => desired().autoTrigger,
+    footerNote: () => desired().showStatus ? statusText(snapshot()) : undefined,
     restore(ctx) {
       overrides = {};
       for (const entry of ctx.sessionManager.getBranch()) {

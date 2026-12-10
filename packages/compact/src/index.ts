@@ -65,6 +65,8 @@ import { registerSmartCompactTool } from "./app/register-smart-compact-tool.ts";
 import { registerSmartContextTool } from "./app/register-smart-context-tool.ts";
 import { registerSmartCompactCommand } from "./app/register-smart-compact-command.ts";
 import { createSmartCompactPolicy } from "./app/smart-compact-policy.ts";
+import { createFooterParts } from "./app/footer-status.ts";
+import { type FooterStatusParts, createFooterStatus } from "../../shared/src/ui/footer-status.ts";
 import { createContextToolExposure, registerContextToolLoader } from "./app/lazy-tools.ts";
 import type { NavigationController, registerAnchorCache, registerSession } from "../../session/src/index.ts";
 import { buildSummaryAnchor } from "./app/summary-anchor.ts";
@@ -138,7 +140,9 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  bindIssueHost(pi.events);
  ownIssues(pi.events);
  registerMessageRenderers(pi);
- const delivery = registerCompactionDelivery(pi);
+ let readParts: (ctx: ExtensionContext) => FooterStatusParts = () => ({});
+ const footerStatus = createFooterStatus(ctx => readParts(ctx));
+ const delivery = registerCompactionDelivery(pi, { footer: footerStatus });
  const pendingRef: PendingSlot = createPendingSlot({
   ttlMs: () => loadConfig().pendingTtlMs,
  });
@@ -148,7 +152,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  let preparationGeneration = 0;
  const settledAutoTrigger = createSettledAutoTrigger({ compact: delivery.compact });
  const hostCache = createHostCacheLedger();
- const policy = createSmartCompactPolicy(pi, () => toolExposure.apply());
+ const policy = createSmartCompactPolicy(pi, () => toolExposure.apply(), ctx => footerStatus.refresh(ctx));
  const toolExposure = createContextToolExposure(pi, { compactionAccess: () => policy.snapshot().agentToolAccess });
  const automaticConfig = () => {
   const config = loadConfig();
@@ -309,6 +313,11 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   },
   onContextChange: ctx => invalidatePreparation(ctx, "branch"),
   onContextEdit: (_ctx, kind) => hostCache.noteContextEdit(kind),
+  onFooterRefresh: ctx => footerStatus.refresh(ctx),
+ });
+ // Every part is read again on each refresh: navigation and the policy ask for one when their facts change.
+ readParts = createFooterParts({
+  config: automaticConfig, policy, held: ctx => delivery.held(ctx), navigation: () => navigation,
  });
  registerArtifactOffload(pi, automaticConfig, () => toolExposure.reachable("history"));
  // Execution and model guidance share this gate; prepared work wins over cleanup.
@@ -383,6 +392,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  pi.on("model_select", (_event, ctx) => { invalidatePreparation(ctx, "config"); });
  pi.on("turn_end", (event, ctx) => {
   flushIssues(ctx);
+  footerStatus.refresh(ctx);
   if (event.entries?.some(entry => entry.type === "context_edit" || entry.type === "compaction")) background.cancel("branch");
   else observeBackground(ctx);
  });
@@ -702,6 +712,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   pendingRef.clear(sessionId);
   commitCandidates.clearSession(sessionId, "shutdown");
   settledAutoTrigger.clear(sessionId);
+  footerStatus.clear(ctx);
   // Native continuity is deliberately not cleared here: shutdown/reload is
   // the process gap the branch-scoped filesystem handoff must survive.
  });
