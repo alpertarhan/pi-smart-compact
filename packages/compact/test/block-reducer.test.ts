@@ -294,6 +294,11 @@ describe("the prompts state what the code reads", () => {
   expect(REDUCER_PROMPT).toContain("ev lists message ids m<i> or facts o<n>; nothing else counts.");
  });
 
+ it("the reducer prompt requires exact identifiers in done and inFlight items", () => {
+  expect(REDUCER_PROMPT).toContain("A done or inFlight item that names an identifier (a commit hash, a path, a count, a quoted command or phrase) copies it exactly as the window has it");
+  expect(REDUCER_PROMPT).toContain("cites that message in ev");
+ });
+
  it("the map prompt gives the literal shape with message ids, quotes and character offsets, and a size cap", () => {
   expect(MAP_PROMPT).toContain('"lits": [{m: "m<i>", role: "constraint"|"path"|"command"|"error", q: string, s?: [charFrom, charTo]}]');
   expect(MAP_PROMPT).toContain('"decided": [{t, rejected?, m: "m<i>"}]');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { applyOps, emptyBlock, fitBlock, importLegacyState, isBlockRecord, type EvidenceContext } from "../src/engine/block.ts";
+import { applyOps, emptyBlock, fitBlock, importLegacyState, identifierLoss, isBlockRecord, type EvidenceContext } from "../src/engine/block.ts";
 import { validateReducerOutput } from "../src/engine/reduce.ts";
 import { findBase } from "../src/engine/run.ts";
 import type { BlockEntry, BlockLiteral, BlockOp, ContinuityBlock, ReducerOutput } from "../../shared/src/types.ts";
@@ -579,5 +579,37 @@ describe("an entry is stored only under one of the engine's kinds", () => {
    expect(isBlockRecord(stored)).toBe(true);
    expect(findBase(branch).baseEntryId).toBe("B");
   }
+ });
+});
+
+describe("identifierLoss", () => {
+ /** m1 carries a path, a command and a user quote; m2 carries an error; m4 carries another path. */
+ const identifiers = () => ctx({ literals: new Map<string, BlockLiteral>([
+  ["L1", { text: "packages/compact/src/engine/block.ts", role: "path", entryId: "e1", origin: "model" }],
+  ["L2", { text: "bun test packages/compact", role: "command", entryId: "e1", origin: "model" }],
+  ["L3", { text: "tsc fails in src/b.ts", role: "error", entryId: "e2", origin: "model" }],
+  ["L4", { text: "Never push to main.", role: "constraint", entryId: "e1", origin: "user" }],
+  ["L5", { text: "src/known.ts", role: "path", entryId: "e4", origin: "model" }],
+ ]) });
+
+ const loss = (done: ReducerOutput["done"], inFlight: ReducerOutput["inFlight"] = []) => identifierLoss({ ops: [], done, inFlight, next: [] }, identifiers());
+
+ it("counts each path, command or error literal of a cited message that the item text does not contain", () => {
+  // m1: the path is named, the command is not; m2: the error is not. The quote is not an identifier.
+  expect(loss([{ t: "Wired packages/compact/src/engine/block.ts", s: "observed", ev: ["m1"] }, { t: "Fix the type error", s: "planned", ev: ["m2"] }])).toBe(2);
+ });
+
+ it("an item without evidence, or with evidence off the window, counts nothing", () => {
+  expect(loss([{ t: "Did things", s: "observed" }, { t: "More things", s: "observed", ev: ["m99"] }])).toBe(0);
+ });
+
+ it("counts per item, and a literal text named anywhere in the item is kept", () => {
+  // First item: the path and the command are missing. Second: the command is named, the path is not.
+  expect(loss([{ t: "Ran the tests", s: "observed", ev: ["m1"] }, { t: "Ran bun test packages/compact, all green", s: "observed", ev: ["m1"] }])).toBe(3);
+ });
+
+ it("reads inFlight items too, and an output with no items is zero", () => {
+  expect(loss([], [{ t: "Edit src/known.ts", s: "planned", ev: ["m4", "m1"] }])).toBe(2);
+  expect(loss([], [])).toBe(0);
  });
 });
