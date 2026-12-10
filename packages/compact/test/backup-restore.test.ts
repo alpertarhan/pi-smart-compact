@@ -22,11 +22,12 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-function writeBackup(name: string, date: string, session: string, body: string): string {
+function writeBackup(name: string, date: string, session: string, body: string, leaf?: string): string {
   const dir = path.join(tmp, ".pi", "agent", "compact-backups");
   fs.mkdirSync(dir, { recursive: true });
   const fp = path.join(dir, name);
-  fs.writeFileSync(fp, "# Smart Compact Backup\n# Date: " + date + "\n# Session: " + session + "\n\n" + body);
+  fs.writeFileSync(fp, "# Smart Compact Backup\n# Date: " + date + "\n# Session: " + session + "\n"
+    + (leaf ? "# Branch-Leaf: " + leaf + "\n" : "") + "\n" + body);
   return fp;
 }
 
@@ -102,7 +103,7 @@ describe("buildRestoreMessage", () => {
 });
 
 describe("/smart-compact undo", () => {
-  function command() {
+  function command(extra: Record<string, unknown> = {}) {
     let registered: { handler(args: string, ctx: unknown): Promise<void> } | undefined;
     registerSmartCompactCommand(
       { registerCommand: (_name: string, options: typeof registered) => { registered = options; } } as never,
@@ -115,6 +116,7 @@ describe("/smart-compact undo", () => {
       hasUI: true, mode: "tui", waitForIdle: async () => {},
       modelRegistry: { getAvailable: () => [] },
       newSession: async () => { calls.sessions++; return { cancelled: false }; },
+      ...extra,
       ui: {
         notify: () => {},
         custom: (factory: (...args: unknown[]) => { handleInput(data: string): void }) => new Promise<unknown>((resolve) => {
@@ -135,5 +137,20 @@ describe("/smart-compact undo", () => {
     const view = command();
     await view.run("v");
     expect(view.calls).toEqual({ sessions: 0, viewers: 1 });
+  });
+
+  it("forks only a leaf this session still has, and otherwise restores into a new session", async () => {
+    writeBackup("s1-leaf.md", "2026-06-01T00:00:00.000Z", "s1", "body", "leaf-1");
+    let forks = 0;
+    const fork = async () => { forks++; return { cancelled: false }; };
+    const elsewhere = command({ fork, sessionManager: { getEntry: () => undefined } });
+    await elsewhere.run("\r");
+    expect(forks).toBe(0);
+    expect(elsewhere.calls.sessions).toBe(1);
+
+    const here = command({ fork, sessionManager: { getEntry: () => ({ id: "leaf-1" }) } });
+    await here.run("\r");
+    expect(forks).toBe(1);
+    expect(here.calls.sessions).toBe(0);
   });
 });

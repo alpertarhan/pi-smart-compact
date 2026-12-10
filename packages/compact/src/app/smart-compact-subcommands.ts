@@ -192,7 +192,8 @@ async function restoreFromBackup(
   return;
  }
 
- if (backup.branchLeafId) {
+ // Pi treats a failed fork as fatal and exits, so only fork a leaf this session still has.
+ if (backup.branchLeafId && ctx.sessionManager?.getEntry?.(backup.branchLeafId)) {
   try {
    const result = await ctx.fork(backup.branchLeafId, {
     position: "at",
