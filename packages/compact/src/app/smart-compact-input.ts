@@ -26,7 +26,7 @@ interface SmartCompactInput {
 
 type SmartCompactInputResult =
   | { ok: true; value: SmartCompactInput }
-  | { ok: false; error: string };
+  | { ok: false; error: string; usage?: "info" | "warning" };
 
 interface Token {
   value: string;
@@ -134,6 +134,58 @@ const MODES: Record<string, CompactionMode | "light"> = {
   light: "light",
 };
 
+const RUN = "run";
+const HELP_WORDS = new Set(["help", "-h", "--help", "?"]);
+const VERBS = [RUN, ...Object.keys(ACTIONS), "context"];
+
+const USAGE = [
+  "Smart compact usage:",
+  "  run [auto|fast|balanced|thorough] [model] [flags]   compact now",
+  "  settings · restore · trim · storage · loops · metrics · dashboard · context",
+  "  handoff [dry-run] [-- note]",
+  "  flags: verbose · dry-run · --focus=topic · --note=text · --max-calls=N",
+  "         --max-input-tokens=N · --max-latency=ms",
+  "  a note goes after -- or in --note=text",
+].join("\n");
+
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_value, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(
+        previous[j] + 1,
+        current[j - 1] + 1,
+        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+/** The verb closest to an unknown word, so a typo costs a glance and not a compaction. */
+function nearestVerb(word: string): string | undefined {
+  let nearest: string | undefined;
+  let distance = Infinity;
+  for (const verb of VERBS) {
+    const candidate = editDistance(word, verb);
+    if (candidate < distance) {
+      nearest = verb;
+      distance = candidate;
+    }
+  }
+  return distance <= Math.max(2, Math.floor(word.length / 3)) ? nearest : undefined;
+}
+
+const isMode = (token: string): boolean => Object.hasOwn(MODES, token);
+const modeOf = (token: string): CompactionMode => {
+  const parsed = MODES[token];
+  return parsed === "light" ? modeFromLegacyProfile("light") : parsed;
+};
+const isModifier = (token: string) =>
+  token === "verbose" || token === "debug" || token === "dry-run";
+
 export function parseSmartCompactCommand(
   args: string,
   isModelToken: (token: string) => boolean,
@@ -146,7 +198,7 @@ export function parseSmartCompactCommand(
   let maxInputTokens: string | undefined;
   let maxLatency: string | undefined;
 
-  for (const [index, token] of tokens.entries()) {
+  for (const token of tokens) {
     if (token.value === "--") {
       explicitNote = args.slice(token.end).trim() || undefined;
       break;
@@ -171,32 +223,93 @@ export function parseSmartCompactCommand(
       maxLatency = token.value.slice(14);
       continue;
     }
+    if (token.value === "--help") return { ok: false, error: USAGE, usage: "info" };
     if (token.value.startsWith("--"))
       return { ok: false, error: "Unknown option: " + token.value };
     positional.push(token.value);
-    if (index === tokens.length - 1) break;
   }
 
   const budgets = validateBudgets(maxCalls, maxInputTokens, maxLatency);
   if ("ok" in budgets) return budgets;
+
+  const [first, ...rest] = positional;
+  const lowerFirst = first?.toLowerCase();
+  if (lowerFirst && HELP_WORDS.has(lowerFirst))
+    return { ok: false, error: USAGE, usage: "info" };
+
+  // The first word names the intent: run, a mode, a model or a modifier ask for a compaction,
+  // an action word opens its screen. Anything else is a typo, never a run.
+  const compaction =
+    lowerFirst === RUN ||
+    (first !== undefined &&
+      (isModelToken(first) || isModifier(lowerFirst) || isMode(lowerFirst)));
+  if (lowerFirst && !compaction && !Object.hasOwn(ACTIONS, lowerFirst)) {
+    const nearest = nearestVerb(lowerFirst);
+    return {
+      ok: false,
+      usage: "warning",
+      error:
+        'Unknown: "' + first + '".' +
+        (nearest ? " Nearest: " + nearest + "." : "") +
+        "\n" +
+        USAGE,
+    };
+  }
 
   let modelArg: string | undefined;
   let mode: CompactionMode | undefined;
   let verbose = false;
   let dryRun = false;
   let action: SmartCompactInput["action"];
+
+  if (compaction) {
+    // After the request only controls follow. Free text is a note after -- or in --note=.
+    for (const token of lowerFirst === RUN ? rest : positional) {
+      const lower = token.toLowerCase();
+      if (lower === "verbose" || lower === "debug") verbose = true;
+      else if (lower === "dry-run") dryRun = true;
+      else if (!modelArg && isModelToken(token)) modelArg = token;
+      else if (!mode && isMode(lower)) mode = modeOf(lower);
+      else
+        return {
+          ok: false,
+          error:
+            'Unexpected word after ' +
+            (lowerFirst === RUN ? RUN : first) +
+            ': "' +
+            token +
+            '". A note goes after -- or in --note=text.',
+        };
+    }
+    return {
+      ok: true,
+      value: {
+        modelArg,
+        mode,
+        verbose,
+        dryRun,
+        action,
+        focus,
+        note: explicitNote,
+        ...budgets,
+      },
+    };
+  }
+
+  // The other verbs keep today's reading: leading controls are taken, the rest is the note.
   let cursor = 0;
+  if (lowerFirst && Object.hasOwn(ACTIONS, lowerFirst)) {
+    action = ACTIONS[lowerFirst];
+    cursor = 1;
+  }
   while (cursor < positional.length) {
     const token = positional[cursor];
     const lower = token.toLowerCase();
     if (lower === "verbose" || lower === "debug") verbose = true;
     else if (lower === "dry-run") dryRun = true;
-    else if (!action && Object.hasOwn(ACTIONS, lower)) action = ACTIONS[lower];
     else if (!modelArg && isModelToken(token)) modelArg = token;
-    else if (!mode && Object.hasOwn(MODES, lower)) {
-      const parsed = MODES[lower];
-      mode = parsed === "light" ? modeFromLegacyProfile("light") : parsed;
-    } else break;
+    else if (!mode && isMode(lower)) mode = modeOf(lower);
+    else break;
     cursor++;
   }
 

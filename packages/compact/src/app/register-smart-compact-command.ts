@@ -110,9 +110,10 @@ export function registerSmartCompactCommand(
   description:
    "Smart compaction v" +
    VERSION +
-   ". Usage: /smart-compact [model|settings|handoff [dry-run] [-- note]] [mode] [flags] [--focus=topic] [--max-calls=N] [--max-input-tokens=N] [--note=text | -- text]",
+   ". Usage: /smart-compact [run] [model|mode] [verbose] [dry-run] [flags] [--note=text | -- text] | settings | handoff [dry-run] [-- note] | restore | trim | storage | loops | metrics | dashboard | context. An unknown first word prints this usage.",
   getArgumentCompletions(prefix: string) {
    const matches = [
+    "run",
     "verbose",
     "debug",
     "dry-run",
@@ -164,7 +165,7 @@ export function registerSmartCompactCommand(
      );
     });
     if (!parsed.ok) {
-     notifyUser(ctx, parsed.error, "error");
+     notifyUser(ctx, parsed.error, parsed.usage ?? "error");
      return;
     }
     const input = parsed.value;
