@@ -66,18 +66,23 @@ function returnBlock(actions: NavigationPanelActions): string | undefined {
 export async function showAnchorList(ctx: ExtensionCommandContext, actions: NavigationPanelActions): Promise<void> {
   if (!actions.availability().enabled) return ctx.ui.notify(OFF_NOTICE, "info");
   let found: Found | undefined;
+  let again: string | undefined;
   for (;;) {
-    const choice = await openList(ctx, actions, found);
+    const choice = await openList(ctx, actions, found, again);
+    again = undefined;
     if (choice.kind === "mark") {
       await mark(ctx, actions);
       // The new anchor belongs to this session, so the list comes back to it even when n was pressed in a search.
       found = undefined;
       continue;
     }
-    if (choice.kind !== "search") {
-      if (choice.kind === "return") await returnTo(ctx, actions, choice.anchor);
-      return;
+    if (choice.kind === "return") {
+      // Go back or Esc on the way to a return is one level back: the list again, on the same anchor.
+      if ((await returnTo(ctx, actions, choice.anchor)) !== "left") return;
+      again = choice.anchor.id;
+      continue;
     }
+    if (choice.kind !== "search") return;
     if (found?.scope === "all") { found = undefined; continue; }
     // s searches this project first, then widens to all projects with the same words.
     const scope: Scope = found ? "all" : "cwd";
@@ -101,7 +106,7 @@ export async function showAnchorList(ctx: ExtensionCommandContext, actions: Navi
   }
 }
 
-async function openList(ctx: ExtensionCommandContext, actions: NavigationPanelActions, found: Found | undefined): Promise<Choice> {
+async function openList(ctx: ExtensionCommandContext, actions: NavigationPanelActions, found: Found | undefined, selectId?: string): Promise<Choice> {
   const anchors: AnchorRecord[] = found?.hits ?? allAnchors(actions);
   const blocked = found ? undefined : returnBlock(actions);
 
@@ -156,6 +161,10 @@ async function openList(ctx: ExtensionCommandContext, actions: NavigationPanelAc
       },
       null,
     );
+    if (selectId) {
+      const index = anchors.findIndex((anchor) => anchor.id === selectId);
+      if (index >= 0) list.selectItem("anchor:" + index);
+    }
 
     const component: Component & { capturesViewportInput: boolean } = {
       // Pi gives page and prompt-jump keys to the transcript unless the focused component claims them.
@@ -188,24 +197,29 @@ async function openList(ctx: ExtensionCommandContext, actions: NavigationPanelAc
   });
 }
 
-async function returnTo(ctx: ExtensionCommandContext, actions: NavigationPanelActions, anchor: AnchorRecord): Promise<void> {
+/** `left` when the user stepped back before anything moved: the list opens again on that anchor. */
+async function returnTo(ctx: ExtensionCommandContext, actions: NavigationPanelActions, anchor: AnchorRecord): Promise<"left" | "done"> {
   const name = sanitizeVisible(anchor.data.name);
   const block = actions.availability().enabled ? returnBlock(actions) : OFF_NOTICE;
-  if (block) return ctx.ui.notify(block, "info");
+  if (block) {
+    ctx.ui.notify(block, "info");
+    return "done";
+  }
   const title = "Carry over to " + name + ": facts, decisions, next steps";
   // An empty carryover reopens the editor with the text, as the panel's field did; Esc leaves.
   let carryover = await ctx.ui.editor(title);
   while (carryover !== undefined && !carryover.trim()) carryover = await ctx.ui.editor(title, carryover);
-  if (carryover === undefined) return ctx.ui.notify("Nothing was carried over, so the conversation stays where it is.", "info");
+  if (carryover === undefined) return "left";
   // Pi's confirm starts on Yes; one more Enter would return. The first choice here is the way out.
   const choice = await ctx.ui.select("Return to " + name + "?\n" + clip(carryover, SUMMARY_CHARS) + "\n\n" + WARNING, ["Go back", "Return to this anchor"]);
-  if (choice !== "Return to this anchor") return;
+  if (choice !== "Return to this anchor") return "left";
   try {
     const result = await actions.pivot(anchor.id, carryover);
     ctx.ui.notify(result.message, result.ok ? "info" : "error");
   } catch (error) {
     ctx.ui.notify("Return to anchor failed: " + errorDetail(error), "error");
   }
+  return "done";
 }
 
 async function mark(ctx: ExtensionCommandContext, actions: NavigationPanelActions): Promise<void> {
