@@ -1,5 +1,4 @@
 /** Task-oriented Home; settings and diagnostics stay one level below actions. */
-import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionCommandContext, Theme } from "@earendil-works/pi-coding-agent";
 import {
   Container,
@@ -17,11 +16,12 @@ import type { EffectiveReadiness } from "../app/effective-state.ts";
 import {
   appliedConfigWriter,
   createSettingsController,
-  createSettingsTabs,
+  createSettingsList,
   type GlobalSettingApplied,
   GlobalSettingsCoordinator,
   invalidSettingsLine,
-  settingsCategoryItems,
+  modelPicker,
+  type SettingsEnv,
 } from "./settings-overlay.ts";
 import {
   BEHAVIOR_PROFILES,
@@ -109,43 +109,6 @@ function profileList<Id extends string>(
   return list;
 }
 
-function modelPicker(
-  ctx: ExtensionCommandContext,
-  feasibility: ModelFeasibility | undefined,
-  apply: (patch: ConfigPatch) => Promise<unknown>,
-  done: (label?: string) => void,
-  notify: (message: string) => void,
-): SmartSettingsList {
-  const models = ctx.modelRegistry.getAvailable()
-    .slice()
-    .sort((a, b) => (a.provider + "/" + a.id).localeCompare(b.provider + "/" + b.id));
-  const byId = new Map(models.map((model) => [model.provider + "/" + model.id, model]));
-  const verdict = (model: Model<Api>) => feasibility?.(model, "summary") ?? { selectable: true };
-  const rows: SettingItem[] = models.map((model) => {
-    const check = verdict(model);
-    return {
-      id: model.provider + "/" + model.id,
-      label: model.provider + "/" + model.id,
-      currentValue: check.selectable ? "" : "unavailable",
-      description: check.selectable
-        ? model.name + ". Segmentation and verification use it too."
-        : "Cannot be used for the summary: " + (check.reason ?? "not eligible.").replace(/([^.])$/, "$1."),
-    };
-  });
-  if (!rows.length) {
-    rows.push({ id: "none", label: "No models", currentValue: "", description: "No model has credentials. Log in with /login or set a provider API key." });
-  }
-  return new SmartSettingsList(rows, 9, () => { }, () => done(), () => { }, new Set(), (id) => {
-    const model = byId.get(id);
-    if (!model || !verdict(model).selectable) return true; // visible but not selectable
-    void apply(modelProfilePatch("summary", id)).then(
-      () => done(deriveModelProfile(loadConfig()).label),
-      (error: unknown) => notify(errorDetail(error)),
-    );
-    return true;
-  });
-}
-
 export function createHomeList(
   options: HomeOptions,
   finish: (action?: HomeAction) => void,
@@ -161,10 +124,21 @@ export function createHomeList(
     return config;
   };
   const writeConfig = appliedConfigWriter(options.onApplied);
-  const categories = settingsCategoryItems(
-    policy, ctx, requestRender, options.coordinator, options.onApplied, writeConfig, options.feasibility,
-  );
-  const category = (id: string) => categories.find((item) => item.id === id)!;
+  const env: SettingsEnv = {
+    policy, ctx, requestRender, coordinator: options.coordinator, onApplied: options.onApplied, writeConfig,
+    writePatch: options.applyPatch, ...(options.feasibility ? { feasibility: options.feasibility } : {}),
+  };
+  /** A Home row that opens part of the settings list. */
+  const part = (id: string, description: string, only?: string[]): SettingItem => ({
+    id,
+    label: id,
+    currentValue: "",
+    description,
+    submenu: (_value, done) => createSettingsList(env, () => {
+      refresh();
+      done();
+    }, only ? { only } : {}),
+  });
   const memoryBackendLabel = (config: CompactConfig) =>
     ({ hindsight: "Hindsight server", mnemopi: "Mnemopi" })[config.memoryBackend];
 
@@ -183,9 +157,16 @@ export function createHomeList(
   };
   const behavior: SettingItem = { id: "behavior", label: "How it runs", currentValue: "" };
   const models: SettingItem = { id: "models", label: "Models", currentValue: "" };
-  const memory: SettingItem = { ...category("memory"), label: "Memory", currentValue: "" };
-  const tools = category("navigation");
-  const toolsDescription = tools.description;
+  const memory: SettingItem = {
+    ...part("memory", "Project memory across sessions: Mnemopi on this machine, or a Hindsight server",
+      ["memoryBackend", "hindsightBaseUrl", "hindsightBankId", "hindsightApiKeyEnv", "hindsightTimeoutMs", "mnemopiDataDir"]),
+    label: "Memory",
+  };
+  const toolsDescription = "Which tools the agent sees, and session anchors, search and returning to an anchor";
+  const tools: SettingItem = {
+    ...part("navigation", toolsDescription, ["toolLoading", "contextNavigationEnabled", "contextRecallEnabled", "contextPivotEnabled"]),
+    label: "Agent tools & navigation",
+  };
   const history: SettingItem = {
     id: "history",
     label: "History & recovery",
@@ -195,10 +176,8 @@ export function createHomeList(
   };
   const metrics: SettingItem = { id: "metrics", label: "Metrics", currentValue: "", description: "Report and dashboard, including the effective state." };
   const advanced: SettingItem = {
-    id: "advanced",
+    ...part("advanced", "Every setting, and overrides for this branch only."),
     label: "Advanced settings",
-    currentValue: "",
-    description: "Every setting by category, and overrides for this branch only.",
   };
 
   const settings: SettingItem = {
@@ -272,7 +251,8 @@ export function createHomeList(
     return new TextPanel(() => ["Readiness & details", "", ...lines], () => done());
   };
   behavior.submenu = (_value, done) => {
-    const branch = category("session");
+    const branch = part("session", "Overrides for this conversation branch only; saved settings stay unchanged.",
+      ["session:agentToolAccess", "session:autoTrigger", "session:showStatus"]);
     return profileList(
       BEHAVIOR_PROFILES,
       () => deriveBehaviorProfile(loadConfig()),
@@ -284,7 +264,7 @@ export function createHomeList(
         done(label === undefined ? undefined : behavior.currentValue);
       },
       notify,
-      [{ ...branch, label: "This branch", currentValue: String(branch.currentValue) }],
+      [{ ...branch, label: "This branch" }],
     );
   };
   models.submenu = (_value, done) => {
@@ -292,7 +272,11 @@ export function createHomeList(
       refresh();
       done(label === undefined ? undefined : models.currentValue);
     };
-    const perStage = { ...category("models"), label: "Advanced model routing", currentValue: "" };
+    const perStage = {
+      ...part("models", "Which models write, split, and check summaries, and how hard they think",
+        ["summaryModel", "segmentationModel", "verificationModel", "summaryThinkingLevel", "segmentationThinkingLevel"]),
+      label: "Advanced model routing",
+    };
     const rows: SettingItem[] = [
       {
         id: "chat",
@@ -319,11 +303,6 @@ export function createHomeList(
     });
     return list;
   };
-  const originalMemory = memory.submenu!;
-  memory.submenu = (value, done) => originalMemory(value, () => {
-    refresh();
-    done();
-  });
   history.submenu = (_value, done) => {
     const navigation = options.navigation?.availability();
     const rows: SettingItem[] = [
@@ -333,7 +312,7 @@ export function createHomeList(
         currentValue: navigation.enabled ? "" : "off",
         description: navigation.enabled
           ? "Browse anchors, mark this point, search earlier sessions, or return to an anchor after reviewing it."
-          : "Session navigation is off in Settings › Agent tools & navigation.",
+          : "Session navigation is off in /smart-compact settings.",
       }] : []),
       {
         id: "handoff",
@@ -367,14 +346,6 @@ export function createHomeList(
         return true;
       },
     );
-  advanced.submenu = (_value, done) => {
-    const tabs = createSettingsTabs(policy, ctx, theme, () => {
-      refresh();
-      done();
-    }, requestRender, options.coordinator, options.onApplied, writeConfig, options.feasibility);
-    tabs.escLabel = "back";
-    return tabs;
-  };
   settings.submenu = (_value, done) => new SmartSettingsList(
     [behavior, models, memory, tools, advanced], 6, () => { },
     () => { refresh(); done(); },

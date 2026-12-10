@@ -14,7 +14,7 @@ import type { SmartCompactPolicy } from "../../compact/src/app/smart-compact-pol
 import { createHomeList, type HomeAction, type HomeOptions, showSmartCompactHome } from "../../compact/src/ui/home-overlay.ts";
 import { clip, createNavigationPanel, type DeferredNavigation } from "../src/ui/navigation-overlay.ts";
 import { INACTIVE_PREFIX, type SmartSettingsList } from "../../shared/src/ui/settings-list.ts";
-import { GlobalSettingsCoordinator, settingsCategoryItems } from "../../compact/src/ui/settings-overlay.ts";
+import { createSettingsList, GlobalSettingsCoordinator } from "../../compact/src/ui/settings-overlay.ts";
 import { readGlobalConfigValue, resetConfigCache, writeGlobalConfigValue } from "../../shared/src/utils/config.ts";
 
 const ENTER = "\r";
@@ -287,8 +287,7 @@ describe("navigation settings", () => {
   it("keeps explicit sub-feature values while the master switch makes them inactive", async () => {
     await writeGlobalConfigValue("contextPivotEnabled", false);
     const coordinator = new GlobalSettingsCoordinator();
-    const category = settingsCategoryItems(policy, ctx, () => { }, coordinator).find((item) => item.id === "navigation")!;
-    const list = category.submenu!("", () => { }) as SmartSettingsList;
+    const list = createSettingsList({ policy, ctx, coordinator }, () => { }, { maxVisible: 100 });
     const pivotRow = () => list.render(120).find((line) => line.includes("Return to an anchor"))!;
     expect(pivotRow()).not.toContain(INACTIVE_PREFIX);
 
@@ -309,10 +308,7 @@ describe("navigation settings", () => {
   it("stores tool loading as its config value", async () => {
     const coordinator = new GlobalSettingsCoordinator();
     const applied: string[] = [];
-    const category = settingsCategoryItems(policy, ctx, () => { }, coordinator, (id) => {
-      applied.push(id);
-    }).find((item) => item.id === "navigation")!;
-    const list = category.submenu!("", () => { }) as SmartSettingsList;
+    const list = createSettingsList({ policy, ctx, coordinator, onApplied: (id) => { applied.push(id); } }, () => { });
     list.selectItem("toolLoading");
     list.handleInput(ENTER);
     list.handleInput(ENTER);
@@ -412,7 +408,7 @@ describe("home settings", () => {
       await coordinator.settled(); // then any write still queued behind it
     };
     await edit(["advanced", "minContextPercent"], "75");
-    await edit(["memory", "hindsight", "hindsightTimeoutMs"], "5000");
+    await edit(["memory", "hindsightTimeoutMs"], "5000");
     expect(readGlobalConfigValue("minContextPercent")).toBe(75);
     expect(readGlobalConfigValue("hindsightTimeoutMs")).toBe(5000);
     expect(applied).toEqual(["minContextPercent", "hindsightTimeoutMs"]);
