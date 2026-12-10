@@ -330,6 +330,17 @@ describe("anchors list", () => {
     expect(h.shown()).not.toContain("“");
   });
 
+  it("a search with no hits says so, where the session list says there are no anchors yet", async () => {
+    const h = harness({ anchors: [], hits: [], input: () => "parser" });
+    expect(h.shown()).toContain("No anchors yet");
+    h.press("s");
+    await tick();
+    const out = h.shown();
+    expect(out).toContain("No matching anchors");
+    expect(out).not.toContain("No anchors yet");
+    expect(out).toContain("s searches all projects");
+  });
+
   it("follows nextOffset and stops at 200 hits", async () => {
     const h = harness({ hits: Array.from({ length: 350 }, (_, i) => hit(i)), input: () => "" });
     h.press("s");
