@@ -562,6 +562,7 @@ The selected row shows the anchor's summary. The dim hint reads
   confirm. Nothing changes until you confirm.
 - **v** reads the full summary; `Esc` returns to the same row.
 - **n** marks this point: a short name, then a summary written in Pi's editor.
+  The list opens again, with the new anchor.
 - **s** searches the anchors of all earlier sessions, read-only, and asks for
   words first; `s` again returns to this session. The agent's `smart_navigation`
   recall never leaves the current project. Results are history to check, not
