@@ -6,8 +6,11 @@ import { registerSmartCompactCommand } from "../src/app/register-smart-compact-c
 import { deriveProjectIdFromCwd } from "../../shared/src/utils/fingerprint.ts";
 import { scopedCompactionStateFile } from "../../shared/src/infra/paths.ts";
 import { VERSION } from "../../shared/src/constants.ts";
-import { showOpenLoopsUI } from "../src/ui/open-loops-overlay.ts";
-import { applyLoopOverrides, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
+import { getKeybindings } from "@earendil-works/pi-tui";
+import { initTheme } from "@earendil-works/pi-coding-agent";
+import { showStatusList } from "../src/ui/status-list.ts";
+import type { StatusData } from "../src/app/status-data.ts";
+import { loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
 import type { OpenLoop } from "../../shared/src/types.ts";
 
 const loop: OpenLoop = {
@@ -15,20 +18,64 @@ const loop: OpenLoop = {
   summary: "Finish authentication tests", files: ["src/auth.ts"],
 };
 
-describe("showOpenLoopsUI", () => {
-  it("persists a resolve action through a typed override", async () => {
-    const answers = ["1. [open/normal] Finish authentication tests", "Resolve", "Done"];
-    const ctx = { ui: { select: async () => answers.shift() } } as any;
-    const overrides = await showOpenLoopsUI(ctx, [loop], []);
-    expect(overrides).not.toBeNull();
-    expect(applyLoopOverrides([loop], overrides!)[0].status).toBe("resolved");
+describe("status list keys", () => {
+  beforeAll(() => initTheme("dark", false));
+  const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
+
+  function open() {
+    let value = "";
+    const changes: [string, string][] = [];
+    const data: StatusData = {
+      before: [{ title: "State", rows: [{ label: "Mode", value: "auto · trigger off" }] }],
+      after: [],
+      storageText: "",
+      loops: {
+        rows: () => [{ id: "loop-1", label: loop.summary, value, description: "Files: src/auth.ts", dismissed: value === "dismissed" }],
+        change(id, change) {
+          changes.push([id, change]);
+          value = change === "pin" ? "pinned" : change === "dismiss" ? "dismissed" : "high";
+          return true;
+        },
+      },
+    };
+    let component: { render(width: number): string[]; handleInput(data: string): void } | undefined;
+    let close: () => void = () => {};
+    const ctx = {
+      ui: {
+        notify: () => {},
+        custom: (factory: (...args: unknown[]) => typeof component) => new Promise<void>((resolve) => {
+          close = resolve;
+          component = factory({ requestRender: () => {}, terminal: { rows: 24, columns: 80 } }, theme, getKeybindings(), resolve);
+        }),
+      },
+    } as never;
+    let reports = 0;
+    const closed = showStatusList(ctx, data, () => { reports++; });
+    return { component: () => component!, changes, closed, reports: () => reports, close: () => close() };
+  }
+
+  it("p, d and r persist at once and update the row in place", () => {
+    const screen = open();
+    expect(screen.component().render(80).join("\n")).toContain("Smart compact status");
+    screen.component().handleInput("\x1b[B");
+    screen.component().handleInput("p");
+    expect(screen.component().render(80).join("\n")).toContain("pinned");
+    screen.component().handleInput("r");
+    screen.component().handleInput("d");
+    expect(screen.changes).toEqual([["loop-1", "pin"], ["loop-1", "priority"], ["loop-1", "dismiss"]]);
+    expect(screen.component().render(80).join("\n")).toContain("dismissed");
   });
 
-  it("supports pinning a loop", async () => {
-    const answers = ["1. [open/normal] Finish authentication tests", "Pin", "Done"];
-    const ctx = { ui: { select: async () => answers.shift() } } as any;
-    const overrides = await showOpenLoopsUI(ctx, [loop], []);
-    expect(overrides?.[0].pinned).toBe(true);
+  it("m closes the list and then writes the report; Esc closes without one", async () => {
+    const withReport = open();
+    withReport.component().handleInput("m");
+    await withReport.closed;
+    expect(withReport.reports()).toBe(1);
+
+    const plain = open();
+    plain.component().handleInput("\x1b");
+    await plain.closed;
+    expect(plain.reports()).toBe(0);
   });
 });
 

@@ -7,7 +7,7 @@ function shortPath(file: string): string {
   return file.startsWith(home) ? "~/" + file.slice(home.length) : file;
 }
 
-function formatBytes(bytes: number): string {
+export function formatBytes(bytes: number): string {
   if (bytes < 1024) return bytes + " B";
   const units = ["KB", "MB", "GB", "TB"];
   let value = bytes / 1024;

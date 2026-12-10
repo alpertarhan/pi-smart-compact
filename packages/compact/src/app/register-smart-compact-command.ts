@@ -28,6 +28,7 @@ import {
   restoreBackup,
   showHome,
   showMetrics,
+  showStatus,
   showStorage,
 } from "./smart-compact-subcommands.ts";
 
@@ -110,13 +111,15 @@ export function registerSmartCompactCommand(
   description:
    "Smart compaction v" +
    VERSION +
-   ". Usage: /smart-compact [run] [model|mode] [verbose] [dry-run] [flags] [--note=text | -- text] | settings | handoff [dry-run] [-- note] | restore | trim | storage | loops | metrics | dashboard | context. An unknown first word prints this usage.",
+   ". Usage: /smart-compact [run] [model|mode] [verbose] [dry-run] [flags] [--note=text | -- text] | settings | handoff [dry-run] [-- note] | status | undo | restore | trim | storage | loops | metrics | dashboard | context. An unknown first word prints this usage.",
   getArgumentCompletions(prefix: string) {
    const matches = [
     "run",
     "verbose",
     "debug",
     "dry-run",
+    "status",
+    "undo",
     "metrics",
     "dashboard",
     "restore",
@@ -174,7 +177,12 @@ export function registerSmartCompactCommand(
      await showMetrics(pi, ctx, input.action, dependencies);
      return;
     }
-    if (input.action === "restore") {
+    if (input.action === "status") {
+     await showStatus(pi, ctx, dependencies);
+     return;
+    }
+    // The undo list arrives with the next commit; until then it is today's restore.
+    if (input.action === "restore" || input.action === "undo") {
      await restoreBackup(ctx);
      return;
     }
