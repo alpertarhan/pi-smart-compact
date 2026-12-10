@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   MENU,
+  USAGE,
   parseSmartCompactCommand,
   parseSmartCompactTool,
 } from "../src/app/smart-compact-input.ts";
@@ -10,6 +11,15 @@ const modelToken = (token: string) => token === "openai/gpt-5";
 describe("smart compact input parsing", () => {
   it("keeps every menu line short enough for a notice", () => {
     for (const line of MENU.split("\n")) expect(line.length).toBeLessThanOrEqual(60);
+  });
+
+  it("lists the five verbs once for the usage and the menu, and none of the retired words", () => {
+    for (const word of ["metrics", "dashboard", "loops", "storage", "restore"]) expect(USAGE).not.toContain(word);
+    expect(USAGE).toContain("trim");
+    expect(USAGE).toContain("context");
+    const verbLines = MENU.split("\n").slice(1);
+    expect(verbLines).toHaveLength(5);
+    expect(USAGE.split("\n").slice(1, 6)).toEqual(verbLines);
   });
 
   it("parses the settings action without turning it into a user note", () => {
