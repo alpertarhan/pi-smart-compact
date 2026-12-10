@@ -133,7 +133,7 @@ describe("anchors list", () => {
     });
     const out = h.shown();
     expect(out).toContain("Smart compact anchors · 3");
-    expect(out).toContain("↑↓ move · Enter return · v view · n mark · s search all projects · Esc close");
+    expect(out).toContain("↑↓ move · Enter return · v view · n mark · s search this project · Esc close");
     expect(out.indexOf("anchor-0")).toBeLessThan(out.indexOf("anchor-1"));
     expect(out.indexOf("anchor-1")).toBeLessThan(out.indexOf("anchor-2"));
     expect(out).toContain(localClock("2026-09-27T10:00:00.000Z"));
@@ -280,22 +280,40 @@ describe("anchors list", () => {
     expect(h.log.openAtCall.every(([, open]) => !open)).toBe(true);
   });
 
-  it("s asks for words and reopens with the hits in recall order, naming the project", async () => {
+  it("s asks for words and searches this project first, widens to all projects with the same words, then returns", async () => {
     const h = harness({ hits: [hit(2), hit(0), hit(1)], input: () => " parser " });
     h.press("s");
     await tick();
     expect(h.log.opened).toBe(2);
-    const out = h.shown();
-    expect(out).toContain("Smart compact anchors · all projects · 3 · “parser”");
+    let out = h.shown();
+    expect(out).toContain("Smart compact anchors · this project · 3 · “parser”");
     expect(out).toContain(localClock("2026-09-27T10:00:00.000Z") + " · proj-2");
     expect(out.indexOf("anchor-2")).toBeLessThan(out.indexOf("anchor-0"));
+    expect(out).toContain("s all projects");
+    expect(h.log.recall[0]).toMatchObject({ scope: "cwd", keyword: "parser" });
+
+    h.press("s");
+    await tick();
+    out = h.shown();
+    expect(out).toContain("Smart compact anchors · all projects · 3 · “parser”");
     expect(out).toContain("s back to this session");
-    expect(h.log.recall[0]).toMatchObject({ scope: "all", keyword: "parser" });
+    expect(h.log.recall[1]).toMatchObject({ scope: "all", keyword: "parser" });
+    expect(h.log.inputs).toBe(1);
+
+    h.press("s");
+    await tick();
+    expect(h.log.opened).toBe(4);
+    expect(h.log.recall.length).toBe(2);
+    expect(h.shown()).toContain("Smart compact anchors · 3");
+    expect(h.shown()).not.toContain("parser");
   });
 
-  it("keeps the key line within eighty columns in both modes", async () => {
+  it("keeps the key line within eighty columns in all three modes", async () => {
     const h = harness({ hits: [hit(0)], input: () => "parser" });
     const keyLine = (width: number) => h.shown(width).split("\n").find((line) => line.includes("Esc close"))!;
+    expect(keyLine(160).length).toBeLessThanOrEqual(80);
+    h.press("s");
+    await tick();
     expect(keyLine(160).length).toBeLessThanOrEqual(80);
     h.press("s");
     await tick();
@@ -308,7 +326,7 @@ describe("anchors list", () => {
     await tick();
     expect(h.log.recall.length).toBe(1);
     expect("keyword" in h.log.recall[0]!).toBe(false);
-    expect(h.shown()).toContain("Smart compact anchors · all projects · 1");
+    expect(h.shown()).toContain("Smart compact anchors · this project · 1");
     expect(h.shown()).not.toContain("“");
   });
 
@@ -317,7 +335,7 @@ describe("anchors list", () => {
     h.press("s");
     await tick();
     expect(h.log.recall.map((query) => query.offset ?? 0)).toEqual([0, 100]);
-    expect(h.shown()).toContain("all projects · 200");
+    expect(h.shown()).toContain("this project · 200");
   });
 
   it("opens the viewer for a hit and never returns to it", async () => {
@@ -336,17 +354,6 @@ describe("anchors list", () => {
       expect(h.log.pivot).toEqual([]);
       expect(h.log.customOpen).toBe(true);
     }
-  });
-
-  it("s again returns to this session without asking", async () => {
-    const h = harness({ hits: [hit(0)], input: () => "" });
-    h.press("s");
-    await tick();
-    h.press("s");
-    await tick();
-    expect(h.log.inputs).toBe(1);
-    expect(h.log.opened).toBe(3);
-    expect(h.shown()).toContain("Smart compact anchors · 3");
   });
 
   it("answers s with a notice and no prompt when recall is off", () => {
