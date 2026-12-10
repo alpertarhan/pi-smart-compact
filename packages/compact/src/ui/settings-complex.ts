@@ -435,15 +435,6 @@ export function modeBudgetItems(
   });
 }
 
-export function profileBudgetsList(
-  requestRender: () => void,
-  done: () => void,
-  writeConfig: GlobalConfigWriter,
-  onError: (message: string) => void,
-): SmartSettingsList {
-  return new SmartSettingsList(modeBudgetItems(requestRender, writeConfig, onError), 7, () => {}, done);
-}
-
 /** "N changed" or "defaults" for a set of stored paths. */
 export function countChangedPaths(ids: readonly GlobalConfigPath[]): string {
   const changed = ids.filter((id) => readGlobalConfigValue(id) !== undefined).length;
