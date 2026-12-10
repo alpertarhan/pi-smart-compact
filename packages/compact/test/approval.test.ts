@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { showResultScreen } from "../src/ui/overlays.ts";
-import { createServices } from "../src/infra/services.ts";
-import type { SmartCompactDetails, StructuredExtraction } from "../../shared/src/types.ts";
+import type { SmartCompactDetails } from "../../shared/src/types.ts";
 
 const details: SmartCompactDetails = {
   method: "eesv", chunkCount: 1, topics: ["auth"], readFiles: [], modifiedFiles: ["src/auth.ts"],
@@ -10,11 +9,6 @@ const details: SmartCompactDetails = {
   model: "openai/test", qualityScore: 100, tokensBefore: 1500,
   provenance: { initialScore: 95, deterministicPatched: [{ kind: "missing-file", path: "src/auth.ts" }], llmPatched: false, finalScore: 100, remainingGaps: [] },
 };
-const extraction: StructuredExtraction = {
-  modifiedFiles: [{ path: "src/auth.ts", toolCalls: 1, lastModifiedIndex: 1 }], readFiles: [], deletedFiles: [],
-  errors: [], decisions: [], constraints: [], topics: [], timeline: [], mainGoal: "auth", lastUserMessages: [], lastErrors: [], messageCount: 10,
-};
-
 function context(action: "a" | "c", calls: { custom: number }) {
   const theme = {
     fg: (_color: string, text: string) => text,
@@ -40,13 +34,13 @@ function context(action: "a" | "c", calls: { custom: number }) {
 describe("manual compaction approval", () => {
   it("returns cancel from the single review screen", async () => {
     const calls = { custom: 0 };
-    expect(await showResultScreen(context("c", calls), details, extraction, createServices(), { approval: true })).toBe("cancel");
+    expect(await showResultScreen(context("c", calls), details, { approval: true })).toBe("cancel");
     expect(calls.custom).toBe(1);
   });
 
   it("applies only from the explicit review-screen action", async () => {
     const calls = { custom: 0 };
-    expect(await showResultScreen(context("a", calls), details, extraction, createServices(), { approval: true })).toBe("apply");
+    expect(await showResultScreen(context("a", calls), details, { approval: true })).toBe("apply");
     expect(calls.custom).toBe(1);
   });
 });
