@@ -3,6 +3,8 @@ import { createEventBus, type ExtensionAPI, type ExtensionContext } from "@earen
 import { registerCompactionDelivery } from "../src/app/compaction-delivery.ts";
 import { createSettledAutoTrigger } from "../src/app/settled-auto-trigger.ts";
 import { DEFAULT_CONFIG } from "../../shared/src/constants.ts";
+import { type FooterSegment, createFooterStatus } from "../../shared/src/ui/footer-status.ts";
+import { createFooterState } from "../src/app/footer-status.ts";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
@@ -32,7 +34,21 @@ function fixture(hasUI = false) {
       handlers.set(name, [...handlers.get(name) ?? [], handler]);
     },
   } as unknown as ExtensionAPI;
-  const controller = registerCompactionDelivery(pi);
+  let controller: ReturnType<typeof registerCompactionDelivery>;
+  // The real owner and state write the segment, so a broken renderer is still felt here.
+  let readFooter: (ctx: ExtensionContext) => FooterSegment | undefined = () => undefined;
+  const footer = createFooterStatus(ctx => readFooter(ctx));
+  controller = registerCompactionDelivery(pi, { footer });
+  readFooter = createFooterState({
+    // The fixture sits at 85%: only the gate's words are under test, so both pressure bands sit above it.
+    config: () => ({ ...DEFAULT_CONFIG, minContextPercent: 100, prepareContextPercent: 99.9 }),
+    policy: {
+      snapshot: () => ({ agentToolAccess: "inherit", agentToolEnabled: true, autoTrigger: true, showStatus: true }),
+      isAutoTriggerEnabled: () => true,
+    },
+    gate: ctx => controller.gate(ctx),
+    navigation: () => undefined,
+  }).read;
   const emit = async (name: string, event = {}) => {
     for (const handler of handlers.get(name) ?? []) await handler(event, ctx);
   };
@@ -259,8 +275,7 @@ describe("compaction delivery gate", () => {
     await f.emit("session_before_compact");
     f.request(() => {});
     f.request(() => {});
-    expect(f.statuses.at(-1)).toContain("2 notifications queued");
-    expect(f.statuses.at(-1)).toContain("compacting");
+    expect(f.statuses.at(-1)).toBe("• compacting · 2 queued");
     expect(f.notices.filter(text => text.includes("in memory"))).toHaveLength(1);
     expect(f.notices.join(" ")).toContain("reload");
     await f.emit("session_compact_failed", { aborted: true });
@@ -293,8 +308,7 @@ describe("compaction delivery gate", () => {
     f.setIdle(false);
     await f.emit("before_agent_start");
     expect(healthy).toBe(1);
-    expect(f.statuses.at(-1)).toContain("1 notification queued");
-    expect(f.statuses.at(-1)).toContain("delivery failed");
+    expect(f.statuses.at(-1)).toBe("• delivery failed · retry on next run · 1 queued");
     expect(f.request(() => {}).deferred).toBe(false);
     await f.emit("session_shutdown");
     expect(f.statuses.at(-1)).toBeUndefined();

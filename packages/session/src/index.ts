@@ -5,7 +5,7 @@ import { type NavigationController, registerNavigation } from "./app/register-na
 export { registerAnchorCache } from "./app/anchor-cache.ts";
 export { type CompactStateReader, openHandoff, prepareHandoff, runHandoff } from "./app/session-handoff.ts";
 export type { HandoffRecall } from "../../shared/src/app/navigation-types.ts";
-export type { NavigationController } from "./app/register-navigation.ts";
+export type { NavigationController, NavigationSignal } from "./app/register-navigation.ts";
 export { showHandoffPanel } from "./ui/handoff-overlay.ts";
 export { showNavigationPanel } from "./ui/navigation-overlay.ts";
 

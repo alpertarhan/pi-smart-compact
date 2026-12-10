@@ -74,9 +74,16 @@ function renderNavigationRow(
 import type { AnchorPage, AnchorRecallPage, AnchorState, NavigationPanelActions } from "../../../shared/src/app/navigation-types.ts";
 import { AGENT_TEXT_MAX_CHARS } from "../../../shared/src/constants.ts";
 
-const STATUS = "smart-context-navigation";
 const APPLY_PREFIX = "context --apply=";
 const PIVOT_MESSAGE_TYPE = "smart-compact-pivot-message";
+
+/** The latest navigation event the footer can name: an anchor, or a rewind with what it landed on. */
+export interface NavigationSignal {
+  kind: "anchor" | "rewound";
+  label: string;
+  /** The entry that recorded the event: a new one is news. */
+  id: string;
+}
 interface Pivot {
  nonce: string;
  sessionId: string;
@@ -94,6 +101,8 @@ interface Pivot {
 export interface NavigationController {
  isPending(ctx: ExtensionContext): boolean;
  refresh(ctx: ExtensionContext): void;
+ /** The footer's latest navigation event: the latest anchor, or the latest rewind while it is newer. */
+ signal(ctx: ExtensionContext): NavigationSignal | undefined;
  panel(ctx: ExtensionCommandContext): NavigationPanelActions;
  handleCommand(args: string, ctx: ExtensionCommandContext): Promise<boolean>;
 }
@@ -107,6 +116,8 @@ export function registerNavigation(pi: ExtensionAPI, options: {
  contextPressure?: ContextPressureProvider;
  onAnchor?: (ctx: ExtensionContext, originId: string, callId?: string, signal?: AbortSignal, userConfirmed?: boolean) => string;
  /** Staging-time signal: queued and about-to-apply pivots, never append-only anchors. */
+ /** The footer line's owner redraws it; called wherever navigation's facts on the line may have changed. */
+ onFooterRefresh?: (ctx: ExtensionContext) => void;
  onContextChange?: (ctx: ExtensionContext) => void;
  /** Commit-time signal: fires only after Pi applied a pivot's tree navigation. */
  onContextEdit?: (ctx: ExtensionContext, kind: ContextEditKind) => void;
@@ -139,21 +150,23 @@ export function registerNavigation(pi: ExtensionAPI, options: {
   queued = undefined;
   if (had && ctx && reason) notifyUser(ctx, "Context pivot cancelled: " + reason, "warning");
  };
- const footer = (ctx: ExtensionContext) => {
-  if (!ctx.hasUI || !config().contextNavigationEnabled) {
-   ctx.ui.setStatus(STATUS, undefined);
-   return;
-  }
+ const signal = (ctx: ExtensionContext): NavigationSignal | undefined => {
+  if (!config().contextNavigationEnabled) return undefined;
   const branch = ctx.sessionManager.getBranch();
-  const index = branch.findLastIndex(entry => anchorFromEntry(entry) !== null);
-  const anchor = index < 0 ? null : anchorFromEntry(branch[index]);
-  const pressure = options.contextPressure?.(ctx);
-  const parts: string[] = [];
-  // Plain words for a human: a number with a verb, no internal band or window terms.
-  if (pressure && pressure.percent !== null) parts.push(`ctx ${Math.round(pressure.percent)}%${pressure.compaction ? " · compaction due" : pressure.cleanup ? " · cleanup available" : ""}`);
-  if (anchor) parts.push(`anchor:${anchor.name.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 120)} · ${branch.length - index - 1} entries later`);
-  ctx.ui.setStatus(STATUS, parts.length ? parts.join(" · ") : undefined);
+  const anchorAt = branch.findLastIndex(entry => anchorFromEntry(entry) !== null);
+  const rewindAt = branch.findLastIndex(entry => entry.type === "branch_summary");
+  const label = (text: string) => stripControlChars(text).slice(0, 60);
+  if (rewindAt > anchorAt) {
+   const entry = branch[rewindAt];
+   const target = String(entry.parentId ?? "");
+   // A rewind lands on an anchor or on an entry the user labelled; otherwise its id is the label.
+   const anchor = anchorFromEntry(ctx.sessionManager.getEntry(target));
+   return { kind: "rewound", id: entry.id, label: anchor ? label(anchor.name) : ctx.sessionManager.getLabel(target) ?? target.slice(-8) };
+  }
+  const anchor = anchorAt < 0 ? null : anchorFromEntry(branch[anchorAt]);
+  return anchor ? { kind: "anchor", id: branch[anchorAt].id, label: label(anchor.name) } : undefined;
  };
+ const footer = (ctx: ExtensionContext) => options.onFooterRefresh?.(ctx);
  const refresh = (ctx: ExtensionContext) => {
   const settings = config();
   if (queued && (!settings.contextNavigationEnabled || !settings.contextPivotEnabled || settings.toolLoading === "off"
@@ -375,12 +388,13 @@ export function registerNavigation(pi: ExtensionAPI, options: {
   epoch++;
   if (queued?.sessionId === resolveSessionId(ctx) || applying?.sessionId === resolveSessionId(ctx)) return { cancel: true };
  });
- pi.on("session_shutdown", (_event, ctx) => { epoch++; cancel(); applying = undefined; ctx.ui.setStatus(STATUS, undefined); });
+ pi.on("session_shutdown", () => { epoch++; cancel(); applying = undefined; });
  pi.on("session_tree", (_event, ctx) => { epoch++; footer(ctx); });
  pi.on("model_select", () => { epoch++; });
  return {
   isPending: ctx => (queued?.sessionId === resolveSessionId(ctx)) || (applying?.sessionId === resolveSessionId(ctx)),
   refresh,
+  signal,
   async handleCommand(args, ctx) {
    if (!args.startsWith(APPLY_PREFIX)) return false;
    const operation = queued;

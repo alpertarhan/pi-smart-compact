@@ -15,6 +15,7 @@ import type { CompactionMode } from "../../../shared/src/types.ts";
 import { MODE_POLICIES, modeFromLegacyProfile, resolveMode } from "./mode-policy.ts";
 import { clearCompactProgress, showProgressOverlay, showResultScreen } from "../ui/overlays.ts";
 import * as log from "../../../shared/src/utils/logger.ts";
+import { shortReason, type RunOutcome } from "./footer-status.ts";
 import { safeContextPercent } from "../../../shared/src/utils/tokens.ts";
 
 import type {
@@ -174,7 +175,45 @@ function makeBase(opts: SmartCompactOptions): RcBase {
  };
 }
 
+/** The footer follows a run's end through this hook, so no caller needs a new parameter. */
+let runOutcomeListener: ((outcome: RunOutcome) => void) | undefined;
+
+export function onRunOutcome(listener: (outcome: RunOutcome) => void): void {
+  runOutcomeListener = listener;
+}
+
+const SKIPPED_AS_FAILURE: Partial<Record<Extract<CompactOutcome, { kind: "skipped" }>["reason"], string>> = {
+  "model-unavailable": "no usable summary model",
+  "session-unavailable": "no stable session id",
+  "tier-selection-failed": "no viable plan",
+};
+
+/** A run that ended without a summary, and not by the user's or the host's choice, failed. */
+export function outcomeOf(result: CompactOutcome): RunOutcome {
+  if (result.kind === "skipped") return { failed: SKIPPED_AS_FAILURE[result.reason] };
+  if (result.kind === "cancelled" && result.source === "timeout") return { failed: "timed out" };
+  return {};
+}
+
+/** A listener must never turn a run's end into a second failure. */
+function report(outcome: RunOutcome): void {
+  try { runOutcomeListener?.(outcome); } catch (error) { log.debugError("Smart Compact run outcome", error); }
+}
+
 export async function runSmartCompact(opts: SmartCompactOptions): Promise<CompactOutcome> {
+  // Background preparation keeps its own failure path: it is not a failed compaction.
+  const reported = !opts.background;
+  try {
+    const result = await runUnreported(opts);
+    if (reported) report(outcomeOf(result));
+    return result;
+  } catch (error) {
+    if (reported) report({ failed: shortReason(error instanceof Error ? error.message : String(error)) });
+    throw error;
+  }
+}
+
+async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome> {
  if (!opts.summaryModel || !opts.segModel) {
   if (!opts.autoTriggered) notifyUser(opts.ctx, "No usable summary model is configured, so nothing ran. Check Settings → Models.", "error");
   return { kind: "skipped", reason: "model-unavailable" };

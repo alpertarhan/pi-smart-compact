@@ -4,8 +4,10 @@ Mode: operate. These screens are used repeatedly to complete a task, so they
 are quiet, aligned and predictable. Nothing is decorative.
 
 ## Colour roles
-Only the theme's existing roles: accent (title, active tab, frame), dim (hints,
-subtitles, footer), warning (notices), borderMuted (inner rules). No new colours.
+Only the theme's existing roles: accent (title, active tab, frame, the footer
+segment while compacting), dim (hints, subtitles, footer), warning (notices, the
+footer segment when a compaction is due), success (a fresh compaction result in the
+footer segment), error (a failed one), borderMuted (inner rules). No new colours.
 
 ## Settings screen
 Top to bottom:

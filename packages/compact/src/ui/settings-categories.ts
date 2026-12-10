@@ -344,7 +344,7 @@ export const CATEGORIES: ReadonlyArray<{
           setting: {
             id: "showStatus",
             label: "Footer status",
-            description: "Show a short footer note when compaction is manual-only or disabled.",
+            description: "Show Smart Compact's footer segment: compaction state, failures and warnings.",
             values: BOOLEAN_VALUES,
           },
         },

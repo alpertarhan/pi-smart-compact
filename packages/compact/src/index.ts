@@ -18,7 +18,7 @@ import {
 import { loadConfig, type GlobalConfigPath } from "../../shared/src/utils/config.ts";
 import { effectiveContextWindow, getProviderCaps, safeContextPercent } from "../../shared/src/utils/tokens.ts";
 import { appendMetricsSnapshot, readMetricsLog } from "./utils/cache.ts";
-import { runSmartCompact } from "./app/run-smart-compact.ts";
+import { onRunOutcome, runSmartCompact } from "./app/run-smart-compact.ts";
 import { registerCompactionDelivery } from "./app/compaction-delivery.ts";
 import { registerEntryRenderers, showReceipt } from "./ui/receipts.ts";
 import {
@@ -66,6 +66,8 @@ import { registerSmartCompactTool } from "./app/register-smart-compact-tool.ts";
 import { registerSmartContextTool } from "./app/register-smart-context-tool.ts";
 import { registerSmartCompactCommand } from "./app/register-smart-compact-command.ts";
 import { createSmartCompactPolicy } from "./app/smart-compact-policy.ts";
+import { createFooterState } from "./app/footer-status.ts";
+import { type FooterSegment, createFooterStatus } from "../../shared/src/ui/footer-status.ts";
 import { createContextToolExposure, registerContextToolLoader } from "./app/lazy-tools.ts";
 import type { NavigationController, registerAnchorCache, registerSession } from "../../session/src/index.ts";
 import { buildSummaryAnchor } from "./app/summary-anchor.ts";
@@ -139,8 +141,10 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  bindIssueHost(pi.events);
  ownIssues(pi.events);
  registerMessageRenderers(pi);
+ let readFooter: (ctx: ExtensionContext) => FooterSegment | undefined = () => undefined;
+ const footerStatus = createFooterStatus(ctx => readFooter(ctx));
  registerEntryRenderers(pi);
- const delivery = registerCompactionDelivery(pi);
+ const delivery = registerCompactionDelivery(pi, { footer: footerStatus });
  const pendingRef: PendingSlot = createPendingSlot({
   ttlMs: () => loadConfig().pendingTtlMs,
  });
@@ -150,7 +154,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  let preparationGeneration = 0;
  const settledAutoTrigger = createSettledAutoTrigger({ compact: delivery.compact });
  const hostCache = createHostCacheLedger();
- const policy = createSmartCompactPolicy(pi, () => toolExposure.apply());
+ const policy = createSmartCompactPolicy(pi, () => toolExposure.apply(), ctx => footerStatus.refresh(ctx));
  const toolExposure = createContextToolExposure(pi, { compactionAccess: () => policy.snapshot().agentToolAccess });
  const automaticConfig = () => {
   const config = loadConfig();
@@ -311,7 +315,14 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   },
   onContextChange: ctx => invalidatePreparation(ctx, "branch"),
   onContextEdit: (_ctx, kind) => hostCache.noteContextEdit(kind),
+  onFooterRefresh: ctx => footerStatus.refresh(ctx),
  });
+ // The state is read again on each refresh: navigation, the policy and the delivery ask for one when their facts change.
+ const footerState = createFooterState({
+  config: automaticConfig, policy, gate: ctx => delivery.gate(ctx), navigation: () => navigation,
+ });
+ readFooter = ctx => footerState.read(ctx);
+ onRunOutcome(outcome => footerState.noteRun(outcome));
  registerArtifactOffload(pi, automaticConfig, () => toolExposure.reachable("history"));
  // Execution and model guidance share this gate; prepared work wins over cleanup.
  const canAutoTrim = (ctx: ExtensionContext) => toolExposure.reachable("history") && !background.hasWork()
@@ -365,6 +376,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  });
 
  pi.on("session_start", (_event, ctx) => {
+  footerState.noteSession();
   flushIssues(ctx);
   invalidatePreparation(ctx);
   hostCache.reset(resolveSessionId(ctx));
@@ -383,8 +395,11 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  pi.on("session_before_tree", (_event, ctx) => { invalidatePreparation(ctx); });
  pi.on("session_before_fork", (_event, ctx) => { invalidatePreparation(ctx); });
  pi.on("model_select", (_event, ctx) => { invalidatePreparation(ctx, "config"); });
+ pi.on("turn_start", () => { footerState.noteTurnStart(); });
  pi.on("turn_end", (event, ctx) => {
+  footerState.noteTurnEnd();
   flushIssues(ctx);
+  footerStatus.refresh(ctx);
   if (event.entries?.some(entry => entry.type === "context_edit" || entry.type === "compaction")) background.cancel("branch");
   else observeBackground(ctx);
  });
@@ -547,6 +562,8 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   const sessionId = resolveSessionId(ctx);
   settledAutoTrigger.noteCompaction(sessionId);
   background.noteCompaction(sessionId);
+  // A compaction Pi applied itself ends a recorded failure too.
+  if (!event.fromExtension) { footerState.noteApplied(); footerStatus.refresh(ctx); }
   if (event.fromExtension) {
    const details = event.compactionEntry.details as
     | { runId?: unknown }
@@ -567,7 +584,9 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
    try {
     const persistenceFailures = await commitAppliedCompaction(candidate);
     clearCompactProgress(ctx);
-    showReceipt(pi, ctx, appliedReceipt(candidate.details));
+ footerState.noteApplied(candidate.details);
+ footerStatus.refresh(ctx);
+ showReceipt(pi, ctx, appliedReceipt(candidate.details));
     // Every committed summary reports its source: an LLM summary ends the fallback streak.
     notifySummaryFallback(pi, ctx, sessionId, candidate.details, candidate.details.summarySource === "fallback"
      ? readMetricsLog(200).filter(entry => entry.sessionId === sessionId && entry.runId !== candidate.runId)
@@ -704,6 +723,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   pendingRef.clear(sessionId);
   commitCandidates.clearSession(sessionId, "shutdown");
   settledAutoTrigger.clear(sessionId);
+  footerStatus.clear(ctx);
   // Native continuity is deliberately not cleared here: shutdown/reload is
   // the process gap the branch-scoped filesystem handoff must survive.
  });

@@ -212,9 +212,9 @@ is just text.
 screen with the tabs Compaction, Models, Memory, Tools, Cleanup, Privacy, Advanced and
 Branch (this branch only). `←`/`→` or `Tab` switches tab,
 `Esc` closes it, and changes save as you make them. Experimental settings are prefixed
-`Exp ·`. **Footer status** (Advanced tab, `showStatus`, also a per-branch override) shows
-a short footer note such as `smart-compact: manual only` or `smart-compact: auto off`
-when automatic compaction or the agent tool is off or unavailable, and nothing when both are on.
+`Exp ·`. **Footer status** (Advanced tab, `showStatus`, also a per-branch override) turns
+Smart Compact's footer segment on or off (see [Footer segment](#footer-segment)); off
+hides its failures and due warnings as well.
 
 `Readiness & details` uses local evidence only. "local checks pass" means no
 local blocker was found. It does not mean a provider accepted a request,
@@ -610,13 +610,24 @@ prompt-cache marker stays on the newest anchor so an unchanged prefix can be
 reused while later turns change; hits still depend on provider caching and
 expiry.
 
-### Context status line
+### Footer segment
 
-While session navigation is on, the
-footer shows the context as a percentage, followed by what is available:
-`ctx 72% · cleanup available` or `ctx 80% · compaction due`. The size of
-the window is on the Home screen. This part needs the root package and a UI;
-the standalone session package does not show it.
+Smart Compact's footer status is one segment, silent while healthy, shown only
+while there is something to do:
+
+- `• compacting` while a compaction runs, with `· 2 queued` while it holds notifications;
+- `• compaction failed · <reason>` until the next applied compaction, and
+  `• compaction cancelled · send a message to resume` while a cancelled run holds notifications;
+- `• 88% · compaction due`, with `· trigger off` while automatic compaction is off;
+- `• 74% · cleanup available`;
+- `• 41.3K › 9.1K` for two turns after a compaction was applied;
+- `› anchor · <name>` or `‹ rewound · <label>` for one turn after a navigation event.
+
+Compacting is accent, a failure error, due and cancelled warning, cleanup and
+navigation dim, a fresh result success. A narrow terminal drops the notes from the
+right and keeps the dot and the key words. Pi orders the statuses by key and cuts
+their line from its end, so on a narrow terminal this segment may lose its tail first.
+This part needs the root package and a UI; the standalone packages write no segment.
 
 Legacy `context` tool anchors recorded in earlier sessions stay readable in
 browse and search.
