@@ -19,8 +19,12 @@ const metricNum = (value: number | undefined): string => typeof value === "numbe
 
 function formatMetricRun(entry: CompactMetricsEntry, index: number): string {
   const score = typeof entry.verificationScore === "number" && Number.isFinite(entry.verificationScore) ? entry.verificationScore + "/100" : "—";
-  return String(index).padStart(2, " ") + ". " + (entry.ts ? new Date(entry.ts).toLocaleString() : "unknown time") + " | " + (entry.mode ?? entry.profile ?? "?")
-    + " | " + (entry.provider ?? entry.model ?? "?") + " | " + (entry.method ?? "?") + " | " + (entry.status ?? "?") + " | score " + score + " | saved " + metricNum(entry.tokensSaved) + "t";
+  // A row must hold one line of an eighty-column transcript; the provider comparison sits in its own section.
+  const date = entry.ts ? new Date(entry.ts) : undefined;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const when = date ? pad(date.getMonth() + 1) + "/" + pad(date.getDate()) + " " + pad(date.getHours()) + ":" + pad(date.getMinutes()) : "unknown time";
+  return String(index).padStart(2, " ") + ". " + when + " · " + (entry.mode ?? entry.profile ?? "?")
+    + " · " + (entry.method ?? "?") + " · " + (entry.status ?? "?") + " · " + score + " · saved " + metricNum(entry.tokensSaved) + "t";
 }
 
 function formatPhaseTiming(phase: PipelinePhaseTiming, total: number): string {
