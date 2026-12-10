@@ -560,7 +560,8 @@ The selected row shows the anchor's summary. The dim hint reads
 
 - **Enter** returns to the anchor: write what to carry over (required), then
   choose **Go back** or **Return to this anchor**. The choice starts on **Go
-  back**. Nothing changes until you choose it.
+  back**. Nothing changes until you choose it; **Go back** or `Esc` on
+  either step brings the list back on the same anchor.
 - **v** reads the full summary; `Esc` returns to the same row.
 - **n** marks this point: a short name, then a summary written in Pi's editor.
   The list opens again, with the new anchor.

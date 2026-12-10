@@ -209,6 +209,15 @@ describe("anchors list", () => {
     await h.run;
     expect(h.log.editors.map(([, prefill]) => prefill)).toEqual([undefined, "  ", ""]);
     expect(h.log.pivot).toEqual([["entry-0", "carry"]]);
+
+    const left = harness({ editor: () => undefined });
+    left.press(ENTER);
+    await tick();
+    expect(left.log.editors).toEqual([["Carry over to anchor-0: facts, decisions, next steps", undefined]]);
+    expect(left.log.selects).toEqual([]);
+    expect(left.log.customOpen).toBe(true);
+    left.press(ESC);
+    await left.run;
   });
 
   it("does not return on Go back, on the first choice by default, or on Esc", async () => {
@@ -216,25 +225,36 @@ describe("anchors list", () => {
     for (const answer of answers) {
       const h = harness({ editor: () => "carry", answer });
       h.press(ENTER);
-      await h.run;
+      await tick();
       expect(h.log.selects.map(([, ...choices]) => choices)).toEqual([["Go back", "Return to this anchor"]]);
       expect(h.log.pivot).toEqual([]);
+      expect(h.log.opened).toBe(2);
+      h.press(ESC);
+      await h.run;
     }
   });
 
-  it("changes nothing when the carryover is empty or cancelled, or the choice is Go back", async () => {
-    for (const texts of [["  \n ", undefined], [undefined]]) {
-      const h = harness({ editor: () => texts.shift() });
-      h.press(ENTER);
-      await h.run;
-      expect(h.log.selects).toEqual([]);
+  it("Go back or Esc on the way to a return is one level back: the list again, on the same anchor", async () => {
+    const cases = [
+      { name: "Esc on the carryover editor", editor: () => undefined, expectChoice: false },
+      { name: "Esc on the choice", editor: () => "carry", answer: () => undefined, expectChoice: true },
+      { name: "Go back", editor: () => "carry", answer: () => "Go back", expectChoice: true },
+    ];
+    for (const test of cases) {
+      const h = harness({ editor: test.editor, answer: "answer" in test ? test.answer : undefined });
+      h.press(DOWN, ENTER);
+      await tick();
+      expect(h.log.selects.length).toBe(test.expectChoice ? 1 : 0);
       expect(h.log.pivot).toEqual([]);
-      expect(h.log.notices).toEqual([["Nothing was carried over, so the conversation stays where it is.", "info"]]);
+      expect(h.log.notices).toEqual([]);
+      // The list is open again, on anchor-1; Esc there closes it.
+      expect(h.log.opened).toBe(2);
+      expect(h.log.customOpen).toBe(true);
+      expect(h.shown()).toMatch(/→ anchor-1\b/);
+      h.press(ESC);
+      await h.run;
+      expect(h.log.customOpen).toBe(false);
     }
-    const declined = harness({ editor: () => "carry", answer: () => "Go back" });
-    declined.press(ENTER);
-    await declined.run;
-    expect(declined.log.pivot).toEqual([]);
   });
 
   it("answers Enter with a notice and no editor when return is off or blocked", () => {
@@ -261,8 +281,12 @@ describe("anchors list", () => {
     expect(h.log.customOpen).toBe(true);
     expect(h.shown()).toContain("Smart compact anchors · 3");
     h.press(ENTER); // still on anchor-1 after the viewer closed
-    await h.run;
+    await tick();
     expect(h.log.editors[0]?.[0]).toContain("anchor-1");
+    await tick();
+    expect(h.shown()).toMatch(/→ anchor-1\b/); // Esc on the editor came back to the same row
+    h.press(ESC);
+    await h.run;
   });
 
   it("marks this point: an empty name does nothing", async () => {
