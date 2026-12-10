@@ -16,7 +16,14 @@ function harness(branch: unknown[], extra: Record<string, unknown> = {}) {
     config: () => ({ ...DEFAULT_CONFIG, contextNavigationEnabled: true, ...extra }),
     onFooterRefresh: ctx => refreshed.push(ctx),
   });
-  const ctx = { hasUI: true, ui: { setStatus() {} }, sessionManager: { getBranch: () => branch } } as unknown as ExtensionContext;
+  const ctx = {
+    hasUI: true, ui: { setStatus() {} },
+    sessionManager: {
+      getBranch: () => branch,
+      getEntry: (id: string) => branch.find(entry => (entry as { id: string }).id === id),
+      getLabel: (id: string) => id === "m9" ? "before refactor" : undefined,
+    },
+  } as unknown as ExtensionContext;
   return { navigation, ctx, handlers, refreshed };
 }
 
@@ -25,18 +32,25 @@ const anchor = (id: string, minutes: number) => ({
   type: "custom_message", id, parentId: null, timestamp: minutesAgo(minutes), customType: ANCHOR_CUSTOM_TYPE,
   details: { anchor: { name: "ship PR C", summary: "done so far", targetId: "m1" } },
 });
-const rewind = (id: string, minutes: number) => ({ type: "branch_summary", id, parentId: "a1", timestamp: minutesAgo(minutes) });
+const rewind = (id: string, minutes: number, parentId = "a1") => ({ type: "branch_summary", id, parentId, timestamp: minutesAgo(minutes) });
 
 it("signals the latest anchor", () => {
   const h = harness([anchor("a1", 30)]);
-  expect(h.navigation.signal(h.ctx)).toBe("anchor: ship PR C");
+  expect(h.navigation.signal(h.ctx)).toEqual({ kind: "anchor", id: "a1", label: "ship PR C" });
 });
 
 it("signals a rewind only while it is newer than the anchor", () => {
   const recent = harness([anchor("a1", 30), rewind("b1", 14)]);
-  expect(recent.navigation.signal(recent.ctx)).toBe("rewound 14m");
+  expect(recent.navigation.signal(recent.ctx)).toEqual({ kind: "rewound", id: "b1", label: "ship PR C" });
   const superseded = harness([rewind("b1", 60), anchor("a2", 3)]);
-  expect(superseded.navigation.signal(superseded.ctx)).toBe("anchor: ship PR C");
+  expect(superseded.navigation.signal(superseded.ctx)).toEqual({ kind: "anchor", id: "a2", label: "ship PR C" });
+});
+
+it("names what a rewind landed on: the user's label, or the entry's id", () => {
+  const labelled = harness([rewind("b1", 14, "m9")]);
+  expect(labelled.navigation.signal(labelled.ctx)).toEqual({ kind: "rewound", id: "b1", label: "before refactor" });
+  const bare = harness([rewind("b1", 14, "msg-47c1ab02")]);
+  expect(bare.navigation.signal(bare.ctx)).toEqual({ kind: "rewound", id: "b1", label: "47c1ab02" });
 });
 
 it("signals nothing without an anchor or a rewind, or when navigation is disabled", () => {

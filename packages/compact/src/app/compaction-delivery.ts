@@ -24,7 +24,13 @@ interface Gate {
   releaseNative?: () => void;
 }
 
-const NO_FOOTER = createFooterStatus(() => ({}));
+/** What the footer shows while a compaction or its delivery holds the session. */
+export interface DeliveryGateState {
+  phase: "compacting" | "resuming" | "cancelled" | "delivery-error";
+  queued: number;
+}
+
+const NO_FOOTER = createFooterStatus(() => undefined);
 
 /** Hold external messages, not the agent loop or speculative background preparation. */
 export function registerCompactionDelivery(pi: ExtensionAPI, options: { footer?: FooterStatus } = {}): {
@@ -32,13 +38,12 @@ export function registerCompactionDelivery(pi: ExtensionAPI, options: { footer?:
   guard: (ctx: ExtensionContext) => ExtensionContext;
   /** Return an idle-checked recovery callback for the automatic request's watchdog. */
   compact: (ctx: ExtensionContext, options?: CompactOptions) => () => void;
-  /** The footer's state while notifications are held: the count and the phase. */
-  held: (ctx: ExtensionContext) => string | undefined;
+  gate: (ctx: ExtensionContext) => DeliveryGateState | undefined;
 } {
   if (typeof pi.events?.on !== "function") return {
     runManual: runSmartCompact, guard: ctx => ctx,
     compact: (ctx, options) => { ctx.compact(options); return () => {}; },
-    held: () => undefined,
+    gate: () => undefined,
   };
   let current: Gate | undefined;
   const footer = options.footer ?? NO_FOOTER;
@@ -55,13 +60,12 @@ export function registerCompactionDelivery(pi: ExtensionAPI, options: { footer?:
     try { return ctx.sessionManager.getSessionId() === gate.sessionId; }
     catch { clear(); return false; } // Pi can invalidate a captured ctx before shutdown handlers run.
   };
-  const held = (ctx: ExtensionContext): string | undefined => {
-    const gate = current;
-    if (!gate || !gate.queue.length || !matches(gate, ctx)) return undefined;
-    const phase = gate.scopes.size ? "compacting" : gate.pause === "cancelled"
-      ? "cancelled; send a message to resume" : gate.pause === "delivery-error"
-        ? "delivery failed; retry on next run" : "resuming";
-    return `${gate.queue.length} notification${gate.queue.length === 1 ? "" : "s"} queued · ${phase}`;
+  const gateState = (ctx: ExtensionContext): DeliveryGateState | undefined => {
+    const held = current;
+    if (!held || !matches(held, ctx) || (!held.queue.length && !held.scopes.size)) return undefined;
+    const phase = held.scopes.size ? "compacting" : held.pause === "cancelled"
+      ? "cancelled" : held.pause === "delivery-error" ? "delivery-error" : "resuming";
+    return { phase, queued: held.queue.length };
   };
   const showStatus = (gate: Gate) => {
     if (!matches(gate)) return;
@@ -227,7 +231,7 @@ export function registerCompactionDelivery(pi: ExtensionAPI, options: { footer?:
   return {
     compact,
     guard,
-    held,
+    gate: gateState,
     async runManual(options) {
       const { gate, release } = acquire(options.ctx);
       try {

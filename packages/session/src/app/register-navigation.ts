@@ -76,6 +76,14 @@ import { AGENT_TEXT_MAX_CHARS } from "../../../shared/src/constants.ts";
 
 const APPLY_PREFIX = "context --apply=";
 const PIVOT_MESSAGE_TYPE = "smart-compact-pivot-message";
+
+/** The latest navigation event the footer can name: an anchor, or a rewind with what it landed on. */
+export interface NavigationSignal {
+  kind: "anchor" | "rewound";
+  label: string;
+  /** The entry that recorded the event: a new one is news. */
+  id: string;
+}
 interface Pivot {
  nonce: string;
  sessionId: string;
@@ -93,8 +101,8 @@ interface Pivot {
 export interface NavigationController {
  isPending(ctx: ExtensionContext): boolean;
  refresh(ctx: ExtensionContext): void;
- /** The footer line's navigation signal: the latest anchor, or the latest rewind while it is newer. */
- signal(ctx: ExtensionContext): string | undefined;
+ /** The footer's latest navigation event: the latest anchor, or the latest rewind while it is newer. */
+ signal(ctx: ExtensionContext): NavigationSignal | undefined;
  panel(ctx: ExtensionCommandContext): NavigationPanelActions;
  handleCommand(args: string, ctx: ExtensionCommandContext): Promise<boolean>;
 }
@@ -142,19 +150,21 @@ export function registerNavigation(pi: ExtensionAPI, options: {
   queued = undefined;
   if (had && ctx && reason) notifyUser(ctx, "Context pivot cancelled: " + reason, "warning");
  };
- const signal = (ctx: ExtensionContext): string | undefined => {
+ const signal = (ctx: ExtensionContext): NavigationSignal | undefined => {
   if (!config().contextNavigationEnabled) return undefined;
   const branch = ctx.sessionManager.getBranch();
   const anchorAt = branch.findLastIndex(entry => anchorFromEntry(entry) !== null);
   const rewindAt = branch.findLastIndex(entry => entry.type === "branch_summary");
+  const label = (text: string) => stripControlChars(text).slice(0, 60);
   if (rewindAt > anchorAt) {
-   const minutes = Math.round((Date.now() - Date.parse(branch[rewindAt].timestamp)) / 60_000);
-   const age = !Number.isFinite(minutes) ? "" : minutes < 1 ? " just now"
-    : minutes < 60 ? " " + minutes + "m" : minutes < 1440 ? " " + Math.round(minutes / 60) + "h" : " " + Math.round(minutes / 1440) + "d";
-   return "rewound" + age;
+   const entry = branch[rewindAt];
+   const target = String(entry.parentId ?? "");
+   // A rewind lands on an anchor or on an entry the user labelled; otherwise its id is the label.
+   const anchor = anchorFromEntry(ctx.sessionManager.getEntry(target));
+   return { kind: "rewound", id: entry.id, label: anchor ? label(anchor.name) : ctx.sessionManager.getLabel(target) ?? target.slice(-8) };
   }
   const anchor = anchorAt < 0 ? null : anchorFromEntry(branch[anchorAt]);
-  return anchor ? "anchor: " + stripControlChars(anchor.name).slice(0, 120) : undefined;
+  return anchor ? { kind: "anchor", id: branch[anchorAt].id, label: label(anchor.name) } : undefined;
  };
  const footer = (ctx: ExtensionContext) => options.onFooterRefresh?.(ctx);
  const refresh = (ctx: ExtensionContext) => {

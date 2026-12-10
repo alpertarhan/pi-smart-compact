@@ -212,9 +212,9 @@ is just text.
 screen with the tabs Compaction, Models, Memory, Tools, Cleanup, Privacy, Advanced and
 Branch (this branch only). `←`/`→` or `Tab` switches tab,
 `Esc` closes it, and changes save as you make them. Experimental settings are prefixed
-`Exp ·`. **Footer status** (Advanced tab, `showStatus`, also a per-branch override) shows
-`trigger off` on the footer line, right after the context pressure, while automatic
-compaction is off, and nothing while it is on.
+`Exp ·`. **Footer status** (Advanced tab, `showStatus`, also a per-branch override) turns
+Smart Compact's footer segment on or off (see [Footer segment](#footer-segment)); off
+hides its failures and due warnings as well.
 
 `Readiness & details` uses local evidence only. "local checks pass" means no
 local blocker was found. It does not mean a provider accepted a request,
@@ -605,16 +605,23 @@ prompt-cache marker stays on the newest anchor so an unchanged prefix can be
 reused while later turns change; hits still depend on provider caching and
 expiry.
 
-### Footer line
+### Footer segment
 
-Smart Compact writes one footer line: the context pressure with what is
-available, the last run's token change, the number of recent issues, the mode,
-then the newest anchor or the latest rewind, for example
-`compact 62% · 41.3K to 9.1K · 3 issues · balanced · › anchor: ship PR C` or
-`compact 80% · compaction due`. A narrow terminal loses the mode first, then
-shortens the anchor; the pressure and the token change stay. While a run holds
-notifications, the line starts with their count and the phase. This part needs
-the root package and a UI; the standalone packages write no line.
+Smart Compact's footer status is one segment, silent while healthy, shown only
+while there is something to do:
+
+- `• compacting` while a compaction runs, with `· 2 queued` while it holds notifications;
+- `• compaction failed · <reason>` until the next applied compaction, and
+  `• compaction cancelled · send a message to resume` while a cancelled run holds notifications;
+- `• 88% · compaction due`, with `· trigger off` while automatic compaction is off;
+- `• 74% · cleanup available`;
+- `• 41.3K › 9.1K` for two turns after a compaction was applied;
+- `› anchor · <name>` or `‹ rewound · <label>` for one turn after a navigation event.
+
+Compacting is accent, a failure error, due and cancelled warning, cleanup and
+navigation dim, a fresh result success. A narrow terminal drops the notes from the
+right and keeps the dot and the key words.
+This part needs the root package and a UI; the standalone packages write no segment.
 
 Legacy `context` tool anchors recorded in earlier sessions stay readable in
 browse and search.

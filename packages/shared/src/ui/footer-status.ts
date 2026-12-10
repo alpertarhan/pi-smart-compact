@@ -1,27 +1,21 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as log from "../utils/logger.ts";
 
-/** Smart Compact's one footer status; Pi shows it on the line with the other extension statuses. */
+/** Smart Compact's one footer segment, written by one owner. */
 export const FOOTER_STATUS_KEY = "smart-compact";
 
-/** The parts of the line, each read from the module that owns the fact. */
-export interface FooterStatusParts {
-  /** A run or its delivery holding the session; shown in place of the pressure. */
-  state?: string;
-  /** The context pressure with its band. */
-  pressure?: string;
-  /** The policy's warning about a manual-only or disabled state; it stays when the mode goes. */
-  note?: string;
-  /** The last run's token change. */
-  run?: string;
-  issues?: string;
-  mode?: string;
-  /** The latest anchor, or the latest rewind while it is newer. */
-  navigation?: string;
+/** The theme roles this segment uses. Success and error were added to DESIGN.md for it. */
+export type FooterRole = "accent" | "error" | "warning" | "dim" | "success";
+
+/** One state: the dot or arrow with the key words, then notes in falling importance. */
+export interface FooterSegment {
+  role: FooterRole;
+  head: string;
+  notes?: string[];
 }
 
 export interface FooterStatus {
-  /** Read the parts again and write the line. */
+  /** Read the state again and write or clear the segment. */
   refresh(ctx: ExtensionContext): void;
   clear(ctx: ExtensionContext): void;
 }
@@ -32,36 +26,42 @@ function terminalWidth(): number {
 }
 
 /**
- * `compact <pressure or state> · <note> · <last run> · <issues> · <mode> · › <navigation>`.
- * A narrow terminal loses the mode first; then the navigation signal is cut, so the pressure and
- * the token change always stay. At 120 nothing is added.
+ * The head always stays, so the dot and the key words survive a narrow terminal. Each note
+ * follows whole while it fits; the first one is shortened once, later ones are dropped.
  */
-export function footerStatusLine(parts: FooterStatusParts, width: number): string | undefined {
-  const head = parts.state ?? parts.pressure;
-  if (!head) return undefined;
-  const kept = ["compact " + head, parts.note, parts.run, parts.issues].filter(Boolean).join(" · ");
-  const withMode = [kept, parts.mode].filter(Boolean).join(" · ");
-  if (!parts.navigation) return withMode.length <= width ? withMode : kept;
-  const signal = "› " + parts.navigation;
-  const full = withMode + " · " + signal;
-  if (full.length <= width) return full;
-  if (kept.length + 3 + signal.length <= width) return kept + " · " + signal;
-  const room = width - kept.length - 3;
-  // shortcut: a cut can split a wide character, which is rare in an anchor name.
-  return room > 1 ? kept + " · " + signal.slice(0, room - 1) + "…" : kept;
+export function footerSegmentText(segment: FooterSegment, width: number): string {
+  const cut = (text: string) => text.length <= width ? text : text.slice(0, Math.max(0, width - 1)) + "…";
+  let text = cut(segment.head);
+  for (const [index, note] of (segment.notes ?? []).entries()) {
+    const room = width - text.length - 3;
+    if (room >= note.length) text += " · " + note;
+    else if (index === 0 && room >= 8) text += " · " + note.slice(0, room - 1) + "…";
+    else break;
+  }
+  return text;
 }
 
-/** One owner, one key: every writer hands its part to the line instead of setting a status of its own. */
-export function createFooterStatus(read: (ctx: ExtensionContext) => FooterStatusParts): FooterStatus {
+type Painter = (role: FooterRole, text: string) => string;
+
+/** Pi 1.9.0 hands the theme to extensions; an older host gets plain text. */
+function painter(ctx: ExtensionContext): Painter | undefined {
+  const theme = (ctx.ui as { theme?: { fg(role: FooterRole, text: string): string } }).theme;
+  return theme ? (role, text) => theme.fg(role, text) : undefined;
+}
+
+/** One owner, one key: every writer hands its state to the segment instead of setting a status of its own. */
+export function createFooterStatus(read: (ctx: ExtensionContext) => FooterSegment | undefined): FooterStatus {
   const report = (error: unknown) => log.debugError("Smart Compact footer status", error);
   return {
     refresh(ctx) {
       if (ctx.hasUI === false) return;
       let text: string | undefined;
       try {
-        text = footerStatusLine(read(ctx), terminalWidth());
+        const segment = read(ctx);
+        const plain = segment ? footerSegmentText(segment, terminalWidth()) : undefined;
+        text = plain === undefined ? undefined : painter(ctx)?.(segment!.role, plain) ?? plain;
       } catch (error) {
-        // A session Pi is tearing down can still hold a line; its loss must not break the caller.
+        // A session Pi is tearing down can still hold the line; its loss must not break the caller.
         report(error);
         return;
       }

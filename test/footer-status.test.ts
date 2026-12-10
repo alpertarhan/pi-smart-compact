@@ -1,90 +1,70 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "bun:test";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
   FOOTER_STATUS_KEY,
   createFooterStatus,
-  footerStatusLine,
-  type FooterStatusParts,
+  footerSegmentText,
+  type FooterSegment,
 } from "../packages/shared/src/ui/footer-status.ts";
 
-const LINE: FooterStatusParts = {
-  pressure: "62%",
-  run: "41.3K to 9.1K",
-  issues: "3 issues",
-  mode: "balanced",
-  navigation: "anchor: ship PR C",
-};
-const FULL = "compact 62% · 41.3K to 9.1K · 3 issues · balanced · › anchor: ship PR C";
+const DUE: FooterSegment = { role: "warning", head: "• 88%", notes: ["compaction due", "trigger off"] };
+const FAILED: FooterSegment = { role: "error", head: "• compaction failed", notes: ["verification gate: 3 gaps remain"] };
 
-describe("the one footer line", () => {
-  it("reads pressure, the last run, issues, the mode, then the navigation signal", () => {
-    expect(FULL.length).toBeLessThanOrEqual(80);
-    expect(footerStatusLine(LINE, 80)).toBe(FULL);
-    expect(footerStatusLine(LINE, 120)).toBe(FULL);
+describe("the footer segment", () => {
+  it("reads the head, then each note that fits", () => {
+    expect(footerSegmentText(DUE, 80)).toBe("• 88% · compaction due · trigger off");
+    expect(footerSegmentText({ role: "success", head: "• 41.3K › 9.1K" }, 80)).toBe("• 41.3K › 9.1K");
+    expect(footerSegmentText(DUE, 24)).toBe("• 88% · compaction due");
   });
 
-  it("shows a run's state in place of the pressure", () => {
-    const line = footerStatusLine({ ...LINE, state: "2 notifications queued · compacting" }, 120);
-    expect(line).toBe(
-      "compact 2 notifications queued · compacting · 41.3K to 9.1K · 3 issues · balanced · › anchor: ship PR C",
-    );
-  });
-
-  it("reads the policy's note after the pressure and keeps it when the mode goes", () => {
-    const noted = { ...LINE, note: "trigger off" };
-    expect(footerStatusLine(noted, 86)).toBe("compact 62% · trigger off · 41.3K to 9.1K · 3 issues · balanced · › anchor: ship PR C");
-    expect(footerStatusLine(noted, 75)).toBe("compact 62% · trigger off · 41.3K to 9.1K · 3 issues · › anchor: ship PR C");
-    expect(footerStatusLine(noted, 60)).toBe("compact 62% · trigger off · 41.3K to 9.1K · 3 issues · › an…");
-  });
-
-  it("leaves out the parts it does not have, and is empty without a pressure or a state", () => {
-    expect(footerStatusLine({ pressure: "42% · cleanup available" }, 80)).toBe("compact 42% · cleanup available");
-    expect(footerStatusLine({ mode: "balanced", navigation: "anchor: ship PR C" }, 80)).toBeUndefined();
-  });
-
-  it("drops the mode at 60 columns, then cuts the navigation signal; pressure and the token change stay", () => {
-    expect(footerStatusLine(LINE, 60)).toBe("compact 62% · 41.3K to 9.1K · 3 issues · › anchor: ship PR C");
-    const cut = footerStatusLine(LINE, 50);
-    expect(cut).toBe("compact 62% · 41.3K to 9.1K · 3 issues · › anchor…");
-    expect(cut?.length).toBe(50);
-    expect(footerStatusLine(LINE, 30)).toBe("compact 62% · 41.3K to 9.1K · 3 issues");
+  it("keeps the dot and the key words when the width runs out", () => {
+    expect(footerSegmentText(FAILED, 30)).toBe("• compaction failed · verific…");
+    expect(footerSegmentText(FAILED, 22)).toBe("• compaction failed");
+    expect(footerSegmentText({ role: "dim", head: "› anchor", notes: ["ship PR C"] }, 6)).toBe("› anc…");
   });
 });
 
-function harness(read: (ctx: ExtensionContext) => FooterStatusParts, hasUI: boolean | "broken" = true) {
+function harness(read: (ctx: ExtensionContext) => FooterSegment | undefined, hasUI: boolean | "broken" = true, withTheme = true) {
   const writes: Array<[string, string | undefined]> = [];
+  const painted: Array<[string, string]> = [];
   const ctx = {
     hasUI,
     ui: {
+      theme: withTheme ? { fg: (color: string, text: string) => { painted.push([color, text]); return `<${color}>${text}</>`; } } : undefined,
       setStatus(key: string, text?: string) {
         writes.push([key, text]);
         if (hasUI === "broken") throw new Error("broken renderer");
       },
     },
   } as unknown as ExtensionContext;
-  return { footer: createFooterStatus(read), ctx, writes };
+  return { footer: createFooterStatus(read), ctx, writes, painted };
 }
 
 describe("the footer status owner", () => {
-  it("writes the line under one key, and clears it under the same key", () => {
-    const h = harness(() => LINE);
+  it("writes one coloured segment under one key, and clears it under the same key", () => {
+    const h = harness(() => DUE);
     h.footer.refresh(h.ctx);
     h.footer.clear(h.ctx);
-    expect(h.writes).toEqual([[FOOTER_STATUS_KEY, FULL], [FOOTER_STATUS_KEY, undefined]]);
-    expect(FOOTER_STATUS_KEY).toBe("smart-compact");
+    expect(h.writes).toEqual([[FOOTER_STATUS_KEY, "<warning>• 88% · compaction due · trigger off</>"], [FOOTER_STATUS_KEY, undefined]]);
+    expect(h.painted).toEqual([["warning", "• 88% · compaction due · trigger off"]]);
   });
 
-  it("writes nothing without a UI", () => {
-    const h = harness(() => LINE, false);
-    h.footer.refresh(h.ctx);
-    h.footer.clear(h.ctx);
-    expect(h.writes).toEqual([]);
+  it("writes nothing when there is nothing to say or no UI, and plain text on a host without the theme", () => {
+    const silent = harness(() => undefined);
+    silent.footer.refresh(silent.ctx);
+    expect(silent.writes).toEqual([[FOOTER_STATUS_KEY, undefined]]);
+    const headless = harness(() => DUE, false);
+    headless.footer.refresh(headless.ctx);
+    expect(headless.writes).toEqual([]);
+    const old = harness(() => DUE, true, false);
+    old.footer.refresh(old.ctx);
+    expect(old.writes).toEqual([[FOOTER_STATUS_KEY, "• 88% · compaction due · trigger off"]]);
   });
 
   it("survives a reader that throws and a renderer that is gone", () => {
     const broken = harness(() => { throw new Error("branch is gone"); }, "broken");
     expect(() => broken.footer.refresh(broken.ctx)).not.toThrow();
-    const gone = harness(() => LINE, "broken");
+    const gone = harness(() => DUE, "broken");
     expect(() => gone.footer.refresh(gone.ctx)).not.toThrow();
     expect(() => gone.footer.clear(gone.ctx)).not.toThrow();
   });

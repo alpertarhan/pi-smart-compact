@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import smartCompactExtension from "../src/index.ts";
 import { createSmartCompactPolicy } from "../packages/compact/src/app/smart-compact-policy.ts";
+import { createFooterState } from "../packages/compact/src/app/footer-status.ts";
+import { type FooterSegment, createFooterStatus } from "../packages/shared/src/ui/footer-status.ts";
 import { loadConfig, resetConfigCache } from "../packages/shared/src/utils/config.ts";
 import { createContextToolExposure } from "../packages/compact/src/app/lazy-tools.ts";
 
@@ -60,14 +62,26 @@ function harness(
     },
   };
   const ctx = {
+    hasUI: true,
+    model: { provider: "openai", id: "test", contextWindow: 100_000 },
+    // A compaction is due at 88%: the one pressure the footer names without a run.
+    getContextUsage: () => ({ tokens: 88_000, contextWindow: 100_000, percent: 88 }),
     sessionManager: { getBranch: () => branch },
     ui: {
       setStatus: (_key: string, value: string | undefined) =>
         statuses.push(value),
     },
   };
+  let readFooter: (ctx: ExtensionContext) => FooterSegment | undefined = () => undefined;
+  const footer = createFooterStatus(ctx => readFooter(ctx));
   const exposure = createContextToolExposure(pi, { config: () => ({ ...loadConfig(), toolLoading: "eager" }), compactionAccess: () => policy.snapshot().agentToolAccess });
-  const policy = createSmartCompactPolicy(pi as unknown as ExtensionAPI, exposure.apply, () => statuses.push(policy.footerNote()));
+  const policy = createSmartCompactPolicy(pi as unknown as ExtensionAPI, exposure.apply, ctx => footer.refresh(ctx));
+  readFooter = createFooterState({
+    config: () => ({ ...loadConfig(), prepareContextPercent: 40 }),
+    policy,
+    gate: () => undefined,
+    navigation: () => undefined,
+  }).read;
   return {
     policy,
     ctx: ctx as any,
@@ -77,6 +91,7 @@ function harness(
     },
     writes,
     statuses,
+    refresh: (ctx: ExtensionContext) => footer.refresh(ctx),
   };
 }
 
@@ -265,6 +280,8 @@ describe("smart compact runtime policy", () => {
         data: { version: 3, overrides: { agentToolAccess: "disabled", autoTrigger: false, showStatus: false } },
       },
     ]);
+    test.refresh(test.ctx);
+    expect(test.statuses.at(-1)).toBe("• 88% · compaction due");
     test.policy.restore(test.ctx);
 
     expect(test.policy.snapshot()).toEqual({
@@ -276,11 +293,12 @@ describe("smart compact runtime policy", () => {
     expect(test.statuses.at(-1)).toBeUndefined();
   });
 
-  it("names the one deviation on the footer line: trigger off while automatic compaction is off", () => {
+  it("names the one deviation on the footer segment, trigger off, only while a compaction is due", () => {
     const test = harness();
-    expect(test.policy.footerNote()).toBeUndefined();
+    test.refresh(test.ctx);
+    expect(test.statuses.at(-1)).toBe("• 88% · compaction due");
     test.policy.update({ autoTrigger: false }, test.ctx);
-    expect(test.statuses.at(-1)).toBe("trigger off");
+    expect(test.statuses.at(-1)).toBe("• 88% · compaction due · trigger off");
     test.policy.update({ showStatus: false }, test.ctx);
     expect(test.statuses.at(-1)).toBeUndefined();
   });

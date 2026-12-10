@@ -184,8 +184,6 @@ export function fakePolicy(overrides?: Partial<SmartCompactPolicy>): SmartCompac
     restore: overrides?.restore ?? (() => missing("restore")),
     update: overrides?.update ?? (() => missing("update")),
     reset: overrides?.reset ?? (() => missing("reset")),
-    // No note is the healthy state; an unstubbed footer read must not throw out of a refresh.
-    footerNote: overrides?.footerNote ?? (() => undefined),
   };
 }
 

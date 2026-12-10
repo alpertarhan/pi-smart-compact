@@ -52,8 +52,6 @@ export interface SmartCompactPolicy {
     field: SmartCompactPolicyField,
     ctx: ExtensionContext,
   ): SmartCompactPolicyUpdate;
-  /** The footer line's word while automatic compaction is off; undefined while it is on or the status is hidden. */
-  footerNote(): string | undefined;
 }
 
 function persistedPolicy(value: unknown): Partial<DesiredSmartCompactPolicy> | null {
@@ -169,7 +167,6 @@ export function createSmartCompactPolicy(
     branchOverrides: () => ({ ...overrides }),
     isAgentToolEnabled: effectiveToolState,
     isAutoTriggerEnabled: () => desired().autoTrigger,
-    footerNote: () => (desired().showStatus && !desired().autoTrigger ? "trigger off" : undefined),
     restore(ctx) {
       overrides = {};
       for (const entry of ctx.sessionManager.getBranch()) {

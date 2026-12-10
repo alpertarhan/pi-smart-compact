@@ -532,9 +532,10 @@ Notes on specific keys:
 - `pendingTtlMs` governs staged and ready background summaries (default five
   minutes), as well as how long a staged result waits for host confirmation. Changing it
   never permits reuse of a changed prefix or an unsafe retained tail.
-- `showStatus` adds `trigger off` to the footer line only while automatic
-  compaction is off. Nothing is shown while it is on, and background preparation
-  is not shown in the footer.
+- `showStatus` turns Smart Compact's footer segment off: no compaction state,
+  failure or due warning appears in the footer. `trigger off` is part of the segment
+  only while a compaction is due and automatic compaction is off; background
+  preparation is never shown there.
 - `agentToolAccess: "inherit"` (`Follow Pi`) respects Pi's `/tools`, host
   allowlists and other extensions. Manual `/smart-compact` works regardless.
 

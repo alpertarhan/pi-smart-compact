@@ -344,7 +344,7 @@ export const CATEGORIES: ReadonlyArray<{
           setting: {
             id: "showStatus",
             label: "Footer status",
-            description: "Show 'trigger off' on the footer line while automatic compaction is off.",
+            description: "Show Smart Compact's footer segment: compaction state, failures and warnings.",
             values: BOOLEAN_VALUES,
           },
         },
