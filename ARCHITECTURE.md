@@ -91,7 +91,7 @@ order and checks each surface is registered once.
 
 | Surface | Lifecycle |
 | --- | --- |
-| `/smart-compact` | Manual command: opens Home in the TUI, or runs a mode or subcommand directly; see the [command reference](docs/guide.md#command-reference). Bypasses the adaptive pressure gate, not yield or verification gates. |
+| `/smart-compact` | Manual command: prints the five-verb menu (`run`, `status`, `undo`, `settings`, `handoff`); `run` compacts; see the [command reference](docs/guide.md#command-reference). Bypasses the adaptive pressure gate, not yield or verification gates. |
 | `session_before_compact` | Auto hook. Returns or stages a pending summary, or runs under pressure; the durable commit waits for the matching `session_compact`. |
 | `session_compact_failed` | Clears extension-owned staged state and records one error or cancellation outcome. |
 | `turn_end` | Commits queued local context edits first; background mode tries bounded trimming before non-blocking speculative preparation. |
@@ -151,13 +151,9 @@ then report the effective host state. Policy snapshots are custom branch
 entries restored on `session_start` and `session_tree`; the manual command is
 never gated.
 
-### Home, presets and readiness
+### Presets and readiness
 
-`packages/compact/src/ui/home-overlay.ts` shows five rows: **Compact now**, **Clean up tool
-output**, **Settings**, **History & recovery**, and **Status & help**. Context
-and the effective automatic/agent policy stay visible above the list.
-Compact-picker cancellation returns to Home; no menu-open path changes
-settings.
+A bare `/smart-compact` prints the five-verb menu and starts nothing; `run` compacts with the configured defaults. `status` is one list over state, open issues, recent runs and storage.
 
 `packages/compact/src/ui/profiles.ts` derives presets from exact persisted flags. Behavior presets
 are **Manual only**, **Manual + agent**, **Cleanup only** and **Fully
@@ -166,8 +162,7 @@ automatic**; the built-in defaults, which match none of them, are labeled
 automatic selects the `settled` strategy. Presets atomically patch existing
 keys; existing settings are never migrated, and branch overrides stay separate.
 
-`packages/compact/src/app/effective-state.ts` gives Home (`Status & help → Readiness & details`),
-preflight, metrics and dashboard one local-evidence view. It resolves routes,
+`packages/compact/src/app/effective-state.ts` gives `status`, the run preflight and the metrics report one local-evidence view. It resolves routes,
 reports credential presence without calling `getApiKey`, checks memory backend
 prerequisites and reads pure runtime state. It never refreshes OAuth, probes a
 provider or server, creates a store or acquires a lease. Pi's effective
@@ -177,7 +172,7 @@ informational: an unready optional backend warns but never blocks compaction.
 `packages/compact/src/app/model-feasibility.ts` may disable model rows from a local estimate of the
 planned stage requests; it never refreshes credentials.
 
-Preflight and result overlays size their own viewports from terminal rows,
+The result overlay sizes their own viewports from terminal rows,
 because Pi renders overlays with `render(width)` and no height. Actions
 stay outside scrolling content. Result approval is explicit (`A` only);
 technical details are opt-in, while verification and fallback warnings stay
@@ -253,7 +248,7 @@ pending user input. The native host owns persistence; there are no mid-tool
 session mutations, tree-navigation hacks, or summarizer calls.
 
 `requestManualTrim` on that controller backs both `/smart-compact trim` and the
-Home **Clean up tool output** row. Queueing performs no model call and forces
+`trim` verb. Queueing performs no model call and forces
 no turn, so the next provider request is still sent untrimmed and the queued
 edit applies at the next natural completed-turn boundary. A pending return to
 an anchor or newer boundary change cancels it with a visible message.
@@ -1047,7 +1042,7 @@ host's decision, never an implicit fallback promised to manual callers.
 aggregates call telemetry into per-stage provider route rows.
 [`packages/compact/src/domain/telemetry.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/packages/compact/src/domain/telemetry.ts) maps exceptions to a
 content-free failure taxonomy, aggregates schema-v2 quality without IDs or
-conversation data. `packages/compact/src/ui/dashboard-insights.ts` computes the dashboard's Data
+conversation data. `packages/compact/src/ui/dashboard-insights.ts` computes the metrics report's Data
 Confidence heuristic. `scripts/task-eval.ts` and `task-eval-case.ts` pair the
 same task across no-compaction, hygiene, EESV and hybrid stock-Pi sessions;
 `scripts/replay-eval.ts` replays recorded sessions under alternative trim
@@ -1088,7 +1083,7 @@ stores by default.
 | File | Responsibility |
 | --- | --- |
 | `packages/compact/src/app/run-smart-compact.ts` | top-level pipeline orchestrator |
-| `packages/compact/src/app/register-smart-compact-command.ts` | manual command adapter: Home, preflight args, trim/storage/restore/loops actions |
+| `packages/compact/src/app/register-smart-compact-command.ts` | manual command adapter: verb menu, run arguments, trim and the status, undo and settings lists |
 | `packages/compact/src/app/register-smart-compact-tool.ts` | bounded agent-tool adapter |
 | `packages/compact/src/app/smart-compact-input.ts` | command and tool argument parsing |
 | `packages/memory/src/app/register-memory-tools.ts` | project-scoped recall/save-memory adapters |
@@ -1191,19 +1186,15 @@ All external-world interaction.
 
 | File | Responsibility |
 | --- | --- |
-| `packages/compact/src/ui/home-overlay.ts` | keyboard Home: five task rows and readiness panel |
 | `packages/compact/src/ui/profiles.ts` | presets derived from exact persisted flags; model feasibility snapshot type |
-| `packages/compact/src/ui/overlays.ts` | progressive preflight, phase progress and approval review |
+| `packages/compact/src/ui/overlays.ts` | phase progress, result screen and approval review |
 | `packages/compact/src/ui/storage-report.ts` | read-only storage inventory rendering; no deletion verbs |
 | `packages/session/src/ui/navigation-overlay.ts` | human session navigation: browse anchors, mark a point, search earlier sessions, confirmed return |
-| `packages/compact/src/ui/metrics-dashboard-overlay.ts` | interactive metrics dashboard |
-| `packages/compact/src/ui/backup-overlays.ts` | backup picker, viewer and restore action |
-| `packages/compact/src/ui/open-loops-overlay.ts` | persisted open-loop manager |
-| `packages/session/src/ui/handoff-overlay.ts` | Home handoff panel: note, seed preview, open |
+| `packages/compact/src/ui/backup-overlays.ts` | undo list and backup viewer |
+| `packages/session/src/ui/handoff-overlay.ts` | handoff panel: note, seed preview, open |
 | `packages/compact/src/ui/settings-overlay.ts` | the settings list: one list over every key, named values, dependency rules, branch overrides, presets, read-only retention rows; `Exp ·` prefixes experimental rows |
 | `packages/compact/src/ui/settings-complex.ts` | input, model and profile-budget rows with inline validation |
 | `packages/compact/src/ui/error-format.ts` | one-line failure text with the scrubbed first provider error line |
-| `packages/compact/src/ui/dashboard-format.ts` | shared pure formatters for metrics surfaces |
 | `packages/compact/src/ui/dashboard-insights.ts` | Data Confidence, quality/provider drilldowns |
 | `packages/compact/src/ui/metrics-report.ts` | text metrics report |
 | `packages/compact/src/ui/message-renderers.ts` | plain transcript rows for memory-status and anchor custom messages |
