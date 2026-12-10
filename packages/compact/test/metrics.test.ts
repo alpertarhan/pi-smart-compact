@@ -74,6 +74,23 @@ describe("metrics reporting", () => {
     expect(report).toContain("Stage provider/model comparison");
   });
 
+  it("lists the last 30 runs across sessions and the phase timings of the latest run", () => {
+    const run = (index: number, sessionId: string) => ({
+      ts: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(), sessionId, status: "success", method: "llm", mode: "balanced",
+      provider: "prov" + index, tokensSaved: 1000 + index, verificationScore: 90, durationMs: 4000,
+      phaseTimings: [{ phase: "prune", durationMs: 1000 }, { phase: "prepare", durationMs: 3000 }],
+    });
+    const entries = Array.from({ length: 35 }, (_, index) => run(index, index % 2 ? "a" : "b")) as never[];
+    const report = metricsReport.buildMetricsReport(entries);
+    expect(report).toContain("## Recent runs (last 30, all sessions)");
+    expect(report).toContain("prov34");
+    expect(report).toContain("prov5 ");
+    expect(report).not.toContain("prov4 ");
+    expect(report).toContain("## Latest run phase timings");
+    expect(report).toContain("- prepare: 3.0s (75%)");
+    expect(report).toContain("- prune: 1.0s (25%)");
+  });
+
   it("separates failed provider calls from successful deterministic compaction", () => {
     const report = metricsReport.buildMetricsReport([{
       ts: new Date().toISOString(), sessionId: "synthetic", status: "success", method: "heuristic",
