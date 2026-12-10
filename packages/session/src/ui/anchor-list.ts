@@ -16,15 +16,17 @@ const MAX_HITS = 200;
 const SUMMARY_CHARS = 600;
 const SETTINGS_HINT = "Return to an anchor is off. Turn it on with /smart-compact settings.";
 const OFF_NOTICE = "Session navigation is off. Turn it on with /smart-compact settings.";
-const RECALL_OFF_NOTICE = "Searching all projects is off. Turn it on with /smart-compact settings.";
+const RECALL_OFF_NOTICE = "Searching other sessions is off. Turn it on with /smart-compact settings.";
 const WARNING =
   "Only the conversation moves. Files, running processes and anything else changed since this anchor stay as they are; nothing is rolled back.\n" +
   "The conversation since then stays saved on its own branch.";
 
 type Choice = { kind: "close" } | { kind: "return"; anchor: AnchorRecord } | { kind: "mark" } | { kind: "search" };
 
-/** Hits of one all-projects search; absent means this session's anchors. */
-interface Found { hits: AnchorRecallHit[]; words: string }
+type Scope = "cwd" | "all";
+
+/** Hits of one search; absent means this session's anchors. */
+interface Found { hits: AnchorRecallHit[]; words: string; scope: Scope }
 
 function when(timestamp: string): string {
   return new Date(timestamp).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -44,10 +46,10 @@ function allAnchors(actions: NavigationPanelActions): AnchorRecord[] {
   return anchors;
 }
 
-async function searchAll(actions: NavigationPanelActions, words: string, signal?: AbortSignal): Promise<AnchorRecallHit[]> {
+async function search(actions: NavigationPanelActions, words: string, scope: Scope, signal?: AbortSignal): Promise<AnchorRecallHit[]> {
   const hits: AnchorRecallHit[] = [];
   for (let offset: number | null = 0; offset !== null && hits.length < MAX_HITS;) {
-    const page = await actions.recall({ scope: "all", ...(words ? { keyword: words } : {}), limit: PAGE, offset, ...(signal ? { signal } : {}) });
+    const page = await actions.recall({ scope, ...(words ? { keyword: words } : {}), limit: PAGE, offset, ...(signal ? { signal } : {}) });
     hits.push(...page.anchors);
     offset = page.nextOffset;
   }
@@ -74,11 +76,13 @@ export async function showAnchorList(ctx: ExtensionCommandContext, actions: Navi
       if (choice.kind === "return") await returnTo(ctx, actions, choice.anchor);
       return;
     }
-    if (found) { found = undefined; continue; }
-    const words = (await ctx.ui.input("Search all projects", "Words in the name or summary; leave empty for the newest anchors"))?.trim();
+    if (found?.scope === "all") { found = undefined; continue; }
+    // s searches this project first, then widens to all projects with the same words.
+    const scope: Scope = found ? "all" : "cwd";
+    const words = found?.words ?? (await ctx.ui.input("Search this project's anchors", "Words in the name or summary; leave empty for the newest anchors"))?.trim();
     if (words === undefined) continue;
     try {
-      found = { hits: await searchAll(actions, words, ctx.signal), words };
+      found = { hits: await search(actions, words, scope, ctx.signal), words, scope };
     } catch (error) {
       ctx.ui.notify("Search failed: " + errorDetail(error), "error");
     }
@@ -146,10 +150,10 @@ async function openList(ctx: ExtensionCommandContext, actions: NavigationPanelAc
         if (viewer) return viewer.render(width);
         return [
           theme.fg("accent", theme.bold(
-            "Smart compact anchors · " + (found ? "all projects · " : "") + anchors.length + (found?.words ? " · “" + sanitizeVisible(found.words) + "”" : ""),
+            "Smart compact anchors · " + (found ? (found.scope === "all" ? "all projects" : "this project") + " · " : "") + anchors.length + (found?.words ? " · “" + sanitizeVisible(found.words) + "”" : ""),
           )),
           ...(blocked ? [dim(blocked)] : []),
-          dim("↑↓ move · Enter " + (found ? "view" : "return") + " · v view · n mark · s " + (found ? "back to this session" : "search all projects") + " · Esc close"),
+          dim("↑↓ move · Enter " + (found ? "view" : "return") + " · v view · n mark · s " + (found ? (found.scope === "all" ? "back to this session" : "all projects") : "search this project") + " · Esc close"),
           ...list.render(width),
         ];
       },
