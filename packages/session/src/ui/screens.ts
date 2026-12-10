@@ -1,38 +1,7 @@
-import {
-  ExtensionEditorComponent,
-  type KeybindingsManager,
-  type Theme,
-} from "@earendil-works/pi-coding-agent";
-import {
-  type Component,
-  Container,
-  type Focusable,
-  Input,
-  Text,
-  truncateToWidth,
-  type TUI,
-  wrapTextWithAnsi,
-} from "@earendil-works/pi-tui";
+// The screens the handoff panel is built from.
+import { ExtensionEditorComponent } from "@earendil-works/pi-coding-agent";
+import { type Component, type Focusable, Text, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { SmartSettingsList } from "../../../shared/src/ui/settings-list.ts";
-import { sanitizeVisible } from "../../../shared/src/ui/tool-rows.ts";
-
-export const PAGE_SIZE = 8;
-// Summaries can be long; rows and confirmation show a readable excerpt.
-export const ROW_CHARS = 240;
-export const DETAIL_CHARS = 600;
-
-/** Runs after the overlay has closed; showNavigationPanel awaits it. */
-export type DeferredNavigation = () => Promise<void>;
-
-export interface NavigationPanelEnv {
-  close: (after?: DeferredNavigation) => void;
-  requestRender: () => void;
-  notify: (message: string, type: "info" | "error") => void;
-  theme: Pick<Theme, "fg" | "bold">;
-  /** Needed by Pi's multi-line editor used for summaries, carryover and messages. */
-  tui: TUI;
-  keybindings: KeybindingsManager;
-}
 
 export type Screen = Component & {
   focused?: boolean;
@@ -41,14 +10,6 @@ export type Screen = Component & {
   /** Called when the screen is on top again after the one above it closed. */
   reveal?: () => void;
 };
-
-export function clip(text: string, max: number): string {
-  return truncateToWidth(sanitizeVisible(text), max, "…");
-}
-
-export function when(timestamp: string): string {
-  return timestamp.slice(0, 16).replace("T", " ");
-}
 
 export class ScreenStack implements Component, Focusable {
   private readonly screens: Screen[] = [];
@@ -143,55 +104,6 @@ export class Framed implements Component {
   }
   invalidate(): void {
     this.body.invalidate();
-  }
-}
-
-/** One-line field for names and search words. Enter submits (the owner validates), Esc goes back unless saving. */
-export class Prompt extends Container implements Focusable {
-  private readonly input: Input;
-  private readonly status = new Text("", 0, 0);
-  private busy = false;
-
-  get focused(): boolean {
-    return this.input.focused;
-  }
-
-  set focused(value: boolean) {
-    this.input.focused = value;
-  }
-
-  constructor(
-    lines: string[],
-    hint: string,
-    submit: (value: string, prompt: Prompt) => void,
-    cancel: () => void,
-    initial = "",
-  ) {
-    super();
-    this.input = new Input();
-    for (const line of lines) this.addChild(new Text(line, 0, 0));
-    this.addChild(new Text("", 0, 0));
-    this.input.setValue(initial);
-    this.input.handleInput("\x1b[F");
-    this.input.onSubmit = (value) => {
-      if (!this.busy) submit(value, this);
-    };
-    this.input.onEscape = () => {
-      if (!this.busy) cancel();
-    };
-    this.addChild(this.input);
-    this.addChild(new Text("", 0, 0));
-    this.addChild(this.status);
-    this.addChild(new Text(hint, 0, 0));
-  }
-
-  setStatus(text: string, busy = false): void {
-    this.status.setText(text);
-    this.busy = busy;
-  }
-
-  handleInput(data: string): void {
-    this.input.handleInput(data);
   }
 }
 

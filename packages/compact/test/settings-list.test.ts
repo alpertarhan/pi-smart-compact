@@ -5,7 +5,8 @@ import path from "node:path";
 import { type ExtensionCommandContext, initTheme } from "@earendil-works/pi-coding-agent";
 import { type SettingItem, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { BACKUP_MAX_AGE_MS, BACKUP_MAX_FILES, SEVEN_DAYS_MS } from "../../shared/src/constants.ts";
-import { readGlobalConfigValue } from "../../shared/src/utils/config.ts";
+import { readGlobalConfigValue, writeGlobalConfigValue } from "../../shared/src/utils/config.ts";
+import { INACTIVE_PREFIX } from "../../shared/src/ui/settings-list.ts";
 import type { SmartSettingsList } from "../../shared/src/ui/settings-list.ts";
 import type { SmartCompactPolicy } from "../src/app/smart-compact-policy.ts";
 import { BEHAVIOR_PROFILES, type ConfigPatch } from "../src/ui/profiles.ts";
@@ -134,5 +135,46 @@ describe("settings rows", () => {
       expect(readGlobalConfigValue(key as never)).toBe(value as never);
     }
     expect(itemsOf(list).find((item) => item.id === "preset")!.currentValue).toContain("Fully automatic");
+  });
+});
+
+describe("navigation settings", () => {
+  const ctx = { ui: { notify: () => { } } } as unknown as ExtensionCommandContext;
+  const policy = {
+    snapshot: () => ({ agentToolAccess: "inherit", agentToolEnabled: true, autoTrigger: true, showStatus: true }),
+    branchOverrides: () => ({}),
+  } as unknown as SmartCompactPolicy;
+
+  it("keeps explicit sub-feature values while the master switch makes them inactive", async () => {
+    await writeGlobalConfigValue("contextPivotEnabled", false);
+    const coordinator = new overlay.GlobalSettingsCoordinator();
+    const list = overlay.createSettingsList({ policy, ctx, coordinator }, () => { }, { maxVisible: 100 });
+    const pivotRow = () => list.render(120).find((line) => line.includes("Return to an anchor"))!;
+    expect(pivotRow()).not.toContain(INACTIVE_PREFIX);
+
+    list.selectItem("contextNavigationEnabled");
+    list.handleInput(ENTER); // default → enabled
+    list.handleInput(ENTER); // enabled → disabled
+    await coordinator.settled();
+    expect(readGlobalConfigValue("contextNavigationEnabled")).toBe(false);
+    expect(pivotRow()).toContain(INACTIVE_PREFIX);
+    expect(readGlobalConfigValue("contextPivotEnabled")).toBe(false);
+
+    list.handleInput(ENTER); // disabled → default (on)
+    await coordinator.settled();
+    expect(pivotRow()).not.toContain(INACTIVE_PREFIX);
+    expect(readGlobalConfigValue("contextPivotEnabled")).toBe(false);
+  });
+
+  it("stores tool loading as its config value", async () => {
+    const coordinator = new overlay.GlobalSettingsCoordinator();
+    const applied: string[] = [];
+    const list = overlay.createSettingsList({ policy, ctx, coordinator, onApplied: (id) => { applied.push(id); } }, () => { });
+    list.selectItem("toolLoading");
+    list.handleInput(ENTER);
+    list.handleInput(ENTER);
+    await coordinator.settled();
+    expect(readGlobalConfigValue("toolLoading")).toBe("eager");
+    expect(applied).toEqual(["toolLoading", "toolLoading"]);
   });
 });

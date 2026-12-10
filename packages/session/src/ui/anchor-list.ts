@@ -10,7 +10,6 @@ import { SmartSettingsList } from "../../../shared/src/ui/settings-list.ts";
 import { TextPanel } from "../../../shared/src/ui/text-panel.ts";
 import { sanitizeVisible } from "../../../shared/src/ui/tool-rows.ts";
 import { errorDetail } from "../../../shared/src/utils/issues.ts";
-import { when } from "./screens.ts";
 
 const PAGE = 100;
 const MAX_HITS = 200;
@@ -26,6 +25,10 @@ type Choice = { kind: "close" } | { kind: "return"; anchor: AnchorRecord } | { k
 
 /** Hits of one all-projects search; absent means this session's anchors. */
 interface Found { hits: AnchorRecallHit[]; words: string }
+
+function when(timestamp: string): string {
+  return timestamp.slice(0, 16).replace("T", " ");
+}
 
 export function clip(text: string, max: number): string {
   return truncateToWidth(sanitizeVisible(text), max, "…");
