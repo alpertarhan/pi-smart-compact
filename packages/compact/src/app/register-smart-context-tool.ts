@@ -1,22 +1,24 @@
 import { randomUUID } from "node:crypto";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { StringEnum } from "../../../shared/src/infra/string-enum.ts";
-import type { ExtensionAPI, ExtensionContext, SessionBoundaryDraft, SessionEntry, Theme, TurnEndEvent } from "@earendil-works/pi-coding-agent";
+import type {
+ ExtensionAPI,
+ ExtensionContext,
+ SessionEntry,
+ Theme,
+} from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
-import { contextMessageEntries } from "../infra/ai-messages.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
 import { AGENT_TEXT_MAX_CHARS, AUTO_TRIM_BREAK_EVEN_REQUESTS } from "../../../shared/src/constants.ts";
-import type { CompactConfig } from "../../../shared/src/types.ts";
+import type { CompactConfig, ContextEditKind } from "../../../shared/src/types.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
 import { boundText } from "../../../shared/src/utils/text.ts";
 import { compactionDue, contextPressure } from "./background-preparation.ts";
-import { fingerprintContext } from "./pending-slot.ts";
 import { contextEvidence, evidencePage, MAX_READ_CHARS, noteArchivedReads } from "./context-evidence.ts";
 import { loadLineage } from "../../../shared/src/app/session-lineage.ts";
 import { cacheLifetimeMs, cacheWriteTierMs } from "./host-cache-ledger.ts";
-import type { ContextEditKind } from "../../../shared/src/types.ts";
 import {
  expandedRow,
  failedRow,
@@ -29,39 +31,17 @@ import {
  tryRow,
 } from "../../../shared/src/ui/tool-rows.ts";
 import {
-  CONTEXT_CONTROL_TYPE, contextControlEntry, describeTrimSkip, inspectContext, MIN_AUTO_TRIM_SAVING_CHARS, planContextRewind, planContextTrim, trimRoi,
-  trimBreakEvenRequests, trimEntries, trimTokens,
+ inspectContext,
+ planContextTrim,
+ trimRoi,
 } from "./context-operations.ts";
-import { lastAnchorBoundary } from "../../../shared/src/app/navigation-data.ts";
+import { createTrimQueue, type ManualTrimRequest } from "./context-trim-queue.ts";
 
 const TOOL_NAME = "smart_context";
 const MAX_REPORT_CHARS = 16_000; // fits every report seen in real sessions (longest 12,604); ~4k tokens is small next to what a rewind removes
 const ACTIVE_CHECKPOINT_ERROR = "A checkpoint is already active. Finish it with rewind(report) before starting another.";
 // A trim right before compaction rewrites the prompt cache that the compaction then replaces.
 const COMPACTION_DUE_ERROR = "Automatic compaction runs when this turn settles; a trim now would only rewrite the prompt cache it replaces. History left unchanged.";
-/** Queued context change; `manual` marks a user/command request, not a tool call. */
-interface QueuedChange {
-  action: "checkpoint" | "rewind" | "trim";
-  callId: string;
-  sessionId: string;
-  originId: string;
-  checkpointId: string;
-  text: string;
-  signal?: AbortSignal;
-  manual?: boolean;
-  /** One host-confirmed anchor; bypass timing only, never tool/batch/safety checks. */
-  userConfirmed?: boolean;
-  /** Previous anchor: seal only the new region before the new anchor's first replay. */
-  anchorBoundary?: string | null;
-}
-
-/** Explicit result of a user-requested manual trim; no immediate-apply claim. */
-export type ManualTrimRequest =
-  | { state: "queued"; notice: string }
-  | { state: "no-eligible"; notice: string }
-  | { state: "paused"; notice: string }
-  | { state: "busy"; notice: string }
-  | { state: "unavailable"; notice: string };
 
 /**
  * Best-effort cache horizon for this route and context epoch; unknown never permits a cold trim.
@@ -134,23 +114,21 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
 } = {}): SmartContextController {
   const config = options.config ?? loadConfig;
   const now = options.now ?? Date.now;
-  let queued: QueuedChange | null = null;
-  // Latest refresh Pi decided to send; it keeps the entry alive past the last response.
-  let warm: { sessionId: string; at: number } | null = null;
-  // The host commits turn_end drafts only after every handler ran (a later
-  // handler may replace them), so confirmation waits for the next branch read.
-  let staged: { sessionId: string; leafId: string; targets: Set<string>; kind: ContextEditKind } | null = null;
-  const confirmStaged = (ctx: ExtensionContext) => {
-    const edit = staged;
-    staged = null;
-    if (!edit || edit.sessionId !== resolveSessionId(ctx)) return;
-    const branch = ctx.sessionManager.getBranch();
-    const leaf = branch.findIndex(entry => entry.id === edit.leafId);
-    if (leaf >= 0 && branch.slice(leaf + 1).some(entry => (entry.type === "context_edit" && edit.targets.has(entry.targetId))
-      || (edit.kind === "rewind" && entry.type === "custom" && entry.customType === CONTEXT_CONTROL_TYPE))) {
-      options.onContextEdit?.(ctx, edit.kind);
-    }
-  };
+  const queue = createTrimQueue({
+    config,
+    now,
+    cachedPrefix,
+    activeTools: () => pi.getActiveTools(),
+    isPaused: options.isPaused,
+    canAutoTrim: options.canAutoTrim,
+    canAgentMutate: options.canAgentMutate,
+    onContextChange: options.onContextChange,
+    onContextEdit: options.onContextEdit,
+    onCacheWarm: options.onCacheWarm,
+    toolName: TOOL_NAME,
+    compactionDueError: COMPACTION_DUE_ERROR,
+    activeCheckpointError: ACTIVE_CHECKPOINT_ERROR,
+  });
   const active = () => pi.getActiveTools().includes(TOOL_NAME);
   const scrub = (text: string) => {
     const current = config();
@@ -232,7 +210,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
             cleanup,
             checkpoint: state.checkpoint ? { id: state.checkpoint.id, label: state.checkpoint.label } : null,
             rewind: Boolean(state.checkpoint), reason: state.invalidReason,
-            pending: queued?.sessionId === sessionId ? queued.action : undefined,
+            pending: queue.queued?.sessionId === sessionId ? queue.queued.action : undefined,
             archivedOutputs: evidence.list.length, ids: sources.map(source => source.id), sources,
             ...(params.scope === "lineage" ? { lineage: lineage.map(parent => ({ session: parent.sessionId, depth: parent.depth,
               sources: evidence.list.filter(source => source.session === parent.sessionId).length })) } : {}),
@@ -281,7 +259,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
         throw new Error("Prepared/running compaction or unavailable recovery tools take priority; history left unchanged.");
       }
       if (options.isPaused?.(ctx)) throw new Error("Context changes are paused while a navigation pivot is pending.");
-      if (queued) throw new Error("A context change is already queued; wait for the next turn boundary.");
+      if (queue.queued) throw new Error("A context change is already queued; wait for the next turn boundary.");
       if (params.action === "checkpoint" && state.checkpoint) throw new Error(ACTIVE_CHECKPOINT_ERROR);
       if (params.action === "rewind" && !state.checkpoint) throw new Error(state.invalidReason ?? "No active checkpoint.");
       const report = params.report?.trim() ?? "";
@@ -292,7 +270,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
       if (!originId) throw new Error("No active session branch.");
       const scrubbed = scrub(params.action === "rewind" ? report : params.label?.trim() ?? "Research");
       const text = params.action === "rewind" ? boundText(scrubbed, MAX_REPORT_CHARS) : scrubbed;
-      queued = {
+      queue.queued = {
         action: params.action, callId, sessionId, originId,
         checkpointId: params.action === "checkpoint" ? randomUUID() : state.checkpoint?.id ?? "",
         text: params.action === "rewind" ? text : text.slice(0, 120), signal,
@@ -326,197 +304,19 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
     },
   });
 
-  const clear = () => { queued = null; staged = null; warm = null; };
-  pi.on("session_start", clear);
-  pi.on("session_before_switch", clear);
-  pi.on("session_before_fork", clear);
-  pi.on("session_tree", clear);
-  pi.on("session_before_compact", (_event, ctx) => { confirmStaged(ctx); clear(); });
-  pi.on("context", (_event, ctx) => { confirmStaged(ctx); });
-  // A real response supersedes any earlier refresh; its own timestamp dates the entry again.
-  pi.on("message_end", (event, ctx) => {
-    if (event.message.role === "assistant" && warm?.sessionId === resolveSessionId(ctx)) warm = null;
-  });
-  pi.on("cache_warming_decision", (event, ctx) => {
-    const sessionId = resolveSessionId(ctx);
-    if (event.action !== "warm") return;
-    warm = { sessionId, at: now() };
-    options.onCacheWarm?.(ctx, warm.at);
-  });
-  pi.on("session_shutdown", clear);
-
-  pi.on("turn_end", (event, ctx) => {
-    const request = queued;
-    queued = null;
-    if (event.outcome !== "completed" || request?.signal?.aborted) {
-      return request ? cancelled(event, "The turn did not complete.") : undefined;
-    }
-    const requestTool = request?.anchorBoundary !== undefined ? "smart_navigation" : TOOL_NAME;
-    if (request && !request.manual && (config().toolLoading === "off" || !pi.getActiveTools().includes(requestTool))) return cancelled(event, "Agent tool access was revoked.");
-    if (request?.anchorBoundary !== undefined && !config().contextNavigationEnabled) return cancelled(event, "Navigation was disabled.");
-    if (options.isPaused?.(ctx)) {
-      return request ? cancelled(event, "A pending navigation pivot takes priority.") : undefined;
-    }
-    if (request && !request.manual && options.canAgentMutate?.(ctx) === false) {
-      return cancelled(event, "Agent-requested context changes are disabled by policy.");
-    }
-    if (request && !request.manual && request.action !== "checkpoint" && options.canAutoTrim?.(ctx) === false) {
-      return cancelled(event, "Prepared/running compaction or unavailable recovery tools take priority.");
-    }
-    const settings = config();
-    const { cleanup: pressure, compaction: urgentPressure } = contextPressure(ctx, settings);
-    const due = compactionDue(ctx, settings);
-    if (request && !request.manual && !request.userConfirmed && request.action === "trim") {
-      if (!pressure) return cancelled(event, "Context pressure cleared; history left unchanged.");
-      if (due) return cancelled(event, COMPACTION_DUE_ERROR);
-    }
-    let coldCache = false;
-    if (!request) {
-      const configNow = config();
-      const hygiene = configNow.contextHygieneEnabled;
-      const enabled = hygiene || (configNow.autoTrigger && configNow.autoTriggerStrategy === "background");
-      if (!enabled || options.canAutoTrim?.(ctx) === false) return;
-      // Roomy histories stay unchanged unless the prompt cache is already cold, when the rewrite is free.
-      if (!pressure) {
-        // Cold bypasses only the pressure gate, never the hygiene off-switch.
-        if (hygiene) {
-          const prefix = cachedPrefix(ctx.sessionManager.getBranch(), ctx.model);
-          const warmAt = warm?.sessionId === resolveSessionId(ctx) ? warm.at : 0;
-          coldCache = prefix !== null && now() - Math.max(prefix.since, warmAt) > prefix.lifetimeMs;
-        }
-        if (!coldCache) return;
-      }
-    }
-    const branch = ctx.sessionManager.getBranch();
-    const sessionId = resolveSessionId(ctx);
-    const state = inspectContext(branch, sessionId);
-    // Do not compete with another boundary writer or queued user instructions.
-    if (event.entries.length || event.context.pendingMessages.length) {
-      return request ? cancelled(event, "Another boundary change or queued input takes priority.") : undefined;
-    }
-    if (request && !request.manual && (request.sessionId !== sessionId || !branch.some(entry => entry.id === request.originId)
-      || !event.toolResults.some(result => result.toolCallId === request.callId && !result.isError))) {
-      return cancelled(event, "The originating tool call/session is no longer valid.");
-    }
-    // A manual request expects the user's next prompt between queue and boundary.
-    if (request && !request.manual && branch.slice(branch.findIndex(entry => entry.id === request.originId) + 1).some(entry =>
-      entry.type === "context_edit" || entry.type === "compaction" || entry.type === "branch_summary"
-      || (entry.type === "message" && entry.message.role === "user"),
-    )) return cancelled(event, "Context changed while the tool batch was running.");
-    if (request?.manual && request.sessionId !== sessionId) {
-      return cancelled(event, "The originating session is no longer active.");
-    }
-    let entries: SessionBoundaryDraft[];
-    try {
-      if (request?.action === "checkpoint") {
-        if (state.checkpoint) throw new Error(ACTIVE_CHECKPOINT_ERROR);
-        entries = [contextControlEntry({
-          version: 1, action: "checkpoint", checkpoint: {
-            id: request.checkpointId, label: request.text, sessionId, originId: branch.at(-1)!.id,
-            snapshot: fingerprintContext(contextMessageEntries(branch)),
-          }
-        })];
-      } else if (request?.action === "rewind") {
-        entries = planContextRewind(branch, sessionId, request.checkpointId, request.text, ctx.model?.api).entries;
-      } else {
-        // A cold prefix makes the rewrite free, so the frontier need not pay it back.
-        const plan = planContextTrim(branch, state.checkpoint?.originId, { anchorBoundary: request?.anchorBoundary, readerApi: ctx.model?.api, economy: coldCache ? undefined : { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
-        if (plan.blockedReason) return request ? cancelled(event, plan.blockedReason) : undefined;
-        if (request) {
-          const human = request.manual || request.userConfirmed;
-          // Agent trims follow the automatic rule: below the compaction gate they must pay back their cache rewrite.
-          // Unpriced models (null) keep today's behavior; there is no cost to weigh.
-          if (!human && !urgentPressure) {
-            const { savedTokens, tailTokens } = trimTokens(branch, plan.entries, ctx.model?.provider, ctx.model?.id, ctx.model?.api);
-            const breakEven = trimBreakEvenRequests(ctx.model?.cost, savedTokens, tailTokens);
-            if (breakEven !== null && breakEven > AUTO_TRIM_BREAK_EVEN_REQUESTS) {
-              return cancelled(event, `This trim pays back its prompt-cache rewrite only after ~${Math.ceil(breakEven)} requests (limit ${AUTO_TRIM_BREAK_EVEN_REQUESTS}); history left unchanged.`);
-            }
-          }
-          entries = trimEntries(plan, human ? "manual" : "agent");
-        } else {
-          // A due automatic compaction replaces this context; trimming first would only rewrite its cache.
-          if (plan.automatic !== "ready" || due) return;
-          // A cold prefix makes the rewrite free: commit now instead of holding a mark.
-          if (coldCache && !urgentPressure) {
-            entries = trimEntries(plan, "cold");
-          } else {
-            // Otherwise only the compaction gate justifies an uneconomic cache rewrite, not early cleanup pressure.
-            if (!urgentPressure) {
-              const { savedTokens, tailTokens } = trimTokens(branch, plan.entries, ctx.model?.provider, ctx.model?.id, ctx.model?.api);
-              const breakEven = trimBreakEvenRequests(ctx.model?.cost, savedTokens, tailTokens);
-              if (breakEven === null || breakEven > AUTO_TRIM_BREAK_EVEN_REQUESTS) return;
-            }
-            entries = trimEntries(plan, urgentPressure ? "pressure" : "break-even");
-          }
-        }
-      }
-    } catch (error) {
-      return request ? cancelled(event, error instanceof Error ? error.message : "Context change rejected.") : undefined;
-    }
-    if (!entries.length) return request ? cancelled(event, "No eligible archived content to trim.") : undefined;
-    // A rewind ends its checkpoint even when it found no output to remove: still a unit boundary.
-    if (entries.some(entry => entry.type === "context_edit") || request?.action === "rewind") {
-      options.onContextChange?.(ctx);
-      staged = {
-        sessionId, leafId: branch.at(-1)!.id, kind: request?.action === "rewind" ? "rewind" : "trim",
-        targets: new Set(entries.flatMap(entry => entry.type === "context_edit" ? [entry.targetId] : [])),
-      };
-    }
-    return { entries: [...event.entries, ...entries] };
-  });
-  const requestTrim = (ctx: ExtensionContext, anchor?: { originId: string; callId?: string; signal?: AbortSignal; userConfirmed?: boolean }): ManualTrimRequest => {
-      const userConfirmed = anchor?.userConfirmed === true;
-      const sessionId = resolveSessionId(ctx);
-      if (isUnresolvedSessionId(sessionId)) {
-        return { state: "unavailable", notice: "Context control needs an identifiable session." };
-      }
-      if (options.isPaused?.(ctx)) {
-        return { state: "paused", notice: "A navigation pivot is pending; try again after it finishes." };
-      }
-      if (queued) {
-        return { state: "busy", notice: "Another context change is already queued; it applies at the next turn boundary." };
-      }
-      if (anchor && options.canAutoTrim?.(ctx) === false) {
-        return { state: "busy", notice: "Cleanup deferred: prepared/running compaction or unavailable recovery tools take priority." };
-      }
-      if (anchor?.callId && (options.canAgentMutate?.(ctx) === false || (!userConfirmed && !contextPressure(ctx, config()).cleanup))) {
-        return { state: "unavailable", notice: "Cleanup not requested: no context pressure or agent changes are disabled." };
-      }
-      if (anchor?.callId && !userConfirmed && compactionDue(ctx, config())) {
-        return { state: "unavailable", notice: "Cleanup not requested: automatic compaction runs when this turn settles." };
-      }
-      const branch = ctx.sessionManager.getBranch();
-      const origin = anchor ? branch.findIndex(entry => entry.id === anchor.originId) : -1;
-      if (anchor && origin < 0) return { state: "unavailable", notice: "Anchor origin is no longer on this branch." };
-      const anchorBoundary = anchor ? lastAnchorBoundary(branch, origin + 1) ?? null : undefined;
-      const plan = planContextTrim(branch, inspectContext(branch, sessionId).checkpoint?.originId, { anchorBoundary, readerApi: ctx.model?.api, economy: { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
-      if (!plan.entries.length || (anchor?.callId && !userConfirmed && plan.automatic !== "ready")) {
-        return { state: "no-eligible", notice: plan.blockedReason ?? describeTrimSkip(plan, MIN_AUTO_TRIM_SAVING_CHARS) };
-      }
-      queued = {
-        action: "trim", callId: anchor?.callId ?? "", sessionId, originId: anchor?.originId ?? branch.at(-1)?.id ?? "",
-        checkpointId: "", text: "", manual: !anchor?.callId, userConfirmed, anchorBoundary, signal: anchor?.signal,
-      };
-      return {
-        state: "queued",
-        notice: anchor?.callId
-          ? `${userConfirmed ? "User-confirmed anchor" : "Anchor"} cleanup queued for the completed tool batch; prior anchor prefixes and recent turns stay protected. Use status to confirm the committed state.`
-          : "Manual trim queued. The first next provider request is not yet trimmed; the change applies at the next completed turn boundary. A pending navigation pivot or newer boundary change cancels it.",
-      };
-  };
+  pi.on("session_start", queue.clear);
+  pi.on("session_before_switch", queue.clear);
+  pi.on("session_before_fork", queue.clear);
+  pi.on("session_tree", queue.clear);
+  pi.on("session_before_compact", (_event, ctx) => { queue.confirmStaged(ctx); queue.clear(); });
+  pi.on("context", (_event, ctx) => { queue.confirmStaged(ctx); });
+  pi.on("message_end", queue.messageEnd);
+  pi.on("cache_warming_decision", queue.cacheWarmingDecision);
+  pi.on("session_shutdown", queue.clear);
+  pi.on("turn_end", queue.turnEnd);
   return {
-    requestManualTrim: ctx => requestTrim(ctx),
-    requestAnchorTrim: (ctx, originId, callId, signal, userConfirmed) => requestTrim(ctx, { originId, callId, signal, userConfirmed }),
-  };
-}
-
-function cancelled(event: TurnEndEvent, reason: string) {
-  return {
-    entries: [...event.entries, {
-      type: "custom_message" as const, customType: CONTEXT_CONTROL_TYPE, display: true,
-      content: "Context operation not applied: " + reason,
-    }]
+    requestManualTrim: ctx => queue.requestTrim(ctx),
+    requestAnchorTrim: (ctx, originId, callId, signal, userConfirmed) => queue.requestTrim(ctx, { originId, callId, signal, userConfirmed }),
   };
 }
 

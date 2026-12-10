@@ -40,7 +40,7 @@ import { showBackupViewer, showRestoreAction, showRestorePicker } from "../ui/ba
 import { showOpenLoopsUI } from "../ui/open-loops-overlay.ts";
 import { resolveModels } from "./model-routing.ts";
 import { describeEffectiveState, describeReadiness, type EffectiveRuntimeState } from "./effective-state.ts";
-import type { ManualTrimRequest } from "./register-smart-context-tool.ts";
+import type { ManualTrimRequest } from "./context-trim-queue.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import type { runSmartCompact } from "./run-smart-compact.ts";
 import type {
