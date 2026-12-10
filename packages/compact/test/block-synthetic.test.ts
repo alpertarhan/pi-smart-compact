@@ -33,19 +33,6 @@ import { makeAssistantMessage, makeTieredRc, makeToolCallMessage, makeToolResult
 // S. A seven-generation chain with a stub reducer: S1 a kill-order user quote lasts to generation 7, S2 an
 //    artifact outcome survives five generations of aging, S3 an early rules message is quoted, S4 the counters
 //    move both ways, S5 sizes in budget and two calls per generation
-// B. Rules slot: one quote per generation goes to the message densest in directive markers, the newer first
-//    among equals; nominations and the identifier-count fill take the other slots
-//   R1 rules early, R2 rules late against four nominations, R3 two conflicting rules and code resolves nothing,
-//   R4 a rules-dense review takes the slot (the measured cost of a marker-based slot), R5 no rules in a long
-//   window, R6 a user's rules count, R7 history only: no entry, R8 more nominations than slots keep the first,
-//   R9 aging may drop a rules quote (current behaviour, pinned)
-// C. identifiersSeen and identifiersKept: the hashes and file references in the window's user, peer and
-//    assistant text, and how many of them the rendered handoff still names
-//   K1 five hashes in four quote slots: 5 seen, 4 kept; K2 an outcome can keep the fifth; K3 nothing to keep:
-//   0 and 0; K4 all kept
-// S. A seven-generation chain with a stub reducer: S1 a kill-order user quote lasts to generation 7, S2 an
-//    artifact outcome survives five generations of aging, S3 an early rules message is quoted, S4 the counters
-//    move both ways, S5 sizes in budget and two calls per generation
 
 const NL = String.fromCharCode(10);
 const mesh = (content: string): LlmMessage => makeUserMessage(content, { customType: "agent_mesh" });
@@ -59,11 +46,13 @@ const peerEntry = (text: string, n: number, from = "peer" + n) => mesh("agm mess
 const tags = (picked: ReadonlyArray<{ text: string; by: string }>) => picked.map((item) => item.text.split(/:|\. /)[0] + " " + item.by);
 const RULES = "RULES: work read-only, do not edit tests, never push.";
 const none = { ops: [], done: [], inFlight: [], next: [] };
+
 const usage = { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } } as const;
 const mapNote = JSON.stringify({ done: ["ran tests"], decided: [], fixes: [], files: [], lits: [] });
 const promptOf = (body: Context) => (body.messages[0] as { content: Array<{ text: string }> }).content.map((block) => block.text).join("");
 const toolGroup = (n: number): LlmMessage[] => [makeToolCallMessage("t" + n, "bash", { command: "ls" }), makeToolResultMessage("t" + n, "bash", "ok")];
-function engineOptions(answer: () => string): EngineOptions {
+
+function engineOptions(answer: () => string, over: Partial<EngineOptions> = {}): EngineOptions {
   return {
     summaryModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
     mapModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
@@ -71,14 +60,17 @@ function engineOptions(answer: () => string): EngineOptions {
     pinned: new Set(), anchors: [], focus: null, userNote: null,
     allowRung2: async () => true,
     complete: async (_model, body) => makeAssistantMessage(/NOTES/.test(promptOf(body)) ? answer() : mapNote, usage),
+    ...over,
   };
 }
+
 function engineRc(messages: LlmMessage[]) {
   const rc = extractWithCache(makeTieredRc(messages));
   rc.compactionPlan = { keepFrom: 0, compactTokens: 20_000, retainedTokens: 1_000, projectedAfterTokens: 10_000, projectedSavedTokens: 40_000, projectedYield: 0.8, fixedContextTokens: 0, retentionTargetTokens: 1_000, summaryBudgetTokens: 6_000, targetAfterTokens: 45_000, hardBoundaryAdjusted: false, viable: true, reason: "viable", relaxedSoftBoundaries: [] } as unknown as ReturnType<typeof extractWithCache>["compactionPlan"];
   rc.totalTokens = 50_000;
   return rc;
 }
+
 const answer = (done: Array<{ t: string; s: "observed" }>) => JSON.stringify({ ops: [], done, inFlight: [], next: ["Continue"] });
 
 describe("A. envelope strip and head length", () => {
@@ -185,5 +177,76 @@ describe("B. rules slot", () => {
     block.gen = 3;
     fitBlock(block);
     expect((block.recent ?? []).filter((item) => item.gen === 1 && item.kind === "said").map((item) => item.text)).toEqual(["Summary: the plan is in PLAN.md, built from " + hash(1)]);
+  });
+});
+
+describe("C. identifiers seen and kept", () => {
+  const fivePeers = (from: number) => Array.from({ length: 5 }, (_, i) => peerEntry(taskText(from + i), from + i));
+
+  it("K1 five hashes in five peer messages and four quote slots: 5 seen, 4 kept", async () => {
+    const out = await runBlockEngine(engineRc([...fivePeers(1), ...toolGroup(1)]), engineOptions(() => answer([])));
+    expect([out.rc.details.identifiersSeen, out.rc.details.identifiersKept]).toEqual([5, 4]);
+  });
+
+  it("K2 an outcome can keep the hash that no quote carries", async () => {
+    const out = await runBlockEngine(engineRc([...fivePeers(1), ...toolGroup(1)]), engineOptions(() => answer([{ t: "Checked " + hash(1) + " first", s: "observed" }])));
+    expect([out.rc.details.identifiersSeen, out.rc.details.identifiersKept]).toEqual([5, 5]);
+  });
+
+  it("K3 nothing to keep: 0 and 0", async () => {
+    const out = await runBlockEngine(engineRc([makeUserMessage("Fix the publish script."), ...toolGroup(1)]), engineOptions(() => answer([])));
+    expect([out.rc.details.identifiersSeen, out.rc.details.identifiersKept]).toEqual([0, 0]);
+  });
+
+  it("K4 two hashes, both quoted: 2 seen, 2 kept", async () => {
+    const out = await runBlockEngine(engineRc([peerEntry(taskText(1), 1), peerEntry(taskText(2), 2), ...toolGroup(1)]), engineOptions(() => answer([])));
+    expect([out.rc.details.identifiersSeen, out.rc.details.identifiersKept]).toEqual([2, 2]);
+  });
+});
+
+describe("S. a seven-generation chain with a stub reducer", () => {
+  it("S1 to S5", async () => {
+    const messages: LlmMessage[] = [makeUserMessage("kill the stuck reviewer now"), ...toolGroup(0)];
+    const outs: Array<Awaited<ReturnType<typeof runBlockEngine>>> = [];
+    for (let gen = 1; gen <= 7; gen++) {
+      let done: Array<{ t: string; s: "observed" }> = [];
+      if (gen === 2) {
+        messages.push(...toolGroup(gen));
+        done = [{ t: "Wrote PLAN.md: 90 steps across phases 0-6 plus a Held table for Tier C items", s: "observed" }, { t: "ran the tests", s: "observed" }, { t: "all good", s: "observed" }];
+      } else if (gen === 3 || gen === 4) {
+        messages.push(...tasks(gen * 10, 3).map((task, i) => peerEntry(task.text, gen * 10 + i)), ...toolGroup(gen));
+        done = [{ t: "Housekeeping line " + gen, s: "observed" }];
+      } else if (gen === 5) {
+        messages.push(peerEntry(taskText(90), 90), peerEntry(RULES, 99, "sc-techlead"), ...tasks(91, 10).map((task, i) => peerEntry(task.text, 91 + i)), ...toolGroup(gen));
+      } else if (gen >= 6) {
+        messages.push(...tasks(gen * 10, 2).map((task, i) => peerEntry(task.text, gen * 10 + i)), ...toolGroup(gen));
+      }
+      const rc = engineRc([...messages]);
+      const previous = outs[outs.length - 1];
+      if (previous) rc.branch = [{ type: "compaction", details: previous.rc.details }, ...(rc.branch as unknown[])];
+      // One map batch a generation, so the call count reads the chain and not the batching.
+      outs.push(await runBlockEngine(rc, engineOptions(() => answer(done), { batchMaxTokens: 20_000 })));
+    }
+    const rows = outs.map((out) => ({
+      summary: out.rc.finalSummary, recent: out.rc.details.block!.recent ?? [],
+      seen: out.rc.details.identifiersSeen, kept: out.rc.details.identifiersKept,
+      tokens: out.rc.details.summaryTokens, budget: out.rc.details.summaryBudgetTokens, calls: out.rc.details.llmCalls, rung: out.rc.details.engineRung,
+    }));
+    expect(outs.map((out) => out.rc.details.block!.gen)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    // S1 the kill-order user quote of generation 1 is in every handoff to generation 7.
+    rows.forEach((row) => expect(row.summary).toContain("- gen 1 user said: kill the stuck reviewer now"));
+    // S2 the artifact outcome of generation 2 is still there at generation 7.
+    expect(rows[6]!.summary).toContain("gen 2 done: Wrote PLAN.md: 90 steps across phases 0-6 plus a Held table");
+    // S3 the rules message, second of twelve in the window of generation 5, is quoted there by the slot.
+    expect(rows[4]!.recent.filter((item) => item.by === "rules").map((item) => item.text)).toEqual([RULES]);
+    expect(rows[4]!.summary).toContain("- gen 5 sc-techlead said: " + RULES);
+    // S4 the counters are non-zero and move both ways.
+    expect(rows.some((row) => row.kept! < row.seen!)).toBe(true);
+    expect(rows.some((row) => row.kept === row.seen && row.seen! > 0)).toBe(true);
+    // S5 sizes in budget, two calls a generation, rung 1.
+    rows.forEach((row) => {
+      expect(row.tokens).toBeLessThanOrEqual(row.budget!);
+      expect([row.calls, row.rung]).toEqual([2, 1]);
+    });
   });
 });
