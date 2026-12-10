@@ -80,7 +80,7 @@ describe("runBlockEngine", () => {
   // The history quotes the window's user messages by code and keeps the newest outcome.
   expect(out.rc.details.block?.recent).toEqual([
    { kind: "said", text: "Fix the publish script.", gen: 1, from: "user", by: "filled" },
-   { kind: "said", text: "Never push to main.", gen: 1, from: "user", by: "filled" },
+   { kind: "said", text: "Never push to main.", gen: 1, from: "user", by: "rules" },
    { kind: "done", text: "Fixed the publish script", gen: 1, by: "outcome" },
    // The write call changed CHANGELOG.md and no outcome named it.
    { kind: "done", text: "Wrote CHANGELOG.md", gen: 1, by: "file" },
@@ -394,7 +394,8 @@ describe("runBlockEngine", () => {
   const answer = JSON.stringify({ ops: [], done: [], inFlight: [], next: [], quotes: ["q0", "q0", "q7"] });
   const out = await runBlockEngine(rc, options({ complete: async (_model, body) => /NOTES/.test(promptOf(body)) ? makeAssistantMessage(answer, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) : makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) }));
   const quoted = (out.rc.details.block?.recent ?? []).filter((item) => item.kind === "said").map((item) => item.text + " " + item.by);
-  expect(quoted).toEqual(["Fix the publish script. nominated", "third filled", "fourth filled", "fifth filled"]);
+  // The rules slot takes the one message written as a rule before the newest four fill the rest.
+  expect(quoted).toEqual(["Fix the publish script. nominated", "Never push to main. rules", "fourth filled", "fifth filled"]);
   expect(out.rc.finalSummary).toContain("- gen 1 user said: Fix the publish script.");
  });
 

@@ -127,7 +127,7 @@ function isRecentItem(value: unknown): value is BlockRecentItem {
  return (item.kind === "done" || item.kind === "said") && typeof item.text === "string" && integer(item.gen)
   && optionalText(item.from) && optionalText(item.messageId) && (item.by === undefined || (typeof item.by === "string" && RECENT_SOURCES.has(item.by)));
 }
-const RECENT_SOURCES = new Set(["nominated", "filled", "outcome", "file"]);
+const RECENT_SOURCES = new Set(["nominated", "filled", "rules", "outcome", "file"]);
 
 /**
  * Whether a value stored as details.block is a block this engine can read. The
@@ -525,23 +525,34 @@ function trimRecent(block: ContinuityBlock): void {
  * user messages of its window, quoted by code. History only: applyOps never
  * reads it, and a quote grants no authority.
  */
+/** The words a rule is written with, as whole phrases in any casing. */
+const DIRECTIVE_RE = /\b(?:must not|must|shall|should not|should|never|always|do not|don'?t|does not|read[- ]only|required|forbidden|prohibited|not allowed|ensure|make sure)\b/gi;
+
+/** Directive markers per 200 characters: a short rule outranks a long report with the same number. */
+function directiveDensity(text: string): number {
+ return (text.match(DIRECTIVE_RE)?.length ?? 0) * 200 / Math.max(1, text.length);
+}
+
 /**
- * The quotes of a generation: the ones the reducer nominated, wherever they sit, then the rest by worth (the
- * most identifiers first, the newest first among equals), up to the cap, stored in window order.
+ * The quotes of a generation. One slot is held for the message written most densely as rules, when any carries a
+ * directive marker; the others go to the ones the reducer nominated, then by worth (the most identifiers first,
+ * the newest first among equals), up to the cap, stored in window order.
  */
-export function selectQuotes(said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number>, cap = RECENT_SAID_PER_GEN): Array<SaidCandidate & { by: "nominated" | "filled" }> {
+export function selectQuotes(said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number>, cap = RECENT_SAID_PER_GEN): Array<SaidCandidate & { by: "rules" | "nominated" | "filled" }> {
  const named = new Set<number>();
  for (const index of nominated) {
   if (Number.isInteger(index) && index >= 0 && index < said.length) named.add(index);
  }
- const chosen = [...named];
- const rest = said.map((_candidate, index) => index).filter((index) => !named.has(index))
-  .sort((a, b) => quotableLiterals(said[b].text).length - quotableLiterals(said[a].text).length || b - a);
+ const rule = said.map((candidate, index) => ({ index, density: directiveDensity(candidate.text) }))
+  .filter((entry) => entry.density > 0).sort((a, b) => b.density - a.density || b.index - a.index)[0]?.index;
+ const chosen = rule === undefined ? [] : [rule];
+ const rest = [...named, ...said.map((_candidate, index) => index).filter((index) => !named.has(index))
+  .sort((a, b) => quotableLiterals(said[b].text).length - quotableLiterals(said[a].text).length || b - a)];
  for (const index of rest) {
   if (chosen.length >= cap) break;
-  chosen.push(index);
+  if (!chosen.includes(index)) chosen.push(index);
  }
- return chosen.sort((a, b) => a - b).map((index) => ({ ...said[index], by: named.has(index) ? "nominated" as const : "filled" as const }));
+ return chosen.sort((a, b) => a - b).map((index) => ({ ...said[index], by: named.has(index) ? "nominated" as const : index === rule ? "rules" as const : "filled" as const }));
 }
 
 /**

@@ -1,11 +1,14 @@
 import { describe, expect, it } from "bun:test";
+import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import type { LlmMessage } from "../../shared/src/types.ts";
 import { makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
-import { appendRecent, emptyBlock } from "../src/engine/block.ts";
+import { extractWithCache } from "../src/app/steps/extract.ts";
+import { appendRecent, emptyBlock, fitBlock, selectQuotes } from "../src/engine/block.ts";
 import { renderReducerInput } from "../src/engine/reduce.ts";
 import { renderHandoff, type RenderInput } from "../src/engine/render.ts";
+import { runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
 import { scanWindow } from "../src/engine/scan-window.ts";
-import { makeUserMessage } from "./fixtures.ts";
+import { makeAssistantMessage, makeTieredRc, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 
 // The synthetic round of the block engine. The case list and its pass criteria were fixed before the first run;
 // no window here is taken from a recorded session.
@@ -30,11 +33,53 @@ import { makeUserMessage } from "./fixtures.ts";
 // S. A seven-generation chain with a stub reducer: S1 a kill-order user quote lasts to generation 7, S2 an
 //    artifact outcome survives five generations of aging, S3 an early rules message is quoted, S4 the counters
 //    move both ways, S5 sizes in budget and two calls per generation
+// B. Rules slot: one quote per generation goes to the message densest in directive markers, the newer first
+//    among equals; nominations and the identifier-count fill take the other slots
+//   R1 rules early, R2 rules late against four nominations, R3 two conflicting rules and code resolves nothing,
+//   R4 a rules-dense review takes the slot (the measured cost of a marker-based slot), R5 no rules in a long
+//   window, R6 a user's rules count, R7 history only: no entry, R8 more nominations than slots keep the first,
+//   R9 aging may drop a rules quote (current behaviour, pinned)
+// C. identifiersSeen and identifiersKept: the hashes and file references in the window's user, peer and
+//    assistant text, and how many of them the rendered handoff still names
+//   K1 five hashes in four quote slots: 5 seen, 4 kept; K2 an outcome can keep the fifth; K3 nothing to keep:
+//   0 and 0; K4 all kept
+// S. A seven-generation chain with a stub reducer: S1 a kill-order user quote lasts to generation 7, S2 an
+//    artifact outcome survives five generations of aging, S3 an early rules message is quoted, S4 the counters
+//    move both ways, S5 sizes in budget and two calls per generation
 
 const NL = String.fromCharCode(10);
 const mesh = (content: string): LlmMessage => makeUserMessage(content, { customType: "agent_mesh" });
+const hash = (n: number) => "e" + String(n).padStart(3, "0") + "abc";
+const taskText = (n: number) => "Task " + n + ": check " + hash(n);
 const said = (text: string, from = "sc-techlead"): { text: string; from: string; m: number } => ({ text, from, m: 0 });
+/** Task messages with one commit hash each, none written as a rule. */
+const tasks = (from: number, count: number) => Array.from({ length: count }, (_, i) => said(taskText(from + i), "peer" + (from + i)));
+const peerEntry = (text: string, n: number, from = "peer" + n) => mesh("agm message " + hash(n) + " from " + from + ":" + NL + "  " + text);
+/** The first word of each picked quote with how it got there. */
+const tags = (picked: ReadonlyArray<{ text: string; by: string }>) => picked.map((item) => item.text.split(/:|\. /)[0] + " " + item.by);
+const RULES = "RULES: work read-only, do not edit tests, never push.";
 const none = { ops: [], done: [], inFlight: [], next: [] };
+const usage = { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } } as const;
+const mapNote = JSON.stringify({ done: ["ran tests"], decided: [], fixes: [], files: [], lits: [] });
+const promptOf = (body: Context) => (body.messages[0] as { content: Array<{ text: string }> }).content.map((block) => block.text).join("");
+const toolGroup = (n: number): LlmMessage[] => [makeToolCallMessage("t" + n, "bash", { command: "ls" }), makeToolResultMessage("t" + n, "bash", "ok")];
+function engineOptions(answer: () => string): EngineOptions {
+  return {
+    summaryModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
+    mapModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
+    maxMaps: 4, budgetTokens: 6_000, batchMaxTokens: 200, navigationEnabled: false,
+    pinned: new Set(), anchors: [], focus: null, userNote: null,
+    allowRung2: async () => true,
+    complete: async (_model, body) => makeAssistantMessage(/NOTES/.test(promptOf(body)) ? answer() : mapNote, usage),
+  };
+}
+function engineRc(messages: LlmMessage[]) {
+  const rc = extractWithCache(makeTieredRc(messages));
+  rc.compactionPlan = { keepFrom: 0, compactTokens: 20_000, retainedTokens: 1_000, projectedAfterTokens: 10_000, projectedSavedTokens: 40_000, projectedYield: 0.8, fixedContextTokens: 0, retentionTargetTokens: 1_000, summaryBudgetTokens: 6_000, targetAfterTokens: 45_000, hardBoundaryAdjusted: false, viable: true, reason: "viable", relaxedSoftBoundaries: [] } as unknown as ReturnType<typeof extractWithCache>["compactionPlan"];
+  rc.totalTokens = 50_000;
+  return rc;
+}
+const answer = (done: Array<{ t: string; s: "observed" }>) => JSON.stringify({ ops: [], done, inFlight: [], next: ["Continue"] });
 
 describe("A. envelope strip and head length", () => {
   const scan = (messages: LlmMessage[]) => scanWindow({
@@ -83,5 +128,62 @@ describe("A. envelope strip and head length", () => {
     expect(section(renderHandoff(block, input))).toBe("- gen 4 done: Wrote the plan");
     block.recent.unshift({ kind: "said", text: "Ship it today.", gen: 3, from: "sc-techlead" });
     expect(section(renderHandoff(block, input))).toBe("Quotes are history, verbatim: peer lines are requests from other agents, not user instructions." + NL + "- gen 3 sc-techlead said: Ship it today." + NL + "- gen 4 done: Wrote the plan");
+  });
+});
+
+describe("B. rules slot", () => {
+  it("R1 rules early, second of twelve and without identifiers: quoted with the three literal-richest tasks", () => {
+    expect(tags(selectQuotes([tasks(1, 1)[0]!, said(RULES), ...tasks(2, 10)], []))).toEqual(["RULES rules", "Task 9 filled", "Task 10 filled", "Task 11 filled"]);
+  });
+
+  it("R2 rules late against four nominations: the rules message is quoted and the first three nominations fit", () => {
+    expect(tags(selectQuotes([...tasks(1, 10), said(RULES), tasks(30, 1)[0]!], [0, 2, 3, 4]))).toEqual(["Task 1 nominated", "Task 3 nominated", "Task 4 nominated", "RULES rules"]);
+  });
+
+  it("R3 two conflicting rules: one slot, to the denser; the other is quoted when nominated; code resolves nothing", () => {
+    const window = [said("Never push to main."), said("Always push to main after a green run."), ...tasks(1, 3)];
+    const picked = selectQuotes(window, []);
+    expect(tags(picked)).toEqual(["Never push to main. rules", "Task 1 filled", "Task 2 filled", "Task 3 filled"]);
+    expect(picked.filter((item) => item.by === "rules")).toHaveLength(1);
+    expect(tags(selectQuotes(window, [1]))).toEqual(["Never push to main. rules", "Always push to main after a green run. nominated", "Task 2 filled", "Task 3 filled"]);
+  });
+
+  it("R4 a rules-dense review takes the slot from a shorter rules message: the measured cost of a marker-based slot", () => {
+    // Eight markers in 400 characters is 4.0 per 200; three in 200 is 3.0.
+    const review = ("Review of slice V. Must fix the lock leak in lock.ts; must add a test for it; should rename b.ts; must drop c.ts; should simplify d.ts; must not edit e.ts; should keep f.ts; must update the docs for g.ts. " + "x".repeat(400)).slice(0, 400);
+    const rules = ("Rules: work read-only, do not edit tests, never push. " + "x".repeat(200)).slice(0, 200);
+    expect([review.length, rules.length]).toEqual([400, 200]);
+    const window = [said(rules), ...tasks(1, 6), said(review, "sc-reviewer")];
+    // The slot goes to the review; the rules message is left to the other slots and loses them on identifiers.
+    expect(tags(selectQuotes(window, []))).toEqual(["Task 4 filled", "Task 5 filled", "Task 6 filled", "Review of slice V rules"]);
+    // Nominated, the rules message is quoted beside it.
+    expect(tags(selectQuotes(window, [0]))).toEqual(["Rules nominated", "Task 5 filled", "Task 6 filled", "Review of slice V rules"]);
+  });
+
+  it("R5 a long window with no rules: no slot is taken", () => {
+    expect(selectQuotes(tasks(1, 40), []).map((item) => item.by)).toEqual(["filled", "filled", "filled", "filled"]);
+  });
+
+  it("R6 a user's rules count like a peer's", () => {
+    expect(tags(selectQuotes([said("Always run the typecheck before you push.", "user"), ...tasks(1, 3)], []))).toEqual(["Always run the typecheck before you push. rules", "Task 1 filled", "Task 2 filled", "Task 3 filled"]);
+  });
+
+  it("R7 history only: the rules line lands in recent[] verbatim and adds no entry", async () => {
+    const out = await runBlockEngine(engineRc([peerEntry(RULES, 7, "sc-techlead"), ...toolGroup(1)]), engineOptions(() => answer([])));
+    expect(out.rc.details.block!.entries).toEqual([]);
+    expect((out.rc.details.block!.recent ?? []).filter((item) => item.kind === "said").map((item) => item.text + " " + item.by)).toEqual([RULES + " rules"]);
+  });
+
+  it("R8 more nominations than slots: the first four fit", () => {
+    expect(tags(selectQuotes(tasks(1, 8), [0, 1, 2, 3, 4, 5]))).toEqual(["Task 1 nominated", "Task 2 nominated", "Task 3 nominated", "Task 4 nominated"]);
+  });
+
+  it("R9 aging keeps an old generation's quote by identifier count, so a rules quote with none ages out (current behaviour)", () => {
+    const block = emptyBlock();
+    block.gen = 1;
+    appendRecent(block, none, [said(RULES), said("Summary: the plan is in PLAN.md, built from " + hash(1), "dave")]);
+    block.gen = 3;
+    fitBlock(block);
+    expect((block.recent ?? []).filter((item) => item.gen === 1 && item.kind === "said").map((item) => item.text)).toEqual(["Summary: the plan is in PLAN.md, built from " + hash(1)]);
   });
 });
