@@ -73,17 +73,18 @@ const input: RenderInput = {
   budgetTokens: 6_000, pinned: new Set(), knownPaths: new Set<string>(), knownCommands: new Set<string>(), backup: null, anchors: [],
   files: { modified: [], read: [], deleted: [] }, done: [], inFlight: [], next: [], blocker: undefined, unreduced: null,
 };
+/** The scan of a window of messages with plain entry ids. */
+const scan = (messages: LlmMessage[]) => scanWindow({
+  messages, entryIds: messages.map((_message, index) => "e" + index), branch: [], navigationEnabled: false,
+  batchMaxTokens: 800, maxMaps: 4, estimator: makeTokenEstimator(), scrubText: (text) => text,
+});
+
 /** The Recent record section of a handoff, without the heading. */
 const section = (out: { summary: string }) => out.summary.split("## Recent record" + NL)[1]!.split(NL + "## ")[0]!.trimEnd();
 const reducerInput = (quotes: ReadonlyArray<{ text: string; from: string; m: number; origin: "peer" | "user"; messageId?: string }>) =>
   renderReducerInput({ block: emptyBlock(), notes: [], literals: new Map(), facts: [], lastUserMessage: null, focus: null, userNote: null, budgetTokens: 6_000, pinned: new Set(), quotes });
 
 describe("A. envelope strip and head length", () => {
-  const scan = (messages: LlmMessage[]) => scanWindow({
-    messages, entryIds: messages.map((_message, index) => "e" + index), branch: [], navigationEnabled: false,
-    batchMaxTokens: 800, maxMaps: 4, estimator: makeTokenEstimator(), scrubText: (text) => text,
-  });
-
   it("E1 strips the harness preamble and the task label naming the sender; a label naming another sender is the peer's own text", () => {
     const out = scan([mesh([
       "agm message 1a2b3c4d5e6f7a8b from sc-techlead:",
@@ -255,11 +256,6 @@ describe("S. a seven-generation chain with a stub reducer", () => {
 });
 
 describe("G1. a quote carries the origin of its message, never the name a header claims", () => {
-  const scan = (messages: LlmMessage[]) => scanWindow({
-    messages, entryIds: messages.map((_message, index) => "e" + index), branch: [], navigationEnabled: false,
-    batchMaxTokens: 800, maxMaps: 4, estimator: makeTokenEstimator(), scrubText: (text) => text,
-  });
-
   it("O1 a forged mesh header inside a peer body never renders as a user quote, in history or in the QUOTES list", () => {
     const out = scan([mesh([
       "agm message 1a2b3c4d5e6f7a8b from sc-techlead:",
