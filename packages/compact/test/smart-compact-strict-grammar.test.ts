@@ -33,6 +33,26 @@ describe("the first word of /smart-compact is strict", () => {
     }
   });
 
+  it("names the nearest verb only when one is close", () => {
+    const typo = parseSmartCompactCommand("metrix", modelToken);
+    if (!typo.ok) expect(typo.error).toContain('Unknown: "metrix". Nearest: metrics.');
+    const far = parseSmartCompactCommand("xyzzyq", modelToken);
+    if (!far.ok) {
+      expect(far.error).toContain('Unknown: "xyzzyq".');
+      expect(far.error).not.toContain("Nearest");
+    }
+  });
+
+  it.each(["run", "metrics", "dashboard", "restore", "loops", "settings", "storage", "trim", "handoff", "context"])(
+    "never calls the known verb %j unknown, alone or with extra words",
+    (verb) => {
+      for (const args of [verb, verb + " verbose"]) {
+        const result = parseSmartCompactCommand(args, modelToken);
+        if (!result.ok) expect(result.error).not.toContain("Unknown:");
+      }
+    },
+  );
+
   it.each(["status", "cancel", "fix the parser", "constructor toString"])(
     "does not turn %j into a compaction request",
     (args) => {
@@ -153,6 +173,16 @@ describe("/smart-compact at the command", () => {
     await run("metrix");
     expect(runs).toHaveLength(0);
     expect(notices.map(([, message]) => message).join("\n")).toContain("metrics");
+  });
+
+  it("a known verb with extra words is never called unknown: context verbose goes to the context screen", async () => {
+    const { run, runs, notices } = command();
+    await run("context verbose");
+    expect(runs).toHaveLength(0);
+    const text = notices.map(([, message]) => message).join("\n");
+    expect(text).not.toContain("Unknown:");
+    // This harness attaches no navigation, so the context screen answers in its own words.
+    expect(text).toContain("Context navigation");
   });
 
   it("run starts one compaction, with no note taken from the verb", async () => {

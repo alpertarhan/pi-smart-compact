@@ -143,7 +143,8 @@ export function registerSmartCompactCommand(
    flushIssues(ctx);
    try {
     if (await dependencies.navigation?.handleCommand(args.trim(), ctx)) return;
-    if (args.trim() === "context") {
+    // The first word names the intent: extra words after context open its screen too, never a run.
+    if (/^context(?:\s|$)/i.test(args.trim())) {
      if (!dependencies.navigation) throw new Error("Context navigation is not attached.");
      if (!ctx.hasUI || ctx.mode !== "tui") {
       notifyUser(ctx, "Context navigation UI needs TUI mode. Agent workflows can load navigation with smart_tools.", "warning");

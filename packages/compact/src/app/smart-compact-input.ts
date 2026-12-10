@@ -243,7 +243,8 @@ export function parseSmartCompactCommand(
     lowerFirst === RUN ||
     (first !== undefined &&
       (isModelToken(first) || isModifier(lowerFirst) || isMode(lowerFirst)));
-  if (lowerFirst && !compaction && !Object.hasOwn(ACTIONS, lowerFirst)) {
+  // The list that suggests a verb is the list that accepts one.
+  if (lowerFirst && !compaction && !VERBS.includes(lowerFirst)) {
     const nearest = nearestVerb(lowerFirst);
     return {
       ok: false,
