@@ -793,8 +793,8 @@ export interface BlockRecentItem {
  from?: string;
  /** said only, peer only: the id in the message header, so a window overlap does not quote a message twice */
  messageId?: string;
- /** how the line got there: a quote the reducer nominated or code filled, an outcome the reducer wrote or code took from a modified file */
- by?: "nominated" | "filled" | "outcome" | "file";
+ /** how the line got there: a quote the reducer nominated, code filled, or code chose as the generation's rules; an outcome the reducer wrote or code took from a modified file */
+ by?: "nominated" | "filled" | "rules" | "outcome" | "file";
 }
 
 /** The continuity block: the only state the block engine carries between compactions (engine "block/1"). */
