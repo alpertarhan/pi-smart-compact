@@ -302,6 +302,7 @@ describe("the prompts state what the code reads", () => {
  it("the reducer prompt requires exact identifiers in done and inFlight items", () => {
   expect(REDUCER_PROMPT).toContain("A done or inFlight item that names an identifier (a commit hash, a path, a count, a quoted command or phrase) copies it exactly as the window has it");
   expect(REDUCER_PROMPT).toContain("cites that message in ev");
+  expect(REDUCER_PROMPT).toContain("An outcome that produced a file or artifact names it with its key counts");
   expect(REDUCER_PROMPT).toContain("quotes names at most 4 entries of the QUOTES list by q<n>");
   expect(REDUCER_PROMPT).toContain('"quotes": ["q<n>"]');
  });

@@ -81,7 +81,9 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.block?.recent).toEqual([
    { kind: "said", text: "Fix the publish script.", gen: 1, from: "user", by: "filled" },
    { kind: "said", text: "Never push to main.", gen: 1, from: "user", by: "filled" },
-   { kind: "done", text: "Fixed the publish script", gen: 1 },
+   { kind: "done", text: "Fixed the publish script", gen: 1, by: "outcome" },
+   // The write call changed CHANGELOG.md and no outcome named it.
+   { kind: "done", text: "Wrote CHANGELOG.md", gen: 1, by: "file" },
   ]);
   expect(out.rc.finalSummary).toContain("- gen 1 user said: Never push to main.");
   expect(out.rc.finalSummary).toContain("- gen 1 done: Fixed the publish script");
