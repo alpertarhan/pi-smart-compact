@@ -387,6 +387,11 @@ export interface SaidCandidate {
  messageId?: string;
 }
 
+/** A user turn in the user's own live words: not a host summary, an injected message, a slash command or carried non-live text. */
+export function isLiveUserTurn(message: LlmMessage, text: string): boolean {
+ return !HISTORY_SUMMARY_RE.test(text) && !isInjectedMessage(message) && Boolean(text.trim()) && !text.startsWith("/") && !isNonLiveConstraintText(text);
+}
+
 /** Every live user message and every agent_mesh block is a constraint source; paths and commands come from tool-call arguments. */
 export function literalIndex(messages: LlmMessage[], entryIds: readonly (string | null)[], scrubText: (text: string) => string): LiteralIndex {
  const literals = new Map<string, BlockLiteral>();
@@ -416,7 +421,7 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
    const text = extractText(message.content);
    // A host compaction summary is not a user turn: it grants no authority and contributes no literal.
    // Its Constraints section is partly the previous model's inference, and a user origin would launder that.
-   if (!HISTORY_SUMMARY_RE.test(text) && !isInjectedMessage(message) && text.trim() && !text.startsWith("/") && !isNonLiveConstraintText(text)) {
+   if (isLiveUserTurn(message, text)) {
     steering.push({ m: i, origin: "user" });
     quotes.push({ text: scrubText(text), from: "user", origin: "user", m: i });
     add(scrubText(text), i, "constraint", "user");

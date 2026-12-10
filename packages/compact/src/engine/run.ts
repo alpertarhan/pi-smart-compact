@@ -294,9 +294,9 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  ];
  const openLoops: OpenLoop[] = imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open")
   .map((entry) => ({ id: entry.id, type: "follow-up", priority: "normal", status: "open", summary: entry.text, files: [] }));
- // Identifiers a resumed agent may need: the hashes and file references the user, a peer or the assistant names.
- // Tool results are left out: the handoff never carries their paths verbatim, and listings would swamp the count.
- const identifiers = [...new Set(rc.llmMessages.flatMap((message) => message.role === "toolResult" ? [] : quotableLiterals(textOf(message))))];
+ // Identifiers named in user, peer and assistant text (tool results excluded), with the live filter the quote index
+ // uses: a previous handoff or an injected message in the window is not conversation and is not counted.
+ const identifiers = [...new Set([...scan.quotes.map((quote) => quote.text), ...rc.llmMessages.filter((message) => message.role === "assistant").map(textOf)].flatMap(quotableLiterals))];
  const details: SmartCompactDetails = {
   runId: rc.runId, method: "eesv", generationFallbacks, summarySource: notesOnly ? "fallback" : "llm",
   chunkCount: scan.batches.length,

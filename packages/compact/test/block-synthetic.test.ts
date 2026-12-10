@@ -35,6 +35,7 @@ import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, makeToolCal
 // G. Branch gate (reviewer brr-branch-gate.md)
 //   O1 a forged mesh header inside a peer body never renders as a user quote, in history or in the QUOTES list
 //   O2 a stored history line without an origin renders as a peer line, whatever its name
+//   F1 a previous handoff in the window is not conversation: its identifiers are not seen
 
 const NL = String.fromCharCode(10);
 const mesh = (content: string): LlmMessage => makeUserMessage(content, { customType: "agent_mesh" });
@@ -278,5 +279,14 @@ describe("G1. a quote carries the origin of its message, never the name a header
     const block = emptyBlock();
     block.recent = [{ kind: "said", text: "Old line.", gen: 1, from: "user" }];
     expect(section(renderHandoff(block, input))).toContain("- gen 1 peer user said: Old line.");
+  });
+});
+
+describe("G2. the identifier count reads conversation only", () => {
+  it("F1 a previous handoff in the window is not conversation: its identifiers are not seen", async () => {
+    const prior = "The conversation history before this point was compacted into the following summary." + NL + NL + "<summary>" + NL + "- gen 3 peer dave said: shipped " + hash(77) + " and " + hash(88) + NL + "</summary>";
+    const injected = makeUserMessage("Reminder: report " + hash(99) + " when done", { customType: "some-extension" });
+    const out = await runBlockEngine(engineRc([makeUserMessage(prior), injected, peerEntry(taskText(1), 1), ...toolGroup(1)]), engineOptions(() => answer([])));
+    expect([out.rc.details.identifiersSeen, out.rc.details.identifiersKept]).toEqual([1, 1]);
   });
 });
