@@ -13,7 +13,7 @@ import { metricDuration } from "../ui/dashboard-insights.ts";
 import { buildMetricsReport, metricMs } from "../ui/metrics-report.ts";
 import { formatBytes, formatStorageReport } from "../ui/storage-report.ts";
 import { inspectArtifactStorage } from "./artifact-storage.ts";
-import { describeReadiness } from "./effective-state.ts";
+import { describeEffectiveState, describeReadiness } from "./effective-state.ts";
 import { createModelFeasibilityResolver } from "./model-feasibility.ts";
 import { agentToolState, type SmartCompactPolicy } from "./smart-compact-policy.ts";
 import type { EffectiveRuntimeState } from "./effective-state.ts";
@@ -50,6 +50,8 @@ export interface StatusData {
  loops: LoopEditor;
  /** The full inventory, for the metrics report key. */
  storageText: string;
+ /** Effective state and every recent issue, for the metrics report key. */
+ diagnosticsText: string;
 }
 
 export const OPEN_ISSUES = "Open issues";
@@ -122,17 +124,15 @@ export async function buildStatus(
 ): Promise<StatusData> {
  const config = loadConfig();
  const snapshot = dependencies.policy.snapshot();
- const readiness = await describeReadiness(
-  ctx,
-  { ...config, autoTrigger: snapshot.autoTrigger },
-  dependencies.getRuntimeState?.(ctx),
-  await createModelFeasibilityResolver(ctx, config),
- );
+ const runtime = dependencies.getRuntimeState?.(ctx);
+ const effectiveConfig = { ...config, autoTrigger: snapshot.autoTrigger };
+ const readiness = await describeReadiness(ctx, effectiveConfig, runtime, await createModelFeasibilityResolver(ctx, config));
  const tool = agentToolState(snapshot, config.toolLoading);
  const storage = await inspectArtifactStorage();
  const { retention, totals } = storage;
  const backups = listBackups(retention.backupMaxFiles).length;
- const issues = formatRecentIssues().split("\n").slice(1, 1 + RECENT_LIMIT);
+ const allIssues = formatRecentIssues();
+ const issues = allIssues.split("\n").slice(1, 1 + RECENT_LIMIT);
  return {
   before: [
    {
@@ -162,12 +162,13 @@ export async function buildStatus(
   ],
   loops: createLoopEditor(ctx),
   storageText: formatStorageReport(storage),
+  diagnosticsText: (await describeEffectiveState(ctx, effectiveConfig, snapshot, runtime)) + "\n\n" + allIssues,
  };
 }
 
-/** The metrics report followed by the full storage inventory: the `m` key, and the tail of the text report. */
+/** Effective state, every recent issue, the metrics report, then the storage inventory: the `m` key, and the tail of the text report. */
 export function fullReport(data: StatusData): string {
- return buildMetricsReport() + "\n\n" + data.storageText;
+ return data.diagnosticsText + "\n\n" + buildMetricsReport() + "\n\n" + data.storageText;
 }
 
 export function formatStatusText(data: StatusData): string {

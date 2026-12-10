@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildStatus, formatStatusText } from "../src/app/status-data.ts";
+import { buildStatus, formatStatusText, fullReport } from "../src/app/status-data.ts";
 import { deriveProjectIdFromCwd } from "../../shared/src/utils/fingerprint.ts";
 import { scopedCompactionStateFile, settingsFile } from "../../shared/src/infra/paths.ts";
 import { resetConfigCache, writeGlobalConfigValue } from "../../shared/src/utils/config.ts";
@@ -10,6 +10,7 @@ import { VERSION } from "../../shared/src/constants.ts";
 import { appendMetricsSnapshot } from "../src/utils/metrics-log.ts";
 import { loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
 import type { OpenLoop } from "../../shared/src/types.ts";
+import { recordIssue, resetIssuesForTests } from "../../shared/src/utils/issues.ts";
 import { fakeModel } from "./fixtures.ts";
 
 const loop: OpenLoop = {
@@ -152,5 +153,18 @@ describe("status data", () => {
       expect(text).toContain(title);
     }
     expect(text).toContain("Smart Compact storage — read-only");
+  });
+
+  it("puts the effective state and every recent issue into the m report, while the list keeps five", async () => {
+    resetIssuesForTests();
+    for (let index = 1; index <= 7; index++) recordIssue({ key: "k" + index, message: "issue number " + index });
+    const data = await buildStatus(context("s-report"), deps());
+    const report = fullReport(data);
+    expect(report).toContain("Effective state — local evidence only");
+    expect(report).toContain("Summary output:");
+    expect(report).toContain("issue number 2");
+    expect(report).toContain("Smart Compact storage — read-only");
+    expect(rowsOf(data, "Recent issues")).toHaveLength(5);
+    resetIssuesForTests();
   });
 });
