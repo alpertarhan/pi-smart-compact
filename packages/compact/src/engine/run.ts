@@ -263,7 +263,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const narrative: ReducerOutput = output ?? { ops: [], done: [], inFlight: [], next: [] };
  // The history quotes the window's peer and user messages by code, whatever the reducer made of them.
  const nominated = (output?.quotes ?? []).map((ref) => Number(ref.slice(1)));
- appendRecent(imported, narrative, scan.quotes, nominated);
+ const wrote = scan.fileOps.modified.slice().sort((a, b) => b.lastModifiedIndex - a.lastModifiedIndex).map((file) => file.path);
+ appendRecent(imported, narrative, scan.quotes, nominated, wrote);
  fitBlock(imported);
  // Issues that stay open generation after generation (3.6): all open ones past three generations, free-form ones past two.
  const carried = (generations: number, free: boolean) => imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open" && entry.born <= imported.gen - generations && (!free || Boolean(entry.sig?.startsWith("free")))).length;

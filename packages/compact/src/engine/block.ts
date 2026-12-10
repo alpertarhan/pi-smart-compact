@@ -50,6 +50,8 @@ const OLD_SAID_HEAD = 160;
 const OLD_SAID_LITERALS = 6;
 /** What a history line costs beyond its text: its label, "- gen 15 sc-techlead said: ". */
 const RECENT_LINE_TOKENS = 8;
+/** Modified files the history names when no outcome does: the newest three. */
+const WROTE_PER_GEN = 3;
 
 /** What the model may cite: m<i> is an index into the window, L<n> a literal of the scan. */
 export interface EvidenceContext {
@@ -125,7 +127,7 @@ function isRecentItem(value: unknown): value is BlockRecentItem {
  return (item.kind === "done" || item.kind === "said") && typeof item.text === "string" && integer(item.gen)
   && optionalText(item.from) && optionalText(item.messageId) && (item.by === undefined || (typeof item.by === "string" && RECENT_SOURCES.has(item.by)));
 }
-const RECENT_SOURCES = new Set(["nominated", "filled"]);
+const RECENT_SOURCES = new Set(["nominated", "filled", "outcome", "file"]);
 
 /**
  * Whether a value stored as details.block is a block this engine can read. The
@@ -463,15 +465,24 @@ function compressQuote(text: string): string {
 
 const recentCost = (item: BlockRecentItem) => estimateTokens(item.text) + RECENT_LINE_TOKENS;
 
-/** Generations older than the newest two keep two short outcomes and one quote: the one with the most identifiers. */
+/** Outcomes by worth: the most identifiers first, the newest first among equals. */
+function rankOutcomes(texts: readonly string[]): number[] {
+ return texts.map((text, index) => ({ index, literals: quotableLiterals(text).length }))
+  .sort((a, b) => b.literals - a.literals || b.index - a.index).map((entry) => entry.index);
+}
+
+/** Generations older than the newest two keep their two best outcomes and one quote: the one with the most identifiers. */
 function ageRecent(block: ContinuityBlock): void {
  const recent = block.recent;
  if (!recent) return;
  for (const gen of new Set(recent.map((item) => item.gen))) {
   if (gen > block.gen - FULL_GENS) continue;
   const outcomes = recent.filter((item) => item.kind === "done" && item.gen === gen);
-  for (const item of outcomes.slice(0, -OLD_DONE_KEPT)) recent.splice(recent.indexOf(item), 1);
-  for (const item of outcomes.slice(-OLD_DONE_KEPT)) item.text = item.text.slice(0, OLD_DONE_CHARS);
+  const kept = new Set(rankOutcomes(outcomes.map((item) => item.text)).slice(0, OLD_DONE_KEPT));
+  outcomes.forEach((item, index) => {
+   if (kept.has(index)) item.text = item.text.slice(0, OLD_DONE_CHARS);
+   else recent.splice(recent.indexOf(item), 1);
+  });
   const quotes = recent.filter((item) => item.kind === "said" && item.gen === gen);
   let keep = quotes.length - 1;
   for (let index = quotes.length - 2; index >= 0; index--) {
@@ -522,15 +533,22 @@ export function selectQuotes(said: ReadonlyArray<SaidCandidate>, nominated: Read
 }
 
 /**
- * Add a generation to the history: its quotes and its newest outcomes. History only: applyOps never reads
- * it, and a quote grants no authority.
+ * Add a generation to the history: its quotes and its best outcomes, and a line for a file it modified that no
+ * outcome names. History only: applyOps never reads it, and a quote grants no authority.
  */
-export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number> = []): void {
+export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number> = [], wrote: ReadonlyArray<string> = []): void {
  const recent = (block.recent ??= []);
  const quotes = selectQuotes(said, nominated)
   .map((candidate) => ({ kind: "said" as const, text: clipText(oneLine(candidate.text), SAID_CHARS), gen: block.gen, from: candidate.from, by: candidate.by, ...(candidate.messageId ? { messageId: candidate.messageId } : {}) }))
   .filter((item) => item.text && !recent.some((kept) => kept.kind === "said" && ((item.messageId !== undefined && kept.messageId === item.messageId) || kept.text === item.text)));
- recent.push(...quotes, ...output.done.slice(-RECENT_DONE_PER_GEN).map((item) => ({ kind: "done" as const, text: clipText(oneLine(item.t), ENTRY_TEXT_CAP), gen: block.gen })));
+ const keep = new Set(rankOutcomes(output.done.map((item) => item.t)).slice(0, RECENT_DONE_PER_GEN));
+ const outcomes = output.done.filter((_item, index) => keep.has(index))
+  .map((item) => ({ kind: "done" as const, text: clipText(oneLine(item.t), ENTRY_TEXT_CAP), gen: block.gen, by: "outcome" as const }));
+ // The modified files come newest first; the lines are stored oldest first, as everything in a generation is.
+ const wrote_ = wrote.slice(0, WROTE_PER_GEN).reverse()
+  .filter((path) => !output.done.some((item) => item.t.includes(path) || item.t.includes(path.slice(path.lastIndexOf("/") + 1))))
+  .map((path) => ({ kind: "done" as const, text: "Wrote " + path, gen: block.gen, by: "file" as const }));
+ recent.push(...quotes, ...outcomes, ...wrote_);
 }
 
 /**

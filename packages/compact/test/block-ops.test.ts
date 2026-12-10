@@ -636,6 +636,7 @@ describe("recent history", () => {
  const quote = (text: string, from = "sc-techlead", messageId?: string) => ({ text, from, m: 0, messageId });
  const outcome = (t: string) => ({ t, s: "observed" as const });
  const none = { ops: [], done: [], inFlight: [], next: [] };
+ const sourced = (block: ContinuityBlock) => (block.recent ?? []).map((item) => item.text + " " + item.by);
  const lines = (block: ContinuityBlock) => (block.recent ?? []).map((item) => item.kind + " " + item.gen + (item.from ? " " + item.from : "") + ": " + item.text);
 
  it("keeps four quotes and three outcomes of a generation, quotes first, with sender and generation", () => {
@@ -728,6 +729,30 @@ describe("recent history", () => {
   block.gen = 7;
   appendRecent(block, none, said, [0]);
   expect((block.recent ?? []).map((item) => item.by)).toEqual(["nominated", "filled", "filled", "filled"]);
+ });
+
+ it("the outcomes kept are the ones with the most identifiers, the newest first among equals, in their original order", () => {
+  const block = emptyBlock();
+  block.gen = 2;
+  appendRecent(block, { ops: [], done: [outcome("Wrote PLAN-STEPS.md (90 steps, Held table)"), outcome("second"), outcome("third"), outcome("fourth")], inFlight: [], next: [] }, []);
+  expect(sourced(block)).toEqual(["Wrote PLAN-STEPS.md (90 steps, Held table) outcome", "third outcome", "fourth outcome"]);
+ });
+
+ it("aging keeps an older generation's most informative outcomes, not its last ones", () => {
+  const block = emptyBlock();
+  block.gen = 1;
+  appendRecent(block, { ops: [], done: [outcome("Wrote PLAN-STEPS.md (90 steps, Held table)"), outcome("Ran the tests"), outcome("all good")], inFlight: [], next: [] }, []);
+  block.gen = 3;
+  fitBlock(block);
+  expect(sourced(block)).toEqual(["Wrote PLAN-STEPS.md (90 steps, Held table) outcome", "all good outcome"]);
+ });
+
+ it("a file the generation modified that no outcome names is added as an outcome of its own: the newest three at most, once, oldest first", () => {
+  const block = emptyBlock();
+  block.gen = 4;
+  appendRecent(block, { ops: [], done: [outcome("Wrote report-sc-reviewer.md with 9 findings")], inFlight: [], next: [] }, [], [],
+   ["/work/newest.ts", "/work/PLAN-STEPS.md", "/work/report-sc-reviewer.md", "/work/oldest.ts"]);
+  expect(sourced(block)).toEqual(["Wrote report-sc-reviewer.md with 9 findings outcome", "Wrote /work/PLAN-STEPS.md file", "Wrote /work/newest.ts file"]);
  });
 
 });
