@@ -11,7 +11,7 @@
 - `undo` is one list of backups, newest first: Enter restores into a new session, `v` shows the backup.
 - `settings` is one list instead of tabs: this session's overrides first (`inherits` uses the saved setting), then presets, models and the rest. `r` resets a row; retention rows are read-only.
 - Bare `handoff` in the TUI opens the handoff panel.
-- `/smart-compact context` opens the anchors list instead of the navigation panel: one list with the keys of the status and undo lists. Enter returns to an anchor after a carryover and a confirm, `v` reads the summary, `n` marks this point, `s` searches this project's earlier sessions, widens to all projects when pressed again, and returns to this session the third time.
+- `/smart-compact context` opens the anchors list instead of the navigation panel: one list with the keys of the status and undo lists. Enter returns to an anchor after a carryover and a confirm, `v` reads the summary, `n` marks this point, `s` searches this project's earlier sessions, widens to all projects when pressed again, and returns to this session the third time; a search waits in one of Pi's dialogs, and Esc stops it.
 
 ### Removed
 

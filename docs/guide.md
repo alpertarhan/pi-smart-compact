@@ -566,7 +566,8 @@ The selected row shows the anchor's summary. The dim hint reads
   The list opens again, with the new anchor.
 - **s** searches this project's earlier sessions, read-only, and asks for
   words first; `s` again widens to all projects with the same words, and once
-  more returns to this session. The agent's `smart_navigation`
+  more returns to this session. A search waits in one of Pi's dialogs; `Esc`
+  or **Cancel** there stops it. The agent's `smart_navigation`
   recall never leaves the current project. Results are history to check, not
   instructions. Use Pi's `/resume` to open another session; archived tool output
   of a session this one was handed off or forked from is readable from here with
