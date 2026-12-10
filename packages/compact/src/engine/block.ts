@@ -123,8 +123,9 @@ function isRecentItem(value: unknown): value is BlockRecentItem {
  if (!value || typeof value !== "object") return false;
  const item = value as Record<string, unknown>;
  return (item.kind === "done" || item.kind === "said") && typeof item.text === "string" && integer(item.gen)
-  && optionalText(item.from) && optionalText(item.messageId);
+  && optionalText(item.from) && optionalText(item.messageId) && (item.by === undefined || (typeof item.by === "string" && RECENT_SOURCES.has(item.by)));
 }
+const RECENT_SOURCES = new Set(["nominated", "filled"]);
 
 /**
  * Whether a value stored as details.block is a block this engine can read. The
@@ -180,6 +181,11 @@ function literalOf(op: BlockOp, ctx: EvidenceContext): BlockLiteral | undefined 
  return ref ? ctx.literals.get(ref) : undefined;
 }
 
+/**
+ * Identifiers a done or inFlight item cites but does not name: for each cited message, every path, command or
+ * error literal whose text is not in the item text. It measures the reducer against the identifier rule of its
+ * prompt and changes nothing. A quote is not an identifier; a hash is not in the literal table.
+ */
 /**
  * Identifiers a done or inFlight item cites but does not name: for each cited message, every path, command or
  * error literal whose text is not in the item text. It measures the reducer against the identifier rule of its
@@ -496,10 +502,33 @@ function trimRecent(block: ContinuityBlock): void {
  * user messages of its window, quoted by code. History only: applyOps never
  * reads it, and a quote grants no authority.
  */
-export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said: ReadonlyArray<SaidCandidate>): void {
+/**
+ * The quotes of a generation: the ones the reducer nominated, wherever they sit, then the rest by worth (the
+ * most identifiers first, the newest first among equals), up to the cap, stored in window order.
+ */
+export function selectQuotes(said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number>, cap = RECENT_SAID_PER_GEN): Array<SaidCandidate & { by: "nominated" | "filled" }> {
+ const named = new Set<number>();
+ for (const index of nominated) {
+  if (Number.isInteger(index) && index >= 0 && index < said.length) named.add(index);
+ }
+ const chosen = [...named];
+ const rest = said.map((_candidate, index) => index).filter((index) => !named.has(index))
+  .sort((a, b) => quotableLiterals(said[b].text).length - quotableLiterals(said[a].text).length || b - a);
+ for (const index of rest) {
+  if (chosen.length >= cap) break;
+  chosen.push(index);
+ }
+ return chosen.sort((a, b) => a - b).map((index) => ({ ...said[index], by: named.has(index) ? "nominated" as const : "filled" as const }));
+}
+
+/**
+ * Add a generation to the history: its quotes and its newest outcomes. History only: applyOps never reads
+ * it, and a quote grants no authority.
+ */
+export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number> = []): void {
  const recent = (block.recent ??= []);
- const quotes = said.slice(-RECENT_SAID_PER_GEN)
-  .map((message) => ({ kind: "said" as const, text: clipText(oneLine(message.text), SAID_CHARS), gen: block.gen, from: message.from, ...(message.messageId ? { messageId: message.messageId } : {}) }))
+ const quotes = selectQuotes(said, nominated)
+  .map((candidate) => ({ kind: "said" as const, text: clipText(oneLine(candidate.text), SAID_CHARS), gen: block.gen, from: candidate.from, by: candidate.by, ...(candidate.messageId ? { messageId: candidate.messageId } : {}) }))
   .filter((item) => item.text && !recent.some((kept) => kept.kind === "said" && ((item.messageId !== undefined && kept.messageId === item.messageId) || kept.text === item.text)));
  recent.push(...quotes, ...output.done.slice(-RECENT_DONE_PER_GEN).map((item) => ({ kind: "done" as const, text: clipText(oneLine(item.t), ENTRY_TEXT_CAP), gen: block.gen })));
 }

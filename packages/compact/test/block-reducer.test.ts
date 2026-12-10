@@ -194,12 +194,17 @@ describe("renderReducerInput", () => {
     const block = emptyBlock();
     block.gen = 2;
     block.entries = [{ id: "c1", kind: "constraint", text: "Ship it today.", status: "open", origin: "peer", from: "sc-techlead", ev: ["e2"], gen: 1, born: 1 }];
-    const text = renderReducerInput({ block, notes: ["note one"], literals: new Map([["L0", { text: "Never push", entryId: "e0", role: "constraint", origin: "user" }]]), facts: [{ id: "o0", kind: "run", tool: "bash", text: "passed", m: 3, ok: true }], lastUserMessage: "Ship it.", focus: "packages/compact", userNote: "be brief", budgetTokens: 6_000, pinned: new Set() });
+    const quotes = [{ text: "RULES: read-only, no edits; severity (Must/Should/Nice)", from: "sc-techlead", m: 3, messageId: "m1" }, { text: "kanka kill et", from: "user", m: 9 }];
+    const text = renderReducerInput({ block, quotes, notes: ["note one"], literals: new Map([["L0", { text: "Never push", entryId: "e0", role: "constraint", origin: "user" }]]), facts: [{ id: "o0", kind: "run", tool: "bash", text: "passed", m: 3, ok: true }], lastUserMessage: "Ship it.", focus: "packages/compact", userNote: "be brief", budgetTokens: 6_000, pinned: new Set() });
     expect(text).toContain("c1 [constraint/peer/sc-techlead]");
     expect(text).toContain("L0 [constraint/user] Never push");
     expect(text).toContain("o0 run bash passed ok at m3");
     expect(text).toContain("COMPACTION FOCUS (a subject pointer, not a rule): packages/compact");
     expect(text).toContain("COMPACTION NOTE (the user's directive, quoted): \"be brief\"");
+    // Quote candidates carry stable indexes the reducer may name.
+    expect(text).toContain("QUOTES (q<n>; name at most 4 in quotes):");
+    expect(text).toContain("q0 m3 [peer sc-techlead] RULES: read-only, no edits; severity (Must/Should/Nice)");
+    expect(text).toContain("q1 m9 [user] kanka kill et");
     expect(MAP_PROMPT).toContain("Never quote text yourself");
   });
  /** `count` open entries of each kind in block order: constraints, then decisions, then issues; the counter stays past the largest id. */
@@ -297,6 +302,8 @@ describe("the prompts state what the code reads", () => {
  it("the reducer prompt requires exact identifiers in done and inFlight items", () => {
   expect(REDUCER_PROMPT).toContain("A done or inFlight item that names an identifier (a commit hash, a path, a count, a quoted command or phrase) copies it exactly as the window has it");
   expect(REDUCER_PROMPT).toContain("cites that message in ev");
+  expect(REDUCER_PROMPT).toContain("quotes names at most 4 entries of the QUOTES list by q<n>");
+  expect(REDUCER_PROMPT).toContain('"quotes": ["q<n>"]');
  });
 
  it("the map prompt gives the literal shape with message ids, quotes and character offsets, and a size cap", () => {
@@ -328,6 +335,8 @@ describe("model output the engine cannot read as written", () => {
    { op: "teleport", id: "d1" },
   ]);
   expect(out.droppedOps).toBe(3);
+    // Quote nominations keep their index form; anything else is not one.
+    expect(validateReducerOutput({ ops: [], done: [], inFlight: [], next: [], quotes: ["q3", "q1", "L2", 7, "qx"] })!.quotes).toEqual(["q3", "q1"]);
   // A reply of nothing but unusable ops has no op and no narrative: it goes down the ladder.
   expect(validateReducerOutput({ ops: ["close d1"] })).toBeNull();
  });

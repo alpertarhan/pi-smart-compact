@@ -791,6 +791,8 @@ export interface BlockRecentItem {
  from?: string;
  /** said only, peer only: the id in the message header, so a window overlap does not quote a message twice */
  messageId?: string;
+ /** how the quote got there: the reducer nominated it or code filled the slot */
+ by?: "nominated" | "filled";
 }
 
 /** The continuity block: the only state the block engine carries between compactions (engine "block/1"). */
@@ -857,6 +859,8 @@ export interface ReducerOutput {
  /** the first item is the single next action */
  next: string[];
  blocker?: string;
+ /** q<n> of at most four QUOTES entries: the peer and user messages to carry verbatim */
+ quotes?: string[];
 }
 
 /** A contained literal of the scan's index: { m, s, role } from a map note, resolved by code. */

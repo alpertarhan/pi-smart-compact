@@ -12,7 +12,7 @@ import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { extractText } from "../utils/extraction.ts";
 import { clipText, goalBound, oneLine } from "./block.ts";
-import { peerBlocks, renderForMap, type ObservedFact } from "./scan-window.ts";
+import { peerBlocks, renderForMap, type ObservedFact, type SaidCandidate } from "./scan-window.ts";
 
 const NL = String.fromCharCode(10);
 const NUL = String.fromCharCode(0);
@@ -228,7 +228,8 @@ export const REDUCER_PROMPT = [
  "A done or inFlight item that names an identifier (a commit hash, a path, a count, a quoted command or phrase) copies it exactly as the window has it, and cites that message in ev.",
  "Label progress observed (a tool result or the user confirmed it) or planned.",
  "Give exactly one next first item and a one-line blocker if any open issue blocks it.",
- "Output one JSON object matching {goal?: {lit}|{text}, ops: [...], done: [{t, s, ev?}], inFlight: [{t, s, ev?}], next: string[], blocker?: string}; no prose outside it.",
+ "quotes names at most 4 entries of the QUOTES list by q<n>: the peer and user messages a resumed agent needs verbatim (rules, assignments, identifiers). Indexes only; code copies the text.",
+ "Output one JSON object matching {goal?: {lit}|{text}, ops: [...], done: [{t, s, ev?}], inFlight: [{t, s, ev?}], next: string[], blocker?: string, \"quotes\": [\"q<n>\"]}; no prose outside it.",
  "Ops: {op: add, kind: \"constraint\"|\"decision\"|\"issue\", lit?, text?, rejected?, ev?} | {op: update, id, lit?, text?, rejected?, ev?} | {op: close, id, ev} | {op: reopen, id, ev} | {op: supersede, id, kind?: \"constraint\"|\"decision\"|\"issue\", lit?, text?, ev}. ids are c<n>, d<n>, i<n>; never invent one.",
  "An issue is an open problem: an error, a failing check, a blocker. ev lists message ids m<i> or facts o<n>; nothing else counts.",
 ].join(NL);
@@ -245,10 +246,14 @@ export interface ReducerInput {
  pinned: ReadonlySet<string>;
  /** the previous summary prose when the latest compaction is not the block base (4.5) */
  prose?: string | null;
+ /** the peer and user messages of the window the reducer may name in quotes, in window order */
+ quotes?: ReadonlyArray<SaidCandidate>;
 }
 
 /** Older open entries get one short line each, so their ids stay addressable whatever the count. */
 const SHORT_TEXT = 80;
+/** Head of a quote candidate as the reducer sees it. */
+const QUOTE_HEAD = 160;
 const SHORT_LINES_CAP = 240;
 
 /** The reducer input: the block's render window in full, older open entries one line each, the notes, the literals, the facts, the steering. */
@@ -277,7 +282,11 @@ export function renderReducerInput(input: ReducerInput): string {
   ...[...input.literals.entries()].sort((a, b) => Number(b[1].role === "constraint") - Number(a[1].role === "constraint")).slice(0, 40).map(([id, literal]) => id + " [" + literal.role + "/" + literal.origin + (literal.from ? "/" + literal.from : "") + "] " + literal.text.slice(0, 300)),
   "OBSERVED FACTS (o<n>; ground truth):",
   ...input.facts.slice(0, 40).map((fact) => fact.id + " " + fact.kind + " " + fact.tool + " " + fact.text + (fact.ok === undefined ? "" : fact.ok ? " ok" : " failed") + " at m" + fact.m),
-  "NOTES (in window order):",
+  // The quote list shows a head of each candidate, so the reducer can judge without the window in front of it.
+ input.quotes?.length ? "QUOTES (q<n>; name at most 4 in quotes):" : "",
+ ...(input.quotes ?? []).slice(0, 40).map((candidate, index) => "q" + index + " m" + candidate.m + " [" + (candidate.from === "user" ? "user" : "peer " + candidate.from) + "] " + clipText(oneLine(candidate.text), QUOTE_HEAD)),
+ input.quotes && input.quotes.length > 40 ? input.quotes.length - 40 + " more not listed" : "",
+ "NOTES (in window order):",
   ...input.notes.map((note, index) => "Batch " + (index + 1) + ":" + NL + note),
   input.lastUserMessage ? "LAST USER MESSAGE (for the goal): " + JSON.stringify(input.lastUserMessage.slice(0, 600)) : "",
   input.focus ? "COMPACTION FOCUS (a subject pointer, not a rule): " + input.focus : "",
@@ -301,7 +310,9 @@ export interface LadderResult {
 
 const hasNarrative = (output: ReducerOutput) =>
  (Array.isArray(output.done) && output.done.length > 0) || (Array.isArray(output.inFlight) && output.inFlight.length > 0)
- || (Array.isArray(output.next) && output.next.length > 0) || typeof output.blocker === "string" || output.goal !== undefined;
+ || (Array.isArray(output.next) && output.next.length > 0) || typeof output.blocker === "string" || output.goal !== undefined
+ // A reply that only nominates quotes still updated the handoff.
+  || (Array.isArray(output.quotes) && output.quotes.length > 0);
 
 /** One op as the applier reads it: its text fields are strings or absent, and its evidence keeps only string entries. */
 function normalizeOp(raw: Record<string, unknown>): BlockOp {
@@ -328,8 +339,9 @@ export function validateReducerOutput(parsed: unknown): ReducerOutput | null {
  const goal = isRecord(raw.goal) && (typeof raw.goal.lit === "string" || typeof raw.goal.text === "string")
   ? raw.goal as ReducerOutput["goal"] : undefined;
  const next = Array.isArray(raw.next) ? raw.next.filter((step): step is string => typeof step === "string") : [];
+ const quotes = Array.isArray(raw.quotes) ? raw.quotes.filter((ref): ref is string => typeof ref === "string" && /^q\d+$/.test(ref)) : [];
  const blocker = typeof raw.blocker === "string" ? raw.blocker : undefined;
- const out: ReducerOutput = { ops, done: items(raw.done), inFlight: items(raw.inFlight), next, ...(goal ? { goal } : {}), ...(blocker ? { blocker } : {}), ...(droppedOps ? { droppedOps } : {}) };
+ const out: ReducerOutput = { ops, done: items(raw.done), inFlight: items(raw.inFlight), next, ...(goal ? { goal } : {}), ...(blocker ? { blocker } : {}), ...(quotes.length ? { quotes } : {}), ...(droppedOps ? { droppedOps } : {}) };
  return hasNarrative(out) || ops.length ? out : null;
 }
 

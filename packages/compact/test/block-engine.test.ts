@@ -79,8 +79,8 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.block?.gen).toBe(1);
   // The history quotes the window's user messages by code and keeps the newest outcome.
   expect(out.rc.details.block?.recent).toEqual([
-   { kind: "said", text: "Fix the publish script.", gen: 1, from: "user" },
-   { kind: "said", text: "Never push to main.", gen: 1, from: "user" },
+   { kind: "said", text: "Fix the publish script.", gen: 1, from: "user", by: "filled" },
+   { kind: "said", text: "Never push to main.", gen: 1, from: "user", by: "filled" },
    { kind: "done", text: "Fixed the publish script", gen: 1 },
   ]);
   expect(out.rc.finalSummary).toContain("- gen 1 user said: Never push to main.");
@@ -384,6 +384,17 @@ describe("runBlockEngine", () => {
   expect(notCarried.rc.finalSummary).not.toContain("pppp");
 });
 
+ it("carries a quote the reducer nominated wherever it sits in the window, and fills the other slots", async () => {
+  // Five user messages: q0 is the oldest and has no identifiers; q1 to q4 would win on position alone.
+  const rc = extractWithCache(makeTieredRc([...session(), makeUserMessage("third"), makeUserMessage("fourth"), makeUserMessage("fifth")]));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const answer = JSON.stringify({ ops: [], done: [], inFlight: [], next: [], quotes: ["q0", "q0", "q7"] });
+  const out = await runBlockEngine(rc, options({ complete: async (_model, body) => /NOTES/.test(promptOf(body)) ? makeAssistantMessage(answer, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) : makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) }));
+  const quoted = (out.rc.details.block?.recent ?? []).filter((item) => item.kind === "said").map((item) => item.text + " " + item.by);
+  expect(quoted).toEqual(["Fix the publish script. nominated", "third filled", "fourth filled", "fifth filled"]);
+  expect(out.rc.finalSummary).toContain("- gen 1 user said: Fix the publish script.");
+ });
+
  it("reads the base from its own branch; two paths that share a history each read their own (case 2)", async () => {
   const blockOf = (goal: string, gen: number) => ({ v: 1, gen, seq: 1, goal, cover: { from: "", to: "" }, entries: [] });
   const history = extractWithCache(makeTieredRc([makeUserMessage("Fix the parser.")])).branch as unknown[];
@@ -619,7 +630,6 @@ describe("runBlockEngine", () => {
   expect(calls.at(-1)).toBe("reducer");
   expect((error as Error | undefined)?.name).toBe("AbortError");
  });
-
 
  it("counts the issues that stay open generation after generation, and the map input (3.6, 9.1)", async () => {
   const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
