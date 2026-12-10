@@ -74,8 +74,8 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.engineRung).toBe(1);
   // Nothing was passed over and nothing was held back.
   expect(out.rc.details).toMatchObject({ basesSkipped: 0, mapsSkipped: 0 });
-  // Nothing was cited and not named.
-  expect(out.rc.details.identifierLoss).toBe(0);
+  // The conversation text names no hash or file reference, so there is nothing to keep.
+  expect(out.rc.details).toMatchObject({ identifiersSeen: 0, identifiersKept: 0 });
   expect(out.rc.details.block?.gen).toBe(1);
   // The history quotes the window's user messages by code and keeps the newest outcome.
   expect(out.rc.details.block?.recent).toEqual([
@@ -85,7 +85,6 @@ describe("runBlockEngine", () => {
    // The write call changed CHANGELOG.md and no outcome named it.
    { kind: "done", text: "Wrote CHANGELOG.md", gen: 1, by: "file" },
   ]);
-  expect(out.rc.details.identifierChecked).toBe(0);
   expect(out.rc.finalSummary).toContain("- gen 1 user said: Never push to main.");
   expect(out.rc.finalSummary).toContain("- gen 1 done: Fixed the publish script");
   expect(out.rc.details.block?.entries.map((entry) => entry.id + ":" + entry.text)).toEqual(["c1:Never push to main.", "d2:Use the block engine"]);
@@ -94,15 +93,6 @@ describe("runBlockEngine", () => {
   expect(out.rc.method).toBe("eesv");
   expect(out.rc.details.summarySource).toBe("llm");
   expect(out.rc.stage).toBe("stated");
- });
-
- it("counts the identifiers a progress item cites but does not name (identifierLoss)", async () => {
-  const rc = extractWithCache(makeTieredRc(session()));
-  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
-  const answer = JSON.stringify({ ops: [], done: [{ t: "Updated the changelog file", s: "observed", ev: ["m5"] }, { t: "Wrote CHANGELOG.md", s: "observed", ev: ["m5"] }], inFlight: [], next: [] });
-  const out = await runBlockEngine(rc, options({ complete: async (_model, body) => /NOTES/.test(promptOf(body)) ? makeAssistantMessage(answer, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) : makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) }));
-  // m5 is the write call: its path is named by the second item only.
-  expect(out.rc.details.identifierLoss).toBe(1);
  });
 
  it("a compaction summary in the window is never quoted, and a secret in a quote is redacted like the rest of the block", async () => {

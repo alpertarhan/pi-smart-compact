@@ -432,10 +432,10 @@ export interface SmartCompactDetails extends YieldEvidence {
  /** Block entries passed over as bases because their block could not be read; maps not sent because the request would not fit the model's context window. */
  basesSkipped?: number;
  mapsSkipped?: number;
- /** Block engine: path, command and error literals that this generation's done or inFlight items cite as evidence but do not name. */
- identifierLoss?: number;
- /** Block engine: the cited identifiers that count was measured over. */
- identifierChecked?: number;
+ /** Block engine: the commit hashes and file references named in the window's user, peer and assistant text. */
+ identifiersSeen?: number;
+ /** Block engine: how many of the seen identifiers the rendered handoff still names. */
+ identifiersKept?: number;
 }
 
 

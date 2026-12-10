@@ -16,7 +16,7 @@ import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
 import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
-import { appendRecent, applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, identifierChecked, identifierLoss, isBlockRecord, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
+import { appendRecent, applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, quotableLiterals, isBlockRecord, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
 import { meshReplies, renderForMap, scanWindow, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
@@ -294,6 +294,9 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  ];
  const openLoops: OpenLoop[] = imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open")
   .map((entry) => ({ id: entry.id, type: "follow-up", priority: "normal", status: "open", summary: entry.text, files: [] }));
+ // Identifiers a resumed agent may need: the hashes and file references the user, a peer or the assistant names.
+ // Tool results are left out: the handoff never carries their paths verbatim, and listings would swamp the count.
+ const identifiers = [...new Set(rc.llmMessages.flatMap((message) => message.role === "toolResult" ? [] : quotableLiterals(textOf(message))))];
  const details: SmartCompactDetails = {
   runId: rc.runId, method: "eesv", generationFallbacks, summarySource: notesOnly ? "fallback" : "llm",
   chunkCount: scan.batches.length,
@@ -308,7 +311,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   version: VERSION, qualityScore: 100, tokensBefore: rc.totalTokens, ...yieldEstimate,
   provenance, openLoops, redactions: rc.services.scrubber.count(),
   engine: BLOCK_ENGINE_ID, block: imported, engineRung: ladder.rung, basesSkipped: found.basesSkipped, mapsSkipped,
-   identifierLoss: output ? identifierLoss(output, ctx) : 0, identifierChecked: output ? identifierChecked(output, ctx) : 0,
+   identifiersSeen: identifiers.length, identifiersKept: identifiers.filter((text) => summary.includes(text)).length,
  };
  // Last gate before the session file (E4): the block and its details are scrubbed as one value.
  const safe = rc.services.scrubber.scrubValue({ block: imported, details }).value as { block: ContinuityBlock; details: SmartCompactDetails };
