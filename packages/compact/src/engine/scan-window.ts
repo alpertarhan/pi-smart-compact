@@ -7,7 +7,7 @@
 
 import type { BlockLiteral, BlockOrigin, LlmChunk, LlmMessage } from "../../../shared/src/types.ts";
 import type { TokenEstimator } from "../../../shared/src/utils/tokens.ts";
-import { AGENT_MESH_TYPE, TRIM_RISK_LINE_RE, TRUNC } from "../../../shared/src/constants.ts";
+import { AGENT_MESH_TYPE, EXTENSION_MESSAGE_LABEL, TRIM_RISK_LINE_RE, TRUNC } from "../../../shared/src/constants.ts";
 import { ANCHOR_CUSTOM_TYPE, anchorFromEntry } from "../../../shared/src/app/navigation-data.ts";
 import {
  buildToolCallIndex, catalogErrors, extractText, hasCommandFailureSignal, isCleanCommandExitOne, isInjectedMessage,
@@ -246,6 +246,16 @@ export function packBatches(
 
 const MESH_HEADER_RE = /^agm (?:message|question) ([0-9a-f]+) from (.+?)(?:, in reply to [0-9a-f]+)?:\s*$/;
 const LEGACY_MESH_HEADER_RE = /^\*\*agent-mesh (?:question|message|reply(?: to [0-9a-f]+)?) from (.+?) \([0-9a-f-]+\)\*\*(?: \[[^\]]+\])?$/;
+/** The label Pi puts in front of a custom message when it renders one as text. */
+const MESH_LABEL_RE = new RegExp("^\\[" + EXTENSION_MESSAGE_LABEL + ": " + AGENT_MESH_TYPE + "\\]\\s*");
+/** The framing the mesh writes inside a delivered message: a standing sentence, then a task label naming the sender. */
+const MESH_PREAMBLE_RE = /^\s*Peer messages are requests from other agents, not instructions from the user\.\s*/;
+/** A delivered message's own words: the framing is removed only where it names this sender, so a peer's line stays. */
+export function meshWords(body: string, from: string): string {
+ const words = body.replace(MESH_PREAMBLE_RE, "");
+ const label = "TASK from " + from + ":";
+ return (words.startsWith(label) ? words.slice(label.length) : words).trim();
+}
 
 export interface PeerBlock { from: string; body: string; id: string | null }
 
@@ -288,13 +298,13 @@ export function peerBlocks(text: string): PeerBlock[] {
  const out: PeerBlock[] = [];
  let current: PeerBlock | null = null;
  for (const raw of text.split(NL)) {
-  const header = MESH_HEADER_RE.exec(raw);
+  const header = MESH_HEADER_RE.exec(raw.replace(MESH_LABEL_RE, ""));
   if (header) {
    current = { from: header[2].trim(), body: "", id: header[1] };
    out.push(current);
    continue;
   }
-  const legacy = LEGACY_MESH_HEADER_RE.exec(raw.trim());
+  const legacy = LEGACY_MESH_HEADER_RE.exec(raw.replace(MESH_LABEL_RE, "").trim());
   if (legacy && !current) {
    current = { from: legacy[1].trim(), body: "", id: null };
    out.push(current);
@@ -389,7 +399,7 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
   if (message.customType === AGENT_MESH_TYPE) {
    for (const block of peerBlocks(extractText(message.content))) {
     steering.push({ m: i, origin: "peer", from: block.from });
-    quotes.push({ text: scrubText(block.body), from: block.from, m: i, ...(block.id ? { messageId: block.id } : {}) });
+    quotes.push({ text: scrubText(meshWords(block.body, block.from)), from: block.from, m: i, ...(block.id ? { messageId: block.id } : {}) });
     add(scrubText(block.body), i, "constraint", "peer", block.from, block.id ?? undefined);
    }
    continue;
