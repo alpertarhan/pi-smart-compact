@@ -191,7 +191,6 @@ describe("/smart-compact at the command", () => {
           recall: async () => empty,
           create: async () => ({ ok: true, message: "Anchor saved." }),
           pivot: async () => ({ ok: true, message: "Returned." }),
-          guide: async () => "",
         }),
       },
     });
