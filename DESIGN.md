@@ -33,4 +33,4 @@ One list of backups, newest first, under the title `Smart compact undo`. Enter r
 - Scrolling screens share ScrollState: ↑↓, PgUp/PgDn, Home/End; the text panel has no "a–b of n" position line.
 - Esc goes back one level; on the top level of a screen it closes it.
 - Changes are written when made. There is no draft and nothing to confirm on close.
-- Glyphs are limited to `─`, `·`, `•`, `›`; no new emoji, boxes or icons.
+- Glyphs are limited to `─`, `·`, `•`, `›`, `‹`; no new emoji, boxes or icons.
