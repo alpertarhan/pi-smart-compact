@@ -136,7 +136,8 @@ const RECENT_SOURCES = new Set(["nominated", "filled", "rules", "outcome", "file
  * Whether a value stored as details.block is a block this engine can read. The
  * branch is foreign input: findBase passes over a compaction entry whose block
  * is not a readable one instead of reading it, and the run continues from an
- * older block or a legacy state.
+ * older block or a legacy state. The history is not judged here: a block is kept whatever its lines hold, and the
+ * lines that cannot be read are dropped when the block is adopted.
  */
 export function isBlockRecord(value: unknown): value is ContinuityBlock {
  if (!value || typeof value !== "object") return false;
@@ -149,10 +150,16 @@ export function isBlockRecord(value: unknown): value is ContinuityBlock {
  const ids = new Set<string>();
  if (!block.entries.every((entry) => isBlockEntry(entry, ids))) return false;
  if (block.notes !== undefined && !textList(block.notes)) return false;
- if (block.recent !== undefined && !(Array.isArray(block.recent) && block.recent.every(isRecentItem))) return false;
+ if (block.recent !== undefined && !Array.isArray(block.recent)) return false;
  // The counter must stay past every id the block holds: the next entry would otherwise reuse one.
  const largest = block.entries.reduce((max, entry) => Math.max(max, Number(/\d+$/.exec(entry.id)?.[0] ?? 0)), 0);
  return (block.seq as number) > largest;
+}
+
+/** The block as the run adopts it: a history line that cannot be read is dropped, never the block or an entry. */
+export function readableRecent(block: ContinuityBlock): ContinuityBlock {
+ if (!block.recent?.some((item) => !isRecentItem(item))) return block;
+ return { ...block, recent: block.recent.filter(isRecentItem) };
 }
 
 export function clipText(text: string, max: number): string {
@@ -185,12 +192,6 @@ function literalOf(op: BlockOp, ctx: EvidenceContext): BlockLiteral | undefined 
  const ref = "lit" in op ? op.lit : undefined;
  return ref ? ctx.literals.get(ref) : undefined;
 }
-
-/**
- * Identifiers a done or inFlight item cites but does not name: for each cited message, every path, command or
- * error literal whose text is not in the item text. It measures the reducer against the identifier rule of its
- * prompt and changes nothing. A quote is not an identifier; a hash is not in the literal table.
- */
 
 type Sourced = { text: string; origin: BlockOrigin; from?: string; messageId?: string };
 
@@ -499,11 +500,6 @@ function trimRecent(block: ContinuityBlock): void {
  }
 }
 
-/**
- * Add a generation to the history: its newest outcomes, and the newest peer and
- * user messages of its window, quoted by code. History only: applyOps never
- * reads it, and a quote grants no authority.
- */
 /** The words a rule is written with, as whole phrases in any casing. */
 const DIRECTIVE_RE = /\b(?:must not|must|shall|should not|should|never|always|do not|don'?t|does not|read[- ]only|required|forbidden|prohibited|not allowed|ensure|make sure)\b/gi;
 

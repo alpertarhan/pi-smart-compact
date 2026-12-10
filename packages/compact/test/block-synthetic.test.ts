@@ -2,10 +2,10 @@ import { describe, expect, it } from "bun:test";
 import type { BlockRecentItem, LlmMessage } from "../../shared/src/types.ts";
 import { estimateTokens, makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import { extractWithCache } from "../src/app/steps/extract.ts";
-import { appendRecent, emptyBlock, fitBlock, selectQuotes } from "../src/engine/block.ts";
+import { appendRecent, emptyBlock, fitBlock, isBlockRecord, selectQuotes } from "../src/engine/block.ts";
 import { renderReducerInput } from "../src/engine/reduce.ts";
 import { renderHandoff, type RenderInput } from "../src/engine/render.ts";
-import { runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
+import { findBase, runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
 import { scanWindow } from "../src/engine/scan-window.ts";
 import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, makeToolCallMessage, promptOf, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 
@@ -37,6 +37,7 @@ import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, makeToolCal
 //   O2 a stored history line without an origin renders as a peer line, whatever its name
 //   F1 a previous handoff in the window is not conversation: its identifiers are not seen
 //   A2 nine generations of rules quotes stay at or under the token cap, the oldest quotes trimmed first
+//   V1 a malformed history item is dropped and the block is kept with its entries
 
 const NL = String.fromCharCode(10);
 const mesh = (content: string): LlmMessage => makeUserMessage(content, { customType: "agent_mesh" });
@@ -323,5 +324,24 @@ describe("G3. rules quotes across many generations", () => {
     }).flat();
     expect(remaining.length).toBeLessThan(order.length);
     expect(remaining).toEqual(order.slice(order.length - remaining.length));
+  });
+});
+
+describe("G4. a malformed history item costs its line, never the block", () => {
+  it("V1 a malformed history item is dropped and the block is kept with its entries", () => {
+    const block = emptyBlock();
+    block.gen = 2;
+    block.seq = 2;
+    block.entries.push({ id: "c1", kind: "constraint", text: "Keep me.", status: "open", origin: "user", ev: [], gen: 1, born: 1 });
+    block.recent = [
+      { kind: "said", text: "Good line.", gen: 1, from: "dave", by: "filled" },
+      { kind: "said", text: "Bad source.", gen: 1, by: "guess" } as unknown as BlockRecentItem,
+      { kind: "said", text: "Bad shape.", gen: "one" } as unknown as BlockRecentItem,
+    ];
+    expect(isBlockRecord(block)).toBe(true);
+    const adopted = findBase([{ type: "compaction", details: { engine: "block/1", block } }]);
+    expect(adopted.base?.entries.map((entry) => entry.text)).toEqual(["Keep me."]);
+    expect(adopted.base?.recent).toEqual([{ kind: "said", text: "Good line.", gen: 1, from: "dave", by: "filled" }]);
+    expect(adopted.basesSkipped).toBe(0);
   });
 });
