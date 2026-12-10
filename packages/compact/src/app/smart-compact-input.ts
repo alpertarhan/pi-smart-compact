@@ -154,28 +154,26 @@ export const MOVED: Record<string, string> = {
   restore: "restore is now undo",
 };
 
-const USAGE = [
+// Pi shows these lines in a notice, which wraps past the terminal width.
+const VERB_LINES = [
+  "  run [auto|fast|balanced|thorough] [model]   compact now",
+  "  status     state, open issues, recent runs, backups",
+  "  undo       roll back to a backup",
+  "  settings   mode, models, trigger",
+  "  handoff    start a new session from this one",
+];
+
+export const USAGE = [
   "Smart compact usage:",
-  "  run [auto|fast|balanced|thorough] [model] [flags]   compact now",
-  "  status   state, open issues, the last runs, storage",
-  "  undo     restore a backup",
-  "  settings · restore · trim · storage · loops · metrics · dashboard · context",
-  "  handoff [dry-run] [-- note]",
+  ...VERB_LINES,
+  "  trim · context",
   "  flags: verbose · dry-run · --focus=topic · --note=text · --max-calls=N",
   "         --max-input-tokens=N · --max-latency=ms",
   "  a note goes after -- or in --note=text",
 ].join("\n");
 
 /** The answer to a bare command: the five verbs, one line each. */
-export const MENU = [
-  "Smart compact",
-  "  run [auto|fast|balanced|thorough] [model]   compact now",
-  // Pi shows this menu in a notice, which wraps past the terminal width.
-  "  status     state, open issues, recent runs, storage",
-  "  undo       restore a backup",
-  "  settings   mode, models, trigger",
-  "  handoff    start a new session from this one",
-].join("\n");
+export const MENU = ["Smart compact", ...VERB_LINES].join("\n");
 
 function editDistance(a: string, b: string): number {
   let previous = Array.from({ length: b.length + 1 }, (_value, index) => index);
