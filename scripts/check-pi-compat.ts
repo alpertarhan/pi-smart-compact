@@ -18,11 +18,6 @@ const root = resolve(import.meta.dir, "..");
 const workspace = mkdtempSync(join(tmpdir(), "pi-smart-compact-compat-"));
 const excluded = new Set([".git", ".pi-subagents", "dist", "node_modules"]);
 
-async function installedVersion(name: string): Promise<string> {
-  const pkg = await Bun.file(join(workspace, "node_modules", name, "package.json")).json() as { version: string };
-  return pkg.version;
-}
-
 async function registryVersion(spec: string): Promise<string> {
   const child = Bun.spawn(["npm", "view", spec, "version"], { stdout: "pipe", stderr: "inherit" });
   const resolved = (await new Response(child.stdout).text()).trim();
@@ -88,11 +83,11 @@ try {
   writeFileSync(manifestPath, originalManifest);
 
   for (const name of piPackages) {
-    const installed = await installedVersion(name);
-    if (installed !== target) {
-      throw new Error("Requested " + name + "@" + target + " but installed " + installed);
+    const installed = await Bun.file(join(workspace, "node_modules", name, "package.json")).json() as { version: string };
+    if (installed.version !== target) {
+      throw new Error("Requested " + name + "@" + target + " but installed " + installed.version);
     }
-    console.log("  " + name + "@" + installed);
+    console.log("  " + name + "@" + installed.version);
   }
   // One copy of each: a second one nested under another package means the install mixed versions again.
   const nested = new Bun.Glob("node_modules/**/node_modules/@earendil-works/pi-{ai,coding-agent,tui}/package.json");
