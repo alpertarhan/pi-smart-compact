@@ -180,8 +180,11 @@ async function returnTo(ctx: ExtensionCommandContext, actions: NavigationPanelAc
   const name = sanitizeVisible(anchor.data.name);
   const block = actions.availability().enabled ? returnBlock(actions) : OFF_NOTICE;
   if (block) return ctx.ui.notify(block, "info");
-  const carryover = await ctx.ui.editor("Carry over to " + name + ": facts, decisions, next steps");
-  if (!carryover?.trim()) return ctx.ui.notify("Nothing was carried over, so the conversation stays where it is.", "info");
+  const title = "Carry over to " + name + ": facts, decisions, next steps";
+  // An empty carryover reopens the editor with the text, as the panel's field did; Esc leaves.
+  let carryover = await ctx.ui.editor(title);
+  while (carryover !== undefined && !carryover.trim()) carryover = await ctx.ui.editor(title, carryover);
+  if (carryover === undefined) return ctx.ui.notify("Nothing was carried over, so the conversation stays where it is.", "info");
   // Pi's confirm starts on Yes; one more Enter would return. The first choice here is the way out.
   const choice = await ctx.ui.select("Return to " + name + "?\n" + clip(carryover, SUMMARY_CHARS) + "\n\n" + WARNING, ["Go back", "Return to this anchor"]);
   if (choice !== "Return to this anchor") return;
