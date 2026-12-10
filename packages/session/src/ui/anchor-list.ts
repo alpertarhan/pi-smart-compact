@@ -70,6 +70,8 @@ export async function showAnchorList(ctx: ExtensionCommandContext, actions: Navi
     const choice = await openList(ctx, actions, found);
     if (choice.kind === "mark") {
       await mark(ctx, actions);
+      // The new anchor belongs to this session, so the list comes back to it even when n was pressed in a search.
+      found = undefined;
       continue;
     }
     if (choice.kind !== "search") {

@@ -277,6 +277,19 @@ describe("anchors list", () => {
     expect(h.log.create).toEqual([]);
   });
 
+  it("n from a search marks the point and comes back to this session's anchors, where the new one shows", async () => {
+    const h = harness({ hits: [hit(0)], input: () => "parser", editor: () => "summary" });
+    h.press("s");
+    await tick();
+    expect(h.shown()).toContain("this project · 1");
+    h.press("n");
+    await tick();
+    expect(h.log.create).toEqual([["parser", "summary"]]);
+    const out = h.shown();
+    expect(out).toContain("Smart compact anchors · 3");
+    expect(out).not.toContain("parser");
+  });
+
   it("marks this point and shows a failed save, then reopens the editor with the text", async () => {
     const texts = ["parser works", "parser works (edited)"];
     const h = harness({
