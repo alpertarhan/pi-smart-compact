@@ -12,7 +12,7 @@ import {
 import { formatCompactErrorForUi } from "../ui/error-format.ts";
 import { findModelById, resolveModels } from "./model-routing.ts";
 import { runSmartCompact } from "./run-smart-compact.ts";
-import { openHandoff, prepareHandoff, runHandoff, showHandoffPanel, showNavigationPanel } from "../../../session/src/index.ts";
+import { openHandoff, prepareHandoff, runHandoff, showAnchorList, showHandoffPanel } from "../../../session/src/index.ts";
 import { MENU, MOVED, parseSmartCompactCommand } from "./smart-compact-input.ts";
 import {
   NO_USABLE_MODEL,
@@ -78,10 +78,10 @@ export function registerSmartCompactCommand(
     if (/^context(?:\s|$)/i.test(args.trim())) {
      if (!dependencies.navigation) throw new Error("Context navigation is not attached.");
      if (!ctx.hasUI || ctx.mode !== "tui") {
-      notifyUser(ctx, "Context navigation UI needs TUI mode. Agent workflows can load navigation with smart_tools.", "warning");
+      notifyUser(ctx, "The anchors list needs TUI mode. Agent workflows can load navigation with smart_tools.", "warning");
       return;
      }
-     await showNavigationPanel(ctx, dependencies.navigation.panel(ctx));
+     await showAnchorList(ctx, dependencies.navigation.panel(ctx));
      return;
     }
     if (!args.trim()) {
