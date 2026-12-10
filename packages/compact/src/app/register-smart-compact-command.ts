@@ -1,104 +1,33 @@
-import { readerUsage } from "./context-usage.ts";
 import type {
  ExtensionAPI,
  ExtensionCommandContext,
 } from "@earendil-works/pi-coding-agent";
 import { VERSION } from "../../../shared/src/constants.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
-import { createModelFeasibilityResolver } from "./model-feasibility.ts";
 import { errorDetail, flushIssues, notifyUser, recordIssue } from "../../../shared/src/utils/issues.ts";
-import { safeContextPercent } from "../../../shared/src/utils/tokens.ts";
-import type { CompactConfig } from "../../../shared/src/types.ts";
 import {
  GlobalSettingsCoordinator,
  showSmartCompactSettings,
 } from "../ui/settings-overlay.ts";
-import { showCompactUI } from "../ui/overlays.ts";
 import { formatCompactErrorForUi } from "../ui/error-format.ts";
 import { findModelById, resolveModels } from "./model-routing.ts";
 import { runSmartCompact } from "./run-smart-compact.ts";
 import { openHandoff, prepareHandoff, runHandoff, showHandoffPanel, showNavigationPanel } from "../../../session/src/index.ts";
-import { parseSmartCompactCommand } from "./smart-compact-input.ts";
+import { MENU, MOVED, parseSmartCompactCommand } from "./smart-compact-input.ts";
 import {
   NO_USABLE_MODEL,
   type SmartCompactCommandDependencies,
-  effectiveState,
-  manageOpenLoops,
   queueLocalCleanup,
-  restoreBackup,
-  showHome,
-  showMetrics,
-  showStorage,
+  type ReportSink,
+  showReport,
+  showStatus,
+  undoBackup,
 } from "./smart-compact-subcommands.ts";
 
-async function runInteractiveCompaction(
- ctx: ExtensionCommandContext,
- config: CompactConfig,
- dependencies: SmartCompactCommandDependencies,
-): Promise<boolean> {
- const usage = readerUsage(ctx);
- const totalTokens = usage?.tokens ?? 0;
- const contextPercent = Math.round(
-  safeContextPercent(totalTokens, ctx.model?.contextWindow),
- );
- const available = ctx.modelRegistry.getAvailable();
- const initialRoutes = resolveModels(ctx, ctx.model, config);
- // The picker lists only models with credentials; an empty list is a setup
- // problem, not a user cancel.
- if (!available.length || !initialRoutes.sumModel) {
-  notifyUser(ctx, NO_USABLE_MODEL, "error");
-  return false;
- }
- const defaultModelIndex = available.findIndex(
-  (model) =>
-   model.provider === initialRoutes.sumModel?.provider &&
-   model.id === initialRoutes.sumModel.id,
- );
- // Snapshot before the picker: ineligible models stay visible but unselectable.
- const feasibility = await createModelFeasibilityResolver(ctx, config);
- const selected = await showCompactUI(ctx, {
-  feasibility,
-  contextTokens: totalTokens,
-  contextPercent,
-  activeModelLabel: ctx.model ? ctx.model.provider + "/" + ctx.model.id : "?",
-  defaultModelIndex: Math.max(0, defaultModelIndex),
-  config,
-  // Computed only on request (S): it may run a local `bun --version` check.
-  showEffectiveState: async () => notifyUser(ctx, "Effective state\n" + await effectiveState(ctx, dependencies), "info"),
- });
- if (!selected) return false;
- const { segModel, sumModel, verifyModel } = resolveModels(
-  ctx,
-  selected.model.model,
-  config,
-  true,
- );
- if (!sumModel) {
-  notifyUser(ctx, NO_USABLE_MODEL, "error");
-  return false;
- }
- // Revalidate every resolved stage route for the mode actually chosen.
- const stageRoutes = [["summary", sumModel], ["segmentation", segModel ?? sumModel], ["verification", verifyModel ?? sumModel]] as const;
- for (const [stage, model] of stageRoutes) {
-  const check = feasibility(model, stage, selected.mode);
-  if (!check.selectable) {
-   notifyUser(ctx, `Not started: ${stage} model ${model.provider}/${model.id} cannot run ${selected.mode}: ${check.reason ?? "the planned requests do not fit"}`, "error");
-   return false;
-  }
- }
- await (dependencies.runManualCompaction ?? runSmartCompact)({
-  ctx,
-  config,
-  summaryModel: sumModel,
-  segModel: segModel ?? sumModel,
-  verifyModel: verifyModel ?? sumModel,
-  mode: selected.mode,
-  pendingRef: dependencies.pendingRef,
-  isRunning: dependencies.runLock,
-  onNativeApplyError: dependencies.onNativeApplyError,
-  force: true,
- });
- return true;
+/** A notice in the TUI; without it the report path, so print mode gets stdout and other modes stderr. */
+function say(ctx: ExtensionCommandContext, pi: ReportSink, text: string): void {
+ if (ctx.hasUI && ctx.mode === "tui") notifyUser(ctx, text, "info");
+ else showReport(pi, ctx, text);
 }
 
 export function registerSmartCompactCommand(
@@ -110,13 +39,15 @@ export function registerSmartCompactCommand(
   description:
    "Smart compaction v" +
    VERSION +
-   ". Usage: /smart-compact [run] [model|mode] [verbose] [dry-run] [flags] [--note=text | -- text] | settings | handoff [dry-run] [-- note] | restore | trim | storage | loops | metrics | dashboard | context. An unknown first word prints this usage.",
+   ". Verbs: run | status | undo | settings | handoff. A bare command lists them; an unknown first word prints the usage.",
   getArgumentCompletions(prefix: string) {
    const matches = [
     "run",
     "verbose",
     "debug",
     "dry-run",
+    "status",
+    "undo",
     "metrics",
     "dashboard",
     "restore",
@@ -153,6 +84,11 @@ export function registerSmartCompactCommand(
      await showNavigationPanel(ctx, dependencies.navigation.panel(ctx));
      return;
     }
+    if (!args.trim()) {
+     // No word, no action: the menu in every mode.
+     say(ctx, pi, MENU);
+     return;
+    }
     const knownProviders = new Set(
      ctx.modelRegistry.getAvailable().map((model) => model.provider),
     );
@@ -170,27 +106,28 @@ export function registerSmartCompactCommand(
      return;
     }
     const input = parsed.value;
-    if (input.action === "metrics" || input.action === "dashboard") {
-     await showMetrics(pi, ctx, input.action, dependencies);
+    if (Object.hasOwn(MOVED, input.action ?? "")) {
+     say(ctx, pi, MOVED[input.action!]);
      return;
     }
-    if (input.action === "restore") {
-     await restoreBackup(ctx);
+    if (input.action === "status") {
+     await showStatus(pi, ctx, dependencies);
      return;
     }
-    if (input.action === "loops") {
-     await manageOpenLoops(ctx);
+    if (input.action === "undo") {
+     await undoBackup(ctx);
      return;
     }
     if (input.action === "trim") {
      queueLocalCleanup(ctx, dependencies);
      return;
     }
-    if (input.action === "storage") {
-     await showStorage(pi, ctx);
-     return;
-    }
     if (input.action === "handoff") {
+     if (!input.note && !input.dryRun && ctx.hasUI && ctx.mode === "tui") {
+      const prepared = await showHandoffPanel(ctx, { prepare: note => prepareHandoff(ctx, note, dependencies.recall?.(ctx), dependencies.compactState) });
+      if (prepared) await openHandoff(ctx, prepared);
+      return;
+     }
      await runHandoff(ctx, input.note, { dryRun: input.dryRun, recall: dependencies.recall?.(ctx), state: dependencies.compactState });
      return;
     }
@@ -211,31 +148,6 @@ export function registerSmartCompactCommand(
      return;
     }
     const config = loadConfig();
-    // Without a UI (print/RPC/SDK) the home screen cannot open: run with
-    // the configured defaults, exactly like an explicit mode argument.
-    if (!args.trim() && ctx.hasUI && ctx.mode === "tui") {
-     while (true) {
-      const action = await showHome(ctx, dependencies, settingsCoordinator);
-      if (action === "compact") {
-       if (!await runInteractiveCompaction(ctx, loadConfig(), dependencies)) continue;
-      } else if (action === "metrics" || action === "dashboard") await showMetrics(pi, ctx, action, dependencies);
-      else if (action === "restore") await restoreBackup(ctx);
-      else if (action === "loops") await manageOpenLoops(ctx);
-      else if (action === "storage") await showStorage(pi, ctx);
-      else if (action === "trim") queueLocalCleanup(ctx, dependencies);
-      else if (action === "navigation" && dependencies.navigation) await showNavigationPanel(ctx, dependencies.navigation.panel(ctx));
-      else if (action === "handoff") {
-       const prepared = await showHandoffPanel(ctx, { prepare: note => prepareHandoff(ctx, note, dependencies.recall?.(ctx), dependencies.compactState) });
-       if (prepared) await openHandoff(ctx, prepared);
-      }
-      break;
-     }
-     return;
-    }
-    if (!args.trim() && ctx.hasUI) {
-     await runInteractiveCompaction(ctx, config, dependencies);
-     return;
-    }
     const explicitModel = input.modelArg
      ? findModelById(ctx, input.modelArg)
      : undefined;

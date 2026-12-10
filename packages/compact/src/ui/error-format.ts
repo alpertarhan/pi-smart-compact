@@ -39,9 +39,9 @@ function failureAction(kind: TelemetryFailureKind): string {
   case "budget": return "Review call/token limits in /smart-compact settings.";
   case "output-limit": return "Review the model output limit and reasoning level.";
   case "provider":
-  case "validation": return "Check model availability and /smart-compact metrics; select another route manually if needed.";
+  case "validation": return "Check model availability and /smart-compact status; select another route manually if needed.";
   case "cancelled": return "Retry when ready.";
-  default: return "This looks like an internal error; /smart-compact metrics lists recent issues with details.";
+  default: return "This looks like an internal error; /smart-compact status lists recent issues with details.";
  }
 }
 
@@ -59,7 +59,7 @@ export function formatCompactErrorForUi(error: unknown): string {
   const kinds = error.gapKinds.slice(0, 4).join(", ") || "unknown";
   return "Verification stopped apply at the " + error.stage + " gate: " + error.score + "/100, " + error.gapCount +
    (error.gapCount === 1 ? " unresolved gap [" : " unresolved gaps [") + kinds + "]. Conversation unchanged. " +
-   "Review /smart-compact metrics; do not bypass verification.";
+   "Review /smart-compact status; do not bypass verification.";
  }
  if (error instanceof YieldGateError) {
   const reason = error.reason === "target-miss" ? "target missed" : "saving below 10%";

@@ -3,7 +3,6 @@ import { getKeybindings } from "@earendil-works/pi-tui";
 import { TextPanel } from "../../shared/src/ui/text-panel.ts";
 import { ScrollState } from "../../shared/src/ui/scroll.ts";
 import { showBackupViewer } from "../src/ui/backup-overlays.ts";
-import { showMetricsDashboardUI } from "../src/ui/metrics-dashboard-overlay.ts";
 
 const theme = { fg: (_c: string, t: string) => t, bold: (t: string) => t };
 const keys = {
@@ -19,7 +18,7 @@ function capture() {
     ui: {
       custom: (factory: (...args: unknown[]) => Component) =>
         new Promise((resolve) => {
-          component = factory({ requestRender: () => { } }, theme, getKeybindings(), resolve);
+          component = factory({ requestRender: () => { }, terminal: { rows: 50, columns: 80 } }, theme, getKeybindings(), resolve);
         }),
     },
   } as never;
@@ -78,21 +77,6 @@ describe("scroll viewers keep their keys and footer text", () => {
     expect(footer(view.render(80))).toBe("showing 2–41 of 100");
     view.handleInput("q");
     await closed;
-  });
-
-  it("dashboard: hyphen footer, b returns to the menu", async () => {
-    const cap = capture();
-    const report = Array.from({ length: 200 }, (_, i) => "row " + i).join("\n");
-    const done = showMetricsDashboardUI(cap.ctx, { entries: [], report });
-    const view = cap.component();
-    view.handleInput(keys.enter); // first menu item: overview
-    expect(footer(view.render(100))).toMatch(/^showing 1-\d+ of 200$/);
-    view.handleInput(keys.end);
-    expect(footer(view.render(100))).toMatch(/^showing \d+-200 of 200$/);
-    view.handleInput("b");
-    expect(view.render(100).join("\n")).toContain("Choose what to inspect");
-    view.handleInput(keys.esc);
-    expect(await done).toBeUndefined();
   });
 
   it("text panel: the hint names the Esc action it was given", () => {

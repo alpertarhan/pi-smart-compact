@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import smartCompactExtension from "../src/index.ts";
-import { createSmartCompactPolicy } from "../packages/compact/src/app/smart-compact-policy.ts";
+import { agentToolState, createSmartCompactPolicy } from "../packages/compact/src/app/smart-compact-policy.ts";
 import { createFooterState } from "../packages/compact/src/app/footer-status.ts";
 import { type FooterSegment, createFooterStatus } from "../packages/shared/src/ui/footer-status.ts";
 import { loadConfig, resetConfigCache } from "../packages/shared/src/utils/config.ts";
@@ -376,5 +376,31 @@ describe("smart compact runtime policy", () => {
       showStatus: true,
     });
     expect(test.writes).toEqual([]);
+  });
+});
+
+describe("the effective agent tool state", () => {
+  const off = { agentToolEnabled: false, autoTrigger: true, showStatus: true };
+
+  it("names whether the agent can compact, and why not when it cannot", () => {
+    expect(agentToolState({ ...off, agentToolEnabled: true, agentToolAccess: "inherit" }, "lazy"))
+      .toEqual({ state: "available" });
+    expect(agentToolState({ ...off, agentToolAccess: "inherit" }, "lazy"))
+      .toEqual({ state: "on-demand", reason: "the loader offers it when a compaction is due" });
+    expect(agentToolState({ ...off, agentToolAccess: "enabled" }, "lazy").state).toBe("on-demand");
+    expect(agentToolState({ ...off, agentToolAccess: "disabled" }, "lazy"))
+      .toEqual({ state: "hidden", reason: "Agent can compact is off in Settings" });
+    expect(agentToolState({ ...off, agentToolAccess: "inherit" }, "off"))
+      .toEqual({ state: "hidden", reason: "Agent tools are off" });
+    expect(agentToolState({ ...off, agentToolAccess: "enabled" }, "eager"))
+      .toEqual({ state: "hidden", reason: "Pi's /tools does not include smart_compact" });
+  });
+
+  it("reads the live policy: what Pi's active tools hold decides available or hidden", () => {
+    const test = harness();
+    expect(agentToolState(test.policy.snapshot(), "eager")).toEqual({ state: "available" });
+    test.replaceActive([]);
+    expect(agentToolState(test.policy.snapshot(), "eager"))
+      .toEqual({ state: "hidden", reason: "Pi's /tools does not include smart_compact" });
   });
 });

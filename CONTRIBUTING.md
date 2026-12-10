@@ -86,7 +86,7 @@ packages/compact/src/ compaction: commands, hooks, tools, pipeline
   domain/             pure semantics, no I/O
   phases/             algorithms (explore / synthesize / verify)
   infra/              external-world adapters (llm, services, synthesis cache)
-  ui/                 TUI Home, settings, overlays, dashboard
+  ui/                 TUI status, undo and settings lists, overlays
   utils/              focused helpers (extraction, state, cache, …)
 packages/session/src/ anchors, navigation and cache marker (pi-smart-session)
 packages/memory/src/  smart_recall, smart_save_memory, Mnemopi and Hindsight (pi-smart-memory)

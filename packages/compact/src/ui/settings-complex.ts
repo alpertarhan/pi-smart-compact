@@ -413,13 +413,12 @@ export function inputSettingsList(
 }
 
 /** Rows for the three run modes, each opening the six budgets its profile stores. */
-export function profileBudgetsList(
+export function modeBudgetItems(
   requestRender: () => void,
-  done: () => void,
   writeConfig: GlobalConfigWriter,
   onError: (message: string) => void,
-): SmartSettingsList {
-  const modes: SettingItem[] = MODE_BUDGETS.map(({ mode, profile, label }) => {
+): SettingItem[] {
+  return MODE_BUDGETS.map(({ mode, profile, label }) => {
     const ids = profileSettings(profile).map((setting) => setting.id);
     const item: SettingItem = {
       id: mode,
@@ -434,17 +433,12 @@ export function profileBudgetsList(
     };
     return item;
   });
-  return new SmartSettingsList(modes, 7, () => {}, done);
 }
 
 /** "N changed" or "defaults" for a set of stored paths. */
 export function countChangedPaths(ids: readonly GlobalConfigPath[]): string {
   const changed = ids.filter((id) => readGlobalConfigValue(id) !== undefined).length;
   return changed ? `${changed} changed` : "defaults";
-}
-
-export function profileConfigPaths(): GlobalConfigPath[] {
-  return PROFILE_NAMES.flatMap((profile) => profileSettings(profile).map((setting) => setting.id));
 }
 
 const STAGE_BY_SETTING = {

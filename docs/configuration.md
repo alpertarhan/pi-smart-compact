@@ -36,26 +36,27 @@ replaces `~/.pi/agent` here and in the default backup and Mnemopi folders below.
 
 | Way to change | Notes |
 | --- | --- |
-| Home → **Settings** | `How it runs`, `Models`, `Memory`, `Agent tools & navigation`, `Advanced settings` |
-| `/smart-compact settings` or Settings → **Advanced settings** | Every setting by category, plus `This branch only` (TUI only) |
+| `/smart-compact settings` | One list over every setting (TUI only) |
 | Edit `settings.json` | Any key; read on the next operation |
 
-The settings screen has one tab per group, switched with ←/→ or Tab: `Compaction`,
-`Models`, `Memory` (with `› Hindsight server`), `Tools` (agent tools and
-navigation), `Cleanup` (tool output), `Privacy`, `Advanced` (with `› Limits`,
-which contains `› Mode budgets`) and `Branch` (`This branch only`). A • after a
-tab name means a setting on it differs from its default. Esc closes the screen.
-Labels are for reading; stored keys and values are unchanged.
+The settings list starts with this session's own overrides (`This session`),
+then `Presets`, `Models`, `Compaction`, `Agent`, `Session`, `Output`, `Memory`,
+`Privacy`, `Backups`, `Thinking` and the three `Mode budgets` rows. Enter or Space
+opens or cycles a row; Esc closes the list. Labels are for reading; stored keys
+and values are unchanged.
 
-Settings screen behavior:
+Settings list behavior:
 
-- `•` marks a changed setting and, after a tab name, a tab that holds one.
+- `•` marks a setting that differs from its default.
 - `r` resets the selected row: the key is removed from `settings.json` so the
-  built-in default applies again. On the branch page, `r` resets to `global`.
+  built-in default applies again. On a `This session` row, `r` goes back to
+  `inherits`.
 - Rows that depend on another setting stay visible, marked inactive with the
   reason (for example "used only when Memory store = Hindsight server").
+- The retention rows (`Backup retention`, `Cache retention`) are read-only and
+  show the numbers the code uses.
 - Invalid or converted values in `settings.json` are listed in one warning line
-  under the tab bar.
+  above the list.
 - Each change is validated as a whole before writing. A preset is one atomic
   write. Other Pi and extension keys are preserved.
 
@@ -88,7 +89,7 @@ From lowest to highest precedence:
 
 1. Built-in defaults.
 2. Global `smartCompact` settings in `~/.pi/agent/settings.json`.
-3. Branch overrides (`This branch only`) for three settings only.
+3. Branch overrides (`This session` rows) for three settings only.
 4. Per-run options on `/smart-compact` or the `smart_compact` tool (mode, focus
    and budgets).
 
@@ -97,16 +98,16 @@ Hard caps apply on top of all of them, for example the
 
 ### Branch overrides
 
-`This branch only` holds sparse overrides stored in the session history, not in
+The `This session` rows hold sparse overrides stored in the session history, not in
 `settings.json`. Moving in Pi's session tree restores each branch's overrides.
 
 | Row | Values | Overrides |
 | --- | --- | --- |
-| `Agent can compact` | `global`, `Follow Pi`, `Allowed`, `Not allowed` | `agentToolAccess` |
-| `Automatic compaction` | `global`, `enabled`, `disabled` | `autoTrigger` |
-| `Footer status` | `global`, `enabled`, `disabled` | `showStatus` |
+| `Agent can compact` | `inherits`, `Follow Pi`, `Allowed`, `Not allowed` | `agentToolAccess` |
+| `Automatic compaction` | `inherits`, `enabled`, `disabled` | `autoTrigger` |
+| `Footer status` | `inherits`, `enabled`, `disabled` | `showStatus` |
 
-`global` means "use the saved setting". Each row shows the effective value.
+`inherits` means "use the saved setting". Each row shows the effective value.
 
 ## Presets
 
@@ -199,8 +200,7 @@ changed, expired or unfinished preparation is discarded, and Smart Compact
 falls back to a normal run or Pi's own compactor. New messages after the
 snapshot stay verbatim. When cleanup changes the context first, preparation
 waits for a later boundary. Preparation is silent while healthy; its state
-appears in the effective-state view (`Readiness & details`, preflight `S`,
-`metrics`).
+appears in the effective-state view (`/smart-compact status` and the metrics report).
 
 ### Context cap for automatic percentages
 
@@ -215,7 +215,7 @@ It does not change model requests, the model window Pi reports, Pi's own
 compaction threshold, summary and retention sizing, or the hard response
 headroom checked before a summary is applied; those keep the real window. A
 cap at or above the model window has no effect. When a model window exceeds
-400k tokens and no smaller cap is set, Home shows a warning while automatic
+400k tokens and no smaller cap is set, `/smart-compact status` shows a warning while automatic
 compaction is on.
 
 ### Automatic runs cap
@@ -251,7 +251,7 @@ limit) and the mode budgets below.
   Recent turns stay raw only if they fit the planned tail.
 - The summary and tail sizes come from the profile each mode uses (`fast` →
   `aggressive`, `balanced` → `balanced`, `thorough` → `light`). Change them in
-  `Advanced › Limits › Mode budgets` (`profiles`), which lists them by mode:
+  the `Mode budgets` rows (`profiles`), which list them by mode:
   `Fast`, `Balanced`, `Thorough`. `auto` uses the budgets of the mode it picks
   for the run.
 
@@ -292,7 +292,7 @@ timeout does not start Pi's compactor.
 
 - Every request is clamped to the model's advertised output limit before it is
   reserved and sent. 4,096 tokens of SDK headroom are also reserved.
-- The model picker and readiness check planned stage requests against each
+- The model picker and `status` check planned stage requests against each
   model's window. Models that cannot fit are unavailable with a reason. Sizes
   known only after generation are rechecked before each request.
 - ChatGPT/Codex subscription endpoints reject output-limit fields. Smart
@@ -429,7 +429,7 @@ does not invalidate an append-only background snapshot.
 
 ## Agent tools and session navigation
 
-Settings → **Agent tools & navigation**.
+The `Agent` and `Session` groups of `/smart-compact settings`.
 
 | Key | TUI label | Default | Effect |
 | --- | --- | --- | --- |
@@ -447,7 +447,7 @@ with Pi's `/tools` stay hidden until you show them again.
 
 | Key | TUI label | Default | Notes |
 | --- | --- | --- | --- |
-| `memoryBackend` | `Memory store` | `mnemopi` | `mnemopi` (`Mnemopi (local SQLite)`, default; needs the optional `@oh-my-pi/pi-mnemopi` component and Bun 1.3.14+ on `PATH` or the optional `bun` component — `Readiness & details` shows the install command, see [Optional components](../README.md#optional-components)) |
+| `memoryBackend` | `Memory store` | `mnemopi` | `mnemopi` (`Mnemopi (local SQLite)`, default; needs the optional `@oh-my-pi/pi-mnemopi` component and Bun 1.3.14+ on `PATH` or the optional `bun` component — `/smart-compact status` shows the install command, see [Optional components](../README.md#optional-components)) |
 | `hindsightBaseUrl` | `Server URL` | `null` | HTTPS, no credentials, query or fragment; plain HTTP only for loopback |
 | `hindsightBankId` | `Memory bank` | `null` | Required; 1–128 letters, digits, `.`, `_`, `-`, starting with a letter or digit; never guessed |
 | `hindsightApiKeyEnv` | `API key variable` | `null` | Name of the environment variable holding the key, not the key: 1–128 uppercase letters, digits and `_`, not starting with a digit |
@@ -527,7 +527,7 @@ Notes on specific keys:
 - `minContextPercent` is relative to the **active model's** window, or to
   `maxContextTokens` for automatic runs when that is smaller. It is the
   apply gate for automatic and agent runs and the replacement gate for
-  `native-hook`. Manual `/smart-compact` shows a warning and ignores it. A
+  `native-hook`. Manual `/smart-compact run` shows a warning and ignores it. A
   5,000-token floor always applies.
 - `pendingTtlMs` governs staged and ready background summaries (default five
   minutes), as well as how long a staged result waits for host confirmation. Changing it
@@ -537,7 +537,7 @@ Notes on specific keys:
   only while a compaction is due and automatic compaction is off; background
   preparation is never shown there.
 - `agentToolAccess: "inherit"` (`Follow Pi`) respects Pi's `/tools`, host
-  allowlists and other extensions. Manual `/smart-compact` works regardless.
+  allowlists and other extensions. Manual `/smart-compact run` works regardless.
 
 `profiles` accepts, per profile (`light` for `thorough`, `balanced` for
 `balanced`, `aggressive` for `fast`; `› Mode budgets` shows them by mode):

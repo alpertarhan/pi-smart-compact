@@ -124,10 +124,10 @@ describe("no-UI modes", () => {
     ]);
   });
 
-  it("runs /smart-compact without arguments non-interactively instead of cancelling", async () => {
+  it("runs /smart-compact run without arguments with the configured defaults instead of cancelling", async () => {
     const { commands } = extension();
     const harness = context(false);
-    await commands.get("smart-compact").handler("", harness.ctx);
+    await commands.get("smart-compact").handler("run", harness.ctx);
     expect(harness.customCalls).toHaveLength(0);
     expect(harness.branchReads()).toBeGreaterThan(0);
     expect(harness.notices).toEqual([]);
@@ -137,43 +137,96 @@ describe("no-UI modes", () => {
     expect(stderr.join("")).not.toContain("Cancelled");
   });
 
-  it("points /smart-compact dashboard at the text report outside the TUI", async () => {
-    const { commands } = extension();
-    const rpc = context(true);
-    rpc.ctx.mode = "rpc";
-    await commands.get("smart-compact").handler("dashboard", rpc.ctx);
-    expect(rpc.customCalls).toHaveLength(0);
-    expect(rpc.notices.join("\n")).toContain("The metrics dashboard needs TUI mode. Use /smart-compact metrics for the text report");
+  // The report path writes to process.stdout; swap in a collector for one call.
+  const captureStdout = async <T>(body: () => Promise<T>): Promise<{ out: string; result: T }> => {
+    const chunks: string[] = [];
+    const write = process.stdout.write;
+    process.stdout.write = ((chunk: unknown) => { chunks.push(String(chunk)); return true; }) as typeof write;
+    try {
+      const result = await body();
+      return { out: chunks.join(""), result };
+    } finally {
+      process.stdout.write = write;
+    }
+  };
 
-    const print = context(false);
-    await commands.get("smart-compact").handler("dashboard", print.ctx);
-    expect(print.customCalls).toHaveLength(0);
-    expect(stderr.join("")).toContain("Smart Compact: The metrics dashboard needs TUI mode.");
+  const MOVED_VERBS: Array<[string, string]> = [
+    ["metrics", "status"],
+    ["dashboard", "status"],
+    ["loops", "status"],
+    ["storage", "status"],
+    ["restore", "undo"],
+  ];
+
+  it.each(MOVED_VERBS)("answers the retired verb %s in the TUI with one line naming %s, no screen and no run", async (verb, target) => {
+    const { commands } = extension();
+    const harness = context(true);
+    await commands.get("smart-compact").handler(verb, harness.ctx);
+    expect(harness.notices).toHaveLength(1);
+    expect(harness.notices[0]).toContain(target);
+    expect(harness.notices[0]).not.toContain("Unknown");
+    expect(harness.notices[0].split("\n")).toHaveLength(1);
+    expect(harness.customCalls).toHaveLength(0);
+    expect(harness.branchReads()).toBe(0);
+    expect(stderr).toEqual([]);
   });
 
-  it("reports storage and metrics without a UI instead of dropping them", async () => {
+  it.each(MOVED_VERBS)("answers the retired verb %s without a UI with one line naming %s and no run", async (verb, target) => {
     const { commands } = extension();
+    const harness = context(false);
+    const { out } = await captureStdout(() => commands.get("smart-compact").handler(verb, harness.ctx));
+    expect(out).toContain(target);
+    expect(out.trimEnd().split("\n")).toHaveLength(1);
+    expect(harness.customCalls).toHaveLength(0);
+    expect(harness.branchReads()).toBe(0);
+
     const json = context(false);
     json.ctx.mode = "json";
-    await commands.get("smart-compact").handler("storage", json.ctx);
-    expect(stderr.join("")).toContain("Smart Compact storage — read-only");
-
-    const stdout: string[] = [];
-    const originalStdout = process.stdout.write.bind(process.stdout);
-    (process.stdout as any).write = (chunk: string) => { stdout.push(String(chunk)); return true; };
-    try {
-      await commands.get("smart-compact").handler("metrics", context(false).ctx);
-    } finally {
-      (process.stdout as any).write = originalStdout;
-    }
-    expect(stdout.join("")).toContain("Effective state");
+    await commands.get("smart-compact").handler(verb, json.ctx);
+    expect(stderr.join("")).toContain(target);
   });
 
-  it("still opens the interactive picker when a UI exists", async () => {
+  it("prints the status report without a UI, ending with the storage inventory", async () => {
+    const { commands } = extension();
+    const { out: report } = await captureStdout(() => commands.get("smart-compact").handler("status", context(false).ctx));
+    expect(report).toContain("Smart compact status");
+    expect(report).toContain("Agent tool");
+    expect(report).toContain("Smart Compact storage — read-only");
+  });
+
+  const MENU_VERBS = ["run", "status", "undo", "settings", "handoff"];
+  const expectMenu = (text: string) => {
+    expect(text).toContain("Smart compact");
+    for (const verb of MENU_VERBS) expect(text).toMatch(new RegExp("^\\s+" + verb + "\\s", "m"));
+  };
+
+  it("answers a bare /smart-compact in the TUI with the menu notice, no screen and no run", async () => {
     const { commands } = extension();
     const harness = context(true);
     await commands.get("smart-compact").handler("", harness.ctx);
-    expect(harness.customCalls.length).toBeGreaterThan(0);
+    expect(harness.notices).toHaveLength(1);
+    expectMenu(harness.notices[0]);
+    expect(harness.customCalls).toHaveLength(0);
+    expect(harness.branchReads()).toBe(0);
     expect(stderr).toEqual([]);
+  });
+
+  it("answers a bare /smart-compact in print mode with the menu on stdout and no run", async () => {
+    const { commands } = extension();
+    const harness = context(false);
+    const { out } = await captureStdout(() => commands.get("smart-compact").handler("", harness.ctx));
+    expectMenu(out);
+    expect(harness.branchReads()).toBe(0);
+    expect(harness.customCalls).toHaveLength(0);
+  });
+
+  it("answers a bare /smart-compact without a UI or print mode with the menu on stderr and no run", async () => {
+    const { commands } = extension();
+    const harness = context(false);
+    harness.ctx.mode = "json";
+    await commands.get("smart-compact").handler("", harness.ctx);
+    expectMenu(stderr.join(""));
+    expect(harness.branchReads()).toBe(0);
+    expect(harness.notices).toEqual([]);
   });
 });

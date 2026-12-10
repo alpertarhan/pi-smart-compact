@@ -45,7 +45,7 @@ export const BEHAVIOR_PROFILES: readonly ProfileOption<BehaviorProfileId>[] = [
   {
     id: "manual",
     label: "Manual only",
-    summary: "Runs only when you start it (Compact now or /smart-compact). Nothing runs by itself.",
+    summary: "Runs only when you start it (/smart-compact run). Nothing runs by itself.",
     patch: { autoTrigger: false, contextHygieneEnabled: false, agentToolAccess: "disabled" },
   },
   {

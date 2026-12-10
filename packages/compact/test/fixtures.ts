@@ -1,3 +1,9 @@
+import { afterEach, beforeEach } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { getKeybindings } from "@earendil-works/pi-tui";
+import { resetConfigCache } from "../../shared/src/utils/config.ts";
 import type { EngineOptions } from "../src/engine/run.ts";
 import { createServices } from "../src/infra/services.ts";
 import { makeReaderTokenEstimator, makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
@@ -301,4 +307,37 @@ export function makeTieredRc(
 		},
 		stage: "tiered",
 	} as unknown as TieredRc;
+}
+
+// Points HOME at a fresh temp dir with ~/.pi/agent for each test; returns a getter for it.
+export function useTempHome(prefix: string): () => string {
+	const originalHome = process.env.HOME;
+	let home = "";
+	beforeEach(() => {
+		home = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+		process.env.HOME = home;
+		fs.mkdirSync(path.join(home, ".pi", "agent"), { recursive: true });
+		resetConfigCache();
+	});
+	afterEach(() => {
+		fs.rmSync(home, { recursive: true, force: true });
+		if (originalHome === undefined) delete process.env.HOME;
+		else process.env.HOME = originalHome;
+		resetConfigCache();
+	});
+	return () => home;
+}
+
+export type FakeScreen = { render(width: number): string[]; handleInput?(data: string): void; capturesViewportInput?: boolean };
+
+// A ctx.ui.custom that builds the component at once and keeps it; done() resolves the returned promise.
+export function fakeCustom<T = FakeScreen>(rows = 24, columns = 80, onDone?: () => void) {
+	const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
+	let component: T | undefined;
+	return {
+		get component() { return component; },
+		custom: (factory: (...args: unknown[]) => T) => new Promise<void>((resolve) => {
+			component = factory({ requestRender: () => {}, terminal: { rows, columns } }, theme, getKeybindings(), () => { onDone?.(); resolve(); });
+		}),
+	};
 }

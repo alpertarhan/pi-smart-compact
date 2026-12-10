@@ -1,4 +1,4 @@
-/** Read-only text for `/smart-compact storage`; never suggests that anything is safe to delete. */
+/** Read-only storage inventory, shown by `/smart-compact status`; never suggests that anything is safe to delete. */
 import os from "node:os";
 import type { ArtifactOwnerStatus, ArtifactStorageReport } from "../app/artifact-storage.ts";
 
@@ -7,7 +7,7 @@ function shortPath(file: string): string {
   return file.startsWith(home) ? "~/" + file.slice(home.length) : file;
 }
 
-function formatBytes(bytes: number): string {
+export function formatBytes(bytes: number): string {
   if (bytes < 1024) return bytes + " B";
   const units = ["KB", "MB", "GB", "TB"];
   let value = bytes / 1024;

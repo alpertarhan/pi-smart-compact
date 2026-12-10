@@ -8,6 +8,8 @@ interface SmartCompactInput {
   verbose: boolean;
   dryRun: boolean;
   action?:
+    | "status"
+    | "undo"
     | "metrics"
     | "dashboard"
     | "restore"
@@ -115,6 +117,8 @@ const MAX_TOOL_FOCUS_CHARS = 500;
 const TOOL_FOCUS_CUT_NOTE = "Focus was cut to the first 500 characters.";
 
 const ACTIONS: Record<string, SmartCompactInput["action"]> = {
+  status: "status",
+  undo: "undo",
   metrics: "metrics",
   dashboard: "dashboard",
   restore: "restore",
@@ -138,15 +142,38 @@ const RUN = "run";
 const HELP_WORDS = new Set(["help", "-h", "--help", "?"]);
 const VERBS = [RUN, ...Object.keys(ACTIONS), "context"];
 
-const USAGE = [
+/**
+ * Words whose screen is gone, each answered with one line and no action. They stay
+ * in ACTIONS and VERBS until 11.1.0 so they are never "Unknown" and nearestVerb still finds them.
+ */
+export const MOVED: Record<string, string> = {
+  metrics: "metrics moved to /smart-compact status",
+  dashboard: "dashboard moved to /smart-compact status",
+  loops: "loops moved to /smart-compact status",
+  storage: "storage moved to /smart-compact status",
+  restore: "restore is now undo",
+};
+
+// Pi shows these lines in a notice, which wraps past the terminal width.
+const VERB_LINES = [
+  "  run [auto|fast|balanced|thorough] [model]   compact now",
+  "  status     state, open issues, recent runs, storage",
+  "  undo       restore a backup",
+  "  settings   mode, models, trigger",
+  "  handoff    start a new session from this one",
+];
+
+export const USAGE = [
   "Smart compact usage:",
-  "  run [auto|fast|balanced|thorough] [model] [flags]   compact now",
-  "  settings · restore · trim · storage · loops · metrics · dashboard · context",
-  "  handoff [dry-run] [-- note]",
+  ...VERB_LINES,
+  "  trim · context",
   "  flags: verbose · dry-run · --focus=topic · --note=text · --max-calls=N",
   "         --max-input-tokens=N · --max-latency=ms",
   "  a note goes after -- or in --note=text",
 ].join("\n");
+
+/** The answer to a bare command: the five verbs, one line each. */
+export const MENU = ["Smart compact", ...VERB_LINES].join("\n");
 
 function editDistance(a: string, b: string): number {
   let previous = Array.from({ length: b.length + 1 }, (_value, index) => index);

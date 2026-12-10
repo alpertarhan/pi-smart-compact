@@ -487,6 +487,35 @@ export function applyLoopOverrides(
   });
 }
 
+/**
+ * Save loop overrides onto the freshest state of this branch: a screen can stay open for minutes
+ * and a compaction may have committed meanwhile. `fallback` is used when no state can be reloaded.
+ */
+export function saveLoopOverrides(
+ scope: { projectId: string; sessionId: string },
+ ancestry: readonly string[],
+ fallback: CompactionState,
+ overrides: LoopOverride[],
+): boolean {
+ const { projectId, sessionId } = scope;
+ const current = loadScopedCompactionState({ projectId, sessionId }, ancestry) ?? fallback;
+ current.loopOverrides = overrides;
+ current.openLoops = applyLoopOverrides(current.openLoops, overrides);
+ const branchHeadId = ancestry.at(-1);
+ if (branchHeadId) {
+  current.scope = {
+   ...current.scope,
+   schemaVersion: 2,
+   projectId,
+   sessionId,
+   branchHeadId,
+   branchAncestryIds: ancestry.slice(-100),
+  };
+ }
+ current.updatedAt = Date.now();
+ return saveCompactionState(projectId, current);
+}
+
 /** The normalized goal identity of a state: its stored key, else the key of its goal text. */
 function goalKeyOf(state: Pick<CompactionState, "goalKey" | "goal">): string {
  return state.goalKey ?? (state.goal ? normalizeFactKey(state.goal) : "");

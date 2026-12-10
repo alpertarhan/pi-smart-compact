@@ -4,9 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { type ExtensionCommandContext, initTheme } from "@earendil-works/pi-coding-agent";
 import {
+  createSettingsList,
   GlobalSettingsCoordinator,
   invalidSettingsLine,
-  settingsCategoryItems,
 } from "../src/ui/settings-overlay.ts";
 import { SmartSettingsList } from "../../shared/src/ui/settings-list.ts";
 import {
@@ -53,17 +53,18 @@ function policy(overrides: Record<string, unknown> = {}) {
   } as any;
 }
 
-function open(categoryId: string, coordinator = new GlobalSettingsCoordinator(), branch = policy()) {
-  const categories = settingsCategoryItems(branch, ctx, () => { }, coordinator);
-  const category = categories.find((item) => item.id === categoryId)!;
-  const list = category.submenu!("", () => { }) as SmartSettingsList;
-  return { list, category, categories, coordinator };
+function open(coordinator = new GlobalSettingsCoordinator(), branch = policy()) {
+  const list: SmartSettingsList = createSettingsList(
+    { policy: branch, ctx, coordinator }, () => { }, { maxVisible: 100 },
+  );
+  const items = (list as unknown as { items: Array<{ id: string; label: string; currentValue: string }> }).items;
+  return { list, items, coordinator };
 }
 
 describe("rendered display values", () => {
   it("never leak into stored values when a narrow row is cycled", async () => {
     await writeGlobalConfigValue("autoTrigger", false); // makes the timing row inactive
-    const { list, coordinator } = open("compaction");
+    const { list, coordinator } = open();
     list.render(44); // inactive/cut-off display text is render-only
     list.selectItem("autoTriggerStrategy");
     list.handleInput("\r");
@@ -78,7 +79,7 @@ describe("prepare threshold row", () => {
     await writeGlobalConfigValue("autoTriggerStrategy", "background");
     await writeGlobalConfigValue("minContextPercent", 65);
     await expect(writeGlobalConfigValue("prepareContextPercent", 70)).rejects.toThrow();
-    const { list } = open("compaction");
+    const { list } = open();
     list.selectItem("prepareContextPercent");
     list.handleInput("\r");
     for (const ch of "65") list.handleInput(ch);
@@ -102,7 +103,7 @@ describe("prepare threshold row", () => {
 describe("reset key", () => {
   it("resets the selected choice row to its default", async () => {
     await writeGlobalConfigValue("mode", "thorough");
-    const { list, coordinator } = open("compaction");
+    const { list, coordinator } = open();
     list.selectItem("mode");
     list.handleInput("r");
     await coordinator.settled();
@@ -111,7 +112,7 @@ describe("reset key", () => {
 
   it("resets an input row, and never resets while its inline editor is open", async () => {
     await writeGlobalConfigValue("minContextPercent", 70);
-    const { list } = open("compaction");
+    const { list } = open();
     list.selectItem("minContextPercent");
     list.handleInput("\r"); // open inline editor
     list.handleInput("\x15");
@@ -131,15 +132,15 @@ describe("reset key", () => {
 
 });
 
-describe("root summary", () => {
-  it("counts changed settings per category and branch overrides", async () => {
+describe("changed and overridden rows", () => {
+  it("marks a stored value on its row and shows a branch override or inherits", async () => {
     await writeGlobalConfigValue("mode", "fast");
-    await writeGlobalConfigValue("scrubPii", true);
-    const categories = settingsCategoryItems(policy({ showStatus: false }), ctx);
-    const value = (id: string) => categories.find((item) => item.id === id)!.currentValue;
-    expect(value("compaction")).toBe("1 changed");
-    expect(value("privacy")).toBe("1 changed");
-    expect(value("session")).toBe("1 overridden");
+    const { items } = open(new GlobalSettingsCoordinator(), policy({ showStatus: false }));
+    const row = (id: string) => items.find((item) => item.id === id)!;
+    expect(row("mode").label).toEndWith(" •");
+    expect(row("scrubPii").label).not.toEndWith(" •");
+    expect(row("session:showStatus").currentValue).toBe("disabled");
+    expect(row("session:autoTrigger").currentValue).toBe("inherits");
   });
 
   it("summarizes ignored settings.json values from the issue history", () => {

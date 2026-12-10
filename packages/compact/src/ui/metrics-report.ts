@@ -1,10 +1,35 @@
-import type { CompactMetricsEntry } from "../../../shared/src/types.ts";
+import type { CompactMetricsEntry, PipelinePhaseTiming } from "../../../shared/src/types.ts";
 import { formatSummaryCounts, summarySourceSplit } from "../domain/telemetry.ts";
-import { buildDashboardInsights, type DashboardInsights } from "./dashboard-insights.ts";
+import { buildDashboardInsights, type DashboardInsights, metricDuration } from "./dashboard-insights.ts";
 import { readMetricsLog } from "../utils/cache.ts";
 import { readDamageReports } from "../utils/damage.ts";
-import { metricDuration, metricMs, metricPct } from "./dashboard-format.ts";
 import { BLOCK_ENGINE_ID } from "../../../shared/src/constants.ts";
+
+export function metricMs(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "0ms";
+  if (ms >= 60_000) return (ms / 60_000).toFixed(ms >= 600_000 ? 0 : 1) + "m";
+  return ms >= 1000 ? (ms / 1000).toFixed(ms >= 10000 ? 0 : 1) + "s" : Math.round(ms) + "ms";
+}
+
+export function metricPct(value: number | undefined): string {
+  return typeof value === "number" && Number.isFinite(value) ? Math.round(Math.max(0, Math.min(1, value)) * 100) + "%" : "—";
+}
+
+const metricNum = (value: number | undefined): string => typeof value === "number" && Number.isFinite(value) ? value.toLocaleString() : "—";
+
+function formatMetricRun(entry: CompactMetricsEntry, index: number): string {
+  const score = typeof entry.verificationScore === "number" && Number.isFinite(entry.verificationScore) ? entry.verificationScore + "/100" : "—";
+  // A row must hold one line of an eighty-column transcript; the provider comparison sits in its own section.
+  const date = entry.ts ? new Date(entry.ts) : undefined;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const when = date ? pad(date.getMonth() + 1) + "/" + pad(date.getDate()) + " " + pad(date.getHours()) + ":" + pad(date.getMinutes()) : "unknown time";
+  return String(index).padStart(2, " ") + ". " + when + " · " + (entry.mode ?? entry.profile ?? "?")
+    + " · " + (entry.method ?? "?") + " · " + (entry.status ?? "?") + " · " + score + " · saved " + metricNum(entry.tokensSaved) + "t";
+}
+
+function formatPhaseTiming(phase: PipelinePhaseTiming, total: number): string {
+  return "- " + phase.phase + ": " + metricMs(phase.durationMs) + " (" + (total > 0 ? Math.round((phase.durationMs / total) * 100) : 0) + "%)";
+}
 
 /** Nearest-rank percentile: the smallest value covering p% of the samples. */
 function percentile(values: number[], p: number): number {
@@ -154,12 +179,6 @@ function engineSection(all: CompactMetricsEntry[], damage: () => { runId: string
   ];
 }
 
-export function buildLocalDashboardInsights(
-  entries = readMetricsLog(200),
-): DashboardInsights {
-  return buildDashboardInsights(entries);
-}
-
 export function buildMetricsReport(
   entries = readMetricsLog(100),
   prebuiltInsights?: DashboardInsights,
@@ -167,7 +186,7 @@ export function buildMetricsReport(
 ): string {
   if (!entries.length) return "No smart-compact metrics recorded yet.";
   const summary = summarizeDashboard(entries);
-  const insights = prebuiltInsights ?? buildLocalDashboardInsights(entries);
+  const insights = prebuiltInsights ?? buildDashboardInsights(entries);
   const byMode = groupMetrics(entries, e => e.mode);
   const byProfile = groupMetrics(entries, e => e.profile);
   const byProvider = groupMetrics(entries, e => e.provider ?? e.model?.split("/")[0]);
@@ -240,6 +259,14 @@ export function buildMetricsReport(
       "- Discarded spend (counted once, never applied evidence): " + preparation.discardedCost.calls + " calls, "
         + preparation.discardedCost.inputTokens + "t in, " + preparation.discardedCost.cacheReadTokens + "t cache read, "
         + preparation.discardedCost.cacheWriteTokens + "t cache write, " + preparation.discardedCost.outputTokens + "t out",
+    ] : []),
+    "",
+    "## Recent runs (last 30, all sessions)",
+    ...entries.slice(-30).reverse().map((entry, i) => formatMetricRun(entry, i + 1)),
+    ...(entries.at(-1)?.phaseTimings?.length ? [
+      "",
+      "## Latest run phase timings",
+      ...entries.at(-1)!.phaseTimings!.map(phase => formatPhaseTiming(phase, metricDuration(entries.at(-1)!))),
     ] : []),
     ...engineSection(entries, damage),
   ].join("\n");

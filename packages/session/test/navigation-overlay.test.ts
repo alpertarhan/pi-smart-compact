@@ -1,9 +1,7 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { useTempHome } from "../../compact/test/fixtures.ts";
+import { beforeAll, describe, expect, it } from "bun:test";
 import { type ExtensionCommandContext, initTheme, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
-import { type Component, getKeybindings, type TUI, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { getKeybindings, type TUI, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import type {
   AnchorQuery,
   AnchorRecallQuery,
@@ -11,11 +9,10 @@ import type {
   NavigationPanelActions,
 } from "../../shared/src/app/navigation-types.ts";
 import type { SmartCompactPolicy } from "../../compact/src/app/smart-compact-policy.ts";
-import { createHomeList, type HomeAction, type HomeOptions, showSmartCompactHome } from "../../compact/src/ui/home-overlay.ts";
 import { clip, createNavigationPanel, type DeferredNavigation } from "../src/ui/navigation-overlay.ts";
-import { INACTIVE_PREFIX, type SmartSettingsList } from "../../shared/src/ui/settings-list.ts";
-import { GlobalSettingsCoordinator, settingsCategoryItems } from "../../compact/src/ui/settings-overlay.ts";
-import { readGlobalConfigValue, resetConfigCache, writeGlobalConfigValue } from "../../shared/src/utils/config.ts";
+import { INACTIVE_PREFIX } from "../../shared/src/ui/settings-list.ts";
+import { createSettingsList, GlobalSettingsCoordinator } from "../../compact/src/ui/settings-overlay.ts";
+import { readGlobalConfigValue, writeGlobalConfigValue } from "../../shared/src/utils/config.ts";
 
 const ENTER = "\r";
 const ESC = "\x1b";
@@ -25,20 +22,7 @@ const SHIFT_ENTER = "\x1b[13;2~";
 
 beforeAll(() => initTheme("dark", false));
 
-const originalHome = process.env.HOME;
-let home = "";
-beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), "navigation-overlay-"));
-  process.env.HOME = home;
-  fs.mkdirSync(path.join(home, ".pi", "agent"), { recursive: true });
-  resetConfigCache();
-});
-afterEach(() => {
-  fs.rmSync(home, { recursive: true, force: true });
-  if (originalHome === undefined) delete process.env.HOME;
-  else process.env.HOME = originalHome;
-  resetConfigCache();
-});
+useTempHome("navigation-overlay-");
 
 function anchor(index: number): AnchorRecord {
   return {
@@ -287,8 +271,7 @@ describe("navigation settings", () => {
   it("keeps explicit sub-feature values while the master switch makes them inactive", async () => {
     await writeGlobalConfigValue("contextPivotEnabled", false);
     const coordinator = new GlobalSettingsCoordinator();
-    const category = settingsCategoryItems(policy, ctx, () => { }, coordinator).find((item) => item.id === "navigation")!;
-    const list = category.submenu!("", () => { }) as SmartSettingsList;
+    const list = createSettingsList({ policy, ctx, coordinator }, () => { }, { maxVisible: 100 });
     const pivotRow = () => list.render(120).find((line) => line.includes("Return to an anchor"))!;
     expect(pivotRow()).not.toContain(INACTIVE_PREFIX);
 
@@ -309,168 +292,13 @@ describe("navigation settings", () => {
   it("stores tool loading as its config value", async () => {
     const coordinator = new GlobalSettingsCoordinator();
     const applied: string[] = [];
-    const category = settingsCategoryItems(policy, ctx, () => { }, coordinator, (id) => {
-      applied.push(id);
-    }).find((item) => item.id === "navigation")!;
-    const list = category.submenu!("", () => { }) as SmartSettingsList;
+    const list = createSettingsList({ policy, ctx, coordinator, onApplied: (id) => { applied.push(id); } }, () => { });
     list.selectItem("toolLoading");
     list.handleInput(ENTER);
     list.handleInput(ENTER);
     await coordinator.settled();
     expect(readGlobalConfigValue("toolLoading")).toBe("eager");
     expect(applied).toEqual(["toolLoading", "toolLoading"]);
-  });
-});
-
-describe("home navigation entry", () => {
-  function home(enabled: boolean, row = 0) {
-    const finished: Array<HomeAction | undefined> = [];
-    const actions = harnessActions(enabled);
-    const list = createHomeList({
-      ctx: { ui: { notify: () => { } }, modelRegistry: { getAvailable: () => [] } } as unknown as ExtensionCommandContext,
-      policy: {
-        snapshot: () => ({ agentToolAccess: "inherit", agentToolEnabled: true, autoTrigger: true, showStatus: true }),
-        branchOverrides: () => ({}),
-      } as unknown as SmartCompactPolicy,
-      coordinator: new GlobalSettingsCoordinator(),
-      onApplied: () => { },
-      applyPatch: async () => { throw new Error("unused"); },
-      compactNow: () => ({ value: "ok" }),
-      readiness: () => Promise.withResolvers<never>().promise,
-      effectiveState: async () => "",
-      navigation: actions,
-    }, (action) => finished.push(action), () => { });
-    list.selectItem("history");
-    list.handleInput(ENTER);
-    for (let index = 0; index < row; index++) list.handleInput(DOWN);
-    list.handleInput(ENTER); // row 0: Session navigation, row 1: Hand off to a new session
-    return finished;
-  }
-
-  function harnessActions(enabled: boolean): NavigationPanelActions {
-    return {
-      availability: () => ({ enabled, recall: true, pivot: true }),
-      list: () => ({ anchors: [], total: 0, nextOffset: null }),
-      recall: async () => ({ anchors: [], total: 0, nextOffset: null }),
-      create: async () => ({ ok: true, message: "" }),
-      pivot: async () => ({ ok: true, message: "" }),
-      guide: async () => "",
-    };
-  }
-
-  it("opens navigation from History & recovery only while it is enabled", () => {
-    expect(home(true)).toEqual(["navigation"]);
-    expect(home(false)).toEqual([]);
-  });
-
-  it("offers the handoff from History & recovery", () => {
-    expect(home(true, 1)).toEqual(["handoff"]);
-  });
-});
-
-describe("home settings", () => {
-  function options(overrides: Partial<HomeOptions> = {}): HomeOptions {
-    return {
-      ctx: { ui: { notify: () => { } }, modelRegistry: { getAvailable: () => [] } } as unknown as ExtensionCommandContext,
-      policy: {
-        snapshot: () => ({ agentToolAccess: "inherit", agentToolEnabled: true, autoTrigger: true, showStatus: true }),
-        branchOverrides: () => ({}),
-      } as unknown as SmartCompactPolicy,
-      coordinator: new GlobalSettingsCoordinator(),
-      onApplied: () => { },
-      applyPatch: async () => { throw new Error("unused"); },
-      compactNow: () => ({ value: "ok" }),
-      readiness: () => Promise.withResolvers<never>().promise,
-      effectiveState: async () => "",
-      ...overrides,
-    };
-  }
-  /** The innermost open list: keys typed at Home reach it. */
-  function leaf(list: SmartSettingsList): SmartSettingsList & { settled?: () => Promise<void> } {
-    // submenuComponent is a private pi-tui field; read it untyped.
-    let active = list as unknown as Record<string, unknown>;
-    while (active.submenuComponent) active = active.submenuComponent as Record<string, unknown>;
-    return active as unknown as SmartSettingsList & { settled?: () => Promise<void> };
-  }
-  const text = (list: SmartSettingsList) => list.render(400).join("\n").replace(/\u001b\[[0-9;]*m/g, "");
-
-  it("applies input settings edited through Settings live", async () => {
-    await writeGlobalConfigValue("memoryBackend", "hindsight");
-    const applied: string[] = [];
-    const coordinator = new GlobalSettingsCoordinator();
-    const edit = async (path: string[], value: string) => {
-      const home = createHomeList(options({ coordinator, onApplied: (id) => { applied.push(id); } }), () => { }, () => { });
-      home.selectItem("settings");
-      home.handleInput(ENTER);
-      for (const id of path) {
-        leaf(home).selectItem(id);
-        home.handleInput(ENTER);
-      }
-      home.handleInput(value);
-      home.handleInput(ENTER);
-      await leaf(home).settled?.(); // the edit's own save, queued asynchronously
-      await coordinator.settled(); // then any write still queued behind it
-    };
-    await edit(["advanced", "minContextPercent"], "75");
-    await edit(["memory", "hindsight", "hindsightTimeoutMs"], "5000");
-    expect(readGlobalConfigValue("minContextPercent")).toBe(75);
-    expect(readGlobalConfigValue("hindsightTimeoutMs")).toBe(5000);
-    expect(applied).toEqual(["minContextPercent", "hindsightTimeoutMs"]);
-  });
-
-  it("opens the branch-only settings from How it runs › This branch", () => {
-    const home = createHomeList(options(), () => { }, () => { });
-    home.selectItem("settings");
-    home.handleInput(ENTER);
-    leaf(home).selectItem("behavior");
-    home.handleInput(ENTER);
-    leaf(home).selectItem("session");
-    home.handleInput(ENTER);
-    expect(text(home)).toContain("Agent can compact");
-    expect(text(home)).toContain("Footer status");
-  });
-
-  it("runs the cleanup row without a model call on Enter", () => {
-    const finished: Array<HomeAction | undefined> = [];
-    const home = createHomeList(options(), (action) => finished.push(action), () => { });
-    home.selectItem("trim");
-    expect(text(home)).toContain("no model call");
-    home.handleInput(ENTER);
-    expect(finished).toEqual(["trim"]);
-  });
-
-  it("shows a failed readiness check instead of checking forever", async () => {
-    let renders = 0;
-    const home = createHomeList(options({
-      readiness: async () => { throw new Error("config unreadable\nstack line"); },
-    }), () => { }, () => renders++);
-    await Bun.sleep(0);
-    home.selectItem("setup");
-    expect(text(home)).toContain("unavailable");
-    expect(text(home)).not.toContain("checking");
-    expect(text(home)).toContain("Readiness could not be read: config unreadable.");
-    expect(renders).toBeGreaterThan(0);
-  });
-
-  it("labels background preparation like Settings in the Home header", async () => {
-    await writeGlobalConfigValue("autoTriggerStrategy", "background");
-    let header = "";
-    const base = options();
-    await showSmartCompactHome({
-      ...base,
-      ctx: {
-        ...base.ctx,
-        ui: {
-          notify: () => { },
-          custom: async (factory: (...args: unknown[]) => Component) => {
-            const theme = { fg: (_color: string, value: string) => value, bold: (value: string) => value };
-            header = factory({ requestRender: () => { } }, theme, {}, () => { }).render(200).join("\n");
-            return undefined;
-          },
-        },
-      } as unknown as ExtensionCommandContext,
-    });
-    expect(header).toContain("Automatic: prepare in background");
   });
 });
 

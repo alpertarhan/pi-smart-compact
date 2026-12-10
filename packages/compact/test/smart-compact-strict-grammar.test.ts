@@ -35,25 +35,28 @@ describe("the first word of /smart-compact is strict", () => {
 
   it("names the nearest verb only when one is close", () => {
     const typo = parseSmartCompactCommand("metrix", modelToken);
+    expect(typo.ok).toBe(false);
     if (!typo.ok) expect(typo.error).toContain('Unknown: "metrix". Nearest: metrics.');
     const far = parseSmartCompactCommand("xyzzyq", modelToken);
+    expect(far.ok).toBe(false);
     if (!far.ok) {
       expect(far.error).toContain('Unknown: "xyzzyq".');
       expect(far.error).not.toContain("Nearest");
     }
   });
 
-  it.each(["run", "metrics", "dashboard", "restore", "loops", "settings", "storage", "trim", "handoff", "context"])(
+  it.each(["run", "status", "undo", "metrics", "dashboard", "restore", "loops", "settings", "storage", "trim", "handoff", "context"])(
     "never calls the known verb %j unknown, alone or with extra words",
     (verb) => {
       for (const args of [verb, verb + " verbose"]) {
         const result = parseSmartCompactCommand(args, modelToken);
-        if (!result.ok) expect(result.error).not.toContain("Unknown:");
+        // A verb is either understood or answered in other words, never "Unknown".
+        expect(result.ok || !result.error.includes("Unknown:")).toBe(true);
       }
     },
   );
 
-  it.each(["status", "cancel", "fix the parser", "constructor toString"])(
+  it.each(["progress", "cancel", "fix the parser", "constructor toString"])(
     "does not turn %j into a compaction request",
     (args) => {
       const result = parseSmartCompactCommand(args, modelToken);

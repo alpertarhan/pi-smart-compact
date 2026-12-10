@@ -163,7 +163,7 @@ export function guardToolCallBoundary(
         message:
           "Internal error: tool-call boundary search did not converge (limit " +
           MAX_ITER +
-          "). The compaction cut may split a tool pair. Please report this with /smart-compact metrics output.",
+          "). The compaction cut may split a tool pair. Please report this with /smart-compact status output.",
       });
       break;
     }

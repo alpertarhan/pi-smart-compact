@@ -74,6 +74,35 @@ describe("metrics reporting", () => {
     expect(report).toContain("Stage provider/model comparison");
   });
 
+  it("lists the last 30 runs across sessions and the phase timings of the latest run", () => {
+    const run = (index: number, sessionId: string) => ({
+      ts: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(), sessionId, status: "success", method: "llm", mode: "balanced",
+      provider: "prov" + index, tokensSaved: 1000 + index, verificationScore: 90, durationMs: 4000,
+      phaseTimings: [{ phase: "prune", durationMs: 1000 }, { phase: "prepare", durationMs: 3000 }],
+    });
+    const entries = Array.from({ length: 35 }, (_, index) => run(index, index % 2 ? "a" : "b")) as never[];
+    const report = metricsReport.buildMetricsReport(entries);
+    expect(report).toContain("## Recent runs (last 30, all sessions)");
+    expect(report).toContain("saved 1,034t");
+    expect(report).toContain("saved 1,005t");
+    expect(report).not.toContain("saved 1,004t");
+    expect(report).toContain("## Latest run phase timings");
+    expect(report).toContain("- prepare: 3.0s (75%)");
+    expect(report).toContain("- prune: 1.0s (25%)");
+  });
+
+  it("keeps every run row on one line at eighty columns", () => {
+    const entry = {
+      ts: new Date(0).toISOString(), sessionId: "a", status: "cancelled", method: "heuristic", mode: "balanced",
+      provider: "anthropic", tokensSaved: 33490, verificationScore: 100, durationMs: 4000,
+    };
+    const report = metricsReport.buildMetricsReport([entry] as never[]);
+    const rows = report.split("\n").filter((line) => /^\s*\d+\. \d\d\/\d\d /.test(line));
+    expect(rows.length).toBe(1);
+    expect(rows[0].length).toBeLessThanOrEqual(76);
+    expect(rows[0]).toContain("balanced · heuristic · cancelled · 100/100 · saved 33,490t");
+  });
+
   it("separates failed provider calls from successful deterministic compaction", () => {
     const report = metricsReport.buildMetricsReport([{
       ts: new Date().toISOString(), sessionId: "synthetic", status: "success", method: "heuristic",
@@ -529,5 +558,17 @@ describe("metrics reporting", () => {
     const report = metricsReport.buildMetricsReport(entries);
     expect(report).toContain("Latency: avg 1050ms, p95 1900ms");
     expect(metricsReport.buildMetricsReport(entries.slice(0, 1))).toContain("p95 100ms");
+  });
+
+  it("formats long durations consistently", () => {
+    expect(metricsReport.metricMs(1_500)).toBe("1.5s");
+    expect(metricsReport.metricMs(90_000)).toBe("1.5m");
+  });
+
+  it("clamps displayed ratio percentages", () => {
+    expect(metricsReport.metricPct(0.42)).toBe("42%");
+    expect(metricsReport.metricPct(2.5)).toBe("100%");
+    expect(metricsReport.metricPct(-1)).toBe("0%");
+    expect(metricsReport.metricPct(undefined)).toBe("—");
   });
 });

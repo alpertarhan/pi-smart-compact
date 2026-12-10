@@ -19,12 +19,10 @@ import {
   complexConfigPaths,
   LIMIT_SETTINGS,
   modelSettingsItems,
-  profileBudgetsList,
 } from "../src/ui/settings-complex.ts";
 import {
   createSettingsController,
-  createSettingsTabs,
-  settingsCategoryItems,
+  createSettingsList,
 } from "../src/ui/settings-overlay.ts";
 import {
   readGlobalConfigValue,
@@ -170,11 +168,10 @@ describe("model settings", () => {
       }),
       branchOverrides: () => ({}),
     } as any;
-    const tabs = createSettingsTabs(policy, ctx, { fg: (_color, text) => text, bold: (text) => text }, () => {});
-    const controller = createSettingsController(tabs, tabs, () => {});
+    const list = createSettingsList({ policy, ctx }, () => {});
+    const controller = createSettingsController(list, list, () => {});
     controller.focused = true;
-    controller.handleInput?.("\x1b[C"); // Models tab
-    (tabs.submenuComponent as SettingsList).selectItem("summaryModel");
+    list.selectItem("summaryModel");
     controller.handleInput?.("\r");
 
     expect(controller.render(80).join("\n")).toContain(CURSOR_MARKER);
@@ -213,12 +210,9 @@ const branchPolicy = {
   branchOverrides: () => ({}),
 } as any;
 
-/** Open a category (optionally a nested submenu row) and select a row. */
-function openList(categoryId: string, path: string[], render: () => void = () => {}): SettingsList {
-  const category = settingsCategoryItems(branchPolicy, context(), render).find(
-    (item) => item.id === categoryId,
-  )!;
-  let list = category.submenu?.("", () => {}) as SettingsList;
+/** Open the settings list (optionally a nested submenu row) and select a row. */
+function openList(path: string[], render: () => void = () => {}): SettingsList {
+  let list: SettingsList = createSettingsList({ policy: branchPolicy, ctx: context(), requestRender: render }, () => {}, { maxVisible: 100 });
   for (const [index, id] of path.entries()) {
     list.selectItem(id);
     if (index < path.length - 1) {
@@ -231,7 +225,7 @@ function openList(categoryId: string, path: string[], render: () => void = () =>
 
 describe("validated input settings", () => {
   it("rejects invalid numeric input without writing and accepts decimals where valid", async () => {
-    const list = openList("compaction", ["minContextPercent"], () => renders++);
+    const list = openList(["minContextPercent"], () => renders++);
     list?.handleInput?.("\r");
     list?.handleInput?.("101");
     list?.handleInput?.("\r");
@@ -247,7 +241,7 @@ describe("validated input settings", () => {
 
   it("requires an absolute backup directory and deduplicates pinned paths", async () => {
     await writeGlobalConfigValue("backupEnabled", true);
-    const list = openList("privacy", ["backupDir"]);
+    const list = openList(["backupDir"]);
     list?.handleInput?.("\r");
     list?.handleInput?.("relative/backups");
     list?.handleInput?.("\r");
@@ -255,7 +249,7 @@ describe("validated input settings", () => {
     expect(readGlobalConfigValue("backupDir")).toBeUndefined();
     list?.handleInput?.("\x1b");
 
-    const pins = openList("hygiene", ["pinPaths"]);
+    const pins = openList(["pinPaths"]);
     pins.handleInput("\r");
     pins.handleInput("src/a.ts, src/a.ts, docs/b.md");
     pins.handleInput("\r");
@@ -267,7 +261,7 @@ describe("validated input settings", () => {
   });
 
   it("surfaces cross-field profile invariants and persists a valid budget", async () => {
-    const profileList = openList("advanced", ["limits", "profiles", "thorough"]);
+    const profileList = openList(["thorough"]);
     profileList?.handleInput?.("\r");
     for (let index = 0; index < 3; index++) profileList?.handleInput?.("\x1b[B");
     profileList?.handleInput?.("\r");
@@ -288,27 +282,5 @@ describe("validated input settings", () => {
     expect(readGlobalConfigValue("profiles.light.maxChunkTokens")).toBe(
       20_000,
     );
-  });
-
-  it("updates a mode row after its budgets change and reports a failed reset", async () => {
-    const errors: string[] = [];
-    const modes = profileBudgetsList(() => {}, () => {}, writeGlobalConfigValue, (message) => errors.push(message));
-    modes.selectItem("thorough");
-    modes.handleInput("\r");
-    modes.handleInput("\r");
-    modes.handleInput("20000");
-    modes.handleInput("\r");
-    await settleActive(modes);
-    modes.handleInput("\x1b");
-    expect(modes.render(100).join("\n")).toMatch(/Thorough.*1 changed/);
-
-    const failing = profileBudgetsList(() => {}, () => {}, async () => {
-      throw new Error("settings.json is read-only\n    at write (settings.ts:1)");
-    }, (message) => errors.push(message));
-    failing.selectItem("thorough");
-    failing.handleInput("\r");
-    failing.handleInput("r");
-    await Bun.sleep(0);
-    expect(errors).toEqual(["settings.json is read-only"]);
   });
 });

@@ -1,5 +1,5 @@
 /**
- * Hand off to a new session from Home: note → preview → confirm. Nothing
+ * Hand off to a new session (/smart-compact handoff): note → preview → confirm. Nothing
  * opens until the last step; the session opens after the overlay has closed.
  */
 import {
@@ -30,7 +30,7 @@ export type HandoffPanelSource =
   | { prepare: (note: string | undefined) => Promise<PreparedHandoff | null> }
   | { preview: PreparedHandoff };
 
-const NOTHING = "Nothing to hand off yet. Write a note, or mark this point first (Home › History & recovery › Session navigation).";
+const NOTHING = "Nothing to hand off yet. Write a note, or mark this point first (/smart-compact context).";
 
 /** Build the panel. Exported for tests; `showHandoffPanel` is the UI entry. */
 export function createHandoffPanel(source: HandoffPanelSource, env: HandoffPanelEnv): Component & Focusable {
@@ -52,7 +52,7 @@ export function createHandoffPanel(source: HandoffPanelSource, env: HandoffPanel
         id: "open",
         label: "Open the new session",
         currentValue: "",
-        description: "Closes Home and opens the new session now. This session is not modified.",
+        description: "Closes this panel and opens the new session now. This session is not modified.",
       }]),
     ];
     let screen: Screen;
