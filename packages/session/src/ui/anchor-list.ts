@@ -16,15 +16,17 @@ const MAX_HITS = 200;
 const SUMMARY_CHARS = 600;
 const SETTINGS_HINT = "Return to an anchor is off. Turn it on with /smart-compact settings.";
 const OFF_NOTICE = "Session navigation is off. Turn it on with /smart-compact settings.";
-const RECALL_OFF_NOTICE = "Searching all projects is off. Turn it on with /smart-compact settings.";
+const RECALL_OFF_NOTICE = "Searching other sessions is off. Turn it on with /smart-compact settings.";
 const WARNING =
   "Only the conversation moves. Files, running processes and anything else changed since this anchor stay as they are; nothing is rolled back.\n" +
   "The conversation since then stays saved on its own branch.";
 
 type Choice = { kind: "close" } | { kind: "return"; anchor: AnchorRecord } | { kind: "mark" } | { kind: "search" };
 
-/** Hits of one all-projects search; absent means this session's anchors. */
-interface Found { hits: AnchorRecallHit[]; words: string }
+type Scope = "cwd" | "all";
+
+/** Hits of one search; absent means this session's anchors. */
+interface Found { hits: AnchorRecallHit[]; words: string; scope: Scope }
 
 function when(timestamp: string): string {
   return new Date(timestamp).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -44,10 +46,10 @@ function allAnchors(actions: NavigationPanelActions): AnchorRecord[] {
   return anchors;
 }
 
-async function searchAll(actions: NavigationPanelActions, words: string, signal?: AbortSignal): Promise<AnchorRecallHit[]> {
+async function search(actions: NavigationPanelActions, words: string, scope: Scope, signal?: AbortSignal): Promise<AnchorRecallHit[]> {
   const hits: AnchorRecallHit[] = [];
   for (let offset: number | null = 0; offset !== null && hits.length < MAX_HITS;) {
-    const page = await actions.recall({ scope: "all", ...(words ? { keyword: words } : {}), limit: PAGE, offset, ...(signal ? { signal } : {}) });
+    const page = await actions.recall({ scope, ...(words ? { keyword: words } : {}), limit: PAGE, offset, ...(signal ? { signal } : {}) });
     hits.push(...page.anchors);
     offset = page.nextOffset;
   }
@@ -68,20 +70,34 @@ export async function showAnchorList(ctx: ExtensionCommandContext, actions: Navi
     const choice = await openList(ctx, actions, found);
     if (choice.kind === "mark") {
       await mark(ctx, actions);
+      // The new anchor belongs to this session, so the list comes back to it even when n was pressed in a search.
+      found = undefined;
       continue;
     }
     if (choice.kind !== "search") {
       if (choice.kind === "return") await returnTo(ctx, actions, choice.anchor);
       return;
     }
-    if (found) { found = undefined; continue; }
-    const words = (await ctx.ui.input("Search all projects", "Words in the name or summary; leave empty for the newest anchors"))?.trim();
+    if (found?.scope === "all") { found = undefined; continue; }
+    // s searches this project first, then widens to all projects with the same words.
+    const scope: Scope = found ? "all" : "cwd";
+    const words = found?.words ?? (await ctx.ui.input("Search this project's anchors", "Words in the name or summary; leave empty for the newest anchors"))?.trim();
     if (words === undefined) continue;
-    try {
-      found = { hits: await searchAll(actions, words, ctx.signal), words };
-    } catch (error) {
-      ctx.ui.notify("Search failed: " + errorDetail(error), "error");
+    // One of Pi's dialogs holds the wait, so a long scan never looks like a frozen editor. The same signal closes the dialog when the scan is done and stops the scan when Esc does.
+    const controller = new AbortController();
+    const waiting: Promise<string | undefined> = ctx.ui.select("Searching " + (scope === "all" ? "all projects" : "this project") + (words ? " for “" + sanitizeVisible(words) + "”" : "") + "…", ["Cancel"], { signal: controller.signal });
+    const outcome = search(actions, words, scope, controller.signal).then((hits) => ({ hits }), (error: unknown) => ({ error }));
+    const first = await Promise.race([outcome, waiting]);
+    controller.abort();
+    if (first === undefined || typeof first === "string") {
+      ctx.ui.notify("Search cancelled.", "info");
+      continue;
     }
+    if ("error" in first) {
+      ctx.ui.notify("Search failed: " + errorDetail(first.error), "error");
+      continue;
+    }
+    found = { hits: first.hits, words, scope };
   }
 }
 
@@ -100,7 +116,9 @@ async function openList(ctx: ExtensionCommandContext, actions: NavigationPanelAc
         : when(anchor.timestamp) + (anchor.onBranch ? "" : " · other branch"),
       description: clip(anchor.data.summary, SUMMARY_CHARS),
     }));
-    if (!items.length) items.push({ id: "empty", label: "No anchors yet", currentValue: "", description: "Press n to mark this point." });
+    if (!items.length) items.push(found
+      ? { id: "empty", label: "No matching anchors", currentValue: "", description: "Other words may match: " + (found.scope === "all" ? "s returns to this session." : "s searches all projects.") }
+      : { id: "empty", label: "No anchors yet", currentValue: "", description: "Press n to mark this point." });
 
     const selected = () => {
       const id = list.selectedId();
@@ -146,10 +164,10 @@ async function openList(ctx: ExtensionCommandContext, actions: NavigationPanelAc
         if (viewer) return viewer.render(width);
         return [
           theme.fg("accent", theme.bold(
-            "Smart compact anchors · " + (found ? "all projects · " : "") + anchors.length + (found?.words ? " · “" + sanitizeVisible(found.words) + "”" : ""),
+            "Smart compact anchors · " + (found ? (found.scope === "all" ? "all projects" : "this project") + " · " : "") + anchors.length + (found?.words ? " · “" + sanitizeVisible(found.words) + "”" : ""),
           )),
           ...(blocked ? [dim(blocked)] : []),
-          dim("↑↓ move · Enter " + (found ? "view" : "return") + " · v view · n mark · s " + (found ? "back to this session" : "search all projects") + " · Esc close"),
+          dim("↑↓ move · Enter " + (found ? "view" : "return") + " · v view · n mark · s " + (found ? (found.scope === "all" ? "back to this session" : "all projects") : "search this project") + " · Esc close"),
           ...list.render(width),
         ];
       },
@@ -174,10 +192,14 @@ async function returnTo(ctx: ExtensionCommandContext, actions: NavigationPanelAc
   const name = sanitizeVisible(anchor.data.name);
   const block = actions.availability().enabled ? returnBlock(actions) : OFF_NOTICE;
   if (block) return ctx.ui.notify(block, "info");
-  const carryover = await ctx.ui.editor("Carry over to " + name + ": facts, decisions, next steps");
-  if (!carryover?.trim()) return ctx.ui.notify("Nothing was carried over, so the conversation stays where it is.", "info");
-  const confirmed = await ctx.ui.confirm("Return to " + name + "?", clip(carryover, SUMMARY_CHARS) + "\n\n" + WARNING);
-  if (!confirmed) return;
+  const title = "Carry over to " + name + ": facts, decisions, next steps";
+  // An empty carryover reopens the editor with the text, as the panel's field did; Esc leaves.
+  let carryover = await ctx.ui.editor(title);
+  while (carryover !== undefined && !carryover.trim()) carryover = await ctx.ui.editor(title, carryover);
+  if (carryover === undefined) return ctx.ui.notify("Nothing was carried over, so the conversation stays where it is.", "info");
+  // Pi's confirm starts on Yes; one more Enter would return. The first choice here is the way out.
+  const choice = await ctx.ui.select("Return to " + name + "?\n" + clip(carryover, SUMMARY_CHARS) + "\n\n" + WARNING, ["Go back", "Return to this anchor"]);
+  if (choice !== "Return to this anchor") return;
   try {
     const result = await actions.pivot(anchor.id, carryover);
     ctx.ui.notify(result.message, result.ok ? "info" : "error");

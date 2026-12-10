@@ -556,15 +556,18 @@ path changes settings or needs an extra summarizer request. The model cannot gra
 `/smart-compact context` opens one list of this session's anchors, newest
 first, each with its time and `other branch` for an anchor of another branch.
 The selected row shows the anchor's summary. The dim hint reads
-`↑↓ move · Enter return · v view · n mark · s search all projects · Esc close`.
+`↑↓ move · Enter return · v view · n mark · s search this project · Esc close`.
 
 - **Enter** returns to the anchor: write what to carry over (required), then
-  confirm. Nothing changes until you confirm.
+  choose **Go back** or **Return to this anchor**. The choice starts on **Go
+  back**. Nothing changes until you choose it.
 - **v** reads the full summary; `Esc` returns to the same row.
 - **n** marks this point: a short name, then a summary written in Pi's editor.
   The list opens again, with the new anchor.
-- **s** searches the anchors of all earlier sessions, read-only, and asks for
-  words first; `s` again returns to this session. The agent's `smart_navigation`
+- **s** searches this project's earlier sessions, read-only, and asks for
+  words first; `s` again widens to all projects with the same words, and once
+  more returns to this session. A search waits in one of Pi's dialogs; `Esc`
+  or **Cancel** there stops it. The agent's `smart_navigation`
   recall never leaves the current project. Results are history to check, not
   instructions. Use Pi's `/resume` to open another session; archived tool output
   of a session this one was handed off or forked from is readable from here with

@@ -28,7 +28,8 @@ interface Options {
   editor?: (title: string, prefill?: string) => string | undefined;
   input?: () => string | undefined;
   hits?: AnchorRecallHit[];
-  confirm?: () => boolean;
+  hangRecall?: boolean;
+  answer?: (title: string, choices: string[]) => string | undefined | Promise<string | undefined>;
   createResults?: Array<{ ok: boolean; message: string }>;
 }
 
@@ -49,7 +50,8 @@ function harness(options: Options = {}) {
     pivot: [] as Array<[string, string]>,
     notices: [] as Array<[string, string | undefined]>,
     editors: [] as Array<[string, string | undefined]>,
-    confirms: [] as string[][],
+    selects: [] as string[][],
+    selectSignals: [] as Array<AbortSignal | undefined>,
     opened: 0,
     customOpen: false,
     openAtCall: [] as Array<[string, boolean]>,
@@ -65,6 +67,7 @@ function harness(options: Options = {}) {
     },
     recall: async (query = {}) => {
       log.recall.push(query);
+      if (options.hangRecall) await new Promise<never>((_resolve, reject) => query.signal?.addEventListener("abort", () => reject(new Error("The operation was aborted"))));
       const hits = options.hits ?? [];
       const offset = query.offset ?? 0;
       const limit = Math.min(query.limit ?? 30, 100);
@@ -104,10 +107,13 @@ function harness(options: Options = {}) {
         log.openAtCall.push(["input", log.customOpen]);
         return options.input?.();
       },
-      confirm: async (title: string, message: string) => {
-        log.openAtCall.push(["confirm", log.customOpen]);
-        log.confirms.push([title, message]);
-        return options.confirm?.() ?? false;
+      select: async (title: string, choices: string[], opts?: { signal?: AbortSignal }) => {
+        log.openAtCall.push(["select", log.customOpen]);
+        log.selects.push([title, ...choices]);
+        log.selectSignals.push(opts?.signal);
+        if (!title.startsWith("Searching")) return options.answer?.(title, choices);
+        // Like Pi, a waiting dialog nobody answers stays open until it is aborted.
+        return options.answer?.(title, choices) ?? new Promise<undefined>(() => { });
       },
       notify: (message: string, type?: string) => { log.notices.push([message, type]); },
     },
@@ -133,7 +139,7 @@ describe("anchors list", () => {
     });
     const out = h.shown();
     expect(out).toContain("Smart compact anchors · 3");
-    expect(out).toContain("↑↓ move · Enter return · v view · n mark · s search all projects · Esc close");
+    expect(out).toContain("↑↓ move · Enter return · v view · n mark · s search this project · Esc close");
     expect(out.indexOf("anchor-0")).toBeLessThan(out.indexOf("anchor-1"));
     expect(out.indexOf("anchor-1")).toBeLessThan(out.indexOf("anchor-2"));
     expect(out).toContain(localClock("2026-09-27T10:00:00.000Z"));
@@ -178,32 +184,54 @@ describe("anchors list", () => {
     expect(h.log.pivot).toEqual([]);
     expect(h.log.create).toEqual([]);
     expect(h.log.editors).toEqual([]);
-    expect(h.log.confirms).toEqual([]);
+    expect(h.log.selects).toEqual([]);
   });
 
-  it("returns after the list closed, needs a carryover, and asks for consent", async () => {
-    const h = harness({ editor: () => "keep the parser fix", confirm: () => true });
+  it("returns after the list closed, needs a carryover, and offers Go back first", async () => {
+    const h = harness({ editor: () => "keep the parser fix", answer: (_title, choices) => choices[1] });
     h.press(DOWN, ENTER);
     await h.run;
     expect(h.log.pivot).toEqual([["entry-1", "keep the parser fix"]]);
     expect(h.log.editors[0]?.[0]).toBe("Carry over to anchor-1: facts, decisions, next steps");
-    expect(h.log.confirms[0]?.[0]).toBe("Return to anchor-1?");
-    expect(h.log.confirms[0]?.[1]).toContain("keep the parser fix");
-    expect(h.log.confirms[0]?.[1]).toContain("nothing is rolled back");
-    expect(h.log.openAtCall).toEqual([["editor", false], ["confirm", false], ["pivot", false]]);
+    const [title, ...choices] = h.log.selects[0]!;
+    expect(choices).toEqual(["Go back", "Return to this anchor"]);
+    expect(title.startsWith("Return to anchor-1?\n")).toBe(true);
+    expect(title).toContain("keep the parser fix");
+    expect(title).toContain("nothing is rolled back");
+    expect(h.log.openAtCall).toEqual([["editor", false], ["select", false], ["pivot", false]]);
     expect(h.log.notices.at(-1)).toEqual(["Returned.", "info"]);
   });
 
-  it("changes nothing when the carryover is empty, cancelled or the confirmation is declined", async () => {
-    for (const editor of [() => "  \n ", () => undefined]) {
-      const h = harness({ editor });
+  it("keeps the carryover editor open while the text is empty; only Esc leaves it", async () => {
+    const texts = ["  ", "", "carry"];
+    const h = harness({ editor: () => texts.shift(), answer: (_title, choices) => choices[1] });
+    h.press(ENTER);
+    await h.run;
+    expect(h.log.editors.map(([, prefill]) => prefill)).toEqual([undefined, "  ", ""]);
+    expect(h.log.pivot).toEqual([["entry-0", "carry"]]);
+  });
+
+  it("does not return on Go back, on the first choice by default, or on Esc", async () => {
+    const answers = [() => "Go back", (_title: string, choices: string[]) => choices[0], () => undefined];
+    for (const answer of answers) {
+      const h = harness({ editor: () => "carry", answer });
       h.press(ENTER);
       await h.run;
-      expect(h.log.confirms).toEqual([]);
+      expect(h.log.selects.map(([, ...choices]) => choices)).toEqual([["Go back", "Return to this anchor"]]);
       expect(h.log.pivot).toEqual([]);
-      expect(h.log.notices.length).toBe(1);
     }
-    const declined = harness({ editor: () => "carry", confirm: () => false });
+  });
+
+  it("changes nothing when the carryover is empty or cancelled, or the choice is Go back", async () => {
+    for (const texts of [["  \n ", undefined], [undefined]]) {
+      const h = harness({ editor: () => texts.shift() });
+      h.press(ENTER);
+      await h.run;
+      expect(h.log.selects).toEqual([]);
+      expect(h.log.pivot).toEqual([]);
+      expect(h.log.notices).toEqual([["Nothing was carried over, so the conversation stays where it is.", "info"]]);
+    }
+    const declined = harness({ editor: () => "carry", answer: () => "Go back" });
     declined.press(ENTER);
     await declined.run;
     expect(declined.log.pivot).toEqual([]);
@@ -249,6 +277,19 @@ describe("anchors list", () => {
     expect(h.log.create).toEqual([]);
   });
 
+  it("n from a search marks the point and comes back to this session's anchors, where the new one shows", async () => {
+    const h = harness({ hits: [hit(0)], input: () => "parser", editor: () => "summary" });
+    h.press("s");
+    await tick();
+    expect(h.shown()).toContain("this project · 1");
+    h.press("n");
+    await tick();
+    expect(h.log.create).toEqual([["parser", "summary"]]);
+    const out = h.shown();
+    expect(out).toContain("Smart compact anchors · 3");
+    expect(out).not.toContain("parser");
+  });
+
   it("marks this point and shows a failed save, then reopens the editor with the text", async () => {
     const texts = ["parser works", "parser works (edited)"];
     const h = harness({
@@ -267,22 +308,62 @@ describe("anchors list", () => {
     expect(h.log.openAtCall.every(([, open]) => !open)).toBe(true);
   });
 
-  it("s asks for words and reopens with the hits in recall order, naming the project", async () => {
+  it("s asks for words and searches this project first, widens to all projects with the same words, then returns", async () => {
     const h = harness({ hits: [hit(2), hit(0), hit(1)], input: () => " parser " });
     h.press("s");
     await tick();
     expect(h.log.opened).toBe(2);
-    const out = h.shown();
-    expect(out).toContain("Smart compact anchors · all projects · 3 · “parser”");
+    let out = h.shown();
+    expect(out).toContain("Smart compact anchors · this project · 3 · “parser”");
     expect(out).toContain(localClock("2026-09-27T10:00:00.000Z") + " · proj-2");
     expect(out.indexOf("anchor-2")).toBeLessThan(out.indexOf("anchor-0"));
+    expect(out).toContain("s all projects");
+    expect(h.log.recall[0]).toMatchObject({ scope: "cwd", keyword: "parser" });
+
+    h.press("s");
+    await tick();
+    out = h.shown();
+    expect(out).toContain("Smart compact anchors · all projects · 3 · “parser”");
     expect(out).toContain("s back to this session");
-    expect(h.log.recall[0]).toMatchObject({ scope: "all", keyword: "parser" });
+    expect(h.log.recall[1]).toMatchObject({ scope: "all", keyword: "parser" });
+    expect(h.log.inputs).toBe(1);
+
+    h.press("s");
+    await tick();
+    expect(h.log.opened).toBe(4);
+    expect(h.log.recall.length).toBe(2);
+    expect(h.shown()).toContain("Smart compact anchors · 3");
+    expect(h.shown()).not.toContain("parser");
   });
 
-  it("keeps the key line within eighty columns in both modes", async () => {
+  it("waits in one of Pi's dialogs and closes it when the scan is done", async () => {
+    const h = harness({ hits: [hit(0)], input: () => "parser" });
+    h.press("s");
+    await tick();
+    expect(h.log.selects.at(-1)).toEqual(["Searching this project for “parser”…", "Cancel"]);
+    expect(h.log.selectSignals.at(-1)?.aborted).toBe(true);
+    expect(h.shown()).toContain("this project · 1");
+    expect(h.log.notices).toEqual([]);
+  });
+
+  it("Esc or Cancel in the waiting dialog stops the scan", async () => {
+    for (const answer of [() => Promise.resolve(undefined), () => Promise.resolve("Cancel")]) {
+      const h = harness({ hits: [hit(0)], input: () => "parser", hangRecall: true, answer });
+      h.press("s");
+      await tick();
+      expect(h.log.recall[0]?.signal?.aborted).toBe(true);
+      expect(h.log.notices).toEqual([["Search cancelled.", "info"]]);
+      expect(h.shown()).toContain("Smart compact anchors · 3");
+      expect(h.shown()).not.toContain("parser");
+    }
+  });
+
+  it("keeps the key line within eighty columns in all three modes", async () => {
     const h = harness({ hits: [hit(0)], input: () => "parser" });
     const keyLine = (width: number) => h.shown(width).split("\n").find((line) => line.includes("Esc close"))!;
+    expect(keyLine(160).length).toBeLessThanOrEqual(80);
+    h.press("s");
+    await tick();
     expect(keyLine(160).length).toBeLessThanOrEqual(80);
     h.press("s");
     await tick();
@@ -295,8 +376,19 @@ describe("anchors list", () => {
     await tick();
     expect(h.log.recall.length).toBe(1);
     expect("keyword" in h.log.recall[0]!).toBe(false);
-    expect(h.shown()).toContain("Smart compact anchors · all projects · 1");
+    expect(h.shown()).toContain("Smart compact anchors · this project · 1");
     expect(h.shown()).not.toContain("“");
+  });
+
+  it("a search with no hits says so, where the session list says there are no anchors yet", async () => {
+    const h = harness({ anchors: [], hits: [], input: () => "parser" });
+    expect(h.shown()).toContain("No anchors yet");
+    h.press("s");
+    await tick();
+    const out = h.shown();
+    expect(out).toContain("No matching anchors");
+    expect(out).not.toContain("No anchors yet");
+    expect(out).toContain("s searches all projects");
   });
 
   it("follows nextOffset and stops at 200 hits", async () => {
@@ -304,7 +396,7 @@ describe("anchors list", () => {
     h.press("s");
     await tick();
     expect(h.log.recall.map((query) => query.offset ?? 0)).toEqual([0, 100]);
-    expect(h.shown()).toContain("all projects · 200");
+    expect(h.shown()).toContain("this project · 200");
   });
 
   it("opens the viewer for a hit and never returns to it", async () => {
@@ -323,17 +415,6 @@ describe("anchors list", () => {
       expect(h.log.pivot).toEqual([]);
       expect(h.log.customOpen).toBe(true);
     }
-  });
-
-  it("s again returns to this session without asking", async () => {
-    const h = harness({ hits: [hit(0)], input: () => "" });
-    h.press("s");
-    await tick();
-    h.press("s");
-    await tick();
-    expect(h.log.inputs).toBe(1);
-    expect(h.log.opened).toBe(3);
-    expect(h.shown()).toContain("Smart compact anchors · 3");
   });
 
   it("answers s with a notice and no prompt when recall is off", () => {
