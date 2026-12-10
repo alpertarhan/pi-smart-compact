@@ -556,7 +556,7 @@ path changes settings or needs an extra summarizer request. The model cannot gra
 `/smart-compact context` opens one list of this session's anchors, newest
 first, each with its time and `other branch` for an anchor of another branch.
 The selected row shows the anchor's summary. The dim hint reads
-`↑↓ move · Enter return · v view · n mark this point · s search all projects · Esc close`.
+`↑↓ move · Enter return · v view · n mark · s search all projects · Esc close`.
 
 - **Enter** returns to the anchor: write what to carry over (required), then
   confirm. Nothing changes until you confirm.
