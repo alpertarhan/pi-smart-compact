@@ -3,7 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type ExtensionCommandContext, initTheme } from "@earendil-works/pi-coding-agent";
-import { getKeybindings, type SettingsList, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { type SettingsList, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { fakeCustom } from "./fixtures.ts";
 import { MODE_POLICIES } from "../src/app/mode-policy.ts";
 import type { DesiredSmartCompactPolicy, SmartCompactPolicy } from "../src/app/smart-compact-policy.ts";
 import {
@@ -18,7 +19,6 @@ import { resetIssuesForTests } from "../../shared/src/utils/issues.ts";
 const DOWN = "\x1b[B";
 const ENTER = "\r";
 const ESC = "\x1b";
-const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
 
 beforeAll(() => initTheme("dark", false));
 
@@ -142,17 +142,15 @@ describe("ignored-settings warning", () => {
     );
     resetConfigCache();
     loadConfig();
-    let component: { render(width: number): string[] } | undefined;
+    const fake = fakeCustom();
     void showSmartCompactSettings({
       ...ctx,
       ui: {
         notify: () => { },
-        custom: (factory: (...args: unknown[]) => typeof component) => new Promise<void>((resolve) => {
-          component = factory({ requestRender: () => { }, terminal: { rows: 24, columns: 80 } }, theme, getKeybindings(), resolve);
-        }),
+        custom: fake.custom,
       },
     } as unknown as ExtensionCommandContext, policyHarness().policy);
-    const lines = component!.render(80).map((line) => stripTerminalSequences(line));
+    const lines = fake.component!.render(80).map((line) => stripTerminalSequences(line));
     const shown = lines.join("|");
     for (const key of ["minContextPercent", "scrubPii", "backupEnabled"]) expect(shown).toContain(key);
     for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(80);
@@ -175,18 +173,16 @@ describe("Esc hints state what Esc does", () => {
     stripTerminalSequences(component.render(100).join("\n")).match(/(?:choose · Enter select · |Enter change\/open · r reset · )Esc (\w+)/)?.[1];
   it("the settings screen closes on Esc", () => {
     let closed = 0;
-    let component: { render(width: number): string[]; handleInput?(data: string): void } | undefined;
+    const fake = fakeCustom(24, 80, () => { closed++; });
     void showSmartCompactSettings({
       ...ctx,
       ui: {
         notify: () => { },
-        custom: (factory: (...args: unknown[]) => typeof component) => new Promise<void>((resolve) => {
-          component = factory({ requestRender: () => { }, terminal: { rows: 24, columns: 80 } }, theme, getKeybindings(), () => { closed++; resolve(); });
-        }),
+        custom: fake.custom,
       },
     } as unknown as ExtensionCommandContext, policyHarness().policy);
-    expect(hint(component!)).toBe("close");
-    component!.handleInput?.(ESC);
+    expect(hint(fake.component!)).toBe("close");
+    fake.component!.handleInput?.(ESC);
     expect(closed).toBe(1);
   });
 

@@ -1,11 +1,11 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { fakeCustom, useTempHome } from "./fixtures.ts";
+import { beforeAll, describe, expect, it } from "bun:test";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { type ExtensionCommandContext, initTheme } from "@earendil-works/pi-coding-agent";
-import { getKeybindings, type SettingItem, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { type SettingItem, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { BACKUP_MAX_AGE_MS, BACKUP_MAX_FILES, SEVEN_DAYS_MS } from "../../shared/src/constants.ts";
-import { readGlobalConfigValue, resetConfigCache } from "../../shared/src/utils/config.ts";
+import { readGlobalConfigValue } from "../../shared/src/utils/config.ts";
 import type { SmartSettingsList } from "../../shared/src/ui/settings-list.ts";
 import type { SmartCompactPolicy } from "../src/app/smart-compact-policy.ts";
 import { BEHAVIOR_PROFILES, type ConfigPatch } from "../src/ui/profiles.ts";
@@ -14,7 +14,6 @@ import * as overlay from "../src/ui/settings-overlay.ts";
 
 const ENTER = "\r";
 const ESC = "\x1b";
-const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
 
 const TOP_LEVEL_KEYS = [
   "autoTrigger", "autoTriggerStrategy", "minContextPercent", "maxContextTokens", "prepareContextPercent", "mode",
@@ -28,20 +27,7 @@ const TOP_LEVEL_KEYS = [
 
 beforeAll(() => initTheme("dark", false));
 
-const originalHome = process.env.HOME;
-let home = "";
-beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), "settings-list-"));
-  process.env.HOME = home;
-  fs.mkdirSync(path.join(home, ".pi", "agent"), { recursive: true });
-  resetConfigCache();
-});
-afterEach(() => {
-  fs.rmSync(home, { recursive: true, force: true });
-  if (originalHome === undefined) delete process.env.HOME;
-  else process.env.HOME = originalHome;
-  resetConfigCache();
-});
+const home = useTempHome("settings-list-");
 
 const policy = {
   snapshot: () => ({ agentToolAccess: "inherit", agentToolEnabled: true, autoTrigger: true, showStatus: true }),
@@ -53,19 +39,14 @@ const itemsOf = (list: SmartSettingsList) => (list as unknown as { items: Settin
 
 describe("settings screen", () => {
   function open(rows = 24) {
-    let component: { render(width: number): string[]; handleInput?(data: string): void; capturesViewportInput?: boolean } | undefined;
+    const fake = fakeCustom(rows);
     const screen = {
-      ui: {
-        notify: () => { },
-        custom: (factory: (...args: unknown[]) => typeof component) => new Promise<void>((resolve) => {
-          component = factory({ requestRender: () => { }, terminal: { rows, columns: 80 } }, theme, getKeybindings(), resolve);
-        }),
-      },
+      ui: { notify: () => { }, custom: fake.custom },
       modelRegistry: { getAvailable: () => [] },
     } as unknown as ExtensionCommandContext;
     void overlay.showSmartCompactSettings(screen, policy);
-    expect(component).toBeDefined();
-    return component!;
+    expect(fake.component).toBeDefined();
+    return fake.component!;
   }
 
   it("is one list: no tab header, the session rows first, the footer hint says close", () => {
@@ -128,7 +109,7 @@ describe("settings rows", () => {
       list.handleInput("r");
       expect(row(id).currentValue).toBe(before);
     }
-    expect(fs.existsSync(path.join(home, ".pi", "agent", "settings.json"))).toBe(false);
+    expect(fs.existsSync(path.join(home(), ".pi", "agent", "settings.json"))).toBe(false);
   });
 
   it("writes every key of a mode preset in one call", async () => {

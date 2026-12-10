@@ -1,7 +1,5 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { useTempHome } from "../../compact/test/fixtures.ts";
+import { beforeAll, describe, expect, it } from "bun:test";
 import { type ExtensionCommandContext, initTheme, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
 import { getKeybindings, type TUI, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import type {
@@ -14,7 +12,7 @@ import type { SmartCompactPolicy } from "../../compact/src/app/smart-compact-pol
 import { clip, createNavigationPanel, type DeferredNavigation } from "../src/ui/navigation-overlay.ts";
 import { INACTIVE_PREFIX } from "../../shared/src/ui/settings-list.ts";
 import { createSettingsList, GlobalSettingsCoordinator } from "../../compact/src/ui/settings-overlay.ts";
-import { readGlobalConfigValue, resetConfigCache, writeGlobalConfigValue } from "../../shared/src/utils/config.ts";
+import { readGlobalConfigValue, writeGlobalConfigValue } from "../../shared/src/utils/config.ts";
 
 const ENTER = "\r";
 const ESC = "\x1b";
@@ -24,20 +22,7 @@ const SHIFT_ENTER = "\x1b[13;2~";
 
 beforeAll(() => initTheme("dark", false));
 
-const originalHome = process.env.HOME;
-let home = "";
-beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), "navigation-overlay-"));
-  process.env.HOME = home;
-  fs.mkdirSync(path.join(home, ".pi", "agent"), { recursive: true });
-  resetConfigCache();
-});
-afterEach(() => {
-  fs.rmSync(home, { recursive: true, force: true });
-  if (originalHome === undefined) delete process.env.HOME;
-  else process.env.HOME = originalHome;
-  resetConfigCache();
-});
+useTempHome("navigation-overlay-");
 
 function anchor(index: number): AnchorRecord {
   return {

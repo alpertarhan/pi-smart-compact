@@ -1,3 +1,4 @@
+import { useTempHome } from "./fixtures.ts";
 import {
   afterEach,
   beforeAll,
@@ -7,7 +8,6 @@ import {
   it,
 } from "bun:test";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import {
   type ExtensionCommandContext,
@@ -65,22 +65,7 @@ const ctx = {
 
 beforeAll(() => initTheme("dark", false));
 
-const originalHome = process.env.HOME;
-let home = "";
-
-beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), "settings-overlay-"));
-  process.env.HOME = home;
-  fs.mkdirSync(path.join(home, ".pi", "agent"), { recursive: true });
-  resetConfigCache();
-});
-
-afterEach(() => {
-  fs.rmSync(home, { recursive: true, force: true });
-  if (originalHome === undefined) delete process.env.HOME;
-  else process.env.HOME = originalHome;
-  resetConfigCache();
-});
+const home = useTempHome("settings-overlay-");
 
 describe("Smart Compact settings navigation", () => {
   it("Escape closes an open editor first, then the screen", () => {
@@ -120,7 +105,7 @@ function openRow(
 
 describe("global boolean and enum settings", () => {
   const storedProfile = () =>
-    JSON.parse(fs.readFileSync(path.join(home, ".pi", "agent", "settings.json"), "utf8")).smartCompact.profile;
+    JSON.parse(fs.readFileSync(path.join(home(), ".pi", "agent", "settings.json"), "utf8")).smartCompact.profile;
 
   it("resets to the built-in default and rejects a key that is not a choice row", async () => {
     await updateGlobalChoiceSetting("mode", "Thorough");
@@ -134,7 +119,7 @@ describe("global boolean and enum settings", () => {
 
   it("keeps a legacy-only profile effective until Mode is saved and never rewrites it", async () => {
     fs.writeFileSync(
-      path.join(home, ".pi", "agent", "settings.json"),
+      path.join(home(), ".pi", "agent", "settings.json"),
       JSON.stringify({ smartCompact: { profile: "light" } }),
     );
     resetConfigCache();
