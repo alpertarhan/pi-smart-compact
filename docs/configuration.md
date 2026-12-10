@@ -532,11 +532,9 @@ Notes on specific keys:
 - `pendingTtlMs` governs staged and ready background summaries (default five
   minutes), as well as how long a staged result waits for host confirmation. Changing it
   never permits reuse of a changed prefix or an unsafe retained tail.
-- `showStatus` adds a footer note only when something is off: `manual only`,
-  `auto off`, `on-demand tools` (with `· auto off` when automatic compaction is
-  off), or `agent unavailable` / `agent hidden` while automatic compaction is on.
-  Nothing is shown while healthy, and background preparation is not shown in the
-  footer.
+- `showStatus` adds `trigger off` to the footer line only while automatic
+  compaction is off. Nothing is shown while it is on, and background preparation
+  is not shown in the footer.
 - `agentToolAccess: "inherit"` (`Follow Pi`) respects Pi's `/tools`, host
   allowlists and other extensions. Manual `/smart-compact` works regardless.
 

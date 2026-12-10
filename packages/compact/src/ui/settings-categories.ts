@@ -344,7 +344,7 @@ export const CATEGORIES: ReadonlyArray<{
           setting: {
             id: "showStatus",
             label: "Footer status",
-            description: "Show a short footer note when compaction is manual-only or disabled.",
+            description: "Show 'trigger off' on the footer line while automatic compaction is off.",
             values: BOOLEAN_VALUES,
           },
         },

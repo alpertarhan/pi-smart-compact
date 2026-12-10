@@ -31,10 +31,10 @@ describe("the one footer line", () => {
   });
 
   it("reads the policy's note after the pressure and keeps it when the mode goes", () => {
-    const noted = { ...LINE, note: "auto off" };
-    expect(footerStatusLine(noted, 82)).toBe("compact 62% · auto off · 41.3K to 9.1K · 3 issues · balanced · › anchor: ship PR C");
-    expect(footerStatusLine(noted, 72)).toBe("compact 62% · auto off · 41.3K to 9.1K · 3 issues · › anchor: ship PR C");
-    expect(footerStatusLine(noted, 60)).toBe("compact 62% · auto off · 41.3K to 9.1K · 3 issues · › ancho…");
+    const noted = { ...LINE, note: "trigger off" };
+    expect(footerStatusLine(noted, 86)).toBe("compact 62% · trigger off · 41.3K to 9.1K · 3 issues · balanced · › anchor: ship PR C");
+    expect(footerStatusLine(noted, 75)).toBe("compact 62% · trigger off · 41.3K to 9.1K · 3 issues · › anchor: ship PR C");
+    expect(footerStatusLine(noted, 60)).toBe("compact 62% · trigger off · 41.3K to 9.1K · 3 issues · › an…");
   });
 
   it("leaves out the parts it does not have, and is empty without a pressure or a state", () => {

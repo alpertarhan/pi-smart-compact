@@ -54,8 +54,8 @@ describe("the footer parts", () => {
     const plain = harness(20_000, []);
     expect(plain.mode).toBe("balanced");
     expect(plain.note).toBeUndefined();
-    const noted = harness(20_000, [], { note: "manual only" });
-    expect(noted.note).toBe("manual only");
+    const noted = harness(20_000, [], { note: "trigger off" });
+    expect(noted.note).toBe("trigger off");
     expect(noted.mode).toBe("balanced");
     expect(harness(20_000, [], { mode: "fast" as const }).mode).toBe("fast");
   });

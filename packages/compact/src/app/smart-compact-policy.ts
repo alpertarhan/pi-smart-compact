@@ -52,7 +52,7 @@ export interface SmartCompactPolicy {
     field: SmartCompactPolicyField,
     ctx: ExtensionContext,
   ): SmartCompactPolicyUpdate;
-  /** The footer line's warning about a manual-only or disabled state; undefined when all is well or hidden. */
+  /** The footer line's word while automatic compaction is off; undefined while it is on or the status is hidden. */
   footerNote(): string | undefined;
 }
 
@@ -97,23 +97,6 @@ function configDefaults(): DesiredSmartCompactPolicy {
     autoTrigger: config.autoTrigger,
     showStatus: config.showStatus !== false,
   };
-}
-
-/** The policy's words for the footer line, after the mode they qualify. */
-function statusText(policy: SmartCompactPolicySnapshot): string | undefined {
-  if (!policy.agentToolEnabled && policy.agentToolAccess !== "disabled" && loadConfig().toolLoading === "lazy") {
-    return "on-demand tools" + (policy.autoTrigger ? "" : " · auto off");
-  }
-  if (policy.agentToolEnabled && policy.autoTrigger) return undefined;
-  if (!policy.agentToolEnabled && !policy.autoTrigger) {
-    return "manual only";
-  }
-  if (!policy.agentToolEnabled) {
-    return policy.agentToolAccess === "enabled"
-      ? "agent unavailable · auto on"
-      : "agent hidden · auto on";
-  }
-  return "auto off";
 }
 
 export function createSmartCompactPolicy(
@@ -186,7 +169,7 @@ export function createSmartCompactPolicy(
     branchOverrides: () => ({ ...overrides }),
     isAgentToolEnabled: effectiveToolState,
     isAutoTriggerEnabled: () => desired().autoTrigger,
-    footerNote: () => desired().showStatus ? statusText(snapshot()) : undefined,
+    footerNote: () => (desired().showStatus && !desired().autoTrigger ? "trigger off" : undefined),
     restore(ctx) {
       overrides = {};
       for (const entry of ctx.sessionManager.getBranch()) {

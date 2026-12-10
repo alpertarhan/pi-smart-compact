@@ -213,9 +213,8 @@ screen with the tabs Compaction, Models, Memory, Tools, Cleanup, Privacy, Advanc
 Branch (this branch only). `←`/`→` or `Tab` switches tab,
 `Esc` closes it, and changes save as you make them. Experimental settings are prefixed
 `Exp ·`. **Footer status** (Advanced tab, `showStatus`, also a per-branch override) shows
-a short warning on the footer line, such as `auto off` or `manual only`, right after the
-context pressure, when automatic compaction or the agent tool is off or unavailable, and
-nothing when both are on.
+`trigger off` on the footer line, right after the context pressure, while automatic
+compaction is off, and nothing while it is on.
 
 `Readiness & details` uses local evidence only. "local checks pass" means no
 local blocker was found. It does not mean a provider accepted a request,

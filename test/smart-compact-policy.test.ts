@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import smartCompactExtension from "../src/index.ts";
 import { createSmartCompactPolicy } from "../packages/compact/src/app/smart-compact-policy.ts";
 import { loadConfig, resetConfigCache } from "../packages/shared/src/utils/config.ts";
@@ -66,7 +67,7 @@ function harness(
     },
   };
   const exposure = createContextToolExposure(pi, { config: () => ({ ...loadConfig(), toolLoading: "eager" }), compactionAccess: () => policy.snapshot().agentToolAccess });
-  const policy = createSmartCompactPolicy(pi as any, exposure.apply);
+  const policy = createSmartCompactPolicy(pi as unknown as ExtensionAPI, exposure.apply, () => statuses.push(policy.footerNote()));
   return {
     policy,
     ctx: ctx as any,
@@ -272,6 +273,15 @@ describe("smart compact runtime policy", () => {
       autoTrigger: false,
       showStatus: false,
     });
+    expect(test.statuses.at(-1)).toBeUndefined();
+  });
+
+  it("names the one deviation on the footer line: trigger off while automatic compaction is off", () => {
+    const test = harness();
+    expect(test.policy.footerNote()).toBeUndefined();
+    test.policy.update({ autoTrigger: false }, test.ctx);
+    expect(test.statuses.at(-1)).toBe("trigger off");
+    test.policy.update({ showStatus: false }, test.ctx);
     expect(test.statuses.at(-1)).toBeUndefined();
   });
 
