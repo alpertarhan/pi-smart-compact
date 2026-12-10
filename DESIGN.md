@@ -21,10 +21,16 @@ One list of rows, no tabs. Top to bottom:
 
 The list shows as many rows as fit (`rows - 16`, between 6 and 20) and claims the page keys, so PageUp/PageDown scroll it and not the transcript.
 
+## Status list
+One list under the title `Smart compact status`, same keys and row shape as the settings list. Top to bottom: State (mode, trigger, blocked, warnings), Agent tool, Open issues, Recent issues, Last runs, Storage. The first row of a section carries the section name as `<Section> · <label>`. On an open issue `p` pins, `d` dismisses and `r` cycles the priority; each is saved when pressed. `m` writes the metrics report and the full storage inventory into the transcript. Esc closes. Without a UI the same data prints as one text report.
+
+## Undo list
+One list of backups, newest first, under the title `Smart compact undo`. Enter restores the selected backup into a new session, `v` opens the backup in the scrolling viewer, Esc closes. The dim hint reads `↑↓ move · Enter restore · v view · Esc close`.
+
 ## Rules for every screen
 - Every rendered line is cut with truncateToWidth to the terminal width.
 - Horizontal rules come from `rule()` (packages/shared/src/ui/rule.ts) or DynamicBorder.
 - Scrolling screens share ScrollState: ↑↓, PgUp/PgDn, Home/End; the text panel has no "a–b of n" position line.
 - Esc goes back one level; on the top level of a screen it closes it.
 - Changes are written when made. There is no draft and nothing to confirm on close.
-- Glyphs are limited to `─`, `·`, `•`, `›`; no new emoji, boxes or icons; the dashboard header keeps its existing `📊`.
+- Glyphs are limited to `─`, `·`, `•`, `›`; no new emoji, boxes or icons.

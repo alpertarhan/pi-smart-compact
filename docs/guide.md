@@ -25,7 +25,7 @@ For evidence and measurement limits, see [evaluation](./evaluation.md).
 - [Install and first run](#install-and-first-run)
 - [Update an existing installation](#update-an-existing-installation)
 - [Upgrade from 9.x](#upgrade-from-9x)
-- [The Home screen](#the-home-screen)
+- [The five verbs](#the-five-verbs)
 - [Clean up tool output](#clean-up-tool-output)
 - [Compact now](#compact-now)
 - [Let it run automatically](#let-it-run-automatically)
@@ -88,7 +88,7 @@ Then, inside Pi:
 /smart-compact
 ```
 
-Opening Home changes nothing. With the new defaults, batched cleanup starts
+The bare command only prints the menu and changes nothing. With the new defaults, batched cleanup starts
 under early pressure and compaction starts at an idle 80% boundary. A 400k
 policy window means 288k cleanup / 320k compaction. Offload and speculative
 background preparation remain optional; no extra model calls run while roomy.
@@ -120,7 +120,7 @@ For an existing 10.x installation on the stable npm channel, updating to 11.0.0:
    ```bash
    pi install npm:pi-smart-compact
    ```
-3. Restart Pi and open `/smart-compact` → **Status & help** to check readiness.
+3. Restart Pi and run `/smart-compact status` to check state and warnings.
 
 The command selects npm `latest`; it does not upgrade Pi itself or your global
 Node.js, Bun or npm. Pi `1.6.1+` and Node.js `22.19+` still apply. The
@@ -140,7 +140,7 @@ Version 11.0.0 removes several settings and features; see
   Settings.
 - Removed settings are ignored. A value other than the old default is reported
   as a settings issue: a notice once per session, also listed by
-  `/smart-compact metrics`. The [removed settings table](./configuration.md#legacy-and-removed-keys)
+  `/smart-compact status`. The [removed settings table](./configuration.md#legacy-and-removed-keys)
   lists each key.
 - Update `pi-smart-compact` before you add a standalone package. An older root
   next to a standalone registers the same tools twice.
@@ -152,23 +152,22 @@ its cache-prefix fix is tracked in
 not included in the Smart Compact package.
 
 Optional components need a separate, deliberate update. If you use Mnemopi, follow
-[Memory store](#memory-store-memorybackend) and use **Readiness & details** for the command
+[Memory store](#memory-store-memorybackend) and use `/smart-compact status` for the command
 targeting your Pi package directory. If you only use compaction, cleanup and navigation, you need
 none of them.
 
 ## Upgrade from 9.x
 
-The 10.x series introduced the current Home and pressure-first workflow. The npm package,
+The 10.x series introduced the pressure-first workflow. The npm package,
 `/smart-compact` commands, `smart_*` tools, `smartCompact` settings namespace
 and stored paths keep their names; do not rename existing data directories.
 
 1. Update Pi to **1.6.1+** and use **Node.js 22.19+**. Install the release with
    `pi install npm:pi-smart-compact`, then reload or restart Pi. Release
    candidates use `npm:pi-smart-compact@next` instead.
-2. Open `/smart-compact` in the TUI. The bare command now opens Home; **Compact
-   now** starts the interactive compaction flow. Hosts with a non-TUI UI (RPC)
-   get the compact picker; hosts without a UI still compact directly. Review
-   requires **A** to apply, not Enter.
+2. Run `/smart-compact run`. The bare command no longer compacts in any host,
+   including hosts without a UI; it prints the verb menu. Review requires **A**
+   to apply, not Enter.
 3. Current releases use the pressure-first default: **Always available** tool exposure
    to keep tool definitions stable. Existing explicit `toolLoading: "lazy"`
    settings remain respected.
@@ -182,43 +181,33 @@ offload, background preparation remain opt-in. Existing compaction permissions
 are preserved. Claude subscription routes still need a compatible separate
 adapter; see [Claude subscription routes](#claude-subscription-routes).
 
-## The Home screen
+## The five verbs
 
-A bare `/smart-compact` in the TUI opens Home. In a host with a non-TUI UI (RPC) it
-opens the compact picker instead. Without a UI (print, SDK) it runs one compaction
-with your configured defaults; with `Ask before applying` on and nobody to approve,
-that run is cancelled before it applies.
+A bare `/smart-compact` prints a menu of five verbs in every mode: a notice in
+the TUI, text without a UI. It never compacts; the first word names the intent.
 
-The header shows `Context:` (current usage, or `not measured yet`; the reason
-compaction is blocked appears under the **Compact now** row) and
-`Automatic: off | follows Pi | when idle | prepare in background · Agent: allowed | off`.
-
-| Row | What it does |
+| Verb | What it does |
 | --- | --- |
-| **Compact now** | Opens the compact picker to choose a mode and summary model. Shows `unavailable` with a reason when blocked. |
-| **Clean up tool output** | Queues local cleanup (`no model call`). Applies at the next completed turn. |
-| **Settings** | `How it runs`, `Models`, `Memory`, `Agent tools & navigation`, `Advanced settings`. |
-| **History & recovery** | `Session navigation`, `Hand off to a new session`, `Restore a backup`, `Unfinished tasks`, `Storage`. |
-| **Status & help** | `Readiness & details`, `Which action should I use?`, `Metrics` (`Report`, `Dashboard`). |
+| `run [auto\|fast\|balanced\|thorough] [model] [flags]` | Compacts now. With no arguments it uses your configured defaults; with `Ask before applying` on and nobody to approve, the run is cancelled before it applies. |
+| `status` | One list: state (mode, trigger, blocked, warnings), Agent tool, Open issues, Recent issues, Last runs, Storage. On an open issue, `p` pins it, `d` dismisses it and `r` cycles its priority; each is saved at once. `m` writes the metrics report and the full storage inventory into the transcript. `Esc` closes. Without a UI it prints one text report that ends with the metrics report and the storage inventory. |
+| `undo` | One list of backups, newest first. `Enter` restores into a new session, `v` shows the backup, `Esc` closes. |
+| `settings` | One list over every setting (TUI only); see [Settings](./configuration.md#where-settings-live). |
+| `handoff [dry-run] [-- note]` | Starts a new session from this one; bare `handoff` in the TUI opens the handoff panel. |
 
-Keys on every list: `↑`/`↓` choose, `Enter` select, `Esc` back (from Home,
-back to chat). Long help and result screens also scroll with `PgUp`/`PgDn` and
-`Home`/`End`. When a label or value is truncated, the selected row shows it in
-full below the list. In settings lists, `r` resets the selected row to its
-default (or to `global` on the branch page); `r` typed into an open text field
-is just text.
+`trim` queues the manual cleanup (see [Clean up tool output](#clean-up-tool-output))
+and `context` opens the session's navigation screen. `metrics`, `dashboard`,
+`loops` and `storage` answer with one line that points at `status` until
+11.1.0; `restore` answers "restore is now undo". None of them forwards.
 
-**Settings** → **Advanced settings** (or `/smart-compact settings`, TUI only) opens one tabbed
-screen with the tabs Compaction, Models, Memory, Tools, Cleanup, Privacy, Advanced and
-Branch (this branch only). `←`/`→` or `Tab` switches tab,
-`Esc` closes it, and changes save as you make them. Experimental settings are prefixed
-`Exp ·`. **Footer status** (Advanced tab, `showStatus`, also a per-branch override) turns
-Smart Compact's footer segment on or off (see [Footer segment](#footer-segment)); off
-hides its failures and due warnings as well.
+Keys on every list: `↑`/`↓` choose, `Enter` select, `Esc` close. Long help and
+result screens also scroll with `PgUp`/`PgDn` and `Home`/`End`. When a label or
+value is truncated, the selected row shows it in full below the list. In the
+settings list, `r` resets the selected row; `r` typed into an open text field is
+just text.
 
-`Readiness & details` uses local evidence only. "local checks pass" means no
-local blocker was found. It does not mean a provider accepted a request,
-credentials were valid, or billing was checked.
+`status` uses local evidence only. "local checks pass" means no local blocker
+was found. It does not mean a provider accepted a request, credentials were
+valid, or billing was checked.
 
 ## Clean up tool output
 
@@ -229,7 +218,7 @@ summary yet.
 /smart-compact trim
 ```
 
-Or Home → **Clean up tool output**. Either one:
+It:
 
 - makes no model call and does not force a new turn;
 - is queued, not applied: **the first next provider request is still sent
@@ -328,26 +317,12 @@ not measured cache behavior. The formulas are in
 Use this for a deliberate compaction with a preview, even below the automatic
 threshold.
 
-1. Home → **Compact now** (or `/smart-compact balanced`, see
-   [command reference](#command-reference)).
-2. The compact picker compares `Fast`, `Balanced` and `Thorough` by estimated
-   saving and highlights a recommendation.
-3. Review the summary and choose **Apply** or **Cancel**.
-
-Compact picker keys:
-
-| Key | Action |
-| --- | --- |
-| `↑` / `↓` | Choose `Fast`, `Balanced` or `Thorough`; the plan is recalculated |
-| `Enter` | Compact with the selected mode; only viable plans run |
-| `M` | Choose the summary model and replan (the hint appears when the current model does not fit) |
-| `D` | Show or hide technical details: estimator, targets, routes, boundaries, recommendation reason |
-| `S` | Show the effective state, then return to the picker |
-| `PgUp` / `PgDn` | Page the details on short terminals |
-| `Esc` | Back to Home; nothing changes |
+1. Run `/smart-compact run`, or name a mode and a model
+   (`/smart-compact run balanced`, see [command reference](#command-reference)).
+2. Review the summary and choose **Apply** or **Cancel**.
 
 After an applied compaction the run's receipt stays in the transcript (`Smart compact
-applied — …`: estimates, never the measured context), and `/smart-compact metrics` prints its
+applied — …`: estimates, never the measured context), and the `m` key in `/smart-compact status` prints the metrics
 report there too. Both are display-only entries, not sent to the model. In print mode the
 report goes to stdout.
 
@@ -376,7 +351,7 @@ does not keep non-adjacent messages raw.
 
 ## Let it run automatically
 
-Settings → **How it runs** offers presets. Each one is a single atomic change
+The presets in `/smart-compact settings` set several settings at once. Each one is a single atomic change
 to existing settings.
 
 | Preset | Automatic compaction | Automatic cleanup | Agent can call `smart_compact` |
@@ -402,7 +377,7 @@ Two points matter most:
   compaction at or above `Start at context %`, and always for overflow recovery.
 
 `Start at context %` counts against the model's full window. On a large-window
-model (Home warns above 400k tokens), set `Context cap for start % (tokens)`
+model (`status` warns above 400k tokens), set `Context cap for start % (tokens)`
 (`maxContextTokens`) to measure it against a smaller window instead; requests
 and safety headroom still use the real window.
 
@@ -578,7 +553,7 @@ path changes settings or needs an extra summarizer request. The model cannot gra
 
 ### Manual navigation panel
 
-Home → **History & recovery** → **Session navigation**, or `/smart-compact context`:
+`/smart-compact context`:
 
 | Row | What it does |
 | --- | --- |
@@ -601,7 +576,7 @@ Returning to an anchor:
   `smart_context` changes pause. Typing a new message cancels a queued return
   requested by the agent.
 
-Settings → **Agent tools & navigation** has the switches: **Session
+`/smart-compact settings` has the switches under agent and session: **Session
 navigation** (off hides the panel and the agent tool; recorded anchors and the
 other switches are kept), **Search other sessions** and **Return to an anchor**.
 While navigation is on, the footer shows the newest anchor (display only), the
@@ -654,7 +629,7 @@ records this one as its parent; this session is not modified. With no anchor,
 ledger or note, nothing opens. From the new session, `smart_context` with
 `"scope":"lineage"` searches and reads this session's archived output.
 
-From Home → **History & recovery** → **Hand off to a new session**: write an
+From a bare `/smart-compact handoff` in the TUI: write an
 optional note (`Enter` continues, empty skips), then review the seed: its
 size and sources, **Read the full seed**, and **Open the new session**. The
 selection starts on **Go back**; `Esc` goes back one step, and on the note
@@ -666,7 +641,7 @@ does nothing.
 
 ## Agent tools
 
-Settings → **Agent tools & navigation** → **Agent tools** (`toolLoading`)
+`/smart-compact settings` → **Agent tools** (`toolLoading`)
 decides what the agent sees:
 
 | Choice | What the agent sees |
@@ -791,7 +766,7 @@ are left on disk (see [Migrating from the local graph](#migrating-from-the-local
   (`@oh-my-pi/pi-mnemopi` 19.2.0) is an optional component you install into
   Pi's package directory; the worker runs on a Bun 1.3.14 or newer from `PATH`,
   or on the optional `bun` (1.4.5) component installed the same way. Nothing is
-  downloaded with the extension; **Readiness & details** shows the install
+  downloaded with the extension; `/smart-compact status` shows the install
   command for your Pi package directory. For a standard npm-managed installation:
 
   ```bash
@@ -850,7 +825,7 @@ Pi applies one compaction per request: the last extension to answer
 runs. When something other than Smart Compact applies the compaction:
 
 - A summary Smart Compact had already prepared for that session is discarded
-  and recorded in `/smart-compact metrics` as `discarded` with reason
+  and recorded in the metrics report as `discarded` with reason
   `native-apply:foreign`; its continuity state is not saved. A notice names
   the winner and the model calls that were wasted.
 - Another extension's compaction shows a once-per-session notice even when
@@ -866,7 +841,7 @@ returned to Pi with the compaction, so Pi's session totals and cost include
 that work at the route model's catalog rates. Runs that reused a cached
 summary report no usage; work whose usage a provider did not report is left
 out rather than estimated. Discarded preparations are only in
-`/smart-compact metrics`, never in Pi's totals.
+the metrics report, never in Pi's totals.
 
 ### Messages arriving during compaction
 
@@ -905,7 +880,7 @@ are not provider-confirmed root causes:
   possible explanations, not assigned causes. A model switch starts a new
   timing baseline rather than borrowing the old model's clock.
 
-Home › Readiness & details lists the request count, the share of prompt
+`/smart-compact status` lists the request count, the share of prompt
 tokens read from cache, rebuilds by cause with their uncached tokens, and the
 cost Pi priced from that usage when the model has catalog prices. The third
 unassigned rebuild records one diagnostic with the count and uncached tokens;
@@ -914,7 +889,7 @@ provider-documented caching route that keeps serving large requests with zero
 reads is flagged once as cache-inactive in readiness and metrics; cache hits
 and write-dominant rebuilds do not count toward it. The ledger is session-local: it resets on a new or switched session,
 is not persisted, and covers only Pi's own requests; Smart Compact's summary
-calls are in `/smart-compact metrics` instead.
+calls are in the metrics report (`m` in `/smart-compact status`) instead.
 
 ## Experimental features
 
@@ -958,13 +933,13 @@ Adapter-specific results remain scoped to the builds used in the
 
 | Need | Use |
 | --- | --- |
-| Get back the conversation from before a compaction | `/smart-compact restore` → pick a backup → `View content` or `Restore into a new session` |
-| Review tasks carried across compactions | `/smart-compact loops`: resolve/reopen, set priority, pin/unpin |
-| See what artifact storage holds | `/smart-compact storage` (read-only) |
+| Get back the conversation from before a compaction | `/smart-compact undo` → pick a backup → `Enter` restores into a new session, `v` views it |
+| Review tasks carried across compactions | `/smart-compact status` → Open issues: pin, dismiss, set priority |
+| See what artifact storage holds | `/smart-compact status` → Storage; `m` writes the full inventory (read-only) |
 | Continue in a fresh session with the recorded state | `/smart-compact handoff [-- note]` (see [Hand off to a new session](#hand-off-to-a-new-session)) |
-| See what went wrong recently | `/smart-compact metrics`: effective state, then the last 20 issues |
+| See what went wrong recently | `/smart-compact status` → Recent issues |
 
-`Restore into a new session` first tries to fork at the exact pre-compaction
+Restoring first tries to fork at the exact pre-compaction
 branch point. If that entry no longer exists, it opens a new session with the
 backup injected as context for the next turn. Restore is refused when the
 backup is above 90% of the current model's window; you can still view it. Your
@@ -999,7 +974,7 @@ rejected with a settings issue and the default folder is used (see the
 ### Artifacts have no garbage collection
 
 There is deliberately no `--clean` and no automatic artifact deletion. Total
-disk use can grow across sessions. `/smart-compact storage` reports totals,
+disk use can grow across sessions. the Storage rows of `/smart-compact status` report totals,
 per-session status (`in use`, `not referenced in scan`, `unknown`) and scan
 coverage, but "not referenced in scan" does **not** mean "safe to delete":
 sessions can live outside Pi's sessions folder, and a running session can add
@@ -1045,23 +1020,20 @@ What is not covered:
 | Synthesis fallback in progress or metrics | Intermediate recovery, not an apply result. The final `Smart compact applied` receipt in the transcript discloses fallback use. Generation error details remain in `/smart-compact metrics` and verbose output. |
 | `Smart Compact: summary fell back to deterministic text (cause: …; summary model …)` | The applied summary is the deterministic fallback, not an LLM summary; its `100/100` is coverage, not LLM quality. An isolated fallback is noted once per session and summary model; consecutive fallbacks warn every time. The effective state shows `LLM summaries x/y this session`; Recent issues in `/smart-compact metrics` show the literal error. A Fast zero-call summary is planned, not a fallback. |
 | Timeout or verification failure | No Smart Compact summary was applied. During host-triggered compaction, Pi may then produce its own summary; that is a separate outcome. A single `Smart Compact: ...` line explains the failure. Details: `/smart-compact metrics`. Stack traces: `DEBUG=smart-compact`. |
-| `Cache miss: … tokens re-billed (~$…)` | Pi's own notice, not a compaction failure. The amount is a token-price estimate, not a verified invoice. Smart Compact records rebuild attribution in Home → Readiness & details and metrics without a duplicate toast. |
+| `Cache miss: … tokens re-billed (~$…)` | Pi's own notice, not a compaction failure. The amount is a token-price estimate, not a verified invoice. Smart Compact records rebuild attribution in `status` and the metrics report without a duplicate toast. |
 
 Without a UI, warnings and errors go to stderr.
 
 ## Command reference
 
 ```text
-/smart-compact                         Home (TUI); compact picker (RPC); compact with defaults (no UI)
-/smart-compact run [mode] [model]      compact now with these choices; opens no picker
+/smart-compact                         the five-verb menu; compacts nothing
+/smart-compact run [mode] [model]      compact now; with no arguments, with the configured defaults
+/smart-compact status                  state, open issues, recent runs, storage (text report without a UI)
+/smart-compact undo                    list backups; restore or view one
+/smart-compact settings                one list of every setting (TUI only)
 /smart-compact trim                    queue local cleanup; no model call
-/smart-compact storage                 read-only artifact inventory
-/smart-compact settings                categorized settings (TUI only)
 /smart-compact context                 session navigation: anchors, search, return (TUI only)
-/smart-compact metrics                 effective state, recent issues, metrics report
-/smart-compact dashboard               interactive metrics dashboard (TUI only)
-/smart-compact restore                 browse and restore backups
-/smart-compact loops                   manage open loops
 /smart-compact handoff [-- note]       new session seeded with anchor, ledger, pinned files, recall
 /smart-compact handoff dry-run [-- note]   preview the seed; opens nothing
 ```

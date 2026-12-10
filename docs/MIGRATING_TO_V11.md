@@ -14,7 +14,7 @@
 ## Removed settings
 
 Smart Compact shows a notice once per session for a stored value that differs from the
-old default (`/smart-compact metrics` also lists it); a stored old default is dropped silently. Delete the key to clear
+old default (`/smart-compact status` also lists it); a stored old default is dropped silently. Delete the key to clear
 the notice. [Legacy and removed keys](./configuration.md#legacy-and-removed-keys)
 lists every key with its old default.
 
@@ -32,12 +32,12 @@ lists every key with its old default.
 
 | Removed | What to do |
 | --- | --- |
-| Local context graph and `memoryBackend: "local"` | Memory uses Mnemopi (the default; it needs its optional component and Bun, and Readiness & details shows the install command) or Hindsight. Old facts are not migrated and `~/.pi/agent/.cache/smart-compact/context-graph.sqlite` stays on disk; delete it when you no longer need it. `/smart-compact forget` is gone. |
+| Local context graph and `memoryBackend: "local"` | Memory uses Mnemopi (the default; it needs its optional component and Bun, and `/smart-compact status` shows the install command) or Hindsight. Old facts are not migrated and `~/.pi/agent/.cache/smart-compact/context-graph.sqlite` stays on disk; delete it when you no longer need it. `/smart-compact forget` is gone. |
 | Provider-native compaction engine | Nothing; Smart Compact's own engine is used. Pi's `/compact` and the `native-hook` trigger work as before. |
 | Image snapshots, `@resvg/resvg-js` | Nothing; summaries are text only. |
 | Anthropic server cleanup, prompt cache routing | Nothing. |
 | Damage feedback and monitor | Nothing; lost details are still checked at the next compaction. |
-| HTML metrics dashboard, `dashboard` tool parameter | Use `/smart-compact metrics` (text) or `/smart-compact dashboard` (TUI). |
+| HTML metrics dashboard, `dashboard` tool parameter | Use `/smart-compact status`; `m` there writes the metrics report into the transcript. |
 | pi-toolkit context-hook support | Do not run that hook alongside Smart Compact. |
 
 ## Changed behavior

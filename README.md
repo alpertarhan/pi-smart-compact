@@ -35,18 +35,18 @@ Inside Pi, open the extension:
 /smart-compact
 ```
 
-1. **Open Home.** It shows context usage, the automatic mode, whether the agent
-   may compact, and the actions below. Opening Home changes nothing.
-2. **Choose how it runs.** Settings → **How it runs** offers Manual only,
+1. **See the verbs.** The bare command prints five: `run`, `status`,
+   `undo`, `settings` and `handoff`. It compacts nothing.
+2. **Choose how it runs.** `/smart-compact settings` → Presets offers Manual only,
    Manual + agent, Cleanup only and Fully automatic. The default is
    pressure-first: recoverable cleanup under pressure, then compaction when
    idle at 80% context.
-3. **Try Compact now.** Review the plan and summary. **A** applies; **C** or
+3. **Try `run`.** Review the summary. **A** applies; **C** or
    **Esc** cancels. **Enter does not apply** on the review screen.
 
 Review is on by default (`requireApproval`); turning it off also removes the
 other confirmations it controls ([Configuration](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/configuration.md)).
-Without a UI, the bare command runs compaction instead of opening Home.
+Without a UI, the bare command prints the same menu; compact with `run`.
 Upgrading from 10.x: read [Migrating to v11](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/MIGRATING_TO_V11.md); the
 default memory store changed. Other installs and updates:
 [Install and first run](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#install-and-first-run) ·
@@ -139,18 +139,16 @@ every Pi message.
 
 ## Commands
 
-`/smart-compact` opens Home in the TUI. Subcommands and options:
+`/smart-compact` prints the five-verb menu and compacts nothing. Subcommands and options:
 
 | Command | What it does |
 | --- | --- |
+| `run [auto\|fast\|balanced\|thorough] [model]` | Compact now; with no arguments, with the configured defaults |
+| `status` | One list: state, agent tool, open issues, recent issues, last runs, storage (text report without a UI) |
+| `undo` | List backups; restore one into a new session or view it |
 | `trim` | Queue recoverable cleanup; no model call |
-| `storage` | Read-only inventory of archives; deletes nothing |
 | `context` | Session navigation: anchors, search, return (TUI only) |
-| `settings` | Categorized settings (TUI only; otherwise edit `settings.json`) |
-| `metrics` | Effective state, recent issues, outcomes and cache estimates |
-| `dashboard` | Interactive metrics dashboard (TUI only) |
-| `restore` | Browse and restore backups |
-| `loops` | Manage open loops (unfinished tasks) |
+| `settings` | One list of every setting (TUI only; otherwise edit `settings.json`) |
 | `handoff [-- note]` | Open a new session seeded from recorded state |
 | `handoff dry-run [-- note]` | Preview the seed; opens nothing |
 | `[provider/model] [auto\|fast\|balanced\|thorough] [dry-run] [verbose\|debug]` | Compact directly, with the given model and mode |
@@ -199,7 +197,7 @@ Nothing installs a memory server or downloads a model for you.
 | Default memory store (Mnemopi) | `@oh-my-pi/pi-mnemopi@19.2.0` |
 | Mnemopi without Bun 1.3.14+ on `PATH` | `bun@1.4.5` |
 
-**Status & help → Readiness & details** gives the exact command for your Pi
+`/smart-compact status` gives the exact command for your Pi
 package directory. [Memory store setup](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#memory-store-memorybackend)
 
 ## Boundaries worth knowing

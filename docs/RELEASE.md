@@ -67,7 +67,7 @@ manifest/version/peers, supported SECURITY major, package contents
 declarations), isolated and frozen installs, extension/tool registration, and
 the optional Mnemopi worker through real Node-host tools. It also
 runs the installed worker under a Bun-free `PATH` on the user-installed
-pinned `bun` component (installed with the command Readiness shows into a
+pinned `bun` component (installed with the command `/smart-compact status` shows into a
 Pi-style npm root, then kept across a Pi update) and checks the
 install-command, missing-engine and missing-Bun negatives (no store, no
 model/network request). `bun run audit:all` adds the session, memory and
