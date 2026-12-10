@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { appendRecent, applyOps, boundGoal, emptyBlock, fitBlock, goalBound, importLegacyState, identifierLoss, isBlockRecord, quotableLiterals, selectQuotes, type EvidenceContext } from "../src/engine/block.ts";
+import { appendRecent, applyOps, boundGoal, emptyBlock, fitBlock, goalBound, importLegacyState, identifierChecked, identifierLoss, isBlockRecord, quotableLiterals, selectQuotes, type EvidenceContext } from "../src/engine/block.ts";
 import { validateReducerOutput } from "../src/engine/reduce.ts";
 import { findBase } from "../src/engine/run.ts";
 import type { BlockEntry, BlockLiteral, BlockOp, ContinuityBlock, ReducerOutput } from "../../shared/src/types.ts";
@@ -629,6 +629,13 @@ describe("identifierLoss", () => {
  it("reads inFlight items too, and an output with no items is zero", () => {
   expect(loss([], [{ t: "Edit src/known.ts", s: "planned", ev: ["m4", "m1"] }])).toBe(2);
   expect(loss([], [])).toBe(0);
+ });
+
+ it("identifierChecked is how many cited identifiers the loss was measured over", () => {
+  const output: ReducerOutput = { ops: [], inFlight: [], next: [], done: [{ t: "Wired packages/compact/src/engine/block.ts", s: "observed", ev: ["m1"] }, { t: "Fix the type error", s: "planned", ev: ["m2"] }, { t: "no evidence", s: "observed" }] };
+  // Two identifiers on m1 and one on m2 are checked; the quote is not one. Two are not named.
+  expect(identifierChecked(output, identifiers())).toBe(3);
+  expect(identifierLoss(output, identifiers())).toBe(2);
  });
 });
 

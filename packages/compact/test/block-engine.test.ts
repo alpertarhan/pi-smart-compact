@@ -85,6 +85,7 @@ describe("runBlockEngine", () => {
    // The write call changed CHANGELOG.md and no outcome named it.
    { kind: "done", text: "Wrote CHANGELOG.md", gen: 1, by: "file" },
   ]);
+  expect(out.rc.details.identifierChecked).toBe(0);
   expect(out.rc.finalSummary).toContain("- gen 1 user said: Never push to main.");
   expect(out.rc.finalSummary).toContain("- gen 1 done: Fixed the publish script");
   expect(out.rc.details.block?.entries.map((entry) => entry.id + ":" + entry.text)).toEqual(["c1:Never push to main.", "d2:Use the block engine"]);
@@ -632,6 +633,7 @@ describe("runBlockEngine", () => {
   expect(calls.at(-1)).toBe("reducer");
   expect((error as Error | undefined)?.name).toBe("AbortError");
  });
+
 
  it("counts the issues that stay open generation after generation, and the map input (3.6, 9.1)", async () => {
   const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
