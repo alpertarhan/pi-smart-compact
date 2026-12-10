@@ -538,6 +538,7 @@ export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said
  const outcomes = output.done.filter((_item, index) => keep.has(index))
   .map((item) => ({ kind: "done" as const, text: clipText(oneLine(item.t), ENTRY_TEXT_CAP), gen: block.gen, by: "outcome" as const }));
  // The modified files come newest first; the lines are stored oldest first, as everything in a generation is.
+ // shortcut: top-level tool calls only, so a write nested in a codemode script is invisible; upgrade when the tracker reads nested calls
  const wrote_ = wrote.slice(0, WROTE_PER_GEN).reverse()
   .filter((path) => !output.done.some((item) => item.t.includes(path) || item.t.includes(path.slice(path.lastIndexOf("/") + 1))))
   .map((path) => ({ kind: "done" as const, text: "Wrote " + path, gen: block.gen, by: "file" as const }));
