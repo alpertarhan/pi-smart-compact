@@ -23,6 +23,15 @@ async function installedVersion(name: string): Promise<string> {
   return pkg.version;
 }
 
+async function registryVersion(spec: string): Promise<string> {
+  const child = Bun.spawn(["npm", "view", spec, "version"], { stdout: "pipe", stderr: "inherit" });
+  const resolved = (await new Response(child.stdout).text()).trim();
+  if ((await child.exited) !== 0 || !/^\d+\.\d+\.\d+/.test(resolved)) {
+    throw new Error("Could not resolve " + spec + " to a version" + (resolved ? ": " + resolved : ""));
+  }
+  return resolved;
+}
+
 async function run(command: string[]): Promise<void> {
   const child = Bun.spawn(command, { cwd: workspace, env: Bun.env, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
   const exitCode = await child.exited;
@@ -42,33 +51,23 @@ try {
   };
   const originalManifest = JSON.stringify(manifest, null, 2) + "\n";
 
+  // The three packages publish minutes apart, so a tag can name different versions for each of them while
+  // a release is going out. pi-coding-agent pins its siblings exactly, so its version is the set a user gets.
+  const target = /^\d/.test(version) ? version : await registryVersion(host + "@" + version);
   // Pin only the isolated install. Restore the published manifest before
   // validation so package-boundary tests still exercise the published shape.
-  const pinTo = (target: string) => {
-    for (const name of piPackages) {
-      manifest.devDependencies[name] = target;
-      if (name in manifest.peerDependencies) manifest.peerDependencies[name] = target;
-    }
-    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
-  };
-  pinTo(version);
+  for (const name of piPackages) {
+    manifest.devDependencies[name] = target;
+    if (name in manifest.peerDependencies) manifest.peerDependencies[name] = target;
+  }
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
   try { unlinkSync(join(workspace, "bun.lock")); } catch { /* absent lock is fine */ }
 
-  console.log("Checking Pi compatibility against " + version + " in " + workspace);
+  console.log("Checking Pi compatibility against " + (version === target ? version : version + " (" + target + ")") + " in " + workspace);
   // A few repository-identity tests intentionally call `git rev-parse`.
   // Initialize metadata in the isolated copy without carrying source history.
   await run(["git", "init", "-q"]);
   await run(["bun", "install", "--ignore-scripts"]);
-  // The three packages publish minutes apart, so during a release a tag can name a newer pi-tui than
-  // pi-coding-agent. pi-coding-agent pins its siblings exactly, which leaves a second pi-tui nested under it:
-  // a tree no user can install, with two KeybindingsManager types. The host's version is the set a user gets.
-  const installed = await Promise.all(piPackages.map(installedVersion));
-  if (new Set(installed).size > 1) {
-    const hostVersion = await installedVersion(host);
-    console.log("  the tag named different versions; pinning every Pi package to pi-coding-agent " + hostVersion);
-    pinTo(hostVersion);
-    await run(["bun", "install", "--ignore-scripts"]);
-  }
   // The optional runtime package needs its own postinstall to replace the
   // placeholder CLI shipped in bun/bin. Run exactly that script, so the
   // isolated copy does not execute unrelated dependency lifecycle scripts.
@@ -90,8 +89,8 @@ try {
 
   for (const name of piPackages) {
     const installed = await installedVersion(name);
-    if (/^\d/.test(version) && installed !== version) {
-      throw new Error("Requested " + name + "@" + version + " but installed " + installed);
+    if (installed !== target) {
+      throw new Error("Requested " + name + "@" + target + " but installed " + installed);
     }
     console.log("  " + name + "@" + installed);
   }
