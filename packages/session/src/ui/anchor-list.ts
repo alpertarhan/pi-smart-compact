@@ -146,7 +146,7 @@ async function openList(ctx: ExtensionCommandContext, actions: NavigationPanelAc
             "Smart compact anchors · " + (found ? "all projects · " : "") + anchors.length + (found?.words ? " · “" + sanitizeVisible(found.words) + "”" : ""),
           )),
           ...(blocked ? [dim(blocked)] : []),
-          dim("↑↓ move · Enter " + (found ? "view" : "return") + " · v view · n mark this point · s " + (found ? "back to this session" : "search all projects") + " · Esc close"),
+          dim("↑↓ move · Enter " + (found ? "view" : "return") + " · v view · n mark · s " + (found ? "back to this session" : "search all projects") + " · Esc close"),
           ...list.render(width),
         ];
       },

@@ -110,9 +110,9 @@ function harness(options: Options = {}) {
     },
   } as unknown as ExtensionCommandContext;
   const run = showAnchorList(ctx, actions);
-  const shown = () => {
+  const shown = (width = 80) => {
     if (!component) throw new Error("the list did not open");
-    return stripTerminalSequences(component.render(80).join("\n"));
+    return stripTerminalSequences(component.render(width).join("\n"));
   };
   const press = (...keys: string[]) => {
     if (!component?.handleInput) throw new Error("the list did not open");
@@ -130,7 +130,7 @@ describe("anchors list", () => {
     });
     const out = h.shown();
     expect(out).toContain("Smart compact anchors · 3");
-    expect(out).toContain("↑↓ move · Enter return · v view · n mark this point · s search all projects · Esc close");
+    expect(out).toContain("↑↓ move · Enter return · v view · n mark · s search all projects · Esc close");
     expect(out.indexOf("anchor-0")).toBeLessThan(out.indexOf("anchor-1"));
     expect(out.indexOf("anchor-1")).toBeLessThan(out.indexOf("anchor-2"));
     expect(out).toContain("2026-09-27 10:00");
@@ -268,6 +268,15 @@ describe("anchors list", () => {
     expect(out.indexOf("anchor-2")).toBeLessThan(out.indexOf("anchor-0"));
     expect(out).toContain("s back to this session");
     expect(h.log.recall[0]).toMatchObject({ scope: "all", keyword: "parser" });
+  });
+
+  it("keeps the key line within eighty columns in both modes", async () => {
+    const h = harness({ hits: [hit(0)], input: () => "parser" });
+    const keyLine = (width: number) => h.shown(width).split("\n").find((line) => line.includes("Esc close"))!;
+    expect(keyLine(160).length).toBeLessThanOrEqual(80);
+    h.press("s");
+    await tick();
+    expect(keyLine(160).length).toBeLessThanOrEqual(80);
   });
 
   it("sends no keyword for empty words", async () => {
