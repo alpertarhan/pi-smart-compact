@@ -101,7 +101,7 @@ export function createFooterState(deps: {
       if (result && turns < result.until) return { role: "success", head: "• " + result.text };
 
       if (event && freshSignal?.id === event.id && turns < freshSignal.until) {
-        return { role: "dim", head: event.kind === "anchor" ? "› anchor" : "‹ rewound", notes: [event.label] };
+        return { role: "dim", head: event.kind === "anchor" ? "› anchor" : "‹ returned", notes: [event.label] };
       }
       return undefined;
     },

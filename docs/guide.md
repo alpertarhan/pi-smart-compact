@@ -596,7 +596,7 @@ while there is something to do:
 - `• 88% · compaction due`, with `· trigger off` while automatic compaction is off;
 - `• 74% · cleanup available`;
 - `• 41.3K › 9.1K` for two turns after a compaction was applied;
-- `› anchor · <name>` or `‹ rewound · <label>` for one turn after a navigation event.
+- `› anchor · <name>` or `‹ returned · <label>` for one turn after a navigation event.
 
 Compacting is accent, a failure error, due and cancelled warning, cleanup and
 navigation dim, a fresh result success. A narrow terminal drops the notes from the
