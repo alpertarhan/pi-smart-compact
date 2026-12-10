@@ -96,7 +96,7 @@ const limit = (id: GlobalConfigPath): Row => input(LIMIT_SETTINGS.find((setting)
 const AUTO_TRIGGER: GlobalChoiceSetting = {
   id: "autoTrigger",
   label: "Automatic compaction",
-  description: "Lets Smart Compact compact without being asked; Start when decides how. Compact now and /smart-compact always work.",
+  description: "Lets Smart Compact compact without being asked; Start when decides how. /smart-compact run always works.",
   values: BOOLEAN_VALUES,
 };
 const AGENT_ACCESS: GlobalChoiceSetting = {

@@ -6,7 +6,6 @@ import { type ExtensionCommandContext, initTheme } from "@earendil-works/pi-codi
 import { getKeybindings, type SettingsList, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { MODE_POLICIES } from "../src/app/mode-policy.ts";
 import type { DesiredSmartCompactPolicy, SmartCompactPolicy } from "../src/app/smart-compact-policy.ts";
-import { createHomeList, type HomeOptions } from "../src/ui/home-overlay.ts";
 import {
   createSettingsController,
   createSettingsList,
@@ -171,63 +170,9 @@ describe("focus", () => {
   });
 });
 
-describe("Home", () => {
-  const options = (): HomeOptions => ({
-    ctx,
-    policy: policyHarness().policy,
-    coordinator: new GlobalSettingsCoordinator(),
-    onApplied: () => { },
-    applyPatch: async () => { throw new Error("unused"); },
-    compactNow: () => ({ value: "ok" }),
-    readiness: () => Promise.withResolvers<never>().promise,
-    effectiveState: async () => "",
-  });
-  const text = (list: { render(width: number): readonly string[] }) => stripTerminalSequences(list.render(100).join("\n"));
-
-  it("opens the full list from Settings > Advanced and one Esc returns to Settings", () => {
-    const home = createHomeList(options(), () => { }, () => { });
-    home.selectItem("settings");
-    home.handleInput(ENTER);
-    leaf(home).selectItem("advanced");
-    home.handleInput(ENTER);
-    expect(text(home)).toContain("This session · Agent can compact");
-    home.handleInput(ESC);
-    expect(text(home)).not.toContain("This session");
-    expect(text(home)).toContain("How it runs");
-    home.handleInput(ESC);
-    expect(text(home)).toContain("Compact now");
-  });
-
-  it("keeps editors in the list working under Home", async () => {
-    const home = createHomeList(options(), () => { }, () => { });
-    home.selectItem("settings");
-    home.handleInput(ENTER);
-    leaf(home).selectItem("advanced");
-    home.handleInput(ENTER);
-    leaf(home).selectItem("minContextPercent");
-    home.handleInput(ENTER);
-    home.handleInput("7");
-    home.handleInput("5");
-    home.handleInput(ENTER);
-    await (leaf(home) as unknown as { settled?: () => Promise<void> }).settled?.();
-    expect(readGlobalConfigValue("minContextPercent")).toBe(75);
-  });
-});
-
 describe("Esc hints state what Esc does", () => {
   const hint = (component: { render(width: number): readonly string[] }) =>
     stripTerminalSequences(component.render(100).join("\n")).match(/(?:choose · Enter select · |Enter change\/open · r reset · )Esc (\w+)/)?.[1];
-  const options = (): HomeOptions => ({
-    ctx,
-    policy: policyHarness().policy,
-    coordinator: new GlobalSettingsCoordinator(),
-    onApplied: () => { },
-    applyPatch: async () => { throw new Error("unused"); },
-    compactNow: () => ({ value: "ok" }),
-    readiness: () => Promise.withResolvers<never>().promise,
-    effectiveState: async () => "",
-  });
-
   it("the settings screen closes on Esc", () => {
     let closed = 0;
     let component: { render(width: number): string[]; handleInput?(data: string): void } | undefined;
@@ -243,30 +188,6 @@ describe("Esc hints state what Esc does", () => {
     expect(hint(component!)).toBe("close");
     component!.handleInput?.(ESC);
     expect(closed).toBe(1);
-  });
-
-  it("Home: Esc closes the home list, goes back from sub-lists and from the full list", () => {
-    let finished = 0;
-    const home = createHomeList(options(), () => { finished++; }, () => { });
-    expect(hint(home)).toBe("close");
-    home.selectItem("settings");
-    home.handleInput(ENTER);
-    expect(hint(home)).toBe("back");
-    leaf(home).selectItem("advanced");
-    home.handleInput(ENTER);
-    expect(hint(home)).toBe("back");
-    home.handleInput(ESC);
-    expect(hint(home)).toBe("back");
-    expect(stripTerminalSequences(home.render(100).join("\n"))).toContain("How it runs");
-    home.handleInput(ESC);
-    expect(hint(home)).toBe("close");
-    home.selectItem("history");
-    home.handleInput(ENTER);
-    expect(hint(home)).toBe("back");
-    home.handleInput(ESC);
-    expect(finished).toBe(0);
-    home.handleInput(ESC);
-    expect(finished).toBe(1);
   });
 
   it("a list opened from the settings list goes back", () => {

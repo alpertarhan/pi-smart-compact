@@ -211,7 +211,7 @@ export async function runHandoff(ctx: ExtensionCommandContext, note: string | un
  }
  const prepared = await prepareHandoff(ctx, note, options.recall, options.state);
  if (!prepared) {
-  notifyUser(ctx, "Nothing to hand off yet. Mark this point (Home › History & recovery › Session navigation) or add a note: /smart-compact handoff -- <note>", "warning");
+  notifyUser(ctx, "Nothing to hand off yet. Mark this point with /smart-compact context or add a note: /smart-compact handoff -- <note>", "warning");
   return;
  }
  if (!options.dryRun) await openHandoff(ctx, prepared);

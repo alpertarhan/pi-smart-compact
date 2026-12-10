@@ -124,10 +124,10 @@ describe("no-UI modes", () => {
     ]);
   });
 
-  it("runs /smart-compact without arguments non-interactively instead of cancelling", async () => {
+  it("runs /smart-compact run without arguments with the configured defaults instead of cancelling", async () => {
     const { commands } = extension();
     const harness = context(false);
-    await commands.get("smart-compact").handler("", harness.ctx);
+    await commands.get("smart-compact").handler("run", harness.ctx);
     expect(harness.customCalls).toHaveLength(0);
     expect(harness.branchReads()).toBeGreaterThan(0);
     expect(harness.notices).toEqual([]);
@@ -185,11 +185,46 @@ describe("no-UI modes", () => {
     expect(report).toContain("Smart Compact storage — read-only");
   });
 
-  it("still opens the interactive picker when a UI exists", async () => {
+  const MENU_VERBS = ["run", "status", "undo", "settings", "handoff"];
+  const expectMenu = (text: string) => {
+    expect(text).toContain("Smart compact");
+    for (const verb of MENU_VERBS) expect(text).toMatch(new RegExp("^\\s+" + verb + "\\s", "m"));
+  };
+
+  it("answers a bare /smart-compact in the TUI with the menu notice, no screen and no run", async () => {
     const { commands } = extension();
     const harness = context(true);
     await commands.get("smart-compact").handler("", harness.ctx);
-    expect(harness.customCalls.length).toBeGreaterThan(0);
+    expect(harness.notices).toHaveLength(1);
+    expectMenu(harness.notices[0]);
+    expect(harness.customCalls).toHaveLength(0);
+    expect(harness.branchReads()).toBe(0);
     expect(stderr).toEqual([]);
+  });
+
+  it("answers a bare /smart-compact in print mode with the menu on stdout and no run", async () => {
+    const { commands } = extension();
+    const stdout: string[] = [];
+    const originalStdout = process.stdout.write.bind(process.stdout);
+    (process.stdout as any).write = (chunk: string) => { stdout.push(String(chunk)); return true; };
+    const harness = context(false);
+    try {
+      await commands.get("smart-compact").handler("", harness.ctx);
+    } finally {
+      (process.stdout as any).write = originalStdout;
+    }
+    expectMenu(stdout.join(""));
+    expect(harness.branchReads()).toBe(0);
+    expect(harness.customCalls).toHaveLength(0);
+  });
+
+  it("answers a bare /smart-compact without a UI or print mode with the menu on stderr and no run", async () => {
+    const { commands } = extension();
+    const harness = context(false);
+    harness.ctx.mode = "json";
+    await commands.get("smart-compact").handler("", harness.ctx);
+    expectMenu(stderr.join(""));
+    expect(harness.branchReads()).toBe(0);
+    expect(harness.notices).toEqual([]);
   });
 });

@@ -351,7 +351,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   navigation,
   recall: deps.handoffRecall,
   compactState: { loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord },
-  toolSummary: () => toolExposure.summary(),
   getRuntimeState: ctx => ({
    running: isRunning.isSessionActive(resolveSessionId(ctx)),
    preparation: background.status(resolveSessionId(ctx)),
@@ -713,7 +712,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   const { foreign } = hostCache.summary().rebuilds;
   recordIssue({
    key: "cache.foreign-rebuilds",
-   message: "Pi reported " + foreign.count + " large uncached prompts this session with no Smart Compact edit before them (" + foreign.uncached.toLocaleString("en-US") + " uncached prompt tokens). Their cause is unknown; model/tool changes and Pi's built-in compaction can also change the prefix. Home › Readiness & details lists rebuild estimates.",
+   message: "Pi reported " + foreign.count + " large uncached prompts this session with no Smart Compact edit before them (" + foreign.uncached.toLocaleString("en-US") + " uncached prompt tokens). Their cause is unknown; model/tool changes and Pi's built-in compaction can also change the prefix. /smart-compact status lists rebuild estimates.",
   });
  });
 

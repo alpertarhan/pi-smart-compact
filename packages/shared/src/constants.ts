@@ -123,7 +123,7 @@ export const PROFILE_NUMERIC_BOUNDS = {
  batchMaxTokens: [1_000, 500_000],
 } as const;
 
-/** Home warns above this model window when maxContextTokens is off. */
+/** Status warns above this model window when maxContextTokens is off. */
 export const LARGE_CONTEXT_WINDOW_TOKENS = 400_000;
 
 export const CONFIG_NUMERIC_LIMITS = {
