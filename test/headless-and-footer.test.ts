@@ -137,6 +137,19 @@ describe("no-UI modes", () => {
     expect(stderr.join("")).not.toContain("Cancelled");
   });
 
+  // The report path writes to process.stdout; swap in a collector for one call.
+  const captureStdout = async <T>(body: () => Promise<T>): Promise<{ out: string; result: T }> => {
+    const chunks: string[] = [];
+    const write = process.stdout.write;
+    process.stdout.write = ((chunk: unknown) => { chunks.push(String(chunk)); return true; }) as typeof write;
+    try {
+      const result = await body();
+      return { out: chunks.join(""), result };
+    } finally {
+      process.stdout.write = write;
+    }
+  };
+
   const MOVED_VERBS: Array<[string, string]> = [
     ["metrics", "status"],
     ["dashboard", "status"],
@@ -160,17 +173,10 @@ describe("no-UI modes", () => {
 
   it.each(MOVED_VERBS)("answers the retired verb %s without a UI with one line naming %s and no run", async (verb, target) => {
     const { commands } = extension();
-    const stdout: string[] = [];
-    const originalStdout = process.stdout.write.bind(process.stdout);
-    (process.stdout as any).write = (chunk: string) => { stdout.push(String(chunk)); return true; };
     const harness = context(false);
-    try {
-      await commands.get("smart-compact").handler(verb, harness.ctx);
-    } finally {
-      (process.stdout as any).write = originalStdout;
-    }
-    expect(stdout.join("")).toContain(target);
-    expect(stdout.join("").trimEnd().split("\n")).toHaveLength(1);
+    const { out } = await captureStdout(() => commands.get("smart-compact").handler(verb, harness.ctx));
+    expect(out).toContain(target);
+    expect(out.trimEnd().split("\n")).toHaveLength(1);
     expect(harness.customCalls).toHaveLength(0);
     expect(harness.branchReads()).toBe(0);
 
@@ -182,15 +188,7 @@ describe("no-UI modes", () => {
 
   it("prints the status report without a UI, ending with the storage inventory", async () => {
     const { commands } = extension();
-    const stdout: string[] = [];
-    const originalStdout = process.stdout.write.bind(process.stdout);
-    (process.stdout as any).write = (chunk: string) => { stdout.push(String(chunk)); return true; };
-    try {
-      await commands.get("smart-compact").handler("status", context(false).ctx);
-    } finally {
-      (process.stdout as any).write = originalStdout;
-    }
-    const report = stdout.join("");
+    const { out: report } = await captureStdout(() => commands.get("smart-compact").handler("status", context(false).ctx));
     expect(report).toContain("Smart compact status");
     expect(report).toContain("Agent tool");
     expect(report).toContain("Smart Compact storage — read-only");
@@ -215,16 +213,9 @@ describe("no-UI modes", () => {
 
   it("answers a bare /smart-compact in print mode with the menu on stdout and no run", async () => {
     const { commands } = extension();
-    const stdout: string[] = [];
-    const originalStdout = process.stdout.write.bind(process.stdout);
-    (process.stdout as any).write = (chunk: string) => { stdout.push(String(chunk)); return true; };
     const harness = context(false);
-    try {
-      await commands.get("smart-compact").handler("", harness.ctx);
-    } finally {
-      (process.stdout as any).write = originalStdout;
-    }
-    expectMenu(stdout.join(""));
+    const { out } = await captureStdout(() => commands.get("smart-compact").handler("", harness.ctx));
+    expectMenu(out);
     expect(harness.branchReads()).toBe(0);
     expect(harness.customCalls).toHaveLength(0);
   });

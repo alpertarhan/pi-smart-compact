@@ -22,7 +22,6 @@ const originalHome = process.env.HOME;
 let root = "";
 let cwd = "";
 let projectId = "";
-let seq = 0;
 
 beforeAll(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "status-"));
