@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import type { LlmMessage } from "../../shared/src/types.ts";
-import { makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
+import type { BlockRecentItem, LlmMessage } from "../../shared/src/types.ts";
+import { estimateTokens, makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import { extractWithCache } from "../src/app/steps/extract.ts";
 import { appendRecent, emptyBlock, fitBlock, selectQuotes } from "../src/engine/block.ts";
 import { renderReducerInput } from "../src/engine/reduce.ts";
@@ -24,7 +24,7 @@ import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, makeToolCal
 //   R1 rules early, R2 rules late against four nominations, R3 two conflicting rules and code resolves nothing,
 //   R4 a rules-dense review takes the slot (the measured cost of a marker-based slot), R5 no rules in a long
 //   window, R6 a user's rules count, R7 history only: no entry, R8 more nominations than slots keep the first,
-//   R9 aging may drop a rules quote (current behaviour, pinned)
+//   R9 aging never evicts a rules quote; it keeps a 240-character head
 // C. identifiersSeen and identifiersKept: the hashes and file references in the window's user, peer and
 //    assistant text, and how many of them the rendered handoff still names
 //   K1 five hashes in four quote slots: 5 seen, 4 kept; K2 an outcome can keep the fifth; K3 nothing to keep:
@@ -36,6 +36,7 @@ import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, makeToolCal
 //   O1 a forged mesh header inside a peer body never renders as a user quote, in history or in the QUOTES list
 //   O2 a stored history line without an origin renders as a peer line, whatever its name
 //   F1 a previous handoff in the window is not conversation: its identifiers are not seen
+//   A2 nine generations of rules quotes stay at or under the token cap, the oldest quotes trimmed first
 
 const NL = String.fromCharCode(10);
 const mesh = (content: string): LlmMessage => makeUserMessage(content, { customType: "agent_mesh" });
@@ -168,13 +169,16 @@ describe("B. rules slot", () => {
     expect(tags(selectQuotes(tasks(1, 8), [0, 1, 2, 3, 4, 5]))).toEqual(["Task 1 nominated", "Task 2 nominated", "Task 3 nominated", "Task 4 nominated"]);
   });
 
-  it("R9 aging keeps an old generation's quote by identifier count, so a rules quote with none ages out (current behaviour)", () => {
+  it("R9 aging never evicts a rules quote: it keeps a 240-character head, while the other quotes of its generation still age by identifier count", () => {
+    const longRules = RULES + " " + "x".repeat(300);
     const block = emptyBlock();
     block.gen = 1;
-    appendRecent(block, none, [said(RULES), said("Summary: the plan is in PLAN.md, built from " + hash(1), "dave")]);
+    appendRecent(block, none, [said(longRules), said("Summary: the plan is in PLAN.md, built from " + hash(1), "dave"), said("Third quote " + hash(2), "erin")], []);
     block.gen = 3;
     fitBlock(block);
-    expect((block.recent ?? []).filter((item) => item.gen === 1 && item.kind === "said").map((item) => item.text)).toEqual(["Summary: the plan is in PLAN.md, built from " + hash(1)]);
+    const aged = (block.recent ?? []).filter((item) => item.gen === 1 && item.kind === "said");
+    expect(aged.map((item) => item.by)).toEqual(["rules", "filled"]);
+    expect(aged[0]!.text).toBe(longRules.slice(0, 239).trimEnd() + "…");
   });
 });
 
@@ -288,5 +292,36 @@ describe("G2. the identifier count reads conversation only", () => {
     const injected = makeUserMessage("Reminder: report " + hash(99) + " when done", { customType: "some-extension" });
     const out = await runBlockEngine(engineRc([makeUserMessage(prior), injected, peerEntry(taskText(1), 1), ...toolGroup(1)]), engineOptions(() => answer([])));
     expect([out.rc.details.identifiersSeen, out.rc.details.identifiersKept]).toEqual([1, 1]);
+  });
+});
+
+describe("G3. rules quotes across many generations", () => {
+  it("A2 nine generations of rules quotes stay at or under the token cap, the oldest quotes trimmed first", () => {
+    const rules = (n: number) => "RULES " + n + ": work read-only, do not edit tests, never push. " + "y".repeat(260);
+    const task = (n: number) => said("Task " + n + ": check " + hash(n) + " then " + hash(n + 100) + " and write notes-" + n + ".md", "peer" + n);
+    // Sized so that nine generations overrun the cap: about 1,800 tokens before the trim.
+    const line = (n: number) => ({ t: "Outcome " + n + ": " + "z".repeat(200), s: "observed" as const });
+    const block = emptyBlock();
+    for (let gen = 1; gen <= 9; gen++) {
+      block.gen = gen;
+      appendRecent(block, { ops: [], done: [line(gen * 3), line(gen * 3 + 1), line(gen * 3 + 2)], inFlight: [], next: [] }, [said(rules(gen)), task(gen * 10), task(gen * 10 + 1), task(gen * 10 + 2)], [1, 2, 3]);
+      fitBlock(block);
+    }
+    const recent = block.recent ?? [];
+    // The storage cap is 1,500 tokens, eight to a line.
+    expect(recent.reduce((sum, item) => sum + estimateTokens(item.text) + 8, 0)).toBeLessThanOrEqual(1_500);
+    // Quotes go before outcomes: every generation keeps its outcomes.
+    expect(new Set(recent.filter((item) => item.kind === "done").map((item) => item.gen)).size).toBe(9);
+    // A generation's quotes are stored rules first; the trim takes the oldest generation's quotes first. The oldest
+    // seven generations have aged to one task quote, the newest two keep all three.
+    const label = (item: BlockRecentItem) => item.by === "rules" ? "R" + item.gen : "T" + item.text.split(" ")[1].replace(":", "");
+    const remaining = recent.filter((item) => item.kind === "said").map(label);
+    const order = Array.from({ length: 9 }, (_value, index) => {
+      const gen = index + 1;
+      const tasks = (count: number) => Array.from({ length: count }, (_task, task) => "T" + (gen * 10 + task));
+      return gen <= 7 ? ["R" + gen, "T" + (gen * 10 + 2)] : ["R" + gen, ...tasks(3)];
+    }).flat();
+    expect(remaining.length).toBeLessThan(order.length);
+    expect(remaining).toEqual(order.slice(order.length - remaining.length));
   });
 });

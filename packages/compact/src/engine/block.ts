@@ -47,6 +47,8 @@ const FULL_GENS = 2;
 const OLD_DONE_KEPT = 2;
 const OLD_DONE_CHARS = 120;
 const OLD_SAID_HEAD = 160;
+/** An aged rules quote keeps the head the reducer sees: rules are words, and no literal tail can stand in for them. */
+const OLD_RULES_HEAD = 240;
 const OLD_SAID_LITERALS = 6;
 /** What a history line costs beyond its text: its label, "- gen 15 sc-techlead said: ". */
 const RECENT_LINE_TOKENS = 8;
@@ -454,7 +456,11 @@ function rankOutcomes(texts: readonly string[]): number[] {
   .sort((a, b) => b.literals - a.literals || b.index - a.index).map((entry) => entry.index);
 }
 
-/** Generations older than the newest two keep their two best outcomes and one quote: the one with the most identifiers. */
+/**
+ * Generations older than the newest two keep their two best outcomes, their rules quote, and one other quote: the
+ * one with the most identifiers. A rules quote is never evicted here: promotion to constraints is the path that
+ * failed on C1, so history has to carry rules deeper than two generations. The token trim still bounds it.
+ */
 function ageRecent(block: ContinuityBlock): void {
  const recent = block.recent;
  if (!recent) return;
@@ -466,7 +472,9 @@ function ageRecent(block: ContinuityBlock): void {
    if (kept.has(index)) item.text = item.text.slice(0, OLD_DONE_CHARS);
    else recent.splice(recent.indexOf(item), 1);
   });
-  const quotes = recent.filter((item) => item.kind === "said" && item.gen === gen);
+  const rules = recent.find((item) => item.kind === "said" && item.gen === gen && item.by === "rules");
+  if (rules) rules.text = clipText(rules.text, OLD_RULES_HEAD);
+  const quotes = recent.filter((item) => item.kind === "said" && item.gen === gen && item !== rules);
   let keep = quotes.length - 1;
   for (let index = quotes.length - 2; index >= 0; index--) {
    if (quotableLiterals(quotes[index].text).length > quotableLiterals(quotes[keep].text).length) keep = index;
