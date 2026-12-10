@@ -3,7 +3,9 @@
  */
 
 import { notifyUser } from "../../../shared/src/utils/issues.ts";
+import { showReceipt, type Receipt } from "./receipts.ts";
 import type {
+ ExtensionAPI,
  ExtensionCommandContext,
  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
@@ -411,10 +413,8 @@ export function isSelectKey(data: string): boolean {
  return (["tui.select.up", "tui.select.down", "tui.select.confirm", "tui.select.cancel"] as const).some(id => getKeybindings().matches(data, id));
 }
 
-export function notifyAppliedCompaction(
- ctx: ExtensionContext,
- details: SmartCompactDetails,
-): void {
+/** The receipt of an applied run. It reports estimates, never the measured context. */
+export function appliedReceipt(details: SmartCompactDetails): Omit<Receipt, "version"> {
  const before = details.tokensBefore ?? 0;
  const after =
   details.estimatedAfterTokens ?? Math.max(0, before - details.tokensSaved);
@@ -446,8 +446,11 @@ export function notifyAppliedCompaction(
   (remainingGapCount === 1 ? " remaining gap" : " remaining gaps");
  const fallback = generationNote(details);
  const planned = details.plannedAfterTokens ?? after;
- notifyUser(ctx,
-  "Smart compact applied — " +
+ return {
+  kind: "applied",
+  level: "info",
+  text:
+   "Smart compact applied — " +
    before.toLocaleString() +
    "t → planned ~" +
    planned.toLocaleString() +
@@ -458,8 +461,7 @@ export function notifyAppliedCompaction(
    "% · " +
    verification +
    fallback,
-  "info",
- );
+ };
 }
 
 const notedSummaryFallbacks = new Set<string>();
@@ -488,6 +490,7 @@ function generationNote(details: SmartCompactDetails): string {
  * metrics records; they seed the streak the first time a session is seen.
  */
 export function notifySummaryFallback(
+ pi: Pick<ExtensionAPI, "appendEntry">,
  ctx: ExtensionContext,
  sessionId: string,
  details: SmartCompactDetails,
@@ -506,13 +509,15 @@ export function notifySummaryFallback(
  if (!repeated && notedSummaryFallbacks.has(key)) return;
  if (notedSummaryFallbacks.size >= 500) notedSummaryFallbacks.delete(notedSummaryFallbacks.values().next().value!);
  notedSummaryFallbacks.add(key);
- notifyUser(ctx,
-  "Smart Compact: " + (repeated ? streak + " summaries in a row fell back" : "summary fell back")
-  + " to deterministic text (cause: " + summaryFallbackCause(details) + "; summary model " + route + "). "
-  + formatSummarySplit(split) + " this session. "
-  + (repeated ? "/smart-compact metrics shows the errors; choose another summary model if this continues." : "Details: /smart-compact metrics."),
-  repeated ? "warning" : "info",
- );
+ showReceipt(pi, ctx, {
+  kind: "summary-fallback",
+  level: repeated ? "warning" : "info",
+  text:
+   "Smart Compact: " + (repeated ? streak + " summaries in a row fell back" : "summary fell back")
+   + " to deterministic text (cause: " + summaryFallbackCause(details) + "; summary model " + route + "). "
+   + formatSummarySplit(split) + " this session. "
+   + (repeated ? "/smart-compact metrics shows the errors; choose another summary model if this continues." : "Details: /smart-compact metrics."),
+ });
 }
 
 export function resetSummaryFallbackNoticesForTests(): void {

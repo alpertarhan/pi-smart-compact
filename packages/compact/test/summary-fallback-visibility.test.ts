@@ -6,7 +6,9 @@ import {
 import { createServices } from "../src/infra/services.ts";
 import type { CompactMetricsEntry } from "../../shared/src/types.ts";
 import { buildMetricsReport } from "../src/ui/metrics-report.ts";
-import { notifyAppliedCompaction, notifySummaryFallback, resetSummaryFallbackNoticesForTests } from "../src/ui/overlays.ts";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { showReceipt } from "../src/ui/receipts.ts";
+import { appliedReceipt, notifySummaryFallback, resetSummaryFallbackNoticesForTests } from "../src/ui/overlays.ts";
 
 function run(patch: Partial<CompactMetricsEntry>): CompactMetricsEntry {
   return {
@@ -18,9 +20,15 @@ function run(patch: Partial<CompactMetricsEntry>): CompactMetricsEntry {
 }
 
 function ui() {
+  // A receipt is an entry; the level and the text are what the tests read.
   const calls: Array<[string, string]> = [];
-  const ctx = { hasUI: true, ui: { notify: (message: string, type: string) => calls.push([type, message]) } } as any;
-  return { ctx, calls };
+  const pi = {
+    appendEntry: (_customType: string, data: { level: string; text: string }) => { calls.push([data.level, data.text]); },
+  } as unknown as Pick<ExtensionAPI, "appendEntry">;
+  const ctx = {
+    hasUI: true, ui: { notify: (message: string, type: string) => calls.push([type, message]) },
+  } as unknown as ExtensionContext;
+  return { pi, ctx, calls };
 }
 
 const fallbackDetails = {
@@ -101,48 +109,48 @@ describe("summary fallback notices", () => {
   beforeEach(() => resetSummaryFallbackNoticesForTests());
 
   it("notes an isolated fallback once per session and route with cause and route", () => {
-    const { ctx, calls } = ui();
-    notifySummaryFallback(ctx, "s1", fallbackDetails, []);
-    notifySummaryFallback(ctx, "s1", { ...fallbackDetails, summarySource: "llm" }, []); // ends the streak
-    notifySummaryFallback(ctx, "s1", fallbackDetails, [run({ method: "heuristic" }), run({ method: "eesv" })]);
+    const { pi, ctx, calls } = ui();
+    notifySummaryFallback(pi, ctx, "s1", fallbackDetails, []);
+    notifySummaryFallback(pi, ctx, "s1", { ...fallbackDetails, summarySource: "llm" }, []); // ends the streak
+    notifySummaryFallback(pi, ctx, "s1", fallbackDetails, [run({ method: "heuristic" }), run({ method: "eesv" })]);
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toBe("info");
     expect(calls[0][1]).toContain("cause: 1 synthesis batch budget fallback(s), assembly generation failed; summary model minimax/M3");
     expect(calls[0][1]).toContain("LLM summaries 0/1 (1 deterministic fallback) this session");
-    notifySummaryFallback(ctx, "s2", fallbackDetails, []);
+    notifySummaryFallback(pi, ctx, "s2", fallbackDetails, []);
     expect(calls).toHaveLength(2);
   });
 
   it("warns every time fallbacks repeat in the session", () => {
-    const { ctx, calls } = ui();
+    const { pi, ctx, calls } = ui();
     const earlier = [run({ method: "eesv" }), run({ method: "heuristic" })];
-    notifySummaryFallback(ctx, "s1", fallbackDetails, earlier);
-    notifySummaryFallback(ctx, "s1", fallbackDetails, [...earlier, run({ method: "heuristic" })]);
+    notifySummaryFallback(pi, ctx, "s1", fallbackDetails, earlier);
+    notifySummaryFallback(pi, ctx, "s1", fallbackDetails, [...earlier, run({ method: "heuristic" })]);
     expect(calls.map(call => call[0])).toEqual(["warning", "warning"]);
     expect(calls[1][1]).toContain("3 summaries in a row fell back");
     expect(calls[1][1]).toContain("LLM summaries 1/4 (3 deterministic fallback) this session");
   });
 
   it("keeps warning on repeated fallbacks when the metrics log misses earlier runs", () => {
-    const { ctx, calls } = ui();
-    notifySummaryFallback(ctx, "s1", fallbackDetails, []);
-    notifySummaryFallback(ctx, "s1", fallbackDetails, []); // the first run's metrics write failed
-    notifySummaryFallback(ctx, "s1", { ...fallbackDetails, summarySource: "llm" }, []);
-    notifySummaryFallback(ctx, "s1", fallbackDetails, []);
+    const { pi, ctx, calls } = ui();
+    notifySummaryFallback(pi, ctx, "s1", fallbackDetails, []);
+    notifySummaryFallback(pi, ctx, "s1", fallbackDetails, []); // the first run's metrics write failed
+    notifySummaryFallback(pi, ctx, "s1", { ...fallbackDetails, summarySource: "llm" }, []);
+    notifySummaryFallback(pi, ctx, "s1", fallbackDetails, []);
     expect(calls.map(call => call[0])).toEqual(["info", "warning"]);
     expect(calls[1][1]).toContain("2 summaries in a row fell back");
   });
 
   it("stays silent for LLM summaries and zero-call plans", () => {
-    const { ctx, calls } = ui();
-    notifySummaryFallback(ctx, "s1", { ...fallbackDetails, summarySource: "llm" }, [run({ method: "heuristic" })]);
-    notifySummaryFallback(ctx, "s1", { ...fallbackDetails, method: "heuristic", summarySource: "zero-call", generationFallbacks: [] }, []);
+    const { pi, ctx, calls } = ui();
+    notifySummaryFallback(pi, ctx, "s1", { ...fallbackDetails, summarySource: "llm" }, [run({ method: "heuristic" })]);
+    notifySummaryFallback(pi, ctx, "s1", { ...fallbackDetails, method: "heuristic", summarySource: "zero-call", generationFallbacks: [] }, []);
     expect(calls).toEqual([]);
   });
 
   it("labels a committed fallback in the applied notice", () => {
-    const { ctx, calls } = ui();
-    notifyAppliedCompaction(ctx, fallbackDetails);
+    const { pi, ctx, calls } = ui();
+    showReceipt(pi, ctx, appliedReceipt(fallbackDetails));
     expect(calls[0][1]).toContain("deterministic fallback summary, not LLM (1 synthesis batch budget fallback(s), assembly generation failed)");
   });
 });

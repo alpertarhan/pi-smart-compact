@@ -1,5 +1,6 @@
 import { readerUsage } from "./context-usage.ts";
 import type {
+ ExtensionAPI,
  ExtensionCommandContext,
  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
@@ -16,6 +17,7 @@ import { formatStorageReport } from "../ui/storage-report.ts";
 import { type HomeAction, showSmartCompactHome } from "../ui/home-overlay.ts";
 import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
 import { errorDetail, formatRecentIssues, notifyUser } from "../../../shared/src/utils/issues.ts";
+import { showReceipt } from "../ui/receipts.ts";
 import * as log from "../../../shared/src/utils/logger.ts";
 import {
  applyLoopOverrides,
@@ -94,6 +96,7 @@ export function effectiveState(
 }
 
 export async function showMetrics(
+ pi: ReportSink,
  ctx: ExtensionCommandContext,
  action: "metrics" | "dashboard",
  dependencies: SmartCompactCommandDependencies,
@@ -107,7 +110,7 @@ export async function showMetrics(
  }
  const state = "Effective state\n" + await effectiveState(ctx, dependencies);
  if (action === "metrics") {
-  showReport(ctx, state + "\n\n" + formatRecentIssues() + "\n\n" + buildMetricsReport());
+  showReport(pi, ctx, state + "\n\n" + formatRecentIssues() + "\n\n" + buildMetricsReport());
   return;
  }
  const entries = readMetricsLog(200);
@@ -277,20 +280,23 @@ export function queueLocalCleanup(ctx: ExtensionCommandContext, dependencies: Sm
  notifyUser(ctx, result.notice, result.state === "queued" ? "info" : "warning");
 }
 
+/** Where a report is shown; the same host member a receipt needs. */
+export type ReportSink = Pick<ExtensionAPI, "appendEntry">;
+
 /**
- * A read-only text report, also without a UI. Info notices are dropped
- * without a UI; plain print mode owns a text stdout, so the report goes there.
- * JSON/SDK stdout is a protocol: untouched, so the report goes to stderr.
+ * A read-only text report. With a UI it is a transcript entry; plain print
+ * mode owns a text stdout, so the report goes there. Without a UI info notices
+ * are dropped, and JSON/SDK stdout is a protocol: the report goes to stderr.
  */
-function showReport(ctx: ExtensionCommandContext, report: string): void {
+function showReport(pi: ReportSink, ctx: ExtensionCommandContext, report: string): void {
  if (ctx.mode === "print") process.stdout.write(report + "\n");
- else if (ctx.hasUI) notifyUser(ctx, report, "info");
+ else if (ctx.hasUI) showReceipt(pi, ctx, { kind: "report", level: "info", text: report });
  else process.stderr.write(report + "\n");
 }
 
 /** Read-only storage inventory; works without a UI (print/RPC/JSON) as a message. */
-export async function showStorage(ctx: ExtensionCommandContext): Promise<void> {
- showReport(ctx, formatStorageReport(await inspectArtifactStorage()));
+export async function showStorage(pi: ReportSink, ctx: ExtensionCommandContext): Promise<void> {
+ showReport(pi, ctx, formatStorageReport(await inspectArtifactStorage()));
 }
 
 /** Value of the Home "Compact now" row, or why it cannot run. */

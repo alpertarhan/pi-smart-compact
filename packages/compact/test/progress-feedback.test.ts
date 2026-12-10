@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { clearCompactProgress, notifyAppliedCompaction, showProgressOverlay } from "../src/ui/overlays.ts";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { SmartCompactDetails } from "../../shared/src/types.ts";
+import { showReceipt } from "../src/ui/receipts.ts";
+import { appliedReceipt, clearCompactProgress, showProgressOverlay } from "../src/ui/overlays.ts";
 
 function context() {
   const calls: string[] = [];
@@ -15,7 +18,10 @@ function context() {
       notify: (message: string) => calls.push("notify:" + message),
     },
   } as any;
-  return { ctx, calls, widget: () => widgetFactory };
+  const pi = {
+    appendEntry: (_customType: string, data: { text: string }) => { calls.push("entry:" + data.text); },
+  } as unknown as Pick<ExtensionAPI, "appendEntry">;
+  return { pi, ctx, calls, widget: () => widgetFactory };
 }
 
 describe("semantic compact progress", () => {
@@ -44,19 +50,20 @@ describe("semantic compact progress", () => {
     ]);
   });
 
-  it("reports only applied estimates, never actual context", () => {
-    const { ctx, calls } = context();
-    notifyAppliedCompaction(ctx, {
+  it("reports only applied estimates, never actual context, as one transcript entry", () => {
+    const { pi, ctx, calls } = context();
+    showReceipt(pi, ctx, appliedReceipt({
       tokensBefore: 1_000, tokensSaved: 400, plannedAfterTokens: 550, estimatedAfterTokens: 600, estimatedYield: 0.4,
       qualityScore: 100,
       generationFallbacks: ["1 synthesis batch fallback"],
       provenance: { initialScore: 11, deterministicPatched: [{ kind: "missing-goal", goal: "ship" }], llmPatched: false, qualityFloorUsed: true, finalScore: 100, remainingGaps: [] },
-    } as any);
+    } as unknown as SmartCompactDetails));
     expect(calls.at(-1)).toContain("1,000t → planned ~550t / ~600t applied estimate");
     expect(calls.at(-1)).toContain("verified 100/100 coverage (source 11/100, safety fallback)");
     expect(calls.at(-1)).toContain("0 remaining gaps");
     expect(calls.at(-1)).toContain("fallback: 1 synthesis batch fallback");
-    expect(calls.filter(call => call.startsWith("notify:"))).toHaveLength(1);
+    expect(calls.filter(call => call.startsWith("entry:"))).toHaveLength(1);
+    expect(calls.filter(call => call.startsWith("notify:"))).toHaveLength(0);
     expect(calls.at(-1)).not.toContain("actual");
   });
 
