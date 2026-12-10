@@ -141,6 +141,16 @@ describe("the footer state", () => {
   });
 });
 
+/** A host whose session closed under the run answers the first unfamiliar read with an error. */
+function closedHost(): ExtensionContext {
+  return new Proxy({ hasUI: true, sessionManager: { getSessionId: () => "s1", getBranch: () => [] } }, {
+    get(target, key) {
+      if (key in target) return (target as Record<string, unknown>)[String(key)];
+      throw new Error("Host context lost: the session was closed");
+    },
+  }) as unknown as ExtensionContext;
+}
+
 describe("a run's end", () => {
   beforeEach(() => resetConfigCache());
 
@@ -155,19 +165,25 @@ describe("a run's end", () => {
     // A run that throws ends through the same hook, with the first clause of its error.
     let reason = "";
     await runSmartCompact({
-      // A host whose session closed under the run answers the first unfamiliar read with an error.
-      ctx: new Proxy({ hasUI: true, sessionManager: { getSessionId: () => "s1", getBranch: () => [] } }, {
-        get(target, key) {
-          if (key in target) return (target as Record<string, unknown>)[String(key)];
-          throw new Error("Host context lost: the session was closed");
-        },
-      }) as unknown as ExtensionContext,
+      ctx: closedHost(),
       config: { ...DEFAULT_CONFIG }, autoTriggered: true,
       summaryModel: fakeModel("summary", 100_000), segModel: fakeModel("segment", 100_000),
       pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false },
     }).catch((error: Error) => { reason = shortReason(error.message); });
     expect(reason).not.toBe("");
     expect(seen).toEqual([{ failed: reason }]);
+  });
+
+  it("keeps a background preparation run off the failed state", async () => {
+    const seen: Array<RunOutcome> = [];
+    onRunOutcome(outcome => { seen.push(outcome); });
+    await runSmartCompact({
+      ctx: closedHost(),
+      config: { ...DEFAULT_CONFIG }, autoTriggered: true, background: true,
+      summaryModel: fakeModel("summary", 100_000), segModel: fakeModel("segment", 100_000),
+      pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false },
+    }).catch(() => {});
+    expect(seen).toEqual([]);
   });
 
   it("shortens a message to its first clause", () => {

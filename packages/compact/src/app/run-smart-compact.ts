@@ -201,12 +201,14 @@ function report(outcome: RunOutcome): void {
 }
 
 export async function runSmartCompact(opts: SmartCompactOptions): Promise<CompactOutcome> {
+  // Background preparation keeps its own failure path: it is not a failed compaction.
+  const reported = !opts.background;
   try {
     const result = await runUnreported(opts);
-    report(outcomeOf(result));
+    if (reported) report(outcomeOf(result));
     return result;
   } catch (error) {
-    report({ failed: shortReason(error instanceof Error ? error.message : String(error)) });
+    if (reported) report({ failed: shortReason(error instanceof Error ? error.message : String(error)) });
     throw error;
   }
 }
