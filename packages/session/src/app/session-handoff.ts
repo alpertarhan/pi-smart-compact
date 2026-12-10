@@ -198,7 +198,7 @@ export async function openHandoff(ctx: ExtensionCommandContext, prepared: Prepar
    },
    withSession: async next => {
     notifyUser(next, unwritten
-     ? "Handoff opened a session but could not write the handoff: " + errorDetail(unwritten)
+     ? "Handoff opened a session but could not finish writing the handoff: " + errorDetail(unwritten)
      : `Handoff opened a new session (${handoff.content.length} chars: ${names.join(", ")}).`, unwritten ? "error" : "info");
    },
   });

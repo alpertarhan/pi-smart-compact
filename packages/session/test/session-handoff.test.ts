@@ -237,7 +237,7 @@ describe("/smart-compact handoff", () => {
     expect(fatal).toEqual([]);
     expect(notices).toEqual([]);
     expect(nextNotices).toEqual([
-      { message: "Handoff opened a session but could not write the handoff: label store is read-only", level: "error" },
+      { message: "Handoff opened a session but could not finish writing the handoff: label store is read-only", level: "error" },
     ]);
   });
 
