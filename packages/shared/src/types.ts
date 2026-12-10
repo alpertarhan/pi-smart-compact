@@ -434,6 +434,8 @@ export interface SmartCompactDetails extends YieldEvidence {
  mapsSkipped?: number;
  /** Block engine: path, command and error literals that this generation's done or inFlight items cite as evidence but do not name. */
  identifierLoss?: number;
+ /** Block engine: the cited identifiers that count was measured over. */
+ identifierChecked?: number;
 }
 
 

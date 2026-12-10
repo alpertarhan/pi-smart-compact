@@ -188,23 +188,35 @@ function literalOf(op: BlockOp, ctx: EvidenceContext): BlockLiteral | undefined 
  * error literal whose text is not in the item text. It measures the reducer against the identifier rule of its
  * prompt and changes nothing. A quote is not an identifier; a hash is not in the literal table.
  */
+/** The identifiers of the cited messages, and which of them the item does not name. */
+function identifierTally(output: ReducerOutput, ctx: EvidenceContext): { lost: number; checked: number } {
+ let lost = 0;
+ let checked = 0;
+ for (const item of [...output.done, ...output.inFlight]) {
+  const cited = new Set(resolveEv(item, ctx));
+  if (!cited.size) continue;
+  const identifiers = new Set<string>();
+  for (const literal of ctx.literals.values()) {
+   if (literal.role !== "constraint" && cited.has(literal.entryId)) identifiers.add(literal.text);
+  }
+  checked += identifiers.size;
+  for (const text of identifiers) if (!item.t.includes(text)) lost++;
+ }
+ return { lost, checked };
+}
+
 /**
  * Identifiers a done or inFlight item cites but does not name: for each cited message, every path, command or
  * error literal whose text is not in the item text. It measures the reducer against the identifier rule of its
  * prompt and changes nothing. A quote is not an identifier; a hash is not in the literal table.
  */
 export function identifierLoss(output: ReducerOutput, ctx: EvidenceContext): number {
- let lost = 0;
- for (const item of [...output.done, ...output.inFlight]) {
-  const cited = new Set(resolveEv(item, ctx));
-  if (!cited.size) continue;
-  const missing = new Set<string>();
-  for (const literal of ctx.literals.values()) {
-   if (literal.role !== "constraint" && cited.has(literal.entryId) && !item.t.includes(literal.text)) missing.add(literal.text);
-  }
-  lost += missing.size;
- }
- return lost;
+ return identifierTally(output, ctx).lost;
+}
+
+/** How many cited identifiers the loss was measured over, so a zero loss can be told from nothing cited. */
+export function identifierChecked(output: ReducerOutput, ctx: EvidenceContext): number {
+ return identifierTally(output, ctx).checked;
 }
 
 type Sourced = { text: string; origin: BlockOrigin; from?: string; messageId?: string };
