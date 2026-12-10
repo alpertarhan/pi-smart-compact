@@ -27,7 +27,7 @@ type Choice = { kind: "close" } | { kind: "return"; anchor: AnchorRecord } | { k
 interface Found { hits: AnchorRecallHit[]; words: string }
 
 function when(timestamp: string): string {
-  return timestamp.slice(0, 16).replace("T", " ");
+  return new Date(timestamp).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 export function clip(text: string, max: number): string {
