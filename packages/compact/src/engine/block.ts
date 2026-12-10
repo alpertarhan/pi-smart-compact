@@ -125,7 +125,8 @@ function isRecentItem(value: unknown): value is BlockRecentItem {
  if (!value || typeof value !== "object") return false;
  const item = value as Record<string, unknown>;
  return (item.kind === "done" || item.kind === "said") && typeof item.text === "string" && integer(item.gen)
-  && optionalText(item.from) && optionalText(item.messageId) && (item.by === undefined || (typeof item.by === "string" && RECENT_SOURCES.has(item.by)));
+  && optionalText(item.from) && optionalText(item.messageId) && (item.by === undefined || (typeof item.by === "string" && RECENT_SOURCES.has(item.by)))
+  && (item.origin === undefined || item.origin === "peer" || item.origin === "user");
 }
 const RECENT_SOURCES = new Set(["nominated", "filled", "rules", "outcome", "file"]);
 
@@ -532,7 +533,7 @@ export function selectQuotes(said: ReadonlyArray<SaidCandidate>, nominated: Read
 export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number> = [], wrote: ReadonlyArray<string> = []): void {
  const recent = (block.recent ??= []);
  const quotes = selectQuotes(said, nominated)
-  .map((candidate) => ({ kind: "said" as const, text: clipText(oneLine(candidate.text), SAID_CHARS), gen: block.gen, from: candidate.from, by: candidate.by, ...(candidate.messageId ? { messageId: candidate.messageId } : {}) }))
+  .map((candidate) => ({ kind: "said" as const, text: clipText(oneLine(candidate.text), SAID_CHARS), gen: block.gen, from: candidate.from, origin: candidate.origin, by: candidate.by, ...(candidate.messageId ? { messageId: candidate.messageId } : {}) }))
   .filter((item) => item.text && !recent.some((kept) => kept.kind === "said" && ((item.messageId !== undefined && kept.messageId === item.messageId) || kept.text === item.text)));
  const keep = new Set(rankOutcomes(output.done.map((item) => item.t)).slice(0, RECENT_DONE_PER_GEN));
  const outcomes = output.done.filter((_item, index) => keep.has(index))

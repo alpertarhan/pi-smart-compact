@@ -795,6 +795,8 @@ export interface BlockRecentItem {
  messageId?: string;
  /** how the line got there: a quote the reducer nominated, code filled, or code chose as the generation's rules; an outcome the reducer wrote or code took from a modified file */
  by?: "nominated" | "filled" | "rules" | "outcome" | "file";
+ /** said only: who said it, read from the message. A line without it is shown as a peer line, whatever its name. */
+ origin?: "peer" | "user";
 }
 
 /** The continuity block: the only state the block engine carries between compactions (engine "block/1"). */

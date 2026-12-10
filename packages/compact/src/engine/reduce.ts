@@ -285,7 +285,7 @@ export function renderReducerInput(input: ReducerInput): string {
   ...input.facts.slice(0, 40).map((fact) => fact.id + " " + fact.kind + " " + fact.tool + " " + fact.text + (fact.ok === undefined ? "" : fact.ok ? " ok" : " failed") + " at m" + fact.m),
   // The quote list shows a head of each candidate, so the reducer can judge without the window in front of it.
  input.quotes?.length ? "QUOTES (q<n>; name at most 4 in quotes):" : "",
- ...(input.quotes ?? []).slice(0, 40).map((candidate, index) => "q" + index + " m" + candidate.m + " [" + (candidate.from === "user" ? "user" : "peer " + candidate.from) + "] " + clipText(oneLine(candidate.text), QUOTE_HEAD)),
+ ...(input.quotes ?? []).slice(0, 40).map((candidate, index) => "q" + index + " m" + candidate.m + " [" + (candidate.origin === "user" ? "user" : "peer " + candidate.from) + "] " + clipText(oneLine(candidate.text), QUOTE_HEAD)),
  input.quotes && input.quotes.length > 40 ? input.quotes.length - 40 + " more not listed" : "",
  "NOTES (in window order):",
   ...input.notes.map((note, index) => "Batch " + (index + 1) + ":" + NL + note),

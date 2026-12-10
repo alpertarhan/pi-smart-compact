@@ -601,7 +601,7 @@ describe("an entry is stored only under one of the engine's kinds", () => {
 });
 
 describe("recent history", () => {
- const quote = (text: string, from = "sc-techlead", messageId?: string) => ({ text, from, m: 0, messageId });
+ const quote = (text: string, from = "sc-techlead", messageId?: string) => ({ text, from, origin: "peer" as const, m: 0, messageId });
  const outcome = (t: string) => ({ t, s: "observed" as const });
  const none = { ops: [], done: [], inFlight: [], next: [] };
  const sourced = (block: ContinuityBlock) => (block.recent ?? []).map((item) => item.text + " " + item.by);
@@ -614,7 +614,7 @@ describe("recent history", () => {
    [quote("first", "alice", "m1"), quote("second", "bob", "m2"), quote("third", "alice", "m3"), quote("fourth", "carol", "m4"), quote("fifth", "user")]);
   // The oldest quote of the five is the one left out.
   expect(lines(block)).toEqual(["said 5 bob: second", "said 5 alice: third", "said 5 carol: fourth", "said 5 user: fifth", "done 5: b", "done 5: c", "done 5: d on two lines"]);
-  expect(block.recent?.[0]).toEqual({ kind: "said", text: "second", gen: 5, from: "bob", by: "filled", messageId: "m2" });
+  expect(block.recent?.[0]).toEqual({ kind: "said", text: "second", gen: 5, from: "bob", origin: "peer", by: "filled", messageId: "m2" });
  });
 
  it("a quote is one line of at most 400 characters, and a message already quoted is not quoted twice", () => {

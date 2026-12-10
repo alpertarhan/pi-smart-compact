@@ -238,7 +238,8 @@ function labelItems(items: ProgressItem[], known: ReadonlySet<string>, counter: 
 
 /** One history line: the generation, and for a quote who said it. A quote is verbatim, so it is not marked unverified. */
 function recentLine(item: BlockRecentItem): string {
- return item.kind === "done" ? "- gen " + item.gen + " done: " + item.text : "- gen " + item.gen + " " + (item.from ?? "peer") + " said: " + item.text;
+ // The label follows the origin of the message, never the name a header claims: only a user turn is "user said".
+ return item.kind === "done" ? "- gen " + item.gen + " done: " + item.text : "- gen " + item.gen + " " + (item.origin === "user" ? "user" : "peer " + (item.from ?? "peer")) + " said: " + item.text;
 }
 
 /** The history in the room the rest of the handoff leaves, newest lines first; a cut is named in a count line, and with no room for even that there is no section. */
