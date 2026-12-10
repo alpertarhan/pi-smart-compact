@@ -32,6 +32,9 @@ interface Options {
   createResults?: Array<{ ok: boolean; message: string }>;
 }
 
+// The list shows local time, as the undo list does.
+const localClock = (timestamp: string) => new Date(timestamp).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+
 function hit(index: number): AnchorRecallHit {
   return { ...anchor(index, {}, "found " + index), id: "hit-" + index, sessionId: "abcdef123456", sessionFile: "/s/" + index, cwd: "/home/u/code/proj-" + index };
 }
@@ -133,8 +136,8 @@ describe("anchors list", () => {
     expect(out).toContain("↑↓ move · Enter return · v view · n mark · s search all projects · Esc close");
     expect(out.indexOf("anchor-0")).toBeLessThan(out.indexOf("anchor-1"));
     expect(out.indexOf("anchor-1")).toBeLessThan(out.indexOf("anchor-2"));
-    expect(out).toContain("2026-09-27 10:00");
-    expect(out).toContain("2026-09-26 08:30 · other branch");
+    expect(out).toContain(localClock("2026-09-27T10:00:00.000Z"));
+    expect(out).toContain(localClock("2026-09-26T08:30:00.000Z") + " · other branch");
   });
 
   it("fetches every page through nextOffset", () => {
@@ -271,7 +274,7 @@ describe("anchors list", () => {
     expect(h.log.opened).toBe(2);
     const out = h.shown();
     expect(out).toContain("Smart compact anchors · all projects · 3 · “parser”");
-    expect(out).toContain("2026-09-27 10:00 · proj-2");
+    expect(out).toContain(localClock("2026-09-27T10:00:00.000Z") + " · proj-2");
     expect(out.indexOf("anchor-2")).toBeLessThan(out.indexOf("anchor-0"));
     expect(out).toContain("s back to this session");
     expect(h.log.recall[0]).toMatchObject({ scope: "all", keyword: "parser" });
