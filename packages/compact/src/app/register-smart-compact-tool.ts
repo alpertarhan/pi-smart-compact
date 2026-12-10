@@ -202,9 +202,10 @@ export function registerSmartCompactTool(
               },
             ],
             // Explicit display discriminant: staged is NEVER applied — the
-            // renderer must not guess from the shared details shape.
+            // renderer must not guess from the shared details shape. runId stays
+            // as the one key that ties a staged row to the entry that applies it.
             details: {
-              ...staged.details,
+              runId: staged.details.runId,
               display: {
                 state: "staged",
                 method: staged.details.method,
@@ -230,10 +231,7 @@ export function registerSmartCompactTool(
                   (focusNote ? " " + focusNote : ""),
               },
             ],
-            details: {
-              ...outcome.details,
-              display: { state: "dry-run", mode: resolvedMode, seconds: Number(seconds) },
-            },
+            details: { display: { state: "dry-run", mode: resolvedMode, seconds: Number(seconds) } },
           };
         }
         if (outcome.kind === "cancelled") {
