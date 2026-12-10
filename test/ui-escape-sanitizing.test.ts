@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { type ExtensionContext, initTheme, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
-import { getKeybindings, type TUI } from "@earendil-works/pi-tui";
+import { type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent";
+import { getKeybindings } from "@earendil-works/pi-tui";
 import { showBackupViewer } from "../packages/compact/src/ui/backup-overlays.ts";
-import { createNavigationPanel } from "../packages/session/src/ui/navigation-overlay.ts";
+import { showAnchorList } from "../packages/session/src/ui/anchor-list.ts";
 import { showResultScreen } from "../packages/compact/src/ui/overlays.ts";
 import type { SmartCompactDetails } from "../packages/shared/src/types.ts";
 
@@ -11,7 +11,7 @@ const ENTER = "\r";
 const DOWN = "\x1b[B";
 const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
 
-function navigationPanel(summary: string, name = "anchor-0") {
+function anchorsList(summary: string, name = "anchor-0") {
   const anchors = [{ id: "entry-0", data: { name, targetId: "target-0", summary }, onBranch: true, timestamp: "2026-09-27T10:00:00.000Z" }];
   const actions = {
     availability: () => ({ enabled: true, recall: true, pivot: true }),
@@ -21,31 +21,32 @@ function navigationPanel(summary: string, name = "anchor-0") {
     pivot: async () => ({ ok: true, message: "Returned." }),
     guide: async () => "guide text",
   } as never;
-  return createNavigationPanel(actions, {
-    close: () => { },
-    requestRender: () => { },
-    notify: () => { },
-    theme,
-    tui: { terminal: { rows: 40, columns: 80 }, requestRender: () => { } } as unknown as TUI,
-    keybindings: getKeybindings() as KeybindingsManager,
-  });
+  let component: any = null;
+  const ctx: any = {
+    ui: {
+      // The list stays open: these tests only read what it draws.
+      custom: (factory: any) => new Promise<never>(() => {
+        component = factory({ requestRender: () => { }, terminal: { rows: 40, columns: 80 } }, theme, getKeybindings(), () => { });
+      }),
+    },
+  };
+  void showAnchorList(ctx, actions);
+  return component;
 }
 
 describe("terminal escape handling for session text", () => {
-  it("navigation anchor detail does not emit the raw escape sequence", () => {
-    const panel: any = navigationPanel("before ESC\x1b[2J\x1b[1;9H AFTER");
-    panel.handleInput(ENTER);
-    panel.handleInput(DOWN);
-    panel.handleInput(ENTER);
-    const out = panel.render(100).join("\n");
-    expect(out).toContain("before ESC");
-    expect(out).not.toContain("\x1b[2J");
+  it("anchors list does not emit the raw escape sequence from a summary, in the row or the viewer", () => {
+    const list: any = anchorsList("before ESC\x1b[2J\x1b[1;9H AFTER");
+    const row = list.render(100).join("\n");
+    expect(row).toContain("before ESC");
+    expect(row).not.toContain("\x1b[2J");
+    list.handleInput("v");
+    expect(list.render(100).join("\n")).not.toContain("\x1b[2J");
   });
 
-  it("navigation anchor list does not emit an escape sequence from a name", () => {
-    const panel: any = navigationPanel("summary", "evil\x1b]0;pwned\x07name");
-    panel.handleInput(ENTER);
-    expect(panel.render(100).join("\n")).not.toContain("\x1b]0;pwned");
+  it("anchors list does not emit an escape sequence from a name", () => {
+    const list: any = anchorsList("summary", "evil\x1b]0;pwned\x07name");
+    expect(list.render(100).join("\n")).not.toContain("\x1b]0;pwned");
   });
 
   it("backup viewer does not emit the raw escape sequence", () => {

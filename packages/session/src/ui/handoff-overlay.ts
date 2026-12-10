@@ -12,7 +12,7 @@ import type { Component, Focusable, SettingItem, TUI } from "@earendil-works/pi-
 import { handoffHeader, type PreparedHandoff } from "../app/handoff-model.ts";
 import { errorDetail } from "../../../shared/src/utils/issues.ts";
 import { TextPanel } from "../../../shared/src/ui/text-panel.ts";
-import { Framed, type Screen, ScreenStack, TextArea } from "./navigation-overlay.ts";
+import { Framed, type Screen, ScreenStack, TextArea } from "./screens.ts";
 import { SmartSettingsList } from "../../../shared/src/ui/settings-list.ts";
 import { sanitizeVisible } from "../../../shared/src/ui/tool-rows.ts";
 
