@@ -21,6 +21,7 @@ describe("status list keys", () => {
       before: [{ title: "State", rows: [{ label: "Mode", value: "auto · trigger off" }] }],
       after: [],
       storageText: "",
+      diagnosticsText: "",
       loops: {
         rows: () => [{ id: "loop-1", label: loop.summary, value, description: "Files: src/auth.ts", dismissed: value === "dismissed" }],
         change(id, change) {

@@ -33,6 +33,7 @@ function fullData(loops: number, changes: [string, string][] = [], recent = 5): 
       section("Storage", [["Backups", "3 files"], ["Cache", "pruned"], ["Session files", "4 scanned"]]),
     ],
     storageText: "",
+    diagnosticsText: "",
     loops: {
       rows: () => loopRows(loops, values),
       change(id, change) {
