@@ -30,6 +30,7 @@ import {
   showMetrics,
   showStatus,
   showStorage,
+  undoBackup,
 } from "./smart-compact-subcommands.ts";
 
 async function runInteractiveCompaction(
@@ -181,8 +182,11 @@ export function registerSmartCompactCommand(
      await showStatus(pi, ctx, dependencies);
      return;
     }
-    // The undo list arrives with the next commit; until then it is today's restore.
-    if (input.action === "restore" || input.action === "undo") {
+    if (input.action === "undo") {
+     await (ctx.hasUI ? undoBackup(ctx) : restoreBackup(ctx));
+     return;
+    }
+    if (input.action === "restore") {
      await restoreBackup(ctx);
      return;
     }

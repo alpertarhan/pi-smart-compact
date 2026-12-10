@@ -54,7 +54,7 @@ describe("terminal escape handling for session text", () => {
     const ctx: any = {
       ui: {
         custom: (factory: any) => {
-          component = factory({ requestRender: () => { } }, theme, getKeybindings(), () => { });
+          component = factory({ requestRender: () => { }, terminal: { rows: 40, columns: 80 } }, theme, getKeybindings(), () => { });
           return Promise.resolve(undefined);
         },
       },

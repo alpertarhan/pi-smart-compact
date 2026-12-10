@@ -37,7 +37,7 @@ import { showMetricsDashboardUI } from "../ui/metrics-dashboard-overlay.ts";
 import {
  GlobalSettingsCoordinator,
 } from "../ui/settings-overlay.ts";
-import { showBackupViewer, showRestoreAction, showRestorePicker } from "../ui/backup-overlays.ts";
+import { showBackupViewer, showRestoreAction, showRestorePicker, showUndoList } from "../ui/backup-overlays.ts";
 import { showStatusList } from "../ui/status-list.ts";
 import { buildStatus, formatStatusText, fullReport } from "./status-data.ts";
 import { showOpenLoopsUI } from "../ui/open-loops-overlay.ts";
@@ -126,6 +126,13 @@ export async function showMetrics(
  });
 }
 
+/** Read a backup or say why not. */
+function loadBackup(ctx: ExtensionCommandContext, selected: string) {
+ const backup = readConversationBackup(selected);
+ if (!backup) notifyUser(ctx, "Could not read backup " + selected + "; it is missing or not a readable backup file", "error");
+ return backup;
+}
+
 export async function restoreBackup(ctx: ExtensionCommandContext): Promise<void> {
  const backups = listBackups();
  if (!backups.length) {
@@ -137,18 +144,37 @@ export async function restoreBackup(ctx: ExtensionCommandContext): Promise<void>
   notifyUser(ctx, "Cancelled", "info");
   return;
  }
- const backup = readConversationBackup(selected);
- if (!backup) {
-  notifyUser(ctx, "Could not read backup " + selected + "; it is missing or not a readable backup file", "error");
-  return;
- }
+ const backup = loadBackup(ctx, selected);
+ if (!backup) return;
  const action = await showRestoreAction(ctx, selected);
  if (action === "view") {
   await showBackupViewer(ctx, backup.content, selected);
   return;
  }
  if (action !== "restore") return;
+ await restoreFromBackup(ctx, selected, backup);
+}
 
+/** The undo list: Enter restores the selected backup, v views it. Needs a UI. */
+export async function undoBackup(ctx: ExtensionCommandContext): Promise<void> {
+ const backups = listBackups(20);
+ if (!backups.length) {
+  notifyUser(ctx, "No smart-compact backups found", "info");
+  return;
+ }
+ const picked = await showUndoList(ctx, backups);
+ if (!picked) return;
+ const backup = loadBackup(ctx, picked.path);
+ if (!backup) return;
+ if (picked.action === "view") await showBackupViewer(ctx, backup.content, picked.path);
+ else await restoreFromBackup(ctx, picked.path, backup);
+}
+
+async function restoreFromBackup(
+ ctx: ExtensionCommandContext,
+ selected: string,
+ backup: NonNullable<ReturnType<typeof readConversationBackup>>,
+): Promise<void> {
  const estimatedTokens =
   backup.contextTokens ??
   estimateTokens(backup.content, ctx.model?.provider, ctx.model?.id);
