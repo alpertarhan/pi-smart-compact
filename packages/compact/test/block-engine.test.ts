@@ -5,7 +5,7 @@ import { estimateTokens } from "../../shared/src/utils/tokens.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { extractWithCache } from "../src/app/steps/extract.ts";
 import { applyObserved, findBase, runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
-import { emptyBlock } from "../src/engine/block.ts";
+import { emptyBlock, goalBound } from "../src/engine/block.ts";
 import type { ScanResult } from "../src/engine/scan-window.ts";
 import { YieldGateError } from "../src/domain/error-classes.ts";
 import { BudgetExceededError } from "../src/infra/services.ts";
@@ -494,7 +494,7 @@ describe("runBlockEngine", () => {
   const out = await runBlockEngine(rc, options({ complete: async (_m, body) => /NOTES/.test(promptOf(body))
    ? makeAssistantMessage(JSON.stringify({ ops: [], goal: form === "lit" ? { lit: "L0" } : { text: long }, done: items, inFlight: items, next: items.map((item) => item.t) }), { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } })
    : makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) }));
-  expect(out.rc.details.block?.goal).toBe((form === "lit" ? "Fix the parser. " + long : long).slice(0, 300));
+  expect(out.rc.details.block?.goal).toBe((form === "lit" ? "Fix the parser. " + long : long).slice(0, goalBound(6_000)));
   expect(out.rc.finalSummary.split("\n").filter((line) => line.includes("Step ")).length).toBeLessThan(40);
   expect(estimateTokens(out.rc.finalSummary)).toBeLessThanOrEqual(6_000);
  });
@@ -640,8 +640,8 @@ describe("runBlockEngine", () => {
   const carried = [{ id: "b1", type: "compaction", details: { engine: "block/1", block: { ...emptyBlock(), goal: "Old goal." } } }];
   const quiet = [makeUserMessage("Continue."), makeToolCallMessage("c1", "bash", { command: "bun test" }), makeToolResultMessage("c1", "bash", "3 pass")];
   const huge = await runOn(quiet, carried, JSON.stringify({ goal: { text: "G".repeat(200_000) }, ops: [], done: [], inFlight: [], next: [] }));
-  expect(huge.rc.details.block!.goal).toHaveLength(300);
-  expect(huge.rc.finalSummary).toContain("## Goal\n" + "G".repeat(300));
+  expect(huge.rc.details.block!.goal).toHaveLength(goalBound(6_000));
+  expect(huge.rc.finalSummary).toContain("## Goal\n" + "G".repeat(goalBound(6_000)));
   const cleared = await runOn(quiet, [{ id: "b2", type: "compaction", details: huge.rc.details }, ...carried], JSON.stringify({ goal: { text: "   " }, ops: [], done: [], inFlight: [], next: [] }));
   expect(cleared.rc.details.block!.goal).toBeNull();
   expect(cleared.rc.finalSummary).toContain("## Goal\nContinue the current task.");
