@@ -142,6 +142,18 @@ const RUN = "run";
 const HELP_WORDS = new Set(["help", "-h", "--help", "?"]);
 const VERBS = [RUN, ...Object.keys(ACTIONS), "context"];
 
+/**
+ * Words whose screen is gone, each answered with one line and no action. They stay
+ * in ACTIONS and VERBS until 11.1.0 so they are never "Unknown" and nearestVerb still finds them.
+ */
+export const MOVED: Record<string, string> = {
+  metrics: "metrics moved to /smart-compact status",
+  dashboard: "dashboard moved to /smart-compact status",
+  loops: "loops moved to /smart-compact status",
+  storage: "storage moved to /smart-compact status",
+  restore: "restore is now undo",
+};
+
 const USAGE = [
   "Smart compact usage:",
   "  run [auto|fast|balanced|thorough] [model] [flags]   compact now",

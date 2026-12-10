@@ -3,7 +3,6 @@ import {
   type PreparationPolicyStats, type QualityProvenanceStats,
 } from "../domain/telemetry.ts";
 import type { CompactMetricsEntry, ProviderRouteMetric, ProviderRouteStage, TelemetryFailureKind } from "../../../shared/src/types.ts";
-import { metricDuration } from "./dashboard-format.ts";
 
 interface DashboardDataConfidence {
   score: number;
@@ -63,6 +62,10 @@ export interface DashboardInsights {
   failures: Partial<Record<TelemetryFailureKind, number>>;
   preparation: PreparationPolicyStats;
   qualityProvenance: QualityProvenanceStats;
+}
+
+export function metricDuration(entry: CompactMetricsEntry): number {
+  return entry.durationMs ?? entry.phaseTimings?.reduce((sum, phase) => sum + phase.durationMs, 0) ?? 0;
 }
 
 function safeLabel(value: unknown): string | null {
@@ -223,55 +226,6 @@ function providerInsights(entries: readonly CompactMetricsEntry[]): DashboardPro
     ...(group.estimatedRuns > 0 ? { usageBasis: "estimated" as const } : {}),
     ...(group.subscriptionRuns > 0 ? { billing: "subscription" as const } : {}),
   })).sort((a, b) => a.stage.localeCompare(b.stage) || b.runs - a.runs || a.provider.localeCompare(b.provider));
-}
-
-export function formatDashboardQuality(insights: DashboardInsights): string[] {
-  const q = insights.quality;
-  return [
-    "Quality drilldown",
-    "",
-    "Data Confidence: " + insights.confidence.score + "/100 (telemetry completeness; target ≥85 " + (insights.confidence.targetMet ? "met" : "not met") + ")",
-    "Quality Health: " + q.healthScore + "/100 (" + q.healthLabel + "; target ≥85 " + (q.targetMet ? "met" : "not met") + ")",
-    "Measured/missing schema-v2 runs: " + q.measuredRuns + "/" + q.missingRuns,
-    "Average: " + (q.average?.toFixed(1) ?? "—") + " | median: " + (q.median?.toFixed(1) ?? "—") + " | minimum: " + (q.minimum?.toFixed(1) ?? "—"),
-    "Bands: excellent ≥90 " + q.excellent + " | pass 75–89 " + q.passing + " | low <75 " + q.low,
-    "Repair: initial avg " + (q.averageInitial?.toFixed(1) ?? "—") + " | gain " + (q.averageRepairGain?.toFixed(1) ?? "—") + " | deterministic " + q.deterministicPatchedRuns + " | LLM " + q.llmPatchedRuns + " | floor " + q.qualityFloorRuns,
-    "Remaining gaps: " + q.remainingGaps,
-    "",
-    "Confidence evidence: sample " + insights.confidence.sampleScore + "/25 | schema " + insights.confidence.schemaScore + "/25 | quality " + insights.confidence.qualityScore + "/20 | complete " + insights.confidence.completenessScore + "/20 | fresh " + insights.confidence.freshnessScore + "/10",
-    ...insights.confidence.guidance.map(item => "- " + item),
-  ];
-}
-
-export function formatDashboardProviders(insights: DashboardInsights): string[] {
-  return [
-    "Provider routes",
-    "",
-    "Tokens/call are quota-inclusive (input + cache read + cache write + output); the cache split is shown per call. Never price subscription (sub) routes at API rates.",
-    "",
-    ...(insights.providers.length ? insights.providers.map(item =>
-      "- " + item.stage + " | " + item.provider + "/" + item.model + " | n=" + item.runs + " | reliable " + Math.round(item.reliability * 100) + "% | quality " + (item.avgQuality?.toFixed(1) ?? "—") + " (" + Math.round(item.qualityCoverage * 100) + "% coverage) | " + item.avgLatencyMs + "ms | " + item.avgTokensPerCall + "t/call (cache " + item.avgCacheReadTokensPerCall + "r/" + item.avgCacheWriteTokensPerCall + "w)" + (item.usageBasis === "estimated" ? " | ~estimated" : "") + (item.billing === "subscription" ? " | sub" : ""),
-    ) : ["No stage-route evidence yet."]),
-  ];
-}
-
-export function formatDashboardPreparation(insights: DashboardInsights): string[] {
-  const prep = insights.preparation;
-  const reasons = Object.entries(prep.discardReasons).map(([kind, count]) => kind + "=" + count).join(", ");
-  return [
-    "Preparation policy",
-    "",
-    "Prepared: " + prep.preparedRuns + " | used: " + prep.usedRuns + " | discarded: " + prep.discardedRuns
-      + (prep.otherOutcomes ? " | failed: " + prep.otherOutcomes : ""),
-    "Reuse rate: " + (prep.reuseRate == null ? "n/a" : Math.round(prep.reuseRate * 100) + "%")
-      + " | median ready " + (prep.medianReadyMs ?? "n/a") + "ms | median wait " + (prep.medianWaitMs ?? "n/a") + "ms",
-    "Discard reasons: " + (reasons || "none"),
-    "Discarded spend (counted once, never applied evidence): " + prep.discardedCost.calls + " calls | "
-      + prep.discardedCost.inputTokens + "t in | " + prep.discardedCost.cacheReadTokens + "t cache r | "
-      + prep.discardedCost.cacheWriteTokens + "t cache w | " + prep.discardedCost.outputTokens + "t out",
-    "",
-    "Measurements only — thresholds, TTLs, and cooldowns are policy, never auto-tuned from these numbers.",
-  ];
 }
 
 export function buildDashboardInsights(

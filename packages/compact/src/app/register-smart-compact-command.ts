@@ -13,19 +13,22 @@ import { formatCompactErrorForUi } from "../ui/error-format.ts";
 import { findModelById, resolveModels } from "./model-routing.ts";
 import { runSmartCompact } from "./run-smart-compact.ts";
 import { openHandoff, prepareHandoff, runHandoff, showHandoffPanel, showNavigationPanel } from "../../../session/src/index.ts";
-import { MENU, parseSmartCompactCommand } from "./smart-compact-input.ts";
+import { MENU, MOVED, parseSmartCompactCommand } from "./smart-compact-input.ts";
 import {
   NO_USABLE_MODEL,
   type SmartCompactCommandDependencies,
-  manageOpenLoops,
   queueLocalCleanup,
-  restoreBackup,
+  type ReportSink,
   showReport,
-  showMetrics,
   showStatus,
-  showStorage,
   undoBackup,
 } from "./smart-compact-subcommands.ts";
+
+/** A notice in the TUI; without it the report path, so print mode gets stdout and other modes stderr. */
+function say(ctx: ExtensionCommandContext, pi: ReportSink, text: string): void {
+ if (ctx.hasUI && ctx.mode === "tui") notifyUser(ctx, text, "info");
+ else showReport(pi, ctx, text);
+}
 
 export function registerSmartCompactCommand(
  pi: ExtensionAPI,
@@ -83,8 +86,7 @@ export function registerSmartCompactCommand(
     }
     if (!args.trim()) {
      // No word, no action: the menu in every mode.
-     if (ctx.hasUI && ctx.mode === "tui") notifyUser(ctx, MENU, "info");
-     else showReport(pi, ctx, MENU);
+     say(ctx, pi, MENU);
      return;
     }
     const knownProviders = new Set(
@@ -104,8 +106,8 @@ export function registerSmartCompactCommand(
      return;
     }
     const input = parsed.value;
-    if (input.action === "metrics" || input.action === "dashboard") {
-     await showMetrics(pi, ctx, input.action, dependencies);
+    if (Object.hasOwn(MOVED, input.action ?? "")) {
+     say(ctx, pi, MOVED[input.action!]);
      return;
     }
     if (input.action === "status") {
@@ -113,23 +115,11 @@ export function registerSmartCompactCommand(
      return;
     }
     if (input.action === "undo") {
-     await (ctx.hasUI ? undoBackup(ctx) : restoreBackup(ctx));
-     return;
-    }
-    if (input.action === "restore") {
-     await restoreBackup(ctx);
-     return;
-    }
-    if (input.action === "loops") {
-     await manageOpenLoops(ctx);
+     await undoBackup(ctx);
      return;
     }
     if (input.action === "trim") {
      queueLocalCleanup(ctx, dependencies);
-     return;
-    }
-    if (input.action === "storage") {
-     await showStorage(pi, ctx);
      return;
     }
     if (input.action === "handoff") {

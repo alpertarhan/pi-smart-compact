@@ -4,7 +4,7 @@
  * Every failure that affects the user (or indicates a bug) goes through
  * `reportIssue`. It is shown once per session per cause key via
  * `ctx.ui.notify` (stderr only when no UI exists), queued when no context is
- * available, and kept in a small history that `/smart-compact metrics` lists.
+ * available, and kept in a small history that `/smart-compact status` lists.
  * Nothing here is model-visible. Stack traces never reach toasts; the raw
  * error goes to the debug trace only.
  */

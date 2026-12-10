@@ -8,34 +8,15 @@ import {
  listBackups,
  readConversationBackup,
 } from "../utils/backups.ts";
-import { readMetricsLog } from "../utils/cache.ts";
-import { loadConfig, type GlobalConfigPath } from "../../../shared/src/utils/config.ts";
-import { inspectArtifactStorage } from "./artifact-storage.ts";
-import { formatStorageReport } from "../ui/storage-report.ts";
-import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
-import { errorDetail, formatRecentIssues, notifyUser } from "../../../shared/src/utils/issues.ts";
+import type { GlobalConfigPath } from "../../../shared/src/utils/config.ts";
+import { errorDetail, notifyUser } from "../../../shared/src/utils/issues.ts";
 import { showReceipt } from "../ui/receipts.ts";
 import * as log from "../../../shared/src/utils/logger.ts";
-import {
- loadScopedCompactionState,
- saveLoopOverrides,
-} from "../utils/state.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
-import {
- branchEntryIds,
- isUnresolvedSessionId,
- resolveSessionId,
-} from "../../../shared/src/infra/session-identity.ts";
-import {
- buildLocalDashboardInsights,
- buildMetricsReport,
-} from "../ui/metrics-report.ts";
-import { showMetricsDashboardUI } from "../ui/metrics-dashboard-overlay.ts";
-import { showBackupViewer, showRestoreAction, showRestorePicker, showUndoList } from "../ui/backup-overlays.ts";
+import { showBackupViewer, showUndoList } from "../ui/backup-overlays.ts";
 import { showStatusList } from "../ui/status-list.ts";
 import { buildStatus, formatStatusText, fullReport } from "./status-data.ts";
-import { showOpenLoopsUI } from "../ui/open-loops-overlay.ts";
-import { describeEffectiveState, type EffectiveRuntimeState } from "./effective-state.ts";
+import type { EffectiveRuntimeState } from "./effective-state.ts";
 import type { ManualTrimRequest } from "./context-trim-queue.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import type { runSmartCompact } from "./run-smart-compact.ts";
@@ -75,76 +56,11 @@ export interface SmartCompactCommandDependencies {
 export const NO_USABLE_MODEL =
  "Smart Compact: no model is available with credentials, so nothing was compacted. Log in with /login or set a provider API key, then run /smart-compact again.";
 
-/** Local, read-only effective state (no provider or Hindsight contact). */
-export function effectiveState(
- ctx: ExtensionCommandContext,
- dependencies: SmartCompactCommandDependencies,
-): Promise<string> {
- return describeEffectiveState(
-  ctx,
-  loadConfig(),
-  dependencies.policy.snapshot(),
-  dependencies.getRuntimeState?.(ctx),
- );
-}
-
-export async function showMetrics(
- pi: ReportSink,
- ctx: ExtensionCommandContext,
- action: "metrics" | "dashboard",
- dependencies: SmartCompactCommandDependencies,
-): Promise<void> {
- if (action === "dashboard" && (ctx.mode !== "tui" || !ctx.hasUI)) {
-  notifyUser(ctx,
-   "The metrics dashboard needs TUI mode. Use /smart-compact metrics for the text report.",
-   "warning",
-  );
-  return;
- }
- const state = "Effective state\n" + await effectiveState(ctx, dependencies);
- if (action === "metrics") {
-  showReport(pi, ctx, state + "\n\n" + formatRecentIssues() + "\n\n" + buildMetricsReport());
-  return;
- }
- const entries = readMetricsLog(200);
- const resolved = resolveSessionId(ctx);
- const sessionId = isUnresolvedSessionId(resolved) ? "(no session)" : resolved;
- const insights = buildLocalDashboardInsights(entries);
- await showMetricsDashboardUI(ctx, {
-  entries,
-  currentSessionId: sessionId,
-  report: state + "\n\n" + formatRecentIssues() + "\n\n" + buildMetricsReport(entries, insights),
-  insights,
- });
-}
-
 /** Read a backup or say why not. */
 function loadBackup(ctx: ExtensionCommandContext, selected: string) {
  const backup = readConversationBackup(selected);
  if (!backup) notifyUser(ctx, "Could not read backup " + selected + "; it is missing or not a readable backup file", "error");
  return backup;
-}
-
-export async function restoreBackup(ctx: ExtensionCommandContext): Promise<void> {
- const backups = listBackups();
- if (!backups.length) {
-  notifyUser(ctx, "No smart-compact backups found", "info");
-  return;
- }
- const selected = await showRestorePicker(ctx, backups);
- if (!selected) {
-  notifyUser(ctx, "Cancelled", "info");
-  return;
- }
- const backup = loadBackup(ctx, selected);
- if (!backup) return;
- const action = await showRestoreAction(ctx, selected);
- if (action === "view") {
-  await showBackupViewer(ctx, backup.content, selected);
-  return;
- }
- if (action !== "restore") return;
- await restoreFromBackup(ctx, selected, backup);
 }
 
 /** The undo list: Enter restores the selected backup, v views it. Needs a UI. */
@@ -238,42 +154,6 @@ async function restoreFromBackup(
  }
 }
 
-export async function manageOpenLoops(ctx: ExtensionCommandContext): Promise<void> {
- const projectId = deriveProjectIdFromCwd(ctx.cwd);
- if (!projectId) {
-  notifyUser(ctx,
-   "Project loops must be managed from a project directory",
-   "warning",
-  );
-  return;
- }
- const sessionId = resolveSessionId(ctx);
- const ancestry = branchEntryIds(
-  ctx.sessionManager.getBranch() as Array<{ id?: string }>,
- );
- const state = isUnresolvedSessionId(sessionId)
-  ? null
-  : loadScopedCompactionState({ projectId, sessionId }, ancestry);
- if (!state?.openLoops.length) {
-  notifyUser(ctx, "No persisted open loops for this project", "info");
-  return;
- }
- const overrides = await showOpenLoopsUI(
-  ctx,
-  state.openLoops,
-  state.loopOverrides ?? [],
- );
- if (!overrides) {
-  notifyUser(ctx, "Open-loop manager closed without changes", "info");
-  return;
- }
- if (!saveLoopOverrides({ projectId, sessionId }, ancestry, state, overrides)) {
-  notifyUser(ctx, "Open-loop overrides could not be saved; see /smart-compact metrics for the reason", "error");
-  return;
- }
- notifyUser(ctx, "Open-loop overrides saved", "info");
-}
-
 /**
  * Queue local cleanup (no model call). Nothing is changed now: it applies at
  * the next natural turn boundary, so the next provider request is untrimmed.
@@ -310,9 +190,4 @@ export async function showStatus(
   return;
  }
  showReport(pi, ctx, formatStatusText(data));
-}
-
-/** Read-only storage inventory; works without a UI (print/RPC/JSON) as a message. */
-export async function showStorage(pi: ReportSink, ctx: ExtensionCommandContext): Promise<void> {
- showReport(pi, ctx, formatStorageReport(await inspectArtifactStorage()));
 }

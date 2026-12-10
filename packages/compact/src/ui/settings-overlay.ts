@@ -608,7 +608,7 @@ export function invalidSettingsLine(): string | null {
     .filter((issue) => issue.key.startsWith("config."))
     .map((issue) => issue.key.slice("config.".length));
   if (!keys.length) return null;
-  return `⚠ ${keys.length} setting${keys.length === 1 ? "" : "s"} in settings.json ignored or converted: ${keys.join(", ")}. /smart-compact metrics has details.`;
+  return `⚠ ${keys.length} setting${keys.length === 1 ? "" : "s"} in settings.json ignored or converted: ${keys.join(", ")}. /smart-compact status has details.`;
 }
 
 interface NestedSettingsComponent extends Component {

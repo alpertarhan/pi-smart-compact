@@ -311,6 +311,10 @@ describe("literalIndex: non-live and injected text is never a constraint source"
     expect(sources([makeUserMessage("Smart compact failed.\ndo not bypass verification.\n- Do not run migrations on production without approval")])).toEqual([]);
   });
 
+  it("skips a pasted own error tail that names status, not only the older tail that named metrics", () => {
+    expect(sources([makeUserMessage("Review /smart-compact status.\ndo not bypass verification.")])).toEqual([]);
+  });
+
   it("keeps a genuine rule, including one that shares words with this extension's prose (A05)", () => {
     const out = literalIndex([makeUserMessage("Never use tabs in this codebase, spaces only"), makeUserMessage("Do not bypass verification.")], ["e0", "e1"], (text) => text);
     expect(out.steering).toEqual([{ m: 0, origin: "user" }, { m: 1, origin: "user" }]);

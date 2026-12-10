@@ -75,20 +75,6 @@ function backupItems(backups: BackupEntry[]): SelectItem[] {
   }));
 }
 
-/** Picker for `/smart-compact restore` — list backups, return the chosen path. */
-export function showRestorePicker(
-  ctx: ExtensionCommandContext,
-  backups: BackupEntry[],
-): Promise<string | null> {
-  return pickOne(
-    ctx,
-    "  ↩ Smart Compact — Restore",
-    "  Pick a backup to view its pre-compaction content",
-    backupItems(backups),
-    "  ↑↓ navigate · enter view · esc cancel",
-  );
-}
-
 /** The `/smart-compact undo` list: Enter restores the selected backup, v views its content. */
 export async function showUndoList(
   ctx: ExtensionCommandContext,
@@ -182,30 +168,5 @@ export async function showBackupViewer(
       overlay: true,
       overlayOptions: { width: "85%", anchor: "center", maxHeight: "85%" },
     },
-  );
-}
-
-/** Action menu after a backup is picked: view its content or restore it. */
-export function showRestoreAction(
-  ctx: ExtensionCommandContext,
-  backupPath: string,
-): Promise<"view" | "restore" | null> {
-  return pickOne(
-    ctx,
-    "  ↩ Restore action",
-    "  " + backupPath,
-    [
-      {
-        value: "view",
-        label: "View content",
-        description: "Read the pre-compaction conversation",
-      },
-      {
-        value: "restore",
-        label: "Restore into a new session",
-        description: "Fork from here + inject this backup as context",
-      },
-    ],
-    "  ↑↓ navigate · enter select · esc cancel",
   );
 }
