@@ -196,6 +196,15 @@ describe("anchors list", () => {
     expect(h.log.notices.at(-1)).toEqual(["Returned.", "info"]);
   });
 
+  it("keeps the carryover editor open while the text is empty; only Esc leaves it", async () => {
+    const texts = ["  ", "", "carry"];
+    const h = harness({ editor: () => texts.shift(), answer: (_title, choices) => choices[1] });
+    h.press(ENTER);
+    await h.run;
+    expect(h.log.editors.map(([, prefill]) => prefill)).toEqual([undefined, "  ", ""]);
+    expect(h.log.pivot).toEqual([["entry-0", "carry"]]);
+  });
+
   it("does not return on Go back, on the first choice by default, or on Esc", async () => {
     const answers = [() => "Go back", (_title: string, choices: string[]) => choices[0], () => undefined];
     for (const answer of answers) {
@@ -208,13 +217,13 @@ describe("anchors list", () => {
   });
 
   it("changes nothing when the carryover is empty or cancelled, or the choice is Go back", async () => {
-    for (const editor of [() => "  \n ", () => undefined]) {
-      const h = harness({ editor });
+    for (const texts of [["  \n ", undefined], [undefined]]) {
+      const h = harness({ editor: () => texts.shift() });
       h.press(ENTER);
       await h.run;
       expect(h.log.selects).toEqual([]);
       expect(h.log.pivot).toEqual([]);
-      expect(h.log.notices.length).toBe(1);
+      expect(h.log.notices).toEqual([["Nothing was carried over, so the conversation stays where it is.", "info"]]);
     }
     const declined = harness({ editor: () => "carry", answer: () => "Go back" });
     declined.press(ENTER);
