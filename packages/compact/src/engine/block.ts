@@ -15,9 +15,11 @@ import { isNonLiveConstraintText } from "../utils/extraction.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
 
 const OPS_CAP = 40;
-/** The goal is one line of the handoff: longer text is the previous summary's prose, not a direction. */
-export const GOAL_CHARS = 300;
-/** Share of the summary budget that any one line may take: the goal, the line naming what blocks progress and the backup line. */
+/** The goal is one line of the handoff: text past its bound is the previous summary's prose, not a direction. */
+export const GOAL_CHARS = 1_200;
+/** Share of the summary budget the goal may take, in characters where the budget is known. */
+export const GOAL_SHARE = 0.16;
+/** Share of the summary budget that the other single lines may take: the line naming what blocks progress and the backup line. */
 export const ONE_LINE_SHARE = 0.08;
 /** Share of the summary budget that each of the three short sections (done, in progress, fixed critical lines) may take. */
 export const SECTION_SHARE = 0.02;
@@ -27,9 +29,11 @@ export const MAP_NOTE_MAX_TOKENS = 350;
 /** One stored text is one line wherever it is shown: a text line that looks like another entry would mislead the model. */
 export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** The goal as it is stored or shown: one line of at most GOAL_CHARS characters, which takes at most ONE_LINE_SHARE of the budget in characters where the budget is known. */
-export const boundGoal = (text: string, budgetTokens = Number.POSITIVE_INFINITY) =>
- oneLine(text).slice(0, Math.min(GOAL_CHARS, Math.floor(ONE_LINE_SHARE * budgetTokens))) || null;
+/** The goal's bound in characters: GOAL_CHARS, or its share of the budget in characters where that is smaller. One bound for storing, telling the reducer and rendering. */
+export const goalBound = (budgetTokens = Number.POSITIVE_INFINITY) => Math.min(GOAL_CHARS, Math.floor(GOAL_SHARE * budgetTokens));
+
+/** The goal as it is stored or shown: one line of at most goalBound characters. */
+export const boundGoal = (text: string, budgetTokens = Number.POSITIVE_INFINITY) => oneLine(text).slice(0, goalBound(budgetTokens)) || null;
 const DECISIONS_KEPT = 30;
 const ENTRY_TEXT_CAP = 300;
 const CONSTRAINT_STORE_CAP = 2_000;

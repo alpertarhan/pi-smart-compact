@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { appendRecent, applyOps, emptyBlock, fitBlock, importLegacyState, identifierLoss, isBlockRecord, quotableLiterals, type EvidenceContext } from "../src/engine/block.ts";
+import { appendRecent, applyOps, boundGoal, emptyBlock, fitBlock, goalBound, importLegacyState, identifierLoss, isBlockRecord, quotableLiterals, type EvidenceContext } from "../src/engine/block.ts";
 import { validateReducerOutput } from "../src/engine/reduce.ts";
 import { findBase } from "../src/engine/run.ts";
 import type { BlockEntry, BlockLiteral, BlockOp, ContinuityBlock, ReducerOutput } from "../../shared/src/types.ts";
@@ -417,8 +417,18 @@ describe("issue signatures, as reviewed", () => {
  it("a goal imported from the earlier version is one line and bounded, tighter on a small budget", () => {
   const legacy = { goal: "Ship   it.\n\nNow. " + "G".repeat(5_000), constraints: [], decisions: [], unresolvedErrors: [], openLoops: [] };
   const whole = "Ship it. Now. " + "G".repeat(5_000);
-  expect(importLegacyState(emptyBlock(), legacy).goal).toBe(whole.slice(0, 300));
-  expect(importLegacyState(emptyBlock(), legacy, 3_000).goal).toBe(whole.slice(0, 240));
+  expect(importLegacyState(emptyBlock(), legacy).goal).toBe(whole.slice(0, goalBound()));
+  expect(importLegacyState(emptyBlock(), legacy, 3_000).goal).toBe(whole.slice(0, goalBound(3_000)));
+ });
+
+ it("the bound is 1,200 characters, and a sixteenth of the budget in characters where that is smaller", () => {
+  expect(goalBound(Number.POSITIVE_INFINITY)).toBe(1_200);
+  expect(goalBound(7_500)).toBe(1_200);
+  expect(goalBound(7_499)).toBe(1_199);
+  // The smallest profile budget: 480 characters, where it was 240.
+  expect(goalBound(3_000)).toBe(480);
+  expect(boundGoal("G".repeat(2_000), 3_000)).toBe("G".repeat(480));
+  expect(boundGoal("G".repeat(2_000))).toHaveLength(1_200);
  });
 
  it("an issue imported from the earlier version has no signature: after the upgrade only a reducer op closes it", () => {

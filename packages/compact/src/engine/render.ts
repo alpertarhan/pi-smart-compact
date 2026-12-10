@@ -8,7 +8,7 @@
 import type { BlockEntry, BlockKind, BlockRecentItem, ContinuityBlock, ProgressItem } from "../../../shared/src/types.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
-import { clipText, GOAL_CHARS, oneLine, ONE_LINE_SHARE, SECTION_SHARE } from "./block.ts";
+import { clipText, goalBound, oneLine, ONE_LINE_SHARE, SECTION_SHARE } from "./block.ts";
 
 /** The open entries of a kind, newest first. */
 function newestFirst(block: ContinuityBlock, kind: BlockKind): BlockEntry[] {
@@ -203,7 +203,7 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
 
  const files = renderFiles(input.files, 0.16 * B);
  const head = [
-  "## Goal", block.goal ? clipText(oneLine(block.goal), Math.min(GOAL_CHARS, Math.floor(ONE_LINE_SHARE * B))) : "Continue the current task.", "",
+  "## Goal", block.goal ? clipText(oneLine(block.goal), goalBound(B)) : "Continue the current task.", "",
   "## Constraints & Preferences", out.constraints, "",
   "## Progress", "### Done", out.done, "### In Progress", out.inFlight, "### Blocked", out.blocked, "",
  ];

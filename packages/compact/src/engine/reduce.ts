@@ -11,7 +11,7 @@ import type { BlockLiteral, BlockOp, ContinuityBlock, LlmChunk, LlmMessage, Redu
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { extractText } from "../utils/extraction.ts";
-import { clipText, GOAL_CHARS, ONE_LINE_SHARE, oneLine } from "./block.ts";
+import { clipText, goalBound, oneLine } from "./block.ts";
 import { peerBlocks, renderForMap, type ObservedFact } from "./scan-window.ts";
 
 const NL = String.fromCharCode(10);
@@ -268,7 +268,7 @@ export function renderReducerInput(input: ReducerInput): string {
   ? older.slice(0, SHORT_LINES_CAP).map(shortLine).join(NL) + NL + (older.length - SHORT_LINES_CAP) + " more open entries not listed; " + open.length + " open in all"
   : older.map(shortLine).join(NL);
  const sections = [
-  "PREVIOUS HANDOFF (gen " + input.block.gen + ", goal: " + (input.block.goal ? clipText(oneLine(input.block.goal), Math.min(GOAL_CHARS, Math.floor(ONE_LINE_SHARE * input.budgetTokens))) : "none") + ")",
+  "PREVIOUS HANDOFF (gen " + input.block.gen + ", goal: " + (input.block.goal ? clipText(oneLine(input.block.goal), goalBound(input.budgetTokens)) : "none") + ")",
   ...newest.map(entryLine),
   older.length ? olderLines : "",
   tombstones.length ? "Closed last generation (reopen if this window shows the problem again):" + NL + tombstones.map(entryLine).join(NL) : "",
