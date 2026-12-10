@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import type { Context } from "@earendil-works/pi-ai";
 import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
 import { estimateTokens } from "../../shared/src/utils/tokens.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
@@ -10,7 +9,7 @@ import type { ScanResult } from "../src/engine/scan-window.ts";
 import { YieldGateError } from "../src/domain/error-classes.ts";
 import { BudgetExceededError } from "../src/infra/services.ts";
 import { getPreviousCompactionContext } from "../src/utils/helpers.ts";
-import { makeAssistantMessage, makeTieredRc, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
+import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, promptOf, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 import { isCompactionStateRecord, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
 import { normalizeFactKey } from "../../shared/src/utils/text.ts";
 import { REASONING_OUTPUT_HEADROOM_TOKENS, MAX_TOOL_OUTPUT_CHARS } from "../../shared/src/constants.ts";
@@ -21,8 +20,6 @@ import os from "node:os";
 import path from "node:path";
 
 const NL = String.fromCharCode(10);
-/** The prompt text of an engine request, which is one user message carrying a text block. */
-const promptOf = (body: Context) => (body.messages[0] as { content: Array<{ text: string }> }).content.map((block) => block.text).join("");
 
 /** A session of three closed tool groups: enough for more than one batch at a small band. */
 function session(): LlmMessage[] {
@@ -47,15 +44,7 @@ const reducer = JSON.stringify({
 });
 
 function options(over: Partial<EngineOptions> = {}): EngineOptions {
- return {
-  summaryModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
-  mapModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
-  maxMaps: 4, budgetTokens: 6_000, batchMaxTokens: 200, navigationEnabled: false,
-  pinned: new Set(), anchors: [], focus: null, userNote: null,
-  allowRung2: async () => true,
-  complete: async () => makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }),
-  ...over,
- };
+ return makeBlockEngineOptions(async () => makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }), over);
 }
 
 describe("runBlockEngine", () => {
