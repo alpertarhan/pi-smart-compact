@@ -559,7 +559,8 @@ The selected row shows the anchor's summary. The dim hint reads
 `↑↓ move · Enter return · v view · n mark · s search all projects · Esc close`.
 
 - **Enter** returns to the anchor: write what to carry over (required), then
-  confirm. Nothing changes until you confirm.
+  choose **Go back** or **Return to this anchor**. The choice starts on **Go
+  back**. Nothing changes until you choose it.
 - **v** reads the full summary; `Esc` returns to the same row.
 - **n** marks this point: a short name, then a summary written in Pi's editor.
   The list opens again, with the new anchor.
