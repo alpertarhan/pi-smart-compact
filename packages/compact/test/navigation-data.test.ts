@@ -6,6 +6,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
   ANCHOR_CUSTOM_TYPE,
+  READ_CHUNK_BYTES,
   SCAN_OVERLAP_BYTES,
   anchorFromEntry,
   anchorFromMessage,
@@ -347,14 +348,15 @@ describe("the session reader", () => {
     expect(actual.anchors.map(a => a.data.summary.length)).toEqual([13, 11, 12]);
   });
 
-  it("sees every line the same way wherever a read chunk breaks", async () => {
+  it("sees every line the same way wherever a read chunk breaks, whatever ends a line", async () => {
     const one = anchor("one", "2026-01-01T00:00:01.000Z", 60);
     const two = anchor("two", "2026-01-01T00:00:02.000Z");
-    const lines = [header, plain(50), one, "", plain(3) + "\r", two];
-    const sample = Buffer.from(lines.join("\n") + "\n");
+    const texts = [header, plain(50), one, "", plain(3), two];
+    // Line endings as readline reports them: LF, CRLF, a bare CR, a lone CR at the end, and all three together.
+    const shapes = [texts.join("\n") + "\n", texts.join("\r\n"), texts.join("\r"), texts.join("\r") + "\r", header + "\r\n" + plain(50) + "\r" + one + "\r\n" + two + "\r"];
     type Seen = { start: number; end: number; candidate: boolean; text: string };
     /** Windows that overlap the previous one as the loader reads a file; a line without bytes is read back by position. */
-    const scan = async (splits: number[]) => {
+    const scan = async (sample: Buffer, splits: number[]) => {
       const seen: Seen[] = [];
       const bounds = [0, ...splits, sample.length];
       const chunks = {
@@ -366,42 +368,134 @@ describe("the session reader", () => {
         },
       };
       await scanSessionLines(chunks, line => {
-        seen.push({ start: line.start, end: line.end, candidate: line.candidate, text: (line.bytes ?? sample.subarray(line.start, line.end)).toString("utf8").replace(/\r$/, "") });
+        seen.push({ start: line.start, end: line.end, candidate: line.candidate, text: (line.bytes ?? sample.subarray(line.start, line.end)).toString("utf8") });
       });
       return seen;
     };
-    // Only the first line and the lines that may hold an anchor are reported.
-    let at = 0;
-    const where = lines.map(text => { const start = at; at += Buffer.byteLength(text) + 1; return [start, at - 1]; });
-    const whole = await scan([]);
-    expect(whole).toEqual([
-      { start: 0, end: header.length, candidate: false, text: header },
-      { start: where[2]![0], end: where[2]![1], candidate: true, text: one },
-      { start: where[5]![0], end: where[5]![1], candidate: true, text: two },
-    ]);
-    for (let split = 0; split <= sample.length; split++) {
-      expect(await scan([split])).toEqual(whole);
-      if (split < sample.length) expect(await scan([split, split + SCAN_OVERLAP_BYTES])).toEqual(whole);
+    /** The lines of a file by offsets: LF, CRLF and a bare CR each end one, and a last line needs no ending. */
+    const linesOf = (file: Buffer) => {
+      const found: Array<{ start: number; end: number; text: string }> = [];
+      let start = 0;
+      for (let at = 0; at < file.length;) {
+        const byte = file[at];
+        if (byte !== 10 && byte !== 13) {
+          at++;
+          continue;
+        }
+        found.push({ start, end: at, text: file.subarray(start, at).toString("utf8") });
+        at += byte === 13 && file[at + 1] === 10 ? 2 : 1;
+        start = at;
+      }
+      if (start < file.length) found.push({ start, end: file.length, text: file.subarray(start).toString("utf8") });
+      return found;
+    };
+    for (const shape of shapes) {
+      const sample = Buffer.from(shape);
+      // Only the first line and the lines that may hold an anchor are reported.
+      const expected = linesOf(sample).filter(line => line.text === header || line.text === one || line.text === two)
+        .map((line, index) => ({ ...line, candidate: index > 0 }));
+      const whole = await scan(sample, []);
+      expect(whole).toEqual(expected);
+      for (let split = 0; split <= sample.length; split++) {
+        expect(await scan(sample, [split])).toEqual(whole);
+        if (split < sample.length) expect(await scan(sample, [split, split + SCAN_OVERLAP_BYTES])).toEqual(whole);
+      }
+      expect(await scan(sample, [3, 9, 40, 61, header.length, sample.length - 1])).toEqual(whole);
     }
-    expect(await scan([3, 9, 40, 61, header.length, sample.length - 1])).toEqual(whole);
+  });
+
+  it("keeps anchors of a file with bare CR, CRLF and mixed line endings", async () => {
+    const a = anchor("a", "2026-01-01T00:00:01.000Z");
+    const b = anchor("b", "2026-01-01T00:00:02.000Z", 800_000);
+    const files = [
+      [header, a, plain(4096), b].join("\n"),
+      [header, a, plain(4096), b].join("\r"),
+      [header, a, plain(4096), b].join("\r") + "\r",
+      [header, a, plain(4096), b].join("\r\n"),
+      header + "\r\n" + a + "\r" + plain(4096) + "\r\n" + b + "\r",
+    ];
+    const pages = [];
+    for (const text of files) {
+      const dir = root();
+      write(dir, "s.jsonl", [text]);
+      const page = await recall(dir);
+      expect(page.anchors.map(hit => hit.data.name)).toEqual(["b", "a"]);
+      pages.push({ ...page, anchors: page.anchors.map(({ sessionFile: _file, ...hit }) => hit) });
+    }
+    for (const page of pages) expect(page).toEqual(pages[0]);
+  });
+
+  /** Reports every read half as long, or ends only a positioned read behind the scan, which is a line read back. */
+  function shortReads(scope: "all" | "read-backs") {
+    const real = fs.read as (...args: unknown[]) => unknown;
+    let furthest = 0;
+    let short = true;
+    const spy = spyOn(fs, "read").mockImplementation(((fd: number, buffer: Buffer, offset: number, length: number, position: number, callback: (error: NodeJS.ErrnoException | null, bytesRead: number) => void) => {
+      const readBack = position < furthest;
+      furthest = Math.max(furthest, position + length);
+      if (short && scope === "read-backs" && readBack) {
+        queueMicrotask(() => callback(null, 0));
+        return;
+      }
+      real(fd, buffer, offset, length, position, (error: NodeJS.ErrnoException | null, bytesRead: number) => callback(error, short && scope === "all" ? Math.floor(bytesRead / 2) : bytesRead));
+    }) as unknown as typeof fs.read);
+    return { restore: () => { short = false; }, close: () => spy.mockRestore() };
+  }
+
+  it("finds a last line without a newline that begins inside the overlap of the final read", async () => {
+    const last = anchor("last", "2026-01-01T00:00:02.000Z");
+    for (const before of [5, 15, 20, 30]) {
+      const dir = root();
+      // Sized so the last line starts this many bytes short of the first chunk boundary.
+      write(dir, "s.jsonl", [header, plain(READ_CHUNK_BYTES - before - header.length - 2 - plain(0).length), last], "\n", false);
+      const names = async () => (await recall(dir)).anchors.map(a => a.data.name);
+      expect(await names()).toEqual(["last"]);
+      expect(await names()).toEqual(["last"]);
+    }
+  });
+
+  it("does not cache a file that read shorter than its size", async () => {
+    const dir = root();
+    write(dir, "s.jsonl", [header, anchor("kept", "2026-01-01T00:00:01.000Z", 900_000)]);
+    const reads = shortReads("all");
+    try {
+      const names = async () => (await recall(dir)).anchors.map(a => a.data.name);
+      expect(await names()).toEqual([]);
+      reads.restore();
+      expect(await names()).toEqual(["kept"]);
+      expect(await names()).toEqual(["kept"]);
+    } finally {
+      reads.close();
+    }
   });
 
   it("does not cache a file whose line came back short", async () => {
     const dir = root();
-    write(dir, "s.jsonl", [header, anchor("kept", "2026-01-01T00:00:01.000Z", 900_000)]);
-    const real = fs.read as (...args: unknown[]) => unknown;
-    let short = true;
-    // Every read reports half of what it got, so the file reads as shorter than it is.
-    const spy = spyOn(fs, "read").mockImplementation(((fd: number, buffer: Buffer, offset: number, length: number, position: number, callback: (error: NodeJS.ErrnoException | null, bytesRead: number) => void) => {
-      real(fd, buffer, offset, length, position, (error: NodeJS.ErrnoException | null, bytesRead: number) => callback(error, short ? Math.floor(bytesRead / 2) : bytesRead));
-    }) as unknown as typeof fs.read);
+    write(dir, "s.jsonl", [header, anchor("kept", "2026-01-01T00:00:01.000Z", 800_000)]);
+    const reads = shortReads("read-backs");
     try {
-      expect((await recall(dir)).anchors.map(a => a.data.name)).toEqual([]);
-      short = false;
-      expect((await recall(dir)).anchors.map(a => a.data.name)).toEqual(["kept"]);
-      expect((await recall(dir)).anchors.map(a => a.data.name)).toEqual(["kept"]);
+      const names = async () => (await recall(dir)).anchors.map(a => a.data.name);
+      expect(await names()).toEqual([]);
+      reads.restore();
+      expect(await names()).toEqual(["kept"]);
+      expect(await names()).toEqual(["kept"]);
     } finally {
-      spy.mockRestore();
+      reads.close();
+    }
+  });
+
+  it("stops at a header that cannot be read back, so later entries are not anchors of an unknown session", async () => {
+    const dir = root();
+    // A header longer than one chunk is the first line that needs a read back.
+    write(dir, "s.jsonl", [JSON.stringify({ ...JSON.parse(header), pad: "p".repeat(300_000) }), anchor("after", "2026-01-01T00:00:01.000Z")]);
+    const reads = shortReads("read-backs");
+    try {
+      const names = async () => (await recall(dir)).anchors.map(a => a.data.name);
+      expect(await names()).toEqual([]);
+      reads.restore();
+      expect(await names()).toEqual(["after"]);
+    } finally {
+      reads.close();
     }
   });
 });

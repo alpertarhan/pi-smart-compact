@@ -296,8 +296,10 @@ const peekedCwdCache = new Map<string, { mtime: number; size: number; cwd: strin
 // A session is read in fixed chunks into one reused buffer. A line that cannot
 // hold an anchor is never buffered whole, so memory does not follow the longest
 // line of a file.
-const READ_CHUNK_BYTES = 256 * 1024;
-const NEWLINE = Buffer.from("\n");
+/** Bytes read at a time; a chunk handed to scanSessionLines holds this many plus SCAN_OVERLAP_BYTES. */
+export const READ_CHUNK_BYTES = 256 * 1024;
+/** LF, CRLF and a bare CR each end a line, which is how the session reader always split them. */
+const LINE_ENDINGS = [Buffer.from("\n"), Buffer.from("\r")];
 /** Byte forms of what may mark an anchor line. All ASCII, so a byte search finds exactly what a search on the decoded line would. */
 const ANCHOR_KEY = Buffer.from('"anchor"');
 const ANCHOR_MARKERS = [`"${NAVIGATION_TOOL_NAME}"`, `"${LEGACY_CONTEXT_TOOL_NAME}"`, `"${ANCHOR_CUSTOM_TYPE}"`].map(marker => Buffer.from(marker));
@@ -308,11 +310,11 @@ export const SCAN_OVERLAP_BYTES = LONGEST_MARKER - 1;
 /** One line of a chunked read. */
 export interface ScannedLine {
  start: number;
- /** Before the newline; the last line of a file may have none. */
+ /** Before the line ending; the last line of a file may have none. */
  end: number;
  /** Holds the anchor key and an anchor marker anywhere between its newlines, across chunk borders. */
  candidate: boolean;
- /** The line without its line ending; null when the line began before the chunk being read, so the caller reads it back by position. */
+ /** The line without its line ending; null for the last line of a file and for a line that began before the chunk being read, so the caller reads it back by position. */
  bytes: Buffer | null;
 }
 
@@ -323,20 +325,18 @@ function positions(hay: Buffer, needle: Buffer): number[] {
  return found;
 }
 
-/** Without the carriage return of a CRLF ending. */
-function withoutCr(bytes: Buffer): Buffer {
- return bytes.length > 0 && bytes[bytes.length - 1] === 13 ? bytes.subarray(0, bytes.length - 1) : bytes;
-}
-
 /**
  * Call `onLine` for the first line of a file and for every line that may hold
- * an anchor, in file order, ending with a last line that has no newline. Such a
- * line holds the anchor key and an anchor marker anywhere between its newlines,
- * even when either is cut by a chunk border: after the first, a chunk must start
- * at least SCAN_OVERLAP_BYTES before the previous one ended, so the next
- * chunk sees such a marker whole. A line is reported once its newline has
- * arrived, with its bytes only while they still lie in the chunk being read; an
- * older line is read back by position. `onLine` returning false stops the scan.
+ * an anchor, in file order, ending with a last line that has no line ending.
+ * Such a line holds the anchor key and an anchor marker anywhere between its
+ * line endings, even when either is cut by a chunk border: after the first, a
+ * chunk must start at least SCAN_OVERLAP_BYTES before the previous one ended,
+ * so the next chunk sees such a marker whole. A line is reported once its
+ * line ending has arrived. Its bytes come along only while they still lie in
+ * the chunk being read, and are valid only until `onLine` returns: the last
+ * line of a file and a line that began before the chunk being read come
+ * without bytes, for the caller to read back by position. `onLine` returning
+ * false stops the scan.
  */
 export async function scanSessionLines(chunks: AsyncIterable<{ start: number; bytes: Buffer }>, onLine: (line: ScannedLine) => boolean | void | Promise<boolean | void>): Promise<void> {
  // Offset where the pending line begins; everything before it was reported with its line.
@@ -349,7 +349,7 @@ export async function scanSessionLines(chunks: AsyncIterable<{ start: number; by
   const end = start + bytes.length;
   lastStart = start;
   lastBytes = bytes;
-  const newlines = positions(bytes, NEWLINE);
+  const newlines = LINE_ENDINGS.flatMap(ending => positions(bytes, ending)).sort((a, b) => a - b);
   const keys = positions(bytes, ANCHOR_KEY).map(at => start + at);
   const marks = ANCHOR_MARKERS.map(needle => positions(bytes, needle).map(at => start + at)).flat().sort((a, b) => a - b);
   let keyAt = 0;
@@ -376,7 +376,7 @@ export async function scanSessionLines(chunks: AsyncIterable<{ start: number; by
    // The first line decides the scope; no other line is worth parsing unless it may hold an anchor.
    if (lineStart > 0 && !candidate) continue;
    const whole = lineStart >= start;
-   const lineBytes = whole ? withoutCr(bytes.subarray(lineStart - start, close - start)) : null;
+   const lineBytes = whole ? bytes.subarray(lineStart - start, close - start) : null;
    if ((await onLine({ start: lineStart, end: close, candidate, bytes: lineBytes })) === false) return;
   }
   // Hits up to the end of the chunk belong to the pending line; the next chunk sees them again in its overlap.
@@ -390,7 +390,8 @@ export async function scanSessionLines(chunks: AsyncIterable<{ start: number; by
   }
  }
  if (lastStart + lastBytes.length > done && (done === 0 || (key && marker))) {
-  await onLine({ start: done, end: lastStart + lastBytes.length, candidate: key && marker, bytes: done >= lastStart ? withoutCr(lastBytes.subarray(done - lastStart)) : null });
+  // The buffer of the last chunk may have been reused since the scan moved past it.
+  await onLine({ start: done, end: lastStart + lastBytes.length, candidate: key && marker, bytes: null });
  }
 }
 
@@ -408,9 +409,9 @@ function readAt(fd: number, buffer: Buffer, offset: number, length: number, posi
 
 /**
  * Read a file through `scanSessionLines`. `readBack` returns the bytes of a line
- * that began before the chunk being read, or nothing when they cannot be had in
- * full. Resolves with the number of bytes read; short means the file changed
- * underneath, so the caller does not remember it as scanned.
+ * that came without bytes, or nothing when they cannot be had in full. Resolves
+ * with the number of bytes read; short means the file changed underneath, so
+ * the caller does not remember it as scanned.
  */
 async function scanSessionFile(file: string, signal: AbortSignal | undefined, onLine: (line: ScannedLine, readBack: (start: number, end: number) => Promise<Buffer | undefined>) => boolean | void | Promise<boolean | void>): Promise<number> {
  const fd = await openFile(file);
@@ -456,16 +457,21 @@ async function loadSessionAnchors(session: SessionFile, signal: AbortSignal | un
  throwIfAborted(signal);
 
  const result: SessionAnchors = { mtime: session.mtime, size: session.size, sessionId: "", cwd: "", anchors: [] };
- let complete = false;
+ let complete = true;
  try {
   const scanned = await scanSessionFile(session.file, signal, async (line, readBack) => {
    throwIfAborted(signal);
    const isHeader = line.start === 0;
    const bytes = line.bytes ?? (await readBack(line.start, line.end));
-   if (!bytes) return;
+   // A line that cannot be read back in full means the file is changing underneath:
+   // nothing more of it is trusted, neither its scope nor its anchors.
+   if (!bytes) {
+    complete = false;
+    return false;
+   }
    let entry: unknown = null;
    try {
-    entry = JSON.parse(withoutCr(bytes).toString("utf8"));
+    entry = JSON.parse(bytes.toString("utf8"));
    } catch {
     // A malformed entry line is skipped; a malformed header disowns the file below.
    }
@@ -481,7 +487,7 @@ async function loadSessionAnchors(session: SessionFile, signal: AbortSignal | un
    result.anchors.push({ id: entry.id, data, timestamp: typeof entry.timestamp === "string" ? entry.timestamp : "" });
   });
   throwIfAborted(signal);
-  complete = scanned === session.size;
+  complete = complete && scanned === session.size;
  } catch {
   if (signal?.aborted) throw abortError();
   // Unreadable file: remember it as anchor-free until it changes on disk.
