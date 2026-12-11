@@ -20,7 +20,7 @@ import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts"
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { appendRecent, applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, quotableLiterals, isBlockRecord, readableRecent, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
-import { meshReplies, renderForMap, scanWindow, type ScanResult } from "./scan-window.ts";
+import { mapBatchInput, meshReplies, scanWindow, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
@@ -211,7 +211,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  let mapFallbacks = 0;
  let mapsSkipped = 0;
  if (scan.batches.length <= 1) {
-  notes = [scan.batches[0] ? scan.batches[0].messages.map((message, offset) => "m" + (scan.batches[0].startIndex + offset) + " " + renderForMap(message)).join(NL) : ""];
+  notes = [scan.batches[0] ? mapBatchInput(scan.batches[0]) : ""];
  } else {
   const anchors = options.anchors.map((anchor) => anchor.id + " " + anchor.name);
   // Without map credentials no map is tried: every batch keeps a marker naming the cause.

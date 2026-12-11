@@ -12,7 +12,7 @@ import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { extractText } from "../utils/extraction.ts";
 import { clipText, goalBound, oneLine } from "./block.ts";
-import { peerBlocks, renderForMap, type ObservedFact, type SaidCandidate } from "./scan-window.ts";
+import { mapBatchInput, peerBlocks, type ObservedFact, type SaidCandidate } from "./scan-window.ts";
 
 const NL = String.fromCharCode(10);
 const NUL = String.fromCharCode(0);
@@ -180,10 +180,6 @@ export interface MapOutcome {
  skipped?: boolean;
 }
 
-function taggedBatch(batch: LlmChunk): string {
- return batch.messages.map((message, offset) => "m" + (batch.startIndex + offset) + " " + renderForMap(message)).join(NL);
-}
-
 function factsInRange(facts: ObservedFact[], from: number, to: number): string {
  return facts.filter((fact) => fact.m >= from && fact.m < to).map((fact) => fact.id + " " + fact.text + " (" + fact.tool + (fact.ok === undefined ? "" : fact.ok ? ", ok" : ", failed") + ")").join(NL);
 }
@@ -196,7 +192,7 @@ export async function runMap(
  complete: Complete,
  anchors: string[] = [],
 ): Promise<MapOutcome> {
- const input = [taggedBatch(batch), factsInRange(facts, batch.startIndex, batch.endIndex), anchors.length ? "Anchors: " + anchors.join("; ") : ""].filter(Boolean).join(NL);
+ const input = [mapBatchInput(batch), factsInRange(facts, batch.startIndex, batch.endIndex), anchors.length ? "Anchors: " + anchors.join("; ") : ""].filter(Boolean).join(NL);
  // An input the model cannot hold is not sent. The batch keeps a marker naming the reason, and its
  // facts still reach the reducer: the batch is never cut to fit.
  if (call.estimate) {

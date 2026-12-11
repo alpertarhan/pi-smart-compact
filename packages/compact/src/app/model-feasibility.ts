@@ -17,7 +17,7 @@ import { recoverSourceMessages } from "./steps/recover.ts";
 import { loadExtractionContinuity, selectCachedExtraction } from "./steps/extract.ts";
 import { buildBatchRequest, buildSinglePassRequest, chunkLlmMessages, heuristicTopicBoundaries, type SynthesisRequest } from "../phases/synthesize.ts";
 import { blockEngineEnabled } from "./engine-flag.ts";
-import { renderForMap, scanWindow } from "../engine/scan-window.ts";
+import { mapBatchInput, scanWindow } from "../engine/scan-window.ts";
 import { MAP_PROMPT, REDUCER_PROMPT, renderReducerInput } from "../engine/reduce.ts";
 import { emptyBlock, importLegacyState, MAP_NOTE_MAX_TOKENS } from "../engine/block.ts";
 import { findBase } from "../engine/run.ts";
@@ -159,7 +159,7 @@ export async function createModelFeasibilityResolver(
   const request = (prompt: string, input: string, visibleTokens: number): SynthesisRequest => ({ context: [{ role: "user", content: prompt + "\\n\\n" + input }], maxTokens: outputCeiling(model, visibleTokens) } as unknown as SynthesisRequest);
   const maps: EngineRequests = scan.batches.length > 1 ? scan.batches.map((batch, index) => ({
    phase: "Map batch " + (index + 1) + "/" + scan.batches.length,
-   request: request(MAP_PROMPT, batch.messages.map((message, offset) => "m" + (batch.startIndex + offset) + " " + renderForMap(message)).join("\n"), MAP_NOTE_MAX_TOKENS),
+   request: request(MAP_PROMPT, mapBatchInput(batch), MAP_NOTE_MAX_TOKENS),
   })) : [];
   const found = findBase(shared.branch);
   const base = found.base ?? emptyBlock();
