@@ -499,6 +499,14 @@ Example inputs (one JSON object per call; explore between checkpoint and rewind)
   than `/dev/null` keep the command.
 - With signed Anthropic thinking, rewind applies only when nothing it keeps follows what it removes:
   a writing tool in the detour blocks it, and the refusal names the kept batches.
+  That signed-thinking guard, for trim and rewind both, steps aside on Claude models
+  whose requests Pi sends with `thinking.block_binding.prefix_mismatch_behavior: "drop_block"`
+  (Opus 5.5 and Sonnet 5.5 with thinking on). There Anthropic drops the thinking blocks
+  after the edit instead of rejecting the request: they are not billed, and the model keeps
+  its answers and tool calls but loses that reasoning; the prompt cache rebuilds from the
+  edit, so the next request is slower and costs more once. The guard steps aside only after
+  such a request was seen for the current model and thinking level: on the first request,
+  or after a model or thinking-level switch, it refuses as before.
 - **Files, processes, Git state and external effects are never rolled back.**
 - The report is written by the agent and is not verified. Reports longer
   than 16,000 characters are shortened head-and-tail with the omission

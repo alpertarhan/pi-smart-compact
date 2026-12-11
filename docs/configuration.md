@@ -347,7 +347,9 @@ Standing approval saves the anchor but is not consent to early cleanup: its
 cleanup keeps the agent's pressure and readiness gates. There is no model-settable override. A dialog approval is scoped to one anchor/cleanup;
 `contextHygieneEnabled: false` disables periodic cleanup, not explicit confirmed
 work. Tool/navigation permissions, prepared work and signed-thinking guards
-still apply. See [user-guided anchors](./guide.md#user-guided-early-anchors).
+still apply; the last steps aside on Claude models whose requests Pi sends with
+`drop_block`, once one was seen for the current model and thinking level (the
+[guide](./guide.md#checkpoint-and-rewind) has the trade-off). See [user-guided anchors](./guide.md#user-guided-early-anchors).
 
 ### Fixed hygiene limits
 

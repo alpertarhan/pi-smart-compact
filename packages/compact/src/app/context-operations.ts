@@ -362,9 +362,12 @@ function hasSignedThinking(messages: ProjectedSessionEntry["messages"]): boolean
     && message.content.some(block => block.type === "thinking" && Boolean(block.thinkingSignature)));
 }
 
-/** Signed Anthropic thinking may bind the entire preceding history, not only its own bytes. */
-function thinkingEditReason(branch: SessionEntry[], entries: SessionBoundaryDraft[], readerApi?: string): string | undefined {
-  if (readerApi && readerApi !== "anthropic-messages") return;
+/**
+ * Signed Anthropic thinking may bind the entire preceding history, not only its own bytes.
+ * With drop_block on the requests, the API drops such a block instead of rejecting (#350).
+ */
+function thinkingEditReason(branch: SessionEntry[], entries: SessionBoundaryDraft[], readerApi?: string, dropsChangedThinking = false): string | undefined {
+  if (dropsChangedThinking || (readerApi && readerApi !== "anthropic-messages")) return;
   const edits = new Map(entries.flatMap(entry => entry.type === "context_edit" ? [[entry.targetId, entry.replacement] as const] : []));
   let changed = false;
   for (const { sourceEntry, messages } of buildSessionProjection(branch).entries) {
@@ -462,7 +465,7 @@ function selectTrimFrontier(
   return bestSuffix < 0 ? positioned : positioned.slice(bestSuffix);
 }
 
-export function planContextTrim(branch: SessionEntry[], afterId?: string, options: { anchorBoundary?: string | null; readerApi?: string; /** Overrides MIN_AUTO_TRIM_SAVING_CHARS for this plan; callers pass the configured floor. */ minSavingChars?: number; /** Warm-cache inputs for frontier scoring; absent cost keeps the full plan. */ economy?: TrimEconomy } = {}) {
+export function planContextTrim(branch: SessionEntry[], afterId?: string, options: { anchorBoundary?: string | null; readerApi?: string; /** The requests of this model and thinking level carry thinking drop_block. */ dropsChangedThinking?: boolean; /** Overrides MIN_AUTO_TRIM_SAVING_CHARS for this plan; callers pass the configured floor. */ minSavingChars?: number; /** Warm-cache inputs for frontier scoring; absent cost keeps the full plan. */ economy?: TrimEconomy } = {}) {
   if (afterId && !branch.some(entry => entry.id === afterId)) throw new Error("Trim boundary is not on the active branch.");
   const candidates = archivableResults(branch);
   // A newly-created anchor may seal only its new region, once, before its first replay.
@@ -488,7 +491,7 @@ export function planContextTrim(branch: SessionEntry[], afterId?: string, option
   const floorChars = options.minSavingChars ?? MIN_AUTO_TRIM_SAVING_CHARS;
   const notices = archivableNotices(projection);
   // A notice before retained signed thinking would make thinkingEditReason refuse the whole plan, so it is no candidate.
-  const signedAt = options.readerApi && options.readerApi !== "anthropic-messages" ? -1 : projection.findLastIndex(entry => hasSignedThinking(entry.messages));
+  const signedAt = options.dropsChangedThinking || (options.readerApi && options.readerApi !== "anthropic-messages") ? -1 : projection.findLastIndex(entry => hasSignedThinking(entry.messages));
   const eligible = projection.slice(0, cutoff).flatMap(({ sourceEntry, messages }, index): TrimCandidate[] => {
     const message = messages[0];
     const call = candidates.get(sourceEntry.id);
@@ -521,7 +524,7 @@ export function planContextTrim(branch: SessionEntry[], afterId?: string, option
     archives.push({ id, sha256: digest(text), chars: text.length });
     savedChars += entrySaved;
   }
-  const blockedReason = thinkingEditReason(branch, entries, options.readerApi);
+  const blockedReason = thinkingEditReason(branch, entries, options.readerApi, options.dropsChangedThinking);
   if (blockedReason) return { entries: [] as SessionBoundaryDraft[], references: [] as string[], archives: [] as ArchiveRecord[], savedChars: 0,
     automatic: "signed-thinking", cooldownTurns: 0, superseded: 0, blockedReason };
   const supersededCount = chosen.filter(item => superseded.has(item.id)).length;
@@ -636,7 +639,7 @@ export function trimBreakEvenRequests(cost: Partial<ModelCostRates> | undefined,
   return r <= 0 ? 0 : ((w - r) * tailTokens) / (r * savedTokens);
 }
 
-export function planContextRewind(branch: SessionEntry[], sessionId: string, checkpointId: string, report: string, readerApi?: string) {
+export function planContextRewind(branch: SessionEntry[], sessionId: string, checkpointId: string, report: string, readerApi?: string, dropsChangedThinking = false) {
   const state = inspectContext(branch, sessionId);
   if (!state.checkpoint || state.checkpoint.id !== checkpointId) {
     throw new Error(state.invalidReason ?? "No matching active checkpoint; create one before research.");
@@ -665,7 +668,7 @@ export function planContextRewind(branch: SessionEntry[], sessionId: string, che
   }
   const entries: SessionBoundaryDraft[] = targets.map(targetId => ({ type: "context_edit", targetId, replacement: null }));
   const kept = keptBatchSummary(branch, state.checkpointIndex, targetSet);
-  const blockedReason = thinkingEditReason(branch, entries, readerApi);
+  const blockedReason = thinkingEditReason(branch, entries, readerApi, dropsChangedThinking);
   if (blockedReason) {
     throw new Error(blockedReason + (kept ? ` Kept tool batches after the checkpoint: ${kept}.` : ""));
   }
@@ -673,7 +676,7 @@ export function planContextRewind(branch: SessionEntry[], sessionId: string, che
   // Research inside kept batches shrinks to recoverable markers, unless that alone would bind signed thinking.
   const stranded = keptResearchOutputs(branch, state.checkpointIndex, targetSet, edited).slice(0, MAX_CONTEXT_EDITS - targets.length);
   const replacements: SessionBoundaryDraft[] = stranded.map(({ id, marker }) => ({ type: "context_edit", targetId: id, replacement: { content: marker } }));
-  const archived = stranded.length && !thinkingEditReason(branch, [...entries, ...replacements], readerApi) ? stranded : [];
+  const archived = stranded.length && !thinkingEditReason(branch, [...entries, ...replacements], readerApi, dropsChangedThinking) ? stranded : [];
   if (archived.length) entries.push(...replacements);
   for (const { id, text } of archived) {
     references.push(id);

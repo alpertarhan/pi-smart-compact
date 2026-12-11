@@ -26,6 +26,7 @@ import { createSettledAutoTrigger } from "../packages/compact/src/app/settled-au
 import { contextPressure } from "../packages/compact/src/app/background-preparation.ts";
 import { SecretScrubber } from "../packages/shared/src/domain/scrub.ts";
 import { ATTENTION_CUSTOM_TYPE } from "../packages/compact/src/app/context-operations.ts";
+import { dropsChangedThinking, observeThinkingBinding, resetThinkingBindingForTests } from "../packages/compact/src/app/thinking-binding.ts";
 function assistant(content: AssistantMessage["content"] = [], stopReason: AssistantMessage["stopReason"] = "stop"): AssistantMessage {
   return {
     role: "assistant", content, api: "openai-completions", provider: "test", model: "test", stopReason, timestamp: 1,
@@ -1807,6 +1808,63 @@ describe("archived process notifications and answered peer messages", () => {
     const plan = planContextTrim(signed.getBranch(), undefined, { readerApi: "anthropic-messages" });
     expect(plan.references).toEqual([read.result]);
     expect(planContextTrim(signed.getBranch(), undefined, { readerApi: "openai-responses" }).references).toHaveLength(2);
+  });
+
+  const opus = { provider: "anthropic", id: "claude-opus-5-5", api: "anthropic-messages" };
+  const dropBlockRequest = () => ({ messages: [], thinking: { type: "adaptive", display: "summarized", block_binding: { prefix_mismatch_behavior: "drop_block" } } });
+  /** A session whose archivable read precedes signed thinking, as in #350. */
+  function signedAfterRead() {
+    const session = manager();
+    const read = toolBatch(session, "read", "older evidence".repeat(400));
+    tail(session);
+    session.appendMessage({ ...assistant([{ type: "thinking", thinking: "bound to the read", thinkingSignature: "sig" }]), api: "anthropic-messages" });
+    tail(session);
+    return { session, read };
+  }
+
+  it("refuses a trim before signed thinking while no request for this model and thinking level was seen to drop them", () => {
+    resetThinkingBindingForTests();
+    const { session } = signedAfterRead();
+    const plan = planContextTrim(session.getBranch(), undefined, { readerApi: "anthropic-messages", dropsChangedThinking: dropsChangedThinking(opus, "high") });
+    expect(plan.blockedReason).toContain("signed Anthropic thinking");
+    expect(plan.references).toEqual([]);
+  });
+
+  it("lets a trim before signed thinking through after a drop_block request for this model and thinking level", () => {
+    resetThinkingBindingForTests();
+    const { session, read } = signedAfterRead();
+    observeThinkingBinding(dropBlockRequest(), { model: opus, thinkingLevel: "high" });
+    const plan = planContextTrim(session.getBranch(), undefined, { readerApi: "anthropic-messages", dropsChangedThinking: dropsChangedThinking(opus, "high") });
+    expect(plan.blockedReason).toBeUndefined();
+    expect(plan.references).toEqual([read.result]);
+  });
+
+  it("keeps refusing the trim when the drop_block request was for another thinking level", () => {
+    resetThinkingBindingForTests();
+    const { session } = signedAfterRead();
+    observeThinkingBinding(dropBlockRequest(), { model: opus, thinkingLevel: "high" });
+    const plan = planContextTrim(session.getBranch(), undefined, { readerApi: "anthropic-messages", dropsChangedThinking: dropsChangedThinking(opus, "medium") });
+    expect(plan.blockedReason).toContain("signed Anthropic thinking");
+    expect(plan.references).toEqual([]);
+  });
+
+  it("applies the same rule to rewind", () => {
+    resetThinkingBindingForTests();
+    const session = manager();
+    checkpoint(session);
+    const read = toolBatch(session, "read", "older evidence".repeat(400));
+    // A side-effecting batch stays, and with it the signed thinking that follows the read.
+    session.appendMessage({ ...assistant([
+      { type: "thinking", thinking: "Depends on the research", thinkingSignature: "sig" },
+      { type: "toolCall", name: "write", id: "side-effect", arguments: { path: "a", content: "b" } },
+    ], "toolUse"), api: "anthropic-messages" });
+    session.appendMessage({ role: "toolResult", toolName: "write", toolCallId: "side-effect", content: [{ type: "text", text: "written" }], isError: false, timestamp: 1 });
+    const cp = inspectContext(session.getBranch(), session.getSessionId()).checkpoint!;
+    expect(() => planContextRewind(session.getBranch(), session.getSessionId(), cp.id, "Findings", "anthropic-messages")).toThrow("signed Anthropic thinking");
+    observeThinkingBinding(dropBlockRequest(), { model: opus, thinkingLevel: "high" });
+    const plan = planContextRewind(session.getBranch(), session.getSessionId(), cp.id, "Findings", "anthropic-messages", dropsChangedThinking(opus, "high"));
+    expect(plan.entries.some(entry => entry.type === "context_edit" && entry.targetId === read.result)).toBe(true);
+    expect(plan.removed).toBeGreaterThan(0);
   });
 
   it("archives a peer message only after a later successful reply to its id, never mesh tool results", () => {
