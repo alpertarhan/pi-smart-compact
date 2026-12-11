@@ -28,6 +28,7 @@ import {
  trimEntries,
  trimTokens,
 } from "./context-operations.ts";
+import { dropsChangedThinking } from "./thinking-binding.ts";
 import { lastAnchorBoundary } from "../../../shared/src/app/navigation-data.ts";
 
 /** Queued context change; `manual` marks a user/command request, not a tool call. */
@@ -179,10 +180,10 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
           }
         })];
       } else if (request?.action === "rewind") {
-        entries = planContextRewind(branch, sessionId, request.checkpointId, request.text, ctx.model?.api).entries;
+        entries = planContextRewind(branch, sessionId, request.checkpointId, request.text, ctx.model?.api, dropsChangedThinking(ctx.model, ctx.thinkingLevel)).entries;
       } else {
         // A cold prefix makes the rewrite free, so the frontier need not pay it back.
-        const plan = planContextTrim(branch, state.checkpoint?.originId, { anchorBoundary: request?.anchorBoundary, readerApi: ctx.model?.api, economy: coldCache ? undefined : { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
+        const plan = planContextTrim(branch, state.checkpoint?.originId, { anchorBoundary: request?.anchorBoundary, readerApi: ctx.model?.api, dropsChangedThinking: dropsChangedThinking(ctx.model, ctx.thinkingLevel), economy: coldCache ? undefined : { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
         if (plan.blockedReason) return request ? cancelled(event, plan.blockedReason) : undefined;
         if (request) {
           const human = request.manual || request.userConfirmed;
@@ -252,7 +253,7 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
       const origin = anchor ? branch.findIndex(entry => entry.id === anchor.originId) : -1;
       if (anchor && origin < 0) return { state: "unavailable", notice: "Anchor origin is no longer on this branch." };
       const anchorBoundary = anchor ? lastAnchorBoundary(branch, origin + 1) ?? null : undefined;
-      const plan = planContextTrim(branch, inspectContext(branch, sessionId).checkpoint?.originId, { anchorBoundary, readerApi: ctx.model?.api, economy: { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
+      const plan = planContextTrim(branch, inspectContext(branch, sessionId).checkpoint?.originId, { anchorBoundary, readerApi: ctx.model?.api, dropsChangedThinking: dropsChangedThinking(ctx.model, ctx.thinkingLevel), economy: { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
       if (!plan.entries.length || (anchor?.callId && !userConfirmed && plan.automatic !== "ready")) {
         return { state: "no-eligible", notice: plan.blockedReason ?? describeTrimSkip(plan, MIN_AUTO_TRIM_SAVING_CHARS) };
       }

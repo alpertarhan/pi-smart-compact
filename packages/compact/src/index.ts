@@ -66,6 +66,7 @@ import { registerSmartCompactTool } from "./app/register-smart-compact-tool.ts";
 import { registerSmartContextTool } from "./app/register-smart-context-tool.ts";
 import { registerSmartCompactCommand } from "./app/register-smart-compact-command.ts";
 import { createSmartCompactPolicy } from "./app/smart-compact-policy.ts";
+import { observeThinkingBinding } from "./app/thinking-binding.ts";
 import { createFooterState } from "./app/footer-status.ts";
 import { type FooterSegment, createFooterStatus } from "../../shared/src/ui/footer-status.ts";
 import { createContextToolExposure, registerContextToolLoader } from "./app/lazy-tools.ts";
@@ -394,6 +395,8 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  pi.on("session_before_tree", (_event, ctx) => { invalidatePreparation(ctx); });
  pi.on("session_before_fork", (_event, ctx) => { invalidatePreparation(ctx); });
  pi.on("model_select", (_event, ctx) => { invalidatePreparation(ctx, "config"); });
+ // What the requests carry decides whether an edit before signed thinking is refused (#350).
+ pi.on("before_provider_request", (event, ctx) => observeThinkingBinding(event.payload, ctx));
  pi.on("turn_start", () => { footerState.noteTurnStart(); });
  pi.on("turn_end", (event, ctx) => {
   footerState.noteTurnEnd();
