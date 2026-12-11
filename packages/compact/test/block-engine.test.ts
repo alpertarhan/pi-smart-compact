@@ -702,6 +702,27 @@ describe("runBlockEngine", () => {
   expect(three.rc.details.block!.entries.find((current) => current.id === issue.id)?.status).toBe("open");
  });
 
+ it("a reopen counts only the cited error results, on the scan's own facts: a passing run beside another problem's error does not reopen its issue, an orphan error does", async () => {
+  // m1 the passing run of the issue's command, m3 another command's failure, m4 an error with no tool call and so no signature.
+  const window = [
+   makeToolCallMessage("a", "bash", { command: "bun test" }),
+   makeToolResultMessage("a", "bash", "3 pass 0 fail"),
+   makeToolCallMessage("b", "bash", { command: "bun run build" }),
+   makeToolResultMessage("b", "bash", "build failed", true),
+   makeToolResultMessage("orphan", "bash", "spawn failed", true),
+  ];
+  const closed = (id: string, sig: string) => ({ id, kind: "issue" as const, text: id, status: "closed" as const, origin: "model" as const, ev: [], sig, gen: 1, born: 1, closedGen: 1 });
+  const base = (entries: ReturnType<typeof closed>[]) => ({ id: "b1", type: "compaction", details: { engine: "block/1", block: { ...emptyBlock(), gen: 1, seq: 3, entries } } });
+  const reopen = (id: string, ev: string[]) => JSON.stringify({ ops: [{ op: "reopen", id, ev }], done: [], inFlight: [], next: [] });
+  const own = await runOn(window, [base([closed("i1", "execute\0bash\0bun test")])], reopen("i1", ["m3", "m1"]));
+  expect(own.counters.ops).toMatchObject({ opsApplied: 0, reopenOpsRejected: 1 });
+  // Refused, the closed issue ages out as any tombstone does: nothing of it is open.
+  expect(own.counters.reopened).toBe(0);
+  expect(own.rc.details.block!.entries.filter((entry) => entry.id === "i1" && entry.status === "open")).toEqual([]);
+  const orphan = await runOn(window, [base([closed("i2", "execute\0bash\0bun lint")])], reopen("i2", ["m4", "m1"]));
+  expect(orphan.counters.ops).toMatchObject({ opsApplied: 1, reopenOpsRejected: 0 });
+  expect(orphan.rc.details.block!.entries[0]).toMatchObject({ id: "i2", status: "open" });
+ });
  it("the host's compacted history is not a user turn: it grants no authority, is not the last user message, and is no constraint source", async () => {
   const history = "The conversation history before this point was compacted. <summary>## Goal\nShip it.\n## Constraints & Preferences\n- Never push to main.\n</summary>";
   const rc = extractWithCache(makeTieredRc([makeUserMessage("Fix the parser."), makeToolCallMessage("c1", "bash", { command: "bun test" }), makeToolResultMessage("c1", "bash", "3 pass"), makeUserMessage(history)]));
