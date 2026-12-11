@@ -40,7 +40,7 @@ function session(anchored: boolean): SessionManager {
   return sm;
 }
 
-type Ui = { note?: string; notes?: Array<string | undefined>; choice?: string; choices?: Array<string | undefined> };
+type Ui = { note?: string; notes?: Array<string | undefined>; choice?: string; choices?: Array<string | undefined>; collect?: () => string | undefined | Promise<string | undefined> };
 function harness(source: HandoffPanelSource, ui: Ui = {}) {
   const log = {
     editors: [] as Array<[string, string | undefined]>,
@@ -48,12 +48,19 @@ function harness(source: HandoffPanelSource, ui: Ui = {}) {
     notices: [] as Array<[string, string | undefined]>,
     notes: [] as Array<string | undefined>,
     opens: 0,
+    signals: [] as Array<AbortSignal | undefined>,
   };
   let screen: { render(width: number): string[]; handleInput(data: string): void } | undefined;
   const ctx = {
     ui: {
       editor: async (title: string, prefill?: string) => { log.editors.push([title, prefill]); return ui.notes ? ui.notes.shift() : ui.note; },
-      select: async (title: string, options: string[]) => { log.selects.push([title, ...options]); return ui.choices ? ui.choices.shift() : ui.choice; },
+      select: async (title: string, options: string[], opts?: { signal?: AbortSignal }) => {
+        log.selects.push([title, ...options]);
+        log.signals.push(opts?.signal);
+        // Like Pi, the wait for the seed stays open until it is aborted when nobody answers it.
+        if (title === "Collecting the seed…") return ui.collect ? ui.collect() : new Promise<undefined>(() => { });
+        return ui.choices ? ui.choices.shift() : ui.choice;
+      },
       custom: (factory: (...args: unknown[]) => { render(width: number): string[]; handleInput(data: string): void }) =>
         new Promise<unknown>((resolve) => {
           log.opens++;
@@ -84,7 +91,9 @@ describe("handoff on Pi's dialogs", () => {
     await tick();
     expect(back.log.editors).toEqual([["Add a note for the next session (optional)", undefined], ["Add a note for the next session (optional)", "continue parser"]]);
     expect(back.log.notes).toEqual(["continue parser"]);
-    expect(back.log.selects).toEqual([["Open a new session with this handoff?", "Go back", "Open the new session"]]);
+    // Pi's dialog holds the wait for the seed; the end of prepare closes it.
+    expect(back.log.selects).toEqual([["Collecting the seed…", "Cancel"], ["Open a new session with this handoff?", "Go back", "Open the new session"]]);
+    expect(back.log.signals[0]?.aborted).toBe(true);
     expect(await back.run).toBeUndefined();
 
     const open = harness({ prepare: async (note) => (await prepareHandoff({ cwd, sessionManager: session(true) }, note))! }, { note: "continue parser", choice: "Open the new session" });
@@ -120,11 +129,29 @@ describe("handoff on Pi's dialogs", () => {
       await tick();
       expect(h.log.editors).toEqual([[title, undefined], [title, "continue parser"], [title, "continue parser, and the tests"]]);
       expect(h.log.notes).toEqual(["continue parser", "continue parser, and the tests"]);
-      expect(h.log.selects.length).toBe(2);
+      expect(h.log.selects.filter(([title]) => title === "Open a new session with this handoff?").length).toBe(2);
+      expect(h.log.selects.filter(([title]) => title === "Collecting the seed…").length).toBe(2);
       expect(h.log.opens).toBe(2);
       // Esc in the reopened editor closes everything.
       expect(await h.run).toBeUndefined();
       expect(h.log.notices).toEqual([]);
+    }
+  });
+
+  it("Esc or Cancel while the seed is collected goes one level back, to the note editor with the note; a late seed is discarded", async () => {
+    const title = "Add a note for the next session (optional)";
+    const late = (await prepareHandoff({ cwd, sessionManager: session(true) }, "note"))!;
+    for (const answer of [() => Promise.resolve(undefined), () => Promise.resolve("Cancel")]) {
+      const h = harness({ prepare: () => new Promise((resolve) => { setTimeout(() => resolve(late), 30); }) },
+        { notes: ["continue parser", undefined], collect: answer });
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(h.log.selects).toEqual([["Collecting the seed…", "Cancel"]]);
+      expect(h.log.signals[0]?.aborted).toBe(true);
+      expect(h.log.editors).toEqual([[title, undefined], [title, "continue parser"]]);
+      expect(h.log.opens).toBe(0);
+      expect(h.log.notices).toEqual([]);
+      expect(await h.run).toBeUndefined();
+      expect(h.log.opens).toBe(0);
     }
   });
 
@@ -133,7 +160,8 @@ describe("handoff on Pi's dialogs", () => {
     expect(await nothing.run).toBeUndefined();
     expect(nothing.log.notices).toEqual([["Nothing to hand off yet. Write a note, or mark this point first (/smart-compact context).", "warning"]]);
     expect(nothing.log.opens).toBe(0);
-    expect(nothing.log.selects).toEqual([]);
+    expect(nothing.log.selects).toEqual([["Collecting the seed…", "Cancel"]]);
+    expect(nothing.log.signals[0]?.aborted).toBe(true);
   });
 
   it("shows a failed prepare as one error line and opens nothing", async () => {

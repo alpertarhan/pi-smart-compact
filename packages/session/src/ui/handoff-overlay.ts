@@ -50,13 +50,21 @@ export async function showHandoffPanel(ctx: ExtensionCommandContext, source: Han
   for (;;) {
     note = await ctx.ui.editor("Add a note for the next session (optional)", note);
     if (note === undefined) return undefined;
+    // One of Pi's dialogs holds the wait while the seed is collected, the memory recall included. The same
+    // signal closes the dialog when that ends and stops waiting when Esc does; a seed that arrives late is dropped.
+    const controller = new AbortController();
+    const collecting: Promise<string | undefined> = ctx.ui.select("Collecting the seed…", ["Cancel"], { signal: controller.signal });
+    const outcome = source.prepare(note.trim() || undefined).then((prepared) => ({ prepared }), (error: unknown) => ({ error }));
+    const first = await Promise.race([outcome, collecting]);
+    controller.abort();
+    // Esc or Cancel is one level back: the note editor again, with the note as typed.
+    if (first === undefined || typeof first === "string") continue;
     let prepared: PreparedHandoff | null;
-    try {
-      prepared = await source.prepare(note.trim() || undefined);
-    } catch (error) {
-      notifyUser(ctx, "Handoff failed: " + errorDetail(error), "error");
+    if ("error" in first) {
+      notifyUser(ctx, "Handoff failed: " + errorDetail(first.error), "error");
       return undefined;
     }
+    prepared = first.prepared;
     if (!prepared) {
       notifyUser(ctx, NOTHING, "warning");
       return undefined;
