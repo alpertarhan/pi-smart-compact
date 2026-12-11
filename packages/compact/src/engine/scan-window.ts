@@ -10,7 +10,6 @@ import {
 } from "../utils/extraction.ts";
 import { BASH_TOOL, CODEMODE_TOOL, normalizeToolName, toolOperationSignature, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";
-import { estimateChunkTokens, fitChunkBudget } from "./scan.ts";
 
 const TOOL_ARGS_LIMITS = { string: TRUNC.DETAIL, array: 8, keys: 12, depth: 2 };
 const NL = String.fromCharCode(10);
@@ -148,6 +147,11 @@ export function renderForMap(message: LlmMessage): string {
  const cap = custom === AGENT_MESH_TYPE ? 800 : message.role === "user" ? 2_000 : TRUNC.PREVIEW_XL;
  const shown = text.length > cap ? text.slice(0, cap) + " [… " + (text.length - cap) + " more chars]" : text;
  return "[" + transcriptRole(message) + "] " + shown + (calls ? NL + "[tool_calls] " + calls : "");
+}
+
+/** A batch as the map reads it: one numbered line per message, `m<n>` being the message's place in the window. */
+export function mapBatchInput(batch: Pick<LlmChunk, "startIndex" | "messages">): string {
+ return batch.messages.map((message, offset) => "m" + (batch.startIndex + offset) + " " + renderForMap(message)).join(NL);
 }
 
 // ── Packing (spec 4.1) ──────────────────────────────────────────────────────
@@ -460,11 +464,11 @@ export function scanWindow(input: ScanInput): ScanResult {
   if (input.navigationEnabled && message.customType === ANCHOR_CUSTOM_TYPE) anchorAt.add(i);
  });
  const ranges = packBatches(messages, input.estimator, input.batchMaxTokens, input.maxMaps, (i) => anchorAt.has(i));
+ // A batch goes out as packed. The packer sized it on the map's own view, and the map and the reducer cite its
+ // m numbers: a rewrite moves evidence and a cut drops it. A batch the model cannot hold is skipped at the call.
  const batches: LlmChunk[] = ranges.map((range) => {
   const slice = messages.slice(range.from, range.to);
-  const fitted = fitChunkBudget(slice, Math.max(input.batchMaxTokens, input.estimator.text(slice.map(renderForMap).join(NL))), input.estimator);
-  const kept = fitted.length ? fitted : slice;
-  return { startIndex: range.from, endIndex: range.to, tokenEstimate: estimateChunkTokens(kept, input.estimator), topic: "window", priority: "normal", messages: kept };
+  return { startIndex: range.from, endIndex: range.to, tokenEstimate: input.estimator.text(mapBatchInput({ startIndex: range.from, messages: slice })), topic: "window", priority: "normal", messages: slice };
  });
  const customOmitted: Record<string, number> = {};
  for (const message of messages) {

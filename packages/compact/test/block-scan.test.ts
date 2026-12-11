@@ -8,7 +8,7 @@ import { buildRestoreMessage } from "../src/utils/backups.ts";
 import type { LlmMessage } from "../../shared/src/types.ts";
 import { makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import {
- literalIndex, meshReplies, packBatches, peerBlocks, renderForMap, scanWindow, unitsOf, type ScanInput,
+ literalIndex, meshReplies, packBatches, peerBlocks, renderForMap, mapBatchInput, scanWindow, unitsOf, type ScanInput,
 } from "../src/engine/scan-window.ts";
 import { makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 
@@ -503,5 +503,60 @@ describe("the agent's own replies", () => {
   expect([...scan([makeUserMessage("agm message " + id + " from sc-techlead:\n  Please report.", { customType: "agent_mesh" })]).literals.values()]).toEqual([
    { text: "Please report.", entryId: "e0", role: "constraint", origin: "peer", from: "sc-techlead", messageId: id },
   ]);
+ });
+});
+
+describe("scanWindow hands a batch to the map as it packed it", () => {
+ // Forty codemode groups: a short first line over a long script body, a big result, and a short user fact.
+ const groups = (count: number): LlmMessage[] => Array.from({ length: count }, (_, n) => [
+  makeToolCallMessage("c" + n, "codemode", { code: "const r = await tools.bash({ command: `echo g" + n + "` });\n" + fill(60) }),
+  makeToolResultMessage("c" + n, "codemode", "Script completed\nOutput:\n<console_output>\n" + fill(200)),
+  makeUserMessage("fact " + n + ": " + (n === 20 ? "MIDDLE-EVIDENCE-MARKER" : "checked")),
+ ]).flat();
+ // The map's own input: one numbered line per message.
+ const numbered = (batch: { startIndex: number; messages: LlmMessage[] }) => batch.messages.map((message, offset) => "m" + (batch.startIndex + offset) + " " + renderForMap(message)).join("\n");
+
+ it("a batch that fits the map's view is not rewritten or merged, whatever the synthesizer's view of it costs", () => {
+  const messages = groups(40);
+  const mapView = estimator.text(numbered({ startIndex: 0, messages }));
+  const out = scan(messages, { batchMaxTokens: mapView + 128, maxMaps: 1 });
+  expect(out.batches.length).toBe(1);
+  const batch = out.batches[0]!;
+  // 120 messages stay 120: one line each, so every m number still names its message and the middle fact survives.
+  expect(batch.messages.length).toBe(messages.length);
+  expect(batch.messages.every((message, index) => message === messages[index])).toBe(true);
+  expect(numbered(batch)).toContain("MIDDLE-EVIDENCE-MARKER");
+  // The text the map and the reducer are given comes from one formatter for all callers.
+  expect(mapBatchInput(batch)).toBe(numbered(batch));
+  expect(out.mapInputTokens).toBe(estimator.text(numbered(batch)));
+ });
+
+ it("two batches keep their messages as they are: nothing is cut to the synthesizer's measure", () => {
+  const messages = groups(40);
+  const out = scan(messages, { batchMaxTokens: 600, maxMaps: 2 });
+  expect(out.batches.length).toBe(2);
+  for (const batch of out.batches) {
+   expect(batch.messages.length).toBe(batch.endIndex - batch.startIndex);
+   expect(batch.messages.every((message, offset) => message === messages[batch.startIndex + offset])).toBe(true);
+   expect(batch.tokenEstimate).toBe(estimator.text(numbered(batch)));
+   // Numbered from the batch's own start, so an m number is a place in the window, not in the batch.
+   expect(mapBatchInput(batch)).toBe(numbered(batch));
+  }
+  expect(out.mapInputTokens).toBe(out.batches.reduce((sum, batch) => sum + batch.tokenEstimate, 0));
+ });
+
+ it("a unit too big for its band is reported at its real size and not cut: the call that cannot hold it is skipped there", () => {
+  const scripts = Array.from({ length: 4 }, (_, n) => ({ type: "toolCall" as const, id: "k" + n, name: "codemode", arguments: { code: fill(60) } }));
+  const messages: LlmMessage[] = [
+   { role: "assistant", content: scripts },
+   ...scripts.map((script) => makeToolResultMessage(script.id, "codemode", "Script completed\nOutput:\n<console_output>\n" + fill(200))),
+   makeUserMessage("after"),
+  ];
+  const out = scan(messages, { batchMaxTokens: 100, maxMaps: 4 });
+  const big = out.batches[0]!;
+  expect(big.messages.length).toBe(5);
+  expect(big.messages.every((message, index) => message === messages[index])).toBe(true);
+  expect(big.tokenEstimate).toBe(estimator.text(numbered(big)));
+  expect(big.tokenEstimate).toBeGreaterThan(100);
  });
 });
