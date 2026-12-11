@@ -6,6 +6,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
   ANCHOR_CUSTOM_TYPE,
+  SCAN_OVERLAP_BYTES,
   anchorFromEntry,
   anchorFromMessage,
   branchAnchors,
@@ -14,6 +15,7 @@ import {
   listAnchors,
   recallAnchors,
   resolveAnchorTarget,
+  scanSessionLines,
 } from "../../shared/src/app/navigation-data.ts";
 
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
@@ -290,5 +292,116 @@ describe("recallAnchors", () => {
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
 
     expect((await recallAnchors({ sessionsDir: root, cwd: project })).anchors.map(a => a.data.name)).toEqual(["target"]);
+  });
+});
+
+describe("the session reader", () => {
+  const temps: string[] = [];
+  afterEach(() => {
+    for (const dir of temps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const root = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nav-reader-"));
+    temps.push(dir);
+    return dir;
+  };
+  const project = "/home/alp/code/reader-proj";
+  const header = JSON.stringify({ type: "session", version: 3, id: "s", timestamp: "2026-01-01T00:00:00.000Z", cwd: project });
+  const anchor = (name: string, at: string, padding = 0) => JSON.stringify({
+    type: "custom_message", id: "a-" + name, parentId: null, timestamp: at, customType: "smart-context-anchor",
+    content: "Anchor: " + name + (padding ? " " + "p".repeat(padding) : ""), details: { anchor: { name, summary: "needle " + name, targetId: null } },
+  });
+  const plain = (bytes: number) => JSON.stringify({ type: "message", id: "m", parentId: null, timestamp: "2026-01-01T00:00:00.500Z", message: { role: "toolResult", toolCallId: "c", toolName: "bash", content: [{ type: "text", text: "x".repeat(bytes) }], isError: false, timestamp: 1 } });
+  const write = (dir: string, name: string, lines: string[], newline = "\n", trailing = true) => {
+    fs.mkdirSync(path.join(dir, "--p--"), { recursive: true });
+    const file = path.join(dir, "--p--", name);
+    fs.writeFileSync(file, lines.join(newline) + (trailing ? newline : ""));
+    return file;
+  };
+  const recall = (dir: string) => recallAnchors({ sessionsDir: dir, cwd: project, scope: "all" });
+
+  it("does not buffer a line that cannot hold an anchor", async () => {
+    const dir = root();
+    write(dir, "s.jsonl", [header, anchor("before", "2026-01-01T00:00:01.000Z"), plain(16 * 1024 * 1024), anchor("after", "2026-01-01T00:00:02.000Z")]);
+    (globalThis as { Bun?: { gc: (sync: boolean) => void } }).Bun?.gc(true);
+    const before = process.memoryUsage.rss();
+    let peak = before;
+    const timer = setInterval(() => { peak = Math.max(peak, process.memoryUsage.rss()); }, 2);
+    const page = await recall(dir);
+    clearInterval(timer);
+    expect(page.anchors.map(a => a.data.name)).toEqual(["after", "before"]);
+    expect(Math.round((Math.max(peak, process.memoryUsage.rss()) - before) / 1048576)).toBeLessThan(12);
+  });
+
+  it("returns the same anchors with CRLF, no final newline, and oversized legacy anchors", async () => {
+    const lines = [header, anchor("first", "2026-01-01T00:00:01.000Z"), plain(1000), anchor("wide", "2026-01-01T00:00:03.000Z", 700_000), plain(4096), anchor("legacy", "2026-01-01T00:00:04.000Z", 2_500_000)];
+    const lf = root();
+    const crlf = root();
+    write(lf, "s.jsonl", lines);
+    write(crlf, "s.jsonl", lines, "\r\n", false);
+    const expected = await recall(lf);
+    expect(expected.anchors.map(a => a.data.name)).toEqual(["legacy", "wide", "first"]);
+    const actual = await recall(crlf);
+    const withoutFile = (page: typeof expected) => ({ ...page, anchors: page.anchors.map(({ sessionFile: _file, ...hit }) => hit) });
+    expect(withoutFile(actual)).toEqual(withoutFile(expected));
+    expect(actual.anchors.map(a => a.data.summary.length)).toEqual([13, 11, 12]);
+  });
+
+  it("sees every line the same way wherever a read chunk breaks", async () => {
+    const one = anchor("one", "2026-01-01T00:00:01.000Z", 60);
+    const two = anchor("two", "2026-01-01T00:00:02.000Z");
+    const lines = [header, plain(50), one, "", plain(3) + "\r", two];
+    const sample = Buffer.from(lines.join("\n") + "\n");
+    type Seen = { start: number; end: number; candidate: boolean; text: string };
+    /** Windows that overlap the previous one as the loader reads a file; a line without bytes is read back by position. */
+    const scan = async (splits: number[]) => {
+      const seen: Seen[] = [];
+      const bounds = [0, ...splits, sample.length];
+      const chunks = {
+        async *[Symbol.asyncIterator]() {
+          for (let index = 1; index < bounds.length; index++) {
+            const start = Math.max(0, bounds[index - 1]! - SCAN_OVERLAP_BYTES);
+            yield { start, bytes: sample.subarray(start, bounds[index]!) };
+          }
+        },
+      };
+      await scanSessionLines(chunks, line => {
+        seen.push({ start: line.start, end: line.end, candidate: line.candidate, text: (line.bytes ?? sample.subarray(line.start, line.end)).toString("utf8").replace(/\r$/, "") });
+      });
+      return seen;
+    };
+    // Only the first line and the lines that may hold an anchor are reported.
+    let at = 0;
+    const where = lines.map(text => { const start = at; at += Buffer.byteLength(text) + 1; return [start, at - 1]; });
+    const whole = await scan([]);
+    expect(whole).toEqual([
+      { start: 0, end: header.length, candidate: false, text: header },
+      { start: where[2]![0], end: where[2]![1], candidate: true, text: one },
+      { start: where[5]![0], end: where[5]![1], candidate: true, text: two },
+    ]);
+    for (let split = 0; split <= sample.length; split++) {
+      expect(await scan([split])).toEqual(whole);
+      if (split < sample.length) expect(await scan([split, split + SCAN_OVERLAP_BYTES])).toEqual(whole);
+    }
+    expect(await scan([3, 9, 40, 61, header.length, sample.length - 1])).toEqual(whole);
+  });
+
+  it("does not cache a file whose line came back short", async () => {
+    const dir = root();
+    write(dir, "s.jsonl", [header, anchor("kept", "2026-01-01T00:00:01.000Z", 900_000)]);
+    const real = fs.read as (...args: unknown[]) => unknown;
+    let short = true;
+    // Every read reports half of what it got, so the file reads as shorter than it is.
+    const spy = spyOn(fs, "read").mockImplementation(((fd: number, buffer: Buffer, offset: number, length: number, position: number, callback: (error: NodeJS.ErrnoException | null, bytesRead: number) => void) => {
+      real(fd, buffer, offset, length, position, (error: NodeJS.ErrnoException | null, bytesRead: number) => callback(error, short ? Math.floor(bytesRead / 2) : bytesRead));
+    }) as unknown as typeof fs.read);
+    try {
+      expect((await recall(dir)).anchors.map(a => a.data.name)).toEqual([]);
+      short = false;
+      expect((await recall(dir)).anchors.map(a => a.data.name)).toEqual(["kept"]);
+      expect((await recall(dir)).anchors.map(a => a.data.name)).toEqual(["kept"]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
