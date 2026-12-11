@@ -1,4 +1,4 @@
-/** Batch primitives shared by the current pipeline and the block engine's scan. */
+/** Batch primitives of the synthesizer pipeline; the block engine's scan sizes and renders its own batches. */
 
 import type { LlmMessage } from "../../../shared/src/types.ts";
 import type { TokenEstimator } from "../../../shared/src/utils/tokens.ts";
