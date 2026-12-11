@@ -498,4 +498,33 @@ describe("the session reader", () => {
       reads.close();
     }
   });
-});
+
+  it("does not decode a line that was read back after cancellation", async () => {
+    const dir = root();
+    write(dir, "s.jsonl", [header, anchor("wide", "2026-01-01T00:00:01.000Z", 800_000)]);
+    const midway = new AbortController();
+    const realRead = fs.read as (...args: unknown[]) => unknown;
+    const realParse = JSON.parse;
+    let furthest = 0;
+    let decodedAfterAbort = 0;
+    // Cancels from the callback of the read that brings the 800 KB line back.
+    const read = spyOn(fs, "read").mockImplementation(((fd: number, buffer: Buffer, offset: number, length: number, position: number, callback: (error: NodeJS.ErrnoException | null, bytesRead: number) => void) => {
+      const readBack = position < furthest;
+      furthest = Math.max(furthest, position + length);
+      realRead(fd, buffer, offset, length, position, (error: NodeJS.ErrnoException | null, bytesRead: number) => {
+        if (readBack) midway.abort();
+        callback(error, bytesRead);
+      });
+    }) as unknown as typeof fs.read);
+    const parse = spyOn(JSON, "parse").mockImplementation(((text: string) => {
+      if (midway.signal.aborted && text.length > 100_000) decodedAfterAbort++;
+      return realParse(text);
+    }) as typeof JSON.parse);
+    try {
+      await expect(recallAnchors({ sessionsDir: dir, cwd: project, scope: "all", signal: midway.signal })).rejects.toMatchObject({ name: "AbortError" });
+      expect(decodedAfterAbort).toBe(0);
+    } finally {
+      parse.mockRestore();
+      read.mockRestore();
+    }
+  });});

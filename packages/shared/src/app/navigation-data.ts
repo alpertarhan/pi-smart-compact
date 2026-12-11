@@ -463,6 +463,8 @@ async function loadSessionAnchors(session: SessionFile, signal: AbortSignal | un
    throwIfAborted(signal);
    const isHeader = line.start === 0;
    const bytes = line.bytes ?? (await readBack(line.start, line.end));
+   // A read-back can take as long as a large line.
+   throwIfAborted(signal);
    // A line that cannot be read back in full means the file is changing underneath:
    // nothing more of it is trusted, neither its scope nor its anchors.
    if (!bytes) {
