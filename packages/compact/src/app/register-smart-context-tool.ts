@@ -36,6 +36,7 @@ import {
  trimRoi,
 } from "./context-operations.ts";
 import { createTrimQueue, type ManualTrimRequest } from "./context-trim-queue.ts";
+import { dropsChangedThinking } from "./thinking-binding.ts";
 
 const TOOL_NAME = "smart_context";
 const MAX_REPORT_CHARS = 16_000; // fits every report seen in real sessions (longest 12,604); ~4k tokens is small next to what a rewind removes
@@ -160,7 +161,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
       const branch = ctx.sessionManager.getBranch();
       const state = inspectContext(branch, sessionId);
       if (params.action === "plan") {
-        const plan = planContextTrim(branch, state.checkpoint?.originId, { readerApi: ctx.model?.api, economy: { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
+        const plan = planContextTrim(branch, state.checkpoint?.originId, { readerApi: ctx.model?.api, dropsChangedThinking: dropsChangedThinking(ctx.model, ctx.thinkingLevel), economy: { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
         // Fullness and saving estimates are for the human renderer:
         // the agent gets the decision inputs, the numbers ride in display.
         const pressure = contextPressure(ctx, config());
@@ -196,7 +197,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
         const evidence = contextEvidence(branch, sessionId, new SecretScrubber(settings.scrubSecrets, settings.scrubPii), lineage);
         if (params.action === "status") {
           const sources = evidence.list.slice(offset, offset + limit);
-          const plan = planContextTrim(branch, state.checkpoint?.originId, { readerApi: ctx.model?.api, economy: { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
+          const plan = planContextTrim(branch, state.checkpoint?.originId, { readerApi: ctx.model?.api, dropsChangedThinking: dropsChangedThinking(ctx.model, ctx.thinkingLevel), economy: { provider: ctx.model?.provider, model: ctx.model?.id, api: ctx.model?.api, cost: ctx.model?.cost, breakEvenLimit: AUTO_TRIM_BREAK_EVEN_REQUESTS } });
           const pressure = contextPressure(ctx, settings);
           const cleanup = {
             enabled: settings.contextHygieneEnabled || (settings.autoTrigger && settings.autoTriggerStrategy === "background"),
