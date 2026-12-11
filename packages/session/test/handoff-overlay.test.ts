@@ -155,20 +155,25 @@ describe("handoff on Pi's dialogs", () => {
     }
   });
 
-  it("says when there is nothing to hand off, and asks nothing", async () => {
-    const nothing = harness({ prepare: async (note) => prepareHandoff({ cwd, sessionManager: session(false) }, note) }, { note: "  " });
+  it("says when there is nothing to hand off, asks nothing, and brings the note editor back with the note", async () => {
+    const title = "Add a note for the next session (optional)";
+    const nothing = harness({ prepare: async (note) => prepareHandoff({ cwd, sessionManager: session(false) }, note) }, { notes: ["  ", undefined] });
     expect(await nothing.run).toBeUndefined();
     expect(nothing.log.notices).toEqual([["Nothing to hand off yet. Write a note, or mark this point first (/smart-compact context).", "warning"]]);
     expect(nothing.log.opens).toBe(0);
     expect(nothing.log.selects).toEqual([["Collecting the seed…", "Cancel"]]);
     expect(nothing.log.signals[0]?.aborted).toBe(true);
+    // The command goes on: the note editor again, with the note as typed. Esc there leaves.
+    expect(nothing.log.editors).toEqual([[title, undefined], [title, "  "]]);
   });
 
-  it("shows a failed prepare as one error line and opens nothing", async () => {
-    const failed = harness({ prepare: async () => { throw new Error("session file is unreadable"); } }, { note: "note" });
+  it("shows a failed prepare as one error line, opens nothing, and brings the note editor back with the note", async () => {
+    const title = "Add a note for the next session (optional)";
+    const failed = harness({ prepare: async () => { throw new Error("session file is unreadable"); } }, { notes: ["note", undefined] });
     expect(await failed.run).toBeUndefined();
     expect(failed.log.notices).toEqual([["Handoff failed: session file is unreadable", "error"]]);
     expect(failed.log.opens).toBe(0);
+    expect(failed.log.editors).toEqual([[title, undefined], [title, "note"]]);
   });
 
   it("dry-run shows the seed read-only, with close on Esc, and resolves with nothing", async () => {

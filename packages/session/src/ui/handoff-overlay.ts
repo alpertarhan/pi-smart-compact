@@ -59,17 +59,16 @@ export async function showHandoffPanel(ctx: ExtensionCommandContext, source: Han
     controller.abort();
     // Esc or Cancel is one level back: the note editor again, with the note as typed.
     if (first === undefined || typeof first === "string") continue;
-    let prepared: PreparedHandoff | null;
+    // A failed or empty collection ends nothing either: the notice, then the note editor again with the note.
     if ("error" in first) {
       notifyUser(ctx, "Handoff failed: " + errorDetail(first.error), "error");
-      return undefined;
+      continue;
     }
-    prepared = first.prepared;
-    if (!prepared) {
+    if (!first.prepared) {
       notifyUser(ctx, NOTHING, "warning");
-      return undefined;
+      continue;
     }
-    await showSeed(ctx, prepared, false);
-    if ((await ctx.ui.select("Open a new session with this handoff?", [BACK, OPEN])) === OPEN) return prepared;
+    await showSeed(ctx, first.prepared, false);
+    if ((await ctx.ui.select("Open a new session with this handoff?", [BACK, OPEN])) === OPEN) return first.prepared;
   }
 }
