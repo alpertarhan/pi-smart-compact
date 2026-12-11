@@ -161,4 +161,20 @@ describe("planned-request model eligibility", () => {
     expect(f.authCalls()).toBe(0);
   });
 
+  it("checks a single batch's reducer request with the window itself as its notes, not a placeholder", async () => {
+   const f = fixture();
+   process.env.SMART_COMPACT_ENGINE = "block";
+   try {
+    // Two calls left: the reducer and nothing else, so the window is one batch and the reducer reads it directly.
+    const eligible = await createModelFeasibilityResolver(f.ctx, { ...f.config, maxLlmCalls: 2 });
+    expect(eligible(f.small, "segmentation")).toMatchObject({ selectable: true, requests: 0 });
+    const reducer = eligible(model("narrow", 24_000), "summary");
+    expect(reducer.selectable).toBe(false);
+    expect(reducer.reason).toMatch(/^Reducer: capacity-fixture\/narrow: estimated request needs/);
+    expect(eligible(f.reader, "summary")).toMatchObject({ selectable: true, requests: 1 });
+    expect(f.authCalls()).toBe(0);
+   } finally {
+    delete process.env.SMART_COMPACT_ENGINE;
+   }
+  });
 });
