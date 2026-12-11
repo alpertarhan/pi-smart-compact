@@ -270,6 +270,63 @@ describe("applyOps: reopen (B5, case 35)", () => {
     expect(block.entries[2].status).toBe("closed");
   });
 
+  /** An issue that carries a signature and was closed last generation on its own passing run. */
+  function signed(): ContinuityBlock {
+   const block = withTombstone(2);
+   Object.assign(block.entries[2], { sig: "execute bash bun test", ev: ["e0", "e1"] });
+   return block;
+  }
+  const failingAt = (sig: string, m = 2): EvidenceContext["facts"][number] => ({ id: "o" + m, kind: "open", tool: "bash", text: "1 fail", sig, m });
+  /** A closed fact: its m is the successful retry (m5), its from the error (m2). */
+  const resolvedAt = (sig: string): EvidenceContext["facts"][number] => ({ id: "o7", kind: "closed", tool: "bash", text: "1 fail", sig, from: 2, m: 5 });
+
+  it("keeps an issue with a signature closed when the cited error is another problem's", () => {
+   const block = signed();
+   const counters = run(block, [{ op: "reopen", id: "i3", ev: ["m2"] }], ctx({ isErrorResult: (index) => index === 2, facts: [failingAt("execute bash bun run build")] }));
+   expect(counters).toMatchObject({ opsApplied: 0, opsRejected: 1, reopenOpsRejected: 1 });
+   expect(block.entries[2]).toMatchObject({ status: "closed", closedGen: 2, ev: ["e0", "e1"] });
+   expect(block.notes ?? []).not.toContain("reopened i3");
+   // An untyped error cited beside the other problem's does not rescue it.
+   const mixed = signed();
+   run(mixed, [{ op: "reopen", id: "i3", ev: ["m0", "m2"] }], ctx({ isErrorResult: (index) => index <= 2, facts: [failingAt("execute bash bun run build"), { ...failingAt("", 0), sig: undefined }] }));
+   expect(mixed.entries[2].status).toBe("closed");
+  });
+
+  it("reads the error behind a cited index from the fact that names it, also once a later run resolved it", () => {
+   const other = signed();
+   run(other, [{ op: "reopen", id: "i3", ev: ["m2"] }], ctx({ isErrorResult: (index) => index === 2, facts: [resolvedAt("execute bash bun run build")] }));
+   expect(other.entries[2].status).toBe("closed");
+   const own = signed();
+   run(own, [{ op: "reopen", id: "i3", ev: ["m2"] }], ctx({ isErrorResult: (index) => index === 2, facts: [resolvedAt("execute bash bun test")] }));
+   expect(own.entries[2].status).toBe("open");
+   // Evidence by fact id still resolves to the message carrying the fact, the retry, as before.
+   const byId = signed();
+   const counters = run(byId, [{ op: "reopen", id: "i3", ev: ["o7"] }], ctx({ isErrorResult: (index) => index === 2, facts: [resolvedAt("execute bash bun test")] }));
+   expect(counters.reopenOpsRejected).toBe(1);
+   expect(byId.entries[2].status).toBe("closed");
+  });
+
+  it("reopens it when the cited error is its own: the same signature, or the tool's free-form class either way", () => {
+   for (const [entrySig, factSig] of [["execute bash bun test", "execute bash bun test"], ["free\0bash\0exit 1", "free\0bash"], ["free\0bash", "free\0bash\0exit 1"]]) {
+    const block = signed();
+    Object.assign(block.entries[2], { sig: entrySig });
+    run(block, [{ op: "reopen", id: "i3", ev: ["m2"] }], ctx({ isErrorResult: (index) => index === 2, facts: [failingAt(factSig)] }));
+    expect(block.entries[2].status).toBe("open");
+   }
+   // Another problem's error cited beside its own does not hold the reopen back.
+   const beside = signed();
+   run(beside, [{ op: "reopen", id: "i3", ev: ["m0", "m2"] }], ctx({ isErrorResult: (index) => index <= 2, facts: [failingAt("execute bash bun test", 0), failingAt("execute bash bun run build")] }));
+   expect(beside.entries[2]).toMatchObject({ status: "open", ev: ["e0", "e1", "e2"] });
+  });
+
+  it("an error the scan could not type still reopens it: nothing says that error is another problem's", () => {
+   for (const facts of [[], [{ ...failingAt("", 2), sig: undefined }]]) {
+    const block = signed();
+    const counters = run(block, [{ op: "reopen", id: "i3", ev: ["m2"] }], ctx({ isErrorResult: (index) => index === 2, facts }));
+    expect(counters.opsApplied).toBe(1);
+    expect(block.entries[2].status).toBe("open");
+   }
+  });
   it("rejects a tombstone two generations old and a superseded entry", () => {
     const old = withTombstone(1);
     run(old, [{ op: "reopen", id: "i3", ev: ["m2"] }], ctx({ isErrorResult: (index) => index === 2 }));
