@@ -143,6 +143,31 @@ it("replays a recorded session read-only and times automatic trims per policy", 
   expect(policy("timed-24").uncached).toBeLessThan(policy("timed-1000").uncached);
 });
 
+it("names an oversized session while replaying smaller files", () => {
+  const sessions = path.join(root, "size-sessions");
+  fs.mkdirSync(sessions);
+  const oversized = path.join(sessions, "large.jsonl");
+  fs.writeFileSync(oversized, fixture(true).text);
+  fs.truncateSync(oversized, 250_000_001);
+  fs.writeFileSync(path.join(sessions, "small.jsonl"), fixture().text);
+  const out = path.join(root, "size-out");
+  const home = path.join(root, "size-home");
+  fs.mkdirSync(home);
+  const run = Bun.spawnSync(["bun", "run", "scripts/replay-eval.ts", `--sessions=${sessions}`, `--out=${out}`, "--json", `--models=${modelsFile}`], {
+    cwd: path.join(import.meta.dir, ".."), env: { ...process.env, HOME: home }, stdout: "pipe", stderr: "pipe",
+  });
+
+  expect(run.exitCode).toBe(0);
+  const stdout = run.stdout.toString();
+  expect(stdout).toContain('Skipped "large.jsonl"');
+  expect(stdout).not.toContain(oversized);
+  const raw = fs.readFileSync(path.join(out, "replay-eval.json"), "utf8");
+  expect(raw).not.toContain("large.jsonl");
+  const report = JSON.parse(raw);
+  expect(report.oversized).toBe(1);
+  expect(report.sessions.map((session: { id: string }) => session.id)).toEqual(["0f1e2d3c-replay-fixture"]);
+});
+
 it("treats a cache_warm refresh inside the idle gap as keeping the prefix cached", () => {
   const sessions = path.join(root, "warm-sessions");
   fs.mkdirSync(sessions);

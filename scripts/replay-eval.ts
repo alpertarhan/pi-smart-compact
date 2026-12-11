@@ -14,6 +14,8 @@ import {
   formatReport, loadSession, policiesFor, PRESSURE_RATIO, replaySession, totals, type Catalog, type ModelInfo, type SessionResult,
 } from "./replay-eval-lib.ts";
 
+const MAX_SESSION_BYTES = 250_000_000;
+
 const HELP = `Usage: bun run replay-eval --sessions=<dir|file[,file…]> [options]
 
 Evidence class: replay estimates over recorded sessions. Prompt tokens come from the
@@ -30,8 +32,9 @@ figure. It cannot show real savings, provider cache behavior or billing.
   --json                 Also write <out>/replay-eval.json (session ids and numbers only)
   --out=/absolute/dir    JSON output directory (default: ./replay-eval-reports/TIMESTAMP)
 
-Input files are read once and never written; a file that changes while it is read (a live
-session) is skipped and counted; subscription (OAuth) requests are never priced.`;
+Input files are never written. Files over ${MAX_SESSION_BYTES / 1_000_000} MB are named and skipped before reading.
+A file that changes while it is read is skipped and counted. Subscription (OAuth) requests
+are never priced.`;
 
 const argv = process.argv.slice(2);
 if (argv.includes("--help") || argv.includes("-h")) {
@@ -75,6 +78,7 @@ const policies = policiesFor(breakEven);
 const sessions: SessionResult[] = [];
 let skipped = 0;
 let changed = 0;
+let oversized = 0;
 try {
   const authPath = path.join(catalogRoot, "auth.json");
   fs.writeFileSync(authPath, "{}");
@@ -95,6 +99,11 @@ try {
   files.forEach((file, index) => {
     const started = performance.now();
     const before = fs.statSync(file);
+    if (before.size > MAX_SESSION_BYTES) {
+      oversized++;
+      console.log(`Skipped ${JSON.stringify(path.basename(file))}: ${before.size} bytes exceeds the ${MAX_SESSION_BYTES}-byte limit.`);
+      return;
+    }
     const text = fs.readFileSync(file, "utf8");
     const after = fs.statSync(file);
     // A session being written right now cannot be evidence; skip it rather than discarding the run.
@@ -110,13 +119,13 @@ try {
 }
 
 console.log(formatReport(sessions, policies));
-console.log(`\n${sessions.length} session(s) replayed, ${skipped} skipped without a valid header, ${changed} skipped because they changed while being read; break-even ${breakEven.join(",")}; rebuild-min ${rebuildMin}.`);
+console.log(`\n${sessions.length} session(s) replayed, ${skipped} skipped without a valid header, ${changed} skipped because they changed while being read, ${oversized} skipped above the size limit; break-even ${breakEven.join(",")}; rebuild-min ${rebuildMin}.`);
 if (json) {
   fs.mkdirSync(out, { recursive: true });
   const report = {
     evidence: "replay estimates over recorded sessions; not real savings, provider cache behavior or billing",
     parameters: { breakEven, rebuildMin, pressureRatio: PRESSURE_RATIO },
-    skipped, changed, sessions, totals: totals(sessions, policies),
+    skipped, changed, oversized, sessions, totals: totals(sessions, policies),
   };
   const target = path.join(out, "replay-eval.json");
   fs.writeFileSync(target, JSON.stringify(report, null, 2) + "\n");
