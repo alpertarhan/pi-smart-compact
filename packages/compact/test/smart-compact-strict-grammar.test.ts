@@ -2,6 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test"
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { getKeybindings, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { initTheme } from "@earendil-works/pi-coding-agent";
 import { registerSmartCompactCommand } from "../src/app/register-smart-compact-command.ts";
 import { parseSmartCompactCommand } from "../src/app/smart-compact-input.ts";
 import { resetConfigCache } from "../../shared/src/utils/config.ts";
@@ -138,8 +140,10 @@ describe("/smart-compact at the command", () => {
   beforeEach(() => resetConfigCache());
 
   const MODEL = fakeModel("model", 100_000);
+  initTheme();
+  const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
 
-  function command() {
+  function command(extra: Record<string, unknown> = {}) {
     let registered: { handler(args: string, ctx: unknown): Promise<void> } | undefined;
     const runs: unknown[] = [];
     const notices: [string, string][] = [];
@@ -147,22 +151,53 @@ describe("/smart-compact at the command", () => {
       { registerCommand: (_name: string, options: typeof registered) => { registered = options; } } as never,
       {
         runManualCompaction: (async (input: unknown) => { runs.push(input); }) as never,
+        ...extra,
       } as never,
     );
+    const shown: string[] = [];
     const ctx = {
       hasUI: true,
       mode: "tui",
       model: MODEL,
       waitForIdle: async () => {},
       modelRegistry: { getAvailable: () => [MODEL], find: () => MODEL },
-      ui: { notify: (message: unknown, type: string) => notices.push([type, String(message)]) },
+      ui: {
+        notify: (message: unknown, type: string) => notices.push([type, String(message)]),
+        // The screen is drawn once, then Esc closes it.
+        custom: (factory: (...args: unknown[]) => { render(width: number): string[]; handleInput(data: string): void }) =>
+          new Promise<unknown>((resolve) => {
+            const screen = factory({ terminal: { rows: 24, columns: 80 }, requestRender: () => {} }, theme, getKeybindings(), resolve);
+            shown.push(stripTerminalSequences(screen.render(80).join("\n")));
+            screen.handleInput("\x1b");
+          }),
+      },
     };
     return {
       run: (args: string) => registered!.handler(args, ctx),
       runs,
       notices,
+      shown,
     };
   }
+
+  it("opens the anchors list from context in the TUI", async () => {
+    const empty = { anchors: [], total: 0, nextOffset: null };
+    const { run, shown } = command({
+      navigation: {
+        handleCommand: async () => false,
+        panel: () => ({
+          availability: () => ({ enabled: true, recall: true, pivot: true }),
+          list: () => empty,
+          recall: async () => empty,
+          create: async () => ({ ok: true, message: "Anchor saved." }),
+          pivot: async () => ({ ok: true, message: "Returned." }),
+        }),
+      },
+    });
+    await run("context");
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toContain("Smart compact anchors");
+  });
 
   it("help prints the usage and starts no compaction", async () => {
     const { run, runs, notices } = command();

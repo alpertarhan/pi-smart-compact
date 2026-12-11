@@ -11,11 +11,13 @@
 - `undo` is one list of backups, newest first: Enter restores into a new session, `v` shows the backup.
 - `settings` is one list instead of tabs: this session's overrides first (`inherits` uses the saved setting), then presets, models and the rest. `r` resets a row; retention rows are read-only.
 - Bare `handoff` in the TUI opens the handoff panel.
+- `/smart-compact context` opens the anchors list instead of the navigation panel: one list with the keys of the status and undo lists. Enter returns to an anchor after a carryover and a confirm, `v` reads the summary, `n` marks this point, `s` searches this project's earlier sessions, widens to all projects when pressed again, and returns to this session the third time; a search waits in one of Pi's dialogs, and Esc stops it.
 
 ### Removed
 
 - The Home screen, the settings tabs, the metrics dashboard, the open-loops and storage screens, the readiness panels and the compaction picker. `/smart-compact run` with a mode and a model covers the picker.
 - The plan-fit pre-check ("Not started: <stage> model ... cannot run <mode>") lived only in the compaction picker and is gone with it.
+- The navigation panel's extras: the optional next message after a return (type it yourself), the keyword filter and the page keys (one scrolling list), and the **How navigation works** row (`smart_tools guide` and the docs keep the guide).
 - Until 11.1.0, `metrics`, `dashboard`, `loops` and `storage` answer with one line that points at `status`, and `restore` answers "restore is now undo". None of them forwards.
 
 ### Fixed

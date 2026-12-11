@@ -10,7 +10,6 @@ import type { CompactConfig } from "../../../shared/src/types.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
 import { boundText, stripControlChars } from "../../../shared/src/utils/text.ts";
 import { notifyUser } from "../../../shared/src/utils/issues.ts";
-import { readContextGuide } from "../../../shared/src/app/context-guide.ts";
 import type { ContextEditKind } from "../../../shared/src/types.ts";
 import type { ContextPressureProvider } from "../../../shared/src/app/navigation-types.ts";
 import { ANCHOR_CUSTOM_TYPE, NAVIGATION_TOOL_NAME, anchorFromEntry, getAnchors, getEditorInjectionFor, listAnchors, recallAnchors, resolveAnchorTarget } from "../../../shared/src/app/navigation-data.ts";
@@ -421,7 +420,6 @@ export function registerNavigation(pi: ExtensionAPI, options: {
      return { ok: true, message: `Anchor ${data.name} saved; history was not compacted. ${cleanup}` };
     },
     async pivot(target, carryover, message) { return applyPivot(preparePivot(ctx, target, carryover, message), ctx); },
-    guide: readContextGuide,
    };
   },
  };

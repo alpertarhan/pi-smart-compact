@@ -64,7 +64,6 @@ export interface NavigationPanelActions {
   recall(query?: AnchorRecallQuery): Promise<AnchorRecallPage>;
   create(name: string, summary: string): Promise<{ ok: boolean; message: string }>;
   pivot(target: string, carryover: string, message?: string): Promise<{ ok: boolean; message: string }>;
-  guide(): Promise<string>;
 }
 
 /** Memory search supplied by the composition root; handoff does not know where memory lives. */

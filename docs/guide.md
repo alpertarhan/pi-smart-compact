@@ -551,22 +551,31 @@ path changes settings or needs an extra summarizer request. The model cannot gra
 - Full compaction remains a separate operation with its existing permission
   and verification rules. An anchor does not replace the whole conversation.
 
-### Manual navigation panel
+### Anchors list
 
-`/smart-compact context`:
+`/smart-compact context` opens one list of this session's anchors, newest
+first, each with its time and `other branch` for an anchor of another branch.
+The selected row shows the anchor's summary. The dim hint reads
+`↑↓ move · Enter return · v view · n mark · s search this project · Esc close`.
 
-| Row | What it does |
-| --- | --- |
-| **Anchors in this session** | Browse and filter anchors. Open one to read its summary before returning to it. |
-| **Mark this point** | Save an anchor here: a short name, then a summary written in Pi's editor. |
-| **Search other sessions** | Read-only search of anchors saved by earlier sessions of this project. In the navigation panel you can also search all projects; the agent's `smart_navigation` recall never leaves the current project. Results are history to check, not instructions. Use Pi's `/resume` to open another session; archived tool output of a session this one was handed off or forked from is readable from here with `smart_context` `"scope":"lineage"`. |
-| **How navigation works** | Opens the navigation guide. It is read only when you open it. |
+- **Enter** returns to the anchor: write what to carry over (required), then
+  choose **Go back** or **Return to this anchor**. The choice starts on **Go
+  back**. Nothing changes until you choose it; **Go back** or `Esc` on
+  either step brings the list back on the same anchor.
+- **v** reads the full summary; `Esc` returns to the same row.
+- **n** marks this point: a short name, then a summary written in Pi's editor.
+  The list opens again, with the new anchor.
+- **s** searches this project's earlier sessions, read-only, and asks for
+  words first; `s` again widens to all projects with the same words, and once
+  more returns to this session. A search waits in one of Pi's dialogs; `Esc`
+  or **Cancel** there stops it. The agent's `smart_navigation`
+  recall never leaves the current project. Results are history to check, not
+  instructions. Use Pi's `/resume` to open another session; archived tool output
+  of a session this one was handed off or forked from is readable from here with
+  `smart_context` `"scope":"lineage"`.
 
 Returning to an anchor:
 
-- Open the anchor, choose **Return to this anchor**, write what to carry over
-  (required), optionally the next message, then confirm. Nothing changes until
-  you confirm; `Esc` goes back one step.
 - The conversation continues from the anchor on a new branch. The carryover is
   recorded as Pi's branch summary; the anchor and its summary stay visible to
   the model. The conversation since then stays saved on its own branch.
@@ -577,13 +586,13 @@ Returning to an anchor:
   requested by the agent.
 
 `/smart-compact settings` has the switches under agent and session: **Session
-navigation** (off hides the panel and the agent tool; recorded anchors and the
+navigation** (off hides the list and the agent tool; recorded anchors and the
 other switches are kept), **Search other sessions** and **Return to an anchor**.
-While navigation is on, the footer shows the newest anchor (display only), the
-panel opens the navigation guide on request, and on Anthropic models a
-prompt-cache marker stays on the newest anchor so an unchanged prefix can be
-reused while later turns change; hits still depend on provider caching and
-expiry.
+While navigation is on, the footer shows the newest anchor (display only), and
+on Anthropic models a prompt-cache marker stays on the newest anchor so an
+unchanged prefix can be reused while later turns change; hits still depend on
+provider caching and expiry. The navigation guide is `smart_tools guide`, for
+the agent; it is read only on request.
 
 ### Footer segment
 
@@ -596,7 +605,7 @@ while there is something to do:
 - `• 88% · compaction due`, with `· trigger off` while automatic compaction is off;
 - `• 74% · cleanup available`;
 - `• 41.3K › 9.1K` for two turns after a compaction was applied;
-- `› anchor · <name>` or `‹ rewound · <label>` for one turn after a navigation event.
+- `› anchor · <name>` or `‹ returned · <label>` for one turn after a navigation event.
 
 Compacting is accent, a failure error, due and cancelled warning, cleanup and
 navigation dim, a fresh result success. A narrow terminal drops the notes from the

@@ -77,7 +77,7 @@ describe("the footer state", () => {
     expect(h.read()).toBeUndefined();
 
     h.options.signal = { kind: "rewound", label: "entry-11", id: "b1" };
-    expect(h.read()).toEqual({ role: "dim", head: "‹ rewound", notes: ["entry-11"] });
+    expect(h.read()).toEqual({ role: "dim", head: "‹ returned", notes: ["entry-11"] });
     h.state.noteTurnEnd();
     expect(h.read()).toBeUndefined();
   });

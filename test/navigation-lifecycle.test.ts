@@ -44,6 +44,8 @@ it("keeps a human anchor and its summary when native Pi returns to it, even with
               const result = await panel.pivot("reviewed", "Keep LATER_FACT_824.");
               expect(result.ok).toBe(true);
               expect(edits).toEqual(["navigation"]);
+              // The footer reads this for one turn: "‹ returned · reviewed".
+              expect(navigation.signal(ctx)?.kind).toBe("rewound");
             } catch (error) { failure = error; }
           }
         });
