@@ -502,7 +502,7 @@ Example inputs (one JSON object per call; explore between checkpoint and rewind)
   That signed-thinking guard, for trim and rewind both, steps aside on Claude models
   whose requests Pi sends with `thinking.block_binding.prefix_mismatch_behavior: "drop_block"`
   (Opus 5.5 and Sonnet 5.5 with thinking on). There Anthropic drops the thinking blocks
-  after the edit instead of rejecting the request: they are not billed, and the model keeps
+  after the edit instead of rejecting the request: the model keeps
   its answers and tool calls but loses that reasoning; the prompt cache rebuilds from the
   edit, so the next request is slower and costs more once. The guard steps aside only after
   such a request was seen for the current model and thinking level: on the first request,
