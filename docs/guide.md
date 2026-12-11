@@ -647,10 +647,15 @@ ledger or note, nothing opens. From the new session, `smart_context` with
 `"scope":"lineage"` searches and reads this session's archived output.
 
 From a bare `/smart-compact handoff` in the TUI: write an
-optional note (`Enter` continues, empty skips), then review the seed: its
-size and sources, **Read the full seed**, and **Open the new session**. The
-selection starts on **Go back**; `Esc` goes back one step, and on the note
-field closes. Nothing opens until you confirm.
+optional note (`Enter` continues, empty skips; `Esc` stops here), read the
+whole seed with its size and sources on the first line, then choose **Go
+back** or **Open the new session**. The selection starts on **Go back**.
+Nothing opens until you choose it; **Go back** or `Esc` there brings the note
+editor back with the note as typed, and `Esc` in the editor closes it all. A
+dialog named **Collecting the seed…** holds the wait for the seed; `Esc` or
+**Cancel** there goes back to the note editor too. When there is nothing to
+hand off, or collecting fails, the notice comes and the note editor returns
+with the note.
 
 `dry-run` only shows the seed and opens nothing: in the TUI as the same
 read-only preview, in other UI modes as a message. Without a UI it warns and

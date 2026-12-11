@@ -1191,8 +1191,7 @@ All external-world interaction.
 | `packages/compact/src/ui/storage-report.ts` | read-only storage inventory rendering; no deletion verbs |
 | `packages/session/src/ui/anchor-list.ts` | anchors list: browse, return with carryover and consent, mark a point, search all projects |
 | `packages/compact/src/ui/backup-overlays.ts` | undo list and backup viewer |
-| `packages/session/src/ui/handoff-overlay.ts` | handoff panel: note, seed preview, open |
-| `packages/session/src/ui/screens.ts` | the screen stack, frame and text area the handoff panel is built from |
+| `packages/session/src/ui/handoff-overlay.ts` | handoff on Pi's dialogs: optional note, the whole seed in the viewer, Go back or open |
 | `packages/compact/src/ui/settings-overlay.ts` | the settings list: one list over every key, named values, dependency rules, branch overrides, presets, read-only retention rows; `Exp ·` prefixes experimental rows |
 | `packages/compact/src/ui/settings-complex.ts` | input, model and profile-budget rows with inline validation |
 | `packages/compact/src/ui/error-format.ts` | one-line failure text with the scrubbed first provider error line |
