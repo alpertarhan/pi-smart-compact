@@ -306,12 +306,18 @@ describe("applyOps: reopen (B5, case 35)", () => {
    expect(byId.entries[2].status).toBe("closed");
   });
 
-  it("reopens it when the cited error is its own: the same signature, or the tool's free-form class either way", () => {
-   for (const [entrySig, factSig] of [["execute bash bun test", "execute bash bun test"], ["free\0bash\0exit 1", "free\0bash"], ["free\0bash", "free\0bash\0exit 1"]]) {
+  it("reopens it only when a cited error carries the issue's full signature: the tool prefix and another free-form class are another problem", () => {
+   for (const sig of ["execute bash bun test", "free\0bash\0exit 1"]) {
+    const block = signed();
+    Object.assign(block.entries[2], { sig });
+    run(block, [{ op: "reopen", id: "i3", ev: ["m2"] }], ctx({ isErrorResult: (index) => index === 2, facts: [failingAt(sig)] }));
+    expect(block.entries[2].status).toBe("open");
+   }
+   for (const [entrySig, factSig] of [["free\0bash", "free\0bash\0exit 1"], ["free\0bash\0exit 1", "free\0bash"], ["free\0bash\0exit 1", "free\0bash\0timeout"]]) {
     const block = signed();
     Object.assign(block.entries[2], { sig: entrySig });
     run(block, [{ op: "reopen", id: "i3", ev: ["m2"] }], ctx({ isErrorResult: (index) => index === 2, facts: [failingAt(factSig)] }));
-    expect(block.entries[2].status).toBe("open");
+    expect(block.entries[2].status).toBe("closed");
    }
    // Another problem's error cited beside its own does not hold the reopen back.
    const beside = signed();
@@ -319,6 +325,26 @@ describe("applyOps: reopen (B5, case 35)", () => {
    expect(beside.entries[2]).toMatchObject({ status: "open", ev: ["e0", "e1", "e2"] });
   });
 
+  it("counts only the cited error results: a passing run's signature is no error, and an orphan error keeps the untyped rule", () => {
+   // The shapes the scan emits: a passing run at m1, an open error at m3, an error without a signature at m4.
+   const scan = [
+    { id: "o0", kind: "run", tool: "bash", sig: "execute bash bun test", text: "passed", m: 1, ok: true },
+    { id: "o1", kind: "open", tool: "bash", sig: "execute bash bun run build", text: "build failed", m: 3 },
+    { id: "o2", kind: "open", tool: "unknown", sig: undefined, text: "spawn failed", m: 4 },
+   ] as EvidenceContext["facts"];
+   const isErrorResult = (index: number) => index === 3 || index === 4;
+   // Its own passing run cited beside another problem's error is not its error.
+   const own = signed();
+   const refused = run(own, [{ op: "reopen", id: "i3", ev: ["m3", "m1"] }], ctx({ isErrorResult, facts: scan }));
+   expect(refused).toMatchObject({ opsApplied: 0, reopenOpsRejected: 1 });
+   expect(own.entries[2]).toMatchObject({ status: "closed", ev: ["e0", "e1"] });
+   // A cited error nobody typed says nothing, whatever passing run is cited beside it.
+   const untyped = signed();
+   Object.assign(untyped.entries[2], { sig: "execute bash bun lint" });
+   const allowed = run(untyped, [{ op: "reopen", id: "i3", ev: ["m4", "m1"] }], ctx({ isErrorResult, facts: scan }));
+   expect(allowed).toMatchObject({ opsApplied: 1, reopenOpsRejected: 0 });
+   expect(untyped.entries[2].status).toBe("open");
+  });
   it("an error the scan could not type still reopens it: nothing says that error is another problem's", () => {
    for (const facts of [[], [{ ...failingAt("", 2), sig: undefined }]]) {
     const block = signed();

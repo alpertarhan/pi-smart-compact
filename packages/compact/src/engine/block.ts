@@ -207,16 +207,6 @@ function entryText(op: BlockOp, ctx: EvidenceContext): Sourced | undefined {
  return text ? { text: storedText(text, "decision", ctx.scrub), origin: "model" } : undefined;
 }
 
-const NUL = String.fromCharCode(0);
-
-/** Whether two typed signatures name the same problem: equal, or one is the free-form tool class the other belongs to. */
-function signaturesRelate(left: string | undefined, right: string | undefined): boolean {
- if (!left || !right) return false;
- return left === right
-  || (left.startsWith("free" + NUL) && right.startsWith(left + NUL))
-  || (right.startsWith("free" + NUL) && left.startsWith(right + NUL));
-}
-
 /**
  * Apply the reducer's ops in order. Mutates `block` (a copy of the base) and
  * returns the counters; `block.gen` is the generation being written.
@@ -383,15 +373,17 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   bump("opsApplied");
  };
 
- // An issue with a signature is reopened by its own problem only. The error a cited index carries is the fact naming
- // that index: a closed fact's m is its successful retry and its from the error. Where those signatures are known and
- // none is the issue's, the cited error is another problem's, an untyped one beside it notwithstanding. An error
- // without any typed signature says nothing, and an issue without one keeps the rule as it was.
+ // An issue with a signature is reopened by its own error only. The error behind a cited error result is the error
+ // fact naming that index: a closed fact's m is its successful retry and its from the error. A run is not an error.
+ // Where those signatures are known and none is the issue's, the cited error is another problem's, an untyped one
+ // beside it notwithstanding. An error without any typed signature says nothing, and an issue without one keeps the
+ // rule as it was.
  const anotherProblem = (entry: BlockEntry, indexes: number[]) => {
   const sig = entry.sig;
   if (!sig) return false;
-  const known = ctx.facts.filter((fact) => fact.sig && indexes.includes(fact.from ?? fact.m));
-  return known.length > 0 && !known.some((fact) => signaturesRelate(sig, fact.sig));
+  const known = ctx.facts.filter((fact) => (fact.kind === "open" || fact.kind === "closed") && fact.sig
+   && indexes.some((index) => ctx.isErrorResult(index) && (fact.from ?? fact.m) === index));
+  return known.length > 0 && !known.some((fact) => fact.sig === sig);
  };
  const reopen = (op: Extract<BlockOp, { op: "reopen" }>) => {
   const entry = byId.get(op.id);
