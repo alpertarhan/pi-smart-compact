@@ -190,9 +190,11 @@ only: savings floors, cooldowns, pressure gates and TTLs are unchanged by them.
 [--progress]` replays recorded session files in memory (never written; a file
 that changes while it is read, such as a live session, is skipped and counted;
 `--since` keeps files modified in the last `DAYS` days; `--progress` prints one
-line per file to stderr) and judges the automatic-trim timing constants
-`AUTO_TRIM_BREAK_EVEN_REQUESTS` and `REBUILD_MIN_TOKENS`. Recorded automatic trims are removed first so every
-policy starts from the same history. Policies:
+line per replayed file to stderr) and judges the automatic-trim timing constants
+`AUTO_TRIM_BREAK_EVEN_REQUESTS` and `REBUILD_MIN_TOKENS`. Files over 250 MB are
+skipped before reading. The terminal output names them, while the JSON report
+counts them without including their paths. Recorded automatic trims are removed
+first so every policy starts from the same history. Policies:
 
 - `none`: no automatic trim.
 - `pressure`: the old rule; a ready batch commits at a turn boundary only when
