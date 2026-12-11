@@ -40,7 +40,7 @@ function session(anchored: boolean): SessionManager {
   return sm;
 }
 
-type Ui = { note?: string; notes?: Array<string | undefined>; choice?: string; choices?: string[] };
+type Ui = { note?: string; notes?: Array<string | undefined>; choice?: string; choices?: Array<string | undefined> };
 function harness(source: HandoffPanelSource, ui: Ui = {}) {
   const log = {
     editors: [] as Array<[string, string | undefined]>,
