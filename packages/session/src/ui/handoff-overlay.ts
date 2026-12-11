@@ -45,19 +45,23 @@ export async function showHandoffPanel(ctx: ExtensionCommandContext, source: Han
     return undefined;
   }
   // Pi's editor answers undefined for Esc and the text, empty or not, for Enter.
-  const typed = await ctx.ui.editor("Add a note for the next session (optional)");
-  if (typed === undefined) return undefined;
-  let prepared: PreparedHandoff | null;
-  try {
-    prepared = await source.prepare(typed.trim() || undefined);
-  } catch (error) {
-    notifyUser(ctx, "Handoff failed: " + errorDetail(error), "error");
-    return undefined;
+  // Go back or Esc on the choice is one level back: the editor again, with the note as typed.
+  let note: string | undefined;
+  for (;;) {
+    note = await ctx.ui.editor("Add a note for the next session (optional)", note);
+    if (note === undefined) return undefined;
+    let prepared: PreparedHandoff | null;
+    try {
+      prepared = await source.prepare(note.trim() || undefined);
+    } catch (error) {
+      notifyUser(ctx, "Handoff failed: " + errorDetail(error), "error");
+      return undefined;
+    }
+    if (!prepared) {
+      notifyUser(ctx, NOTHING, "warning");
+      return undefined;
+    }
+    await showSeed(ctx, prepared, false);
+    if ((await ctx.ui.select("Open a new session with this handoff?", [BACK, OPEN])) === OPEN) return prepared;
   }
-  if (!prepared) {
-    notifyUser(ctx, NOTHING, "warning");
-    return undefined;
-  }
-  await showSeed(ctx, prepared, false);
-  return (await ctx.ui.select("Open a new session with this handoff?", [BACK, OPEN])) === OPEN ? prepared : undefined;
 }

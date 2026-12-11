@@ -40,10 +40,10 @@ function session(anchored: boolean): SessionManager {
   return sm;
 }
 
-type Ui = { note?: string; choice?: string };
+type Ui = { note?: string; notes?: Array<string | undefined>; choice?: string; choices?: string[] };
 function harness(source: HandoffPanelSource, ui: Ui = {}) {
   const log = {
-    editors: [] as string[],
+    editors: [] as Array<[string, string | undefined]>,
     selects: [] as string[][],
     notices: [] as Array<[string, string | undefined]>,
     notes: [] as Array<string | undefined>,
@@ -52,8 +52,8 @@ function harness(source: HandoffPanelSource, ui: Ui = {}) {
   let screen: { render(width: number): string[]; handleInput(data: string): void } | undefined;
   const ctx = {
     ui: {
-      editor: async (title: string) => { log.editors.push(title); return ui.note; },
-      select: async (title: string, options: string[]) => { log.selects.push([title, ...options]); return ui.choice; },
+      editor: async (title: string, prefill?: string) => { log.editors.push([title, prefill]); return ui.notes ? ui.notes.shift() : ui.note; },
+      select: async (title: string, options: string[]) => { log.selects.push([title, ...options]); return ui.choices ? ui.choices.shift() : ui.choice; },
       custom: (factory: (...args: unknown[]) => { render(width: number): string[]; handleInput(data: string): void }) =>
         new Promise<unknown>((resolve) => {
           log.opens++;
@@ -73,7 +73,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("handoff on Pi's dialogs", () => {
   it("reads the whole seed under its size and sources, then offers Go back first; only Open the new session resolves with the handoff", async () => {
-    const back = harness({ prepare: async (note) => (await prepareHandoff({ cwd, sessionManager: session(true) }, note))! }, { note: "continue parser", choice: "Go back" });
+    const back = harness({ prepare: async (note) => (await prepareHandoff({ cwd, sessionManager: session(true) }, note))! }, { notes: ["continue parser", undefined], choice: "Go back" });
     await tick();
     const seed = back.screen()!.render(100).join("\n");
     expect(seed).toContain("Seed: ");
@@ -81,10 +81,11 @@ describe("handoff on Pi's dialogs", () => {
     // The viewer indents every line by two columns.
     expect(seed).toContain("  ## Note\n  continue parser");
     back.screen()!.handleInput(ENTER);
-    expect(await back.run).toBeUndefined();
-    expect(back.log.editors).toEqual(["Add a note for the next session (optional)"]);
+    await tick();
+    expect(back.log.editors).toEqual([["Add a note for the next session (optional)", undefined], ["Add a note for the next session (optional)", "continue parser"]]);
     expect(back.log.notes).toEqual(["continue parser"]);
     expect(back.log.selects).toEqual([["Open a new session with this handoff?", "Go back", "Open the new session"]]);
+    expect(await back.run).toBeUndefined();
 
     const open = harness({ prepare: async (note) => (await prepareHandoff({ cwd, sessionManager: session(true) }, note))! }, { note: "continue parser", choice: "Open the new session" });
     await tick();
@@ -100,11 +101,31 @@ describe("handoff on Pi's dialogs", () => {
     expect(stopped.log.notes).toEqual([]);
     expect(stopped.log.opens).toBe(0);
 
-    const empty = harness({ prepare: async (note) => (await prepareHandoff({ cwd, sessionManager: session(true) }, note))! }, { note: "   " });
+    const empty = harness({ prepare: async (note) => (await prepareHandoff({ cwd, sessionManager: session(true) }, note))! }, { notes: ["   ", undefined] });
     await tick();
     expect(empty.log.notes).toEqual([undefined]);
     empty.screen()!.handleInput(ESC);
     await empty.run;
+  });
+
+  it("Go back or Esc on the choice is one level back: the note editor again, with the note as typed; Enter there prepares again", async () => {
+    const title = "Add a note for the next session (optional)";
+    for (const choice of ["Go back", undefined]) {
+      const h = harness({ prepare: async (note) => (await prepareHandoff({ cwd, sessionManager: session(true) }, note))! },
+        { notes: ["continue parser", "continue parser, and the tests", undefined], choices: [choice, choice] });
+      await tick();
+      h.screen()!.handleInput(ESC);
+      await tick();
+      h.screen()!.handleInput(ESC);
+      await tick();
+      expect(h.log.editors).toEqual([[title, undefined], [title, "continue parser"], [title, "continue parser, and the tests"]]);
+      expect(h.log.notes).toEqual(["continue parser", "continue parser, and the tests"]);
+      expect(h.log.selects.length).toBe(2);
+      expect(h.log.opens).toBe(2);
+      // Esc in the reopened editor closes everything.
+      expect(await h.run).toBeUndefined();
+      expect(h.log.notices).toEqual([]);
+    }
   });
 
   it("says when there is nothing to hand off, and asks nothing", async () => {
