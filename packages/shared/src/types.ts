@@ -6,6 +6,7 @@ import type {
  Model,
  Api,
  ThinkingLevel,
+ NestedToolCalls,
  ProviderHeaders,
 } from "@earendil-works/pi-ai";
 import type { SectionKind } from "./domain/summary-schema.ts";
@@ -688,6 +689,7 @@ export interface LlmMessage {
   * provider without re-fetching the original toolCall block.
   */
  toolName?: string;
+ nestedCalls?: NestedToolCalls;
  timestamp?: number;
  /** Extension that injected this message (Pi custom_message); convertToLlm presents it as a user turn. Never human input. */
  customType?: string;

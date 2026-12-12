@@ -197,9 +197,8 @@ export function selectCachedExtraction(input: {
   return { extraction: extractStructured(llmMessages, profileCfg, buildToolCallIndex(llmMessages)), cache: "miss", missReason: "delete-in-delta" };
  }
  const deltaTcIdx = buildToolCallIndex(newMsgs);
- // An unanswered dialog has no cached decision to pair with a later result.
- if (newMsgs.some((msg, i) => msg.role === "toolResult" && msg.toolCallId &&
-  (!msg.toolName || msg.toolName === "ask_user") && !toolCallForResult(deltaTcIdx, msg.toolCallId, i))) {
+ // A split tool exchange needs the original arguments to interpret the result.
+ if (newMsgs.some((msg, i) => msg.role === "toolResult" && msg.toolCallId && !toolCallForResult(deltaTcIdx, msg.toolCallId, i))) {
   return { extraction: extractStructured(llmMessages, profileCfg), cache: "miss", missReason: "split-tool-result" };
  }
  const delta = extractStructured(newMsgs, profileCfg, deltaTcIdx);
