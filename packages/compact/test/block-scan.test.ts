@@ -10,7 +10,7 @@ import { makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import {
  literalIndex, meshReplies, packBatches, peerBlocks, renderForMap, mapBatchInput, scanWindow, unitsOf, type ScanInput,
 } from "../src/engine/scan-window.ts";
-import { makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
+import { makeAssistantMessage, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 
 const estimator = makeTokenEstimator();
 const fill = (n: number) => ("lorem ipsum dolor sit amet ").repeat(n).trim();
@@ -94,6 +94,12 @@ describe("renderForMap (map input rules, case 53)", () => {
     expect(unknown.startsWith("[some-new-extension] ")).toBe(true);
     expect(unknown).toContain("[… more chars]");
     expect(unknown.length).toBeLessThan(260);
+  });
+
+  it("keeps the assistant preview and the omitted count without a per-message explanation", () => {
+    const head = "a".repeat(500);
+    expect(renderForMap(makeAssistantMessage(head))).toBe("[assistant] " + head);
+    expect(renderForMap(makeAssistantMessage(head + "tail"))).toBe("[assistant] " + head + " […+4]");
   });
 
   it("caps user messages at 2,000 chars and agent_mesh blocks at 800 with a visible marker", () => {
