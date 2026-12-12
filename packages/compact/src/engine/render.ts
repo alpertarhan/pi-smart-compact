@@ -235,10 +235,24 @@ function labelItems(items: ProgressItem[], known: ReadonlySet<string>, counter: 
  });
 }
 
-/** One history line: the generation, and for a quote who said it. A quote is verbatim, so it is not marked unverified. */
+function foldRepeatedSentences(text: string): string {
+ const sentences = text.split(/(?<=[.!?]) /);
+ const kept: string[] = [];
+ for (let i = 0; i < sentences.length;) {
+  const start = i++;
+  while (i < sentences.length && sentences[i] === sentences[start]) i++;
+  kept.push(sentences[start] + (i - start > 1 ? " [repeated " + (i - start) + " times]" : ""));
+ }
+ const folded = kept.join(" ");
+ return folded.length < text.length ? folded : text;
+}
+
 function recentLine(item: BlockRecentItem): string {
- // The label follows the origin of the message, never the name a header claims: only a user turn is "user said".
- return item.kind === "done" ? "- gen " + item.gen + " done: " + item.text : "- gen " + item.gen + " " + (item.origin === "user" ? "user" : "peer " + (item.from ?? "peer")) + " said: " + item.text;
+ const label = "- gen " + item.gen + " ";
+ if (item.kind === "done") return label + "done: " + item.text;
+ // Only a user turn is "user said", whatever name a peer header claims.
+ const sender = item.origin === "user" ? "user" : "peer " + (item.from ?? "peer");
+ return label + sender + " said: " + (item.by === "filled" ? foldRepeatedSentences(item.text) : item.text);
 }
 
 /** The history in the room the rest of the handoff leaves, newest lines first; a cut is named in a count line, and with no room for even that there is no section. */

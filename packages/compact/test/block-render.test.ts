@@ -79,6 +79,20 @@ describe("renderHandoff", () => {
   expect(parseSummary(out.summary).sections.map((item) => item.heading)).toContain("## Recent record");
  });
 
+ it("folds only consecutive copies in automatic quotes, keeping the stored words and the distinct tail", () => {
+  const block = emptyBlock();
+  const line = "The export is waiting for approval.";
+  const text = "Review it. " + (line + " ").repeat(3) + "Keep a1b2c3d. " + line;
+  block.recent = [{ kind: "said", text, gen: 4, origin: "user", by: "filled" }];
+  const { summary } = renderHandoff(block, input());
+  expect(summary).toContain("gen 4 user said: Review it. " + line + " [repeated 3 times] Keep a1b2c3d. " + line);
+  expect(block.recent[0].text).toBe(text);
+  for (const by of ["rules", "nominated"] as const) {
+   block.recent[0].by = by;
+   expect(renderHandoff(block, input()).summary).toContain(text);
+  }
+ });
+
  it("renders every canonical section with a body (case 22, for an rc.1 reader)", () => {
     const block = emptyBlock();
     block.goal = "Fix the parser";
