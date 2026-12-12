@@ -93,6 +93,13 @@ describe("renderHandoff", () => {
   }
  });
 
+ it("keeps short repeats when only the longer run saves space", () => {
+  const block = emptyBlock();
+  const line = "Waiting for the release approval.";
+  block.recent = [{ kind: "said", gen: 1, by: "filled", origin: "user", text: "Ok. Ok. " + line + " " + line }];
+  expect(renderHandoff(block, input()).summary).toContain("user said: Ok. Ok. " + line + " [repeated 2 times]");
+ });
+
  it("renders every canonical section with a body (case 22, for an rc.1 reader)", () => {
     const block = emptyBlock();
     block.goal = "Fix the parser";
