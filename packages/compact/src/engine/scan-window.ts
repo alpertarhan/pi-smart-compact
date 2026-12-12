@@ -11,7 +11,7 @@ import { AGENT_MESH_TYPE, EXTENSION_MESSAGE_LABEL, TRIM_RISK_LINE_RE, TRUNC } fr
 import { ANCHOR_CUSTOM_TYPE, anchorFromEntry } from "../../../shared/src/app/navigation-data.ts";
 import {
  buildToolCallIndex, catalogErrors, extractText, hasCommandFailureSignal, isCleanCommandExitOne, isInjectedMessage,
- isNonLiveConstraintText, trackFileOps, type ToolCallIndex, HISTORY_SUMMARY_RE,
+ isNonLiveConstraintText, toolCallForResult, trackFileOps, type ToolCallIndex, HISTORY_SUMMARY_RE,
 } from "../utils/extraction.ts";
 import { BASH_TOOL, CODEMODE_TOOL, normalizeToolName, toolOperationSignature, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";
@@ -327,7 +327,7 @@ export function peerBlocks(text: string): PeerBlock[] {
 const RUN_PREFERRED_RE = /test|build|lint|tsc|check/;
 const FACT_CAP = 20;
 
-/** Closed and open errors from catalogErrors; for each execute signature the last run and whether it passed; each free-form tool's first success. */
+/** The prompt cites the first free-form success; later successes still decide carried issues. */
 function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalogErrors>, tcIdx: ToolCallIndex) {
  const facts: ObservedFact[] = [];
  const push = (fact: Omit<ObservedFact, "id">) => facts.push({ id: "o" + facts.length, ...fact });
@@ -342,7 +342,7 @@ function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalog
  for (let i = 0; i < messages.length; i++) {
   const message = messages[i];
   if (message.role !== "toolResult") continue;
-  const call = tcIdx.get(message.toolCallId ?? "");
+  const call = toolCallForResult(tcIdx, message.toolCallId ?? "", i);
   if (!call) continue;
   const text = extractText(message.content);
   const operation = classifyToolOperation(call.arguments, call.name);
