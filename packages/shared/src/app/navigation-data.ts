@@ -229,8 +229,14 @@ function homeRelative(dir: string): string {
 
 interface SessionFile {
  file: string;
- mtime: number;
+ mtimeNs: bigint;
  size: number;
+ stamp: string;
+}
+
+// A sync or restore can replace a file without changing its size or mtime.
+function fileStamp(stat: fs.BigIntStats): string {
+ return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
 }
 
 /**
@@ -249,11 +255,11 @@ async function listSessionFiles(sessionsDir: string, signal: AbortSignal | undef
   for (const name of names) {
    if (!name.endsWith(".jsonl")) continue;
    const file = path.join(dirPath, name);
-   const stat = await fs.promises.lstat(file).catch(() => null);
-   if (stat?.isFile()) files.push({ file, mtime: stat.mtimeMs, size: stat.size });
+   const stat = await fs.promises.lstat(file, { bigint: true }).catch(() => null);
+   if (stat?.isFile()) files.push({ file, mtimeNs: stat.mtimeNs, size: Number(stat.size), stamp: fileStamp(stat) });
   }
  }
- return files.sort((a, b) => b.mtime - a.mtime);
+ return files.sort((a, b) => Number(b.mtimeNs - a.mtimeNs));
 }
 
 /** Header cwd from a bounded read; undefined means unknown, never a guess. */
@@ -276,20 +282,18 @@ async function peekSessionCwd(file: string): Promise<string | undefined> {
 }
 
 interface SessionAnchors {
- mtime: number;
- size: number;
+ stamp: string;
  sessionId: string;
  cwd: string;
  /** Newest first. */
  anchors: Array<{ id: string; data: AnchorState; timestamp: string }>;
 }
 
-// Parsed anchor metadata per file, invalidated by mtime+size and pruned to files
-// still on disk after each completed scan. Only scanned sessions are stored.
+// Only scanned sessions are stored, pruned to files on disk after each completed recall.
 const sessionAnchorCache = new Map<string, SessionAnchors>();
 
 // Header cwd per file, so sessions of other projects are not re-opened on every cwd-scoped recall.
-const peekedCwdCache = new Map<string, { mtime: number; size: number; cwd: string | undefined }>();
+const peekedCwdCache = new Map<string, { stamp: string; cwd: string | undefined }>();
 
 // ── Session reader ─────────────────────────────────
 
@@ -453,10 +457,10 @@ async function scanSessionFile(file: string, signal: AbortSignal | undefined, on
 
 async function loadSessionAnchors(session: SessionFile, signal: AbortSignal | undefined): Promise<SessionAnchors> {
  const cached = sessionAnchorCache.get(session.file);
- if (cached && cached.mtime === session.mtime && cached.size === session.size) return cached;
+ if (cached?.stamp === session.stamp) return cached;
  throwIfAborted(signal);
 
- const result: SessionAnchors = { mtime: session.mtime, size: session.size, sessionId: "", cwd: "", anchors: [] };
+ const result: SessionAnchors = { stamp: session.stamp, sessionId: "", cwd: "", anchors: [] };
  let complete = true;
  try {
   const scanned = await scanSessionFile(session.file, signal, async (line, readBack) => {
@@ -524,8 +528,8 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
   throwIfAborted(signal);
   if (scope === "cwd") {
    let peek = peekedCwdCache.get(session.file);
-   if (!peek || peek.mtime !== session.mtime || peek.size !== session.size) {
-    peek = { mtime: session.mtime, size: session.size, cwd: await peekSessionCwd(session.file) };
+   if (peek?.stamp !== session.stamp) {
+    peek = { stamp: session.stamp, cwd: await peekSessionCwd(session.file) };
     peekedCwdCache.set(session.file, peek);
    }
    if (peek.cwd !== undefined && homeRelative(peek.cwd) !== wantCwd) continue;

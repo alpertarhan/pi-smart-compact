@@ -244,6 +244,22 @@ describe("recallAnchors", () => {
     expect((await recallAnchors({ sessionsDir: root, cwd: project })).total).toBe(0);
   });
 
+  it("invalidates both the project and the anchors on replacement with the same size and mtime", async () => {
+    const root = sessionsRoot();
+    const other = project.replace("nav-proj", "old-proj");
+    const file = writeSession(root, "--p--", other, [["old", "one", "2026-01-01T00:00:00.000Z"]], 100);
+    const query = { sessionsDir: root, cwd: project };
+    expect((await recallAnchors(query)).total).toBe(0);
+    expect((await recallAnchors({ ...query, scope: "all" })).anchors[0]?.data.name).toBe("old");
+
+    const next = file + ".new";
+    fs.writeFileSync(next, fs.readFileSync(file, "utf8").replace(other, project).replaceAll('"old"', '"new"'));
+    fs.utimesSync(next, 100, 100);
+    expect(fs.statSync(next).size).toBe(fs.statSync(file).size);
+    fs.renameSync(next, file);
+    expect((await recallAnchors(query)).anchors.map(hit => hit.data.name)).toEqual(["new"]);
+  });
+
   it("sees anchors appended since the previous recall", async () => {
     const root = sessionsRoot();
     const file = writeSession(root, "--p--", project, [["first", "one", "2026-01-01T00:00:00.000Z"]], 100);
