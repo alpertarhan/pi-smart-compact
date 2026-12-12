@@ -135,6 +135,7 @@ describe("extension lifecycle end to end", () => {
     };
     const ctx = {
       hasUI: true,
+      isIdle: () => true,
       model,
       modelRegistry: {
         getAvailable: () => [model],
@@ -400,6 +401,7 @@ describe("extension lifecycle end to end", () => {
       .map(data => [data.level, data.text]);
     const ctx = {
       hasUI: true, cwd, model,
+      isIdle: () => true,
       modelRegistry: { getAvailable: () => [model], find: () => model, getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "k", headers: {} }) },
       sessionManager: { getBranch: () => branch, buildContextEntries: () => branch, getSessionId: () => "fallback-session" },
       getContextUsage: () => ({ tokens, contextWindow: model.contextWindow, percent: tokens / model.contextWindow * 100 }),
@@ -444,6 +446,7 @@ describe("extension lifecycle end to end", () => {
       setLlmClient({ complete: async () => { providerCalls++; throw new Error("Provider must not be reached"); } });
       const ctx = {
         hasUI: true, cwd, model,
+        isIdle: () => true,
         modelRegistry: { getAvailable: () => [model], find: () => model, getApiKeyAndHeaders: async () => ({ ok: false }) },
         sessionManager: { getBranch: () => branch, buildContextEntries: () => branch, getSessionId: () => "no-credentials-session" },
         getContextUsage: () => ({ tokens, contextWindow: model.contextWindow, percent: tokens / model.contextWindow * 100 }),
