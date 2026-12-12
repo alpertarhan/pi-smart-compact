@@ -460,7 +460,12 @@ function rankOutcomes(texts: readonly string[]): number[] {
 /** Keep identifiers with their outcome; making room for one can displace another further left. */
 function agedOutcome(text: string): string {
  if (text.length <= OLD_DONE_CHARS) return text;
- let head = text.slice(0, OLD_DONE_CHARS);
+ // A cut through cache.tsx must not count as evidence that cache.ts survived.
+ const headAt = (limit: number) => {
+  const space = text.lastIndexOf(" ", limit);
+  return text.slice(0, space > 0 ? space : limit);
+ };
+ let head = headAt(OLD_DONE_CHARS);
  const label = " … refs:";
  let tail = "";
  for (const id of quotableLiterals(text).reverse()) {
@@ -468,10 +473,9 @@ function agedOutcome(text: string): string {
   tail = " " + id + tail;
   const room = OLD_DONE_CHARS - label.length - tail.length;
   if (room <= 0) return clipText(text, OLD_DONE_CHARS);
-  const space = text.lastIndexOf(" ", room);
-  head = text.slice(0, space > 0 ? space : room);
+  head = headAt(room);
  }
- return tail ? head + label + tail : head;
+ return tail ? head + label + tail : text.slice(0, OLD_DONE_CHARS);
 }
 
 /**

@@ -648,10 +648,17 @@ describe("recent history", () => {
   const first = "Parser fix: ".padEnd(116, "x") + " a3b5c7d after review.";
   const second = "Cache fix: ".padEnd(125, "y") + " f8e6d4c in cache.ts";
   appendRecent(block, { ...none, done: [outcome(first), outcome(second)] }, []);
-  for (const gen of [2, 3, 4]) {
+  for (const gen of [1, 2, 3, 4]) {
    block.gen = gen;
    fitBlock(block);
    const [parser, cache] = block.recent!;
+   if (gen <= 2) {
+    expect(parser.text).toBe(first);
+    expect(cache.text).toBe(second);
+   } else {
+    expect(parser.text.length).toBeLessThanOrEqual(120);
+    expect(cache.text.length).toBeLessThanOrEqual(120);
+   }
    expect(parser.text).toStartWith("Parser fix:");
    expect(quotableLiterals(parser.text)).toEqual(["a3b5c7d"]);
    expect(cache.text).toStartWith("Cache fix:");
@@ -667,6 +674,18 @@ describe("recent history", () => {
   block.gen = 3;
   fitBlock(block);
   expect(quotableLiterals(block.recent![0].text)).toEqual(["cache.tsx", "b76ea493", "cache.ts", "b76ea49"]);
+ });
+
+ it("does not count a filename cut at the boundary as a shorter file named later", () => {
+  const block = emptyBlock();
+  block.gen = 1;
+  const text = "Reviewed ".padEnd(111, "x") + " cache.tsx before fixing cache.ts";
+  appendRecent(block, { ...none, done: [outcome(text)] }, []);
+  block.gen = 3;
+  fitBlock(block);
+  const line = block.recent![0].text;
+  expect(quotableLiterals(line)).toEqual(["cache.tsx", "cache.ts"]);
+  expect(line.length).toBeLessThanOrEqual(120);
  });
 
  it("does not duplicate identifiers or exceed the aged line budget for a long path", () => {
