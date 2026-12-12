@@ -305,6 +305,19 @@ describe("the prompts state what the code reads", () => {
   expect(REDUCER_PROMPT).toContain("ev lists message ids m<i> or facts o<n>; nothing else counts.");
  });
 
+ it("gives the map a place for unfinished assignments separate from durable choices", () => {
+  expect(MAP_PROMPT).toContain('"inFlight": [{t, m: "m<i>"}]');
+  expect(MAP_PROMPT).toContain("inFlight: pending tasks with owners");
+  expect(MAP_PROMPT).toContain("decided: durable choices, never assignments");
+ });
+
+ it("tells the reducer to split mixed messages even when the map mislabels an assignment", () => {
+  expect(REDUCER_PROMPT).toContain("never task assignments");
+  expect(REDUCER_PROMPT).toContain("Keep pending assignments and their owners in inFlight");
+  expect(REDUCER_PROMPT).toContain("Split mixed messages even if a note labels both decided");
+  expect(REDUCER_PROMPT).toContain("Only outcomes confirmed by a tool result or the user go in done");
+ });
+
  it("the reducer prompt requires exact identifiers in done and inFlight items", () => {
   expect(REDUCER_PROMPT).toContain("A done or inFlight item that names an identifier (a commit hash, a path, a count, a quoted command or phrase) copies it exactly as the window has it");
   expect(REDUCER_PROMPT).toContain("cites that message in ev");
