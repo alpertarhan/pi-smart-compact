@@ -585,8 +585,13 @@ The selected row shows the anchor's summary. The dim hint reads
 Search never modifies session files. Its local index stores only hashed file
 identities and the byte ranges of headers and anchor entries. After a restart,
 search reads those entries from unchanged indexed files, not the messages in
-between. It scans changed or unindexed files in full. You can safely delete
-the index; search rebuilds it as it scans.
+between. The first search can take longer because it scans every unindexed
+or changed file in full rather than cutting results at a deadline. You can
+delete the index safely; search rebuilds it as it scans.
+
+Search reuses one 512 KiB buffer plus a small overlap to scan past lines that
+cannot contain anchors. It decodes each session header and possible anchor
+record in full, so a large record of either kind can still raise peak memory.
 
 Returning to an anchor:
 
