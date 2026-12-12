@@ -167,7 +167,7 @@ export function tryDirectPair(
  { llmMessages, readerEstimator, services }: Pick<ExtractedRc, "llmMessages" | "readerEstimator" | "services">,
  inputBudget = services.budget.remainingInputTokens(),
 ) {
- if (scan.batches.length !== 2 || scan.mapInputTokens > singlePassMaxTokens || fields.facts.length > REDUCER_FACT_CAP ||
+ if (scan.batches.length !== 2 || singlePassMaxTokens <= 0 || fields.facts.length > REDUCER_FACT_CAP ||
      summaryModel.provider !== mapModel.provider || summaryModel.id !== mapModel.id) return;
  const estimate = (text: string) => estimateTokens(text, summaryModel.provider, summaryModel.id, services.tokenCalibration);
  const transcript = mapBatchInput({ startIndex: 0, messages: llmMessages });
