@@ -457,6 +457,23 @@ function rankOutcomes(texts: readonly string[]): number[] {
   .sort((a, b) => b.literals - a.literals || b.index - a.index).map((entry) => entry.index);
 }
 
+/** Keep identifiers with their outcome; making room for one can displace another further left. */
+function agedOutcome(text: string): string {
+ if (text.length <= OLD_DONE_CHARS) return text;
+ let head = text.slice(0, OLD_DONE_CHARS);
+ const label = " … refs:";
+ let tail = "";
+ for (const id of quotableLiterals(text).reverse()) {
+  if (head.includes(id)) continue;
+  tail = " " + id + tail;
+  const room = OLD_DONE_CHARS - label.length - tail.length;
+  if (room <= 0) return clipText(text, OLD_DONE_CHARS);
+  const space = text.lastIndexOf(" ", room);
+  head = text.slice(0, space > 0 ? space : room);
+ }
+ return tail ? head + label + tail : head;
+}
+
 /**
  * Generations older than the newest two keep their two best outcomes, their rules quote, and one other quote: the
  * one with the most identifiers. A rules quote is never evicted here: promotion to constraints is the path that
@@ -470,7 +487,7 @@ function ageRecent(block: ContinuityBlock): void {
   const outcomes = recent.filter((item) => item.kind === "done" && item.gen === gen);
   const kept = new Set(rankOutcomes(outcomes.map((item) => item.text)).slice(0, OLD_DONE_KEPT));
   outcomes.forEach((item, index) => {
-   if (kept.has(index)) item.text = item.text.slice(0, OLD_DONE_CHARS);
+   if (kept.has(index)) item.text = agedOutcome(item.text);
    else recent.splice(recent.indexOf(item), 1);
   });
   const rules = recent.find((item) => item.kind === "said" && item.gen === gen && item.by === "rules");
