@@ -303,6 +303,14 @@ describe("runBlockEngine", () => {
    }
   });
 
+  it("keeps the maps when the reducer fact table would omit an error", async () => {
+   const errors = Array.from({ length: 41 }, (_, i) =>
+    makeToolResultMessage("c" + i, "bash", "Error " + i + ": " + "e".repeat(110), true));
+   const calls: string[] = [];
+   await run(errors, budgeted(calls, [], pair));
+   expect(calls).toEqual(["map", "map", "reducer"]);
+  });
+
   it("does not switch to a single request above the remaining input budget", async () => {
    const calls: string[] = [];
    const rc = extractWithCache(makeTieredRc(messages));
