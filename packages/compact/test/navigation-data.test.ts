@@ -508,7 +508,11 @@ describe("the session reader", () => {
     const two = anchor("two", "2026-01-01T00:00:02.000Z");
     const texts = [header, plain(50), one, "", plain(3), two];
     // Line endings as readline reports them: LF, CRLF, a bare CR, a lone CR at the end, and all three together.
-    const shapes = [texts.join("\n") + "\n", texts.join("\r\n"), texts.join("\r"), texts.join("\r") + "\r", header + "\r\n" + plain(50) + "\r" + one + "\r\n" + two + "\r"];
+    const shapes = [
+      texts.join("\n") + "\n", texts.join("\r\n"), texts.join("\r"), texts.join("\r") + "\r",
+      header + "\r\n" + plain(50) + "\r" + one + "\r\n" + two + "\r",
+      [header, '"anchor"', '"smart_navigation"', one, '"context"', '"anchor"', '"anchors" "context"', two].join("\n"),
+    ];
     type Seen = { start: number; end: number; candidate: boolean; text: string };
     /** Windows that overlap the previous one as the loader reads a file; a line without bytes is read back by position. */
     const scan = async (sample: Buffer, splits: number[]) => {
