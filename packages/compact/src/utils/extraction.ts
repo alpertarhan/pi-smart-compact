@@ -28,6 +28,7 @@ import { buildPathNeedles, GENERIC_BASENAMES } from "./file-needles.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import {
   classifyToolOperation,
+  CODEMODE_TOOL,
   extractShellFileOperations,
   extractToolPath,
   normalizeToolName,
@@ -241,6 +242,14 @@ export function trackFileOps(
   const readAt = new Map<string, number>();
   const deletedAt = new Map<string, number>();
   const referencedAt = new Map<string, number>();
+  const recordWrite = (file: string, lastIdx: number) => {
+    modMap.set(file, { toolCalls: (modMap.get(file)?.toolCalls ?? 0) + 1, lastIdx });
+    deletedAt.delete(file);
+  };
+  const recordRead = (file: string, index: number) => {
+    readAt.set(file, index);
+    deletedAt.delete(file);
+  };
 
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i];
@@ -252,6 +261,23 @@ export function trackFileOps(
     if (m.role !== "toolResult") continue;
     const tc = toolCallForResult(tcIdx, m.toolCallId ?? "", i);
     if (!tc) continue;
+    // A failed script can have successful children. Pi omits oversized arguments; never infer them from code.
+    if (Array.isArray(m.nestedCalls?.calls) && normalizeToolName(tc.name) === CODEMODE_TOOL &&
+      (!m.toolName || normalizeToolName(m.toolName) === CODEMODE_TOOL)) {
+      for (const child of m.nestedCalls.calls) {
+        if (child?.status !== "ok" || typeof child.id !== "string" || !child.id.startsWith(m.toolCallId + "/")) continue;
+        const args = child.arguments;
+        if (!args || typeof args.path !== "string" || !args.path.trim()) continue;
+        if (child.name === "read") recordRead(args.path, i);
+        if (child.name === "write" && typeof args.content === "string") recordWrite(args.path, i);
+        if (child.name === "edit") {
+          const edits = Array.isArray(args.edits) ? args.edits : [args.edits ?? args];
+          if (edits.length && edits.every(edit => isRecord(edit) &&
+            typeof edit.oldText === "string" && typeof edit.newText === "string")) recordWrite(args.path, i);
+        }
+      }
+      continue;
+    }
     const operation = classifyToolOperation(tc.arguments, tc.name);
     if (operation === "execute") {
       const shell = extractShellFileOperations(tc.arguments);
@@ -269,14 +295,7 @@ export function trackFileOps(
         hasCommandFailureSignal(resultText)
       )
         continue;
-      for (const file of shell.modified) {
-        const existing = modMap.get(file);
-        modMap.set(file, {
-          toolCalls: (existing?.toolCalls ?? 0) + 1,
-          lastIdx: i,
-        });
-        deletedAt.delete(file);
-      }
+      for (const file of shell.modified) recordWrite(file, i);
       for (const file of shell.deleted) {
         deletedAt.set(file, i);
         modMap.delete(file);
@@ -290,14 +309,7 @@ export function trackFileOps(
     if (!filePath) continue;
     if (operation === "mutate") {
       const resultText = extractText(m.content);
-      if (!NO_OP_RE.test(resultText)) {
-        const existing = modMap.get(filePath);
-        modMap.set(filePath, {
-          toolCalls: (existing?.toolCalls ?? 0) + 1,
-          lastIdx: i,
-        });
-        deletedAt.delete(filePath);
-      }
+      if (!NO_OP_RE.test(resultText)) recordWrite(filePath, i);
     } else if (operation === "delete") {
       deletedAt.set(filePath, i);
       modMap.delete(filePath);
@@ -307,10 +319,7 @@ export function trackFileOps(
       operation === "search" ||
       operation === "list"
     ) {
-      // A successful access proves the path is present now. Record the latest
-      // access index so tail caps preserve recently re-read files.
-      readAt.set(filePath, i);
-      deletedAt.delete(filePath);
+      recordRead(filePath, i);
     }
   }
 

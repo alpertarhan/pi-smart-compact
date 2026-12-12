@@ -29,6 +29,22 @@ function scan(messages: LlmMessage[], over: Partial<ScanInput> = {}) {
  });
 }
 
+it("counts only recorded native file calls belonging to this script, not paths in its code or output", () => {
+ const result = makeToolResultMessage("c", "codemode", "Successfully wrote to pretend.ts");
+ const out = scan([
+  makeToolCallMessage("c", "codemode", { code: 'if (false) await tools.write({path:"pretend.ts",content:"x"})' }),
+  { ...result, nestedCalls: { complete: true, calls: [
+   { id: "c/1", name: "write", arguments: { path: "done.ts", content: "x" }, status: "ok" },
+   { id: "other/1", name: "write", arguments: { path: "wrong.ts", content: "x" }, status: "ok" },
+   { id: "c/2", name: "write", arguments: { path: "missing.ts" }, status: "ok" },
+   { id: "c/3", name: "bash", arguments: { command: "touch not-proven.ts" }, status: "ok" },
+   { id: "c/4", name: "edit", arguments: { path: "malformed.ts", edits: [{}] }, status: "ok" },
+  ] } },
+ ]);
+ expect(out.fileOps.modified).toEqual([{ path: "done.ts", toolCalls: 1, lastModifiedIndex: 1 }]);
+ expect(out.fileOps.read).toEqual([]);
+});
+
 describe("unitsOf", () => {
   it("keeps a call with all of its results and never splits the pair", () => {
     const messages = [makeUserMessage("a"), makeToolCallMessage("c1", "bash", { command: "ls" }), makeToolCallMessage("c2", "read", { path: "x" }), makeToolResultMessage("c1", "bash", "one"), makeToolResultMessage("c2", "bash", "two")];

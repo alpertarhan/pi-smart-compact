@@ -82,6 +82,41 @@ function userFactsOnly(extraction: ReturnType<typeof extractStructured>): void {
   expect(extraction.timeline.filter(item => item.event === "user_request").map(item => item.summary)).toEqual([USER_RULE, USER_GOAL]);
 }
 
+describe("projected nested file operations", () => {
+  it("keeps successful children even if the script fails after a cached call", async () => {
+    const session = SessionManager.inMemory();
+    session.appendMessage(assistant([{ type: "toolCall", id: "c", name: "codemode", arguments: { code: "runEdits()" } }], "toolUse"));
+    session.appendMessage({
+      role: "toolResult", toolName: "codemode", toolCallId: "c", isError: true, timestamp: 2,
+      content: [{ type: "text", text: "Script failed" }],
+      nestedCalls: { complete: false, calls: [
+        { id: "c/1", name: "read", arguments: { path: "a.ts" }, status: "ok" },
+        { id: "c/2", name: "edit", arguments: { path: "a.ts", edits: [{ oldText: "x", newText: "y" }] }, status: "ok" },
+        { id: "c/3", name: "write", arguments: { path: "b.ts", content: "" }, status: "ok" },
+        { id: "c/4", name: "edit", arguments: { path: "no-op.ts", edits: [{ oldText: "x", newText: "x" }] }, status: "error" },
+        { id: "c/5", name: "write", arguments: { path: "pending.ts", content: "x" }, status: "unfinished" },
+        { id: "c/6", name: "write", argumentsBytes: 12000, status: "ok" },
+      ] },
+    });
+    const messages = await recovered(session);
+    const prefix = messages.slice(0, 1);
+    const fingerprint = buildEntryIdFingerprint(["q"]);
+    const ids = ["q", "r"];
+    const cached = selectCachedExtraction({
+      llmMessages: messages, profileCfg: PROFILES.balanced, currentEntryIds: ids, currentKeptEntryIds: ids,
+      cachedExt: { lastMessageIndex: 0, extraction: extractStructured(prefix, PROFILES.balanced), messageCount: 1,
+        timestamp: 1, generation: VERSION, entryIdsFp: fingerprint, keptEntryIdsFp: fingerprint, messagePrefixHash: hashMessages(prefix) },
+    });
+    for (const ext of [extractStructured(messages, PROFILES.balanced), cached.extraction]) {
+      expect(ext.readFiles).toEqual(["a.ts"]);
+      expect(ext.modifiedFiles).toEqual([
+        { path: "a.ts", toolCalls: 1, lastModifiedIndex: 1 },
+        { path: "b.ts", toolCalls: 1, lastModifiedIndex: 1 },
+      ]);
+    }
+  });
+});
+
 describe("projected dialog results", () => {
   it.each(["", "Release options"])('retains each answered question, independent of heading "%s"', async heading => {
     const questions = [{ question: "Storage?" }, { question: "Format?" }, { question: "Rollout?" }];
