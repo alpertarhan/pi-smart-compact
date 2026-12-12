@@ -674,6 +674,17 @@ describe("recent history", () => {
   expect(file.text).toEndWith("…");
  });
 
+ it("keeps the original omission count when an aged quote has no identifiers", () => {
+  const block = emptyBlock();
+  block.gen = 1;
+  appendRecent(block, none, [quote("x".repeat(400))]);
+  for (const gen of [3, 4]) {
+   block.gen = gen;
+   fitBlock(block);
+   expect(block.recent![0].text).toBe("x".repeat(160) + " [… 240 chars]");
+  }
+ });
+
  it("between quotes with as many literals the newest is kept, and a quote shorter than the head is left whole", () => {
   const block = emptyBlock();
   block.gen = 1;

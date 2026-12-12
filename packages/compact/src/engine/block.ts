@@ -440,7 +440,7 @@ export function quotableLiterals(text: string): string[] {
  return out;
 }
 
-const COMPRESSED_RE = /^ \[… \d+ chars\] /;
+const COMPRESSED_RE = /^ \[… \d+ chars\](?: |$)/;
 
 /** An older generation's quote: its head, a marked elision, then the identifiers the head cut off. A quote already in this form is left alone. */
 function compressQuote(text: string): string {
