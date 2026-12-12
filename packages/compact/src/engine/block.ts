@@ -514,9 +514,12 @@ function ageRecent(block: ContinuityBlock): void {
    if (kept.has(index)) item.text = agedOutcome(item.text);
    else recent.splice(recent.indexOf(item), 1);
   });
-  const rules = recent.find((item) => item.kind === "said" && item.gen === gen && item.by === "rules");
+  const said = recent.filter((item) => item.kind === "said" && item.gen === gen);
+  // A nomination takes precedence in the stored label, not in the aging policy.
+  const named = said.filter((item) => item.by === "nominated");
+  const rules = said.find((item) => item.by === "rules") ?? named[rulesIndex(named)];
   if (rules) rules.text = clipText(rules.text, OLD_RULES_HEAD);
-  const quotes = recent.filter((item) => item.kind === "said" && item.gen === gen && item !== rules);
+  const quotes = said.filter((item) => item !== rules);
   let keep = quotes.length - 1;
   for (let index = quotes.length - 2; index >= 0; index--) {
    if (quotableLiterals(quotes[index].text).length > quotableLiterals(quotes[keep].text).length) keep = index;
@@ -544,9 +547,18 @@ function trimRecent(block: ContinuityBlock): void {
 /** The words a rule is written with, as whole phrases in any casing. */
 const DIRECTIVE_RE = /\b(?:must not|must|shall|should not|should|never|always|do not|don'?t|does not|read[- ]only|required|forbidden|prohibited|not allowed|ensure|make sure)\b/gi;
 
-/** Directive markers per 200 characters: a short rule outranks a long report with the same number. */
-function directiveDensity(text: string): number {
- return (text.match(DIRECTIVE_RE)?.length ?? 0) * 200 / Math.max(1, text.length);
+/** Prefer the densest rules quote, newest on ties. */
+function rulesIndex(quotes: readonly { text: string }[]): number {
+ let best = 0;
+ let rule = -1;
+ quotes.forEach(({ text }, index) => {
+  const density = (text.match(DIRECTIVE_RE)?.length ?? 0) / Math.max(1, text.length);
+  if (density > 0 && density >= best) {
+   best = density;
+   rule = index;
+  }
+ });
+ return rule;
 }
 
 /**
@@ -559,9 +571,8 @@ export function selectQuotes(said: ReadonlyArray<SaidCandidate>, nominated: Read
  for (const index of nominated) {
   if (Number.isInteger(index) && index >= 0 && index < said.length) named.add(index);
  }
- const rule = said.map((candidate, index) => ({ index, density: directiveDensity(candidate.text) }))
-  .filter((entry) => entry.density > 0).sort((a, b) => b.density - a.density || b.index - a.index)[0]?.index;
- const chosen = rule === undefined ? [] : [rule];
+ const rule = rulesIndex(said);
+ const chosen = rule < 0 ? [] : [rule];
  const fill = (indexes: Iterable<number>) => {
   for (const index of indexes) {
    if (chosen.length >= cap) break;
@@ -581,7 +592,8 @@ export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said
  const recent = (block.recent ??= []);
  const quotes = selectQuotes(said, nominated)
   .map((candidate) => ({ kind: "said" as const, text: clipText(oneLine(candidate.text), SAID_CHARS), gen: block.gen, from: candidate.from, origin: candidate.origin, by: candidate.by, ...(candidate.messageId ? { messageId: candidate.messageId } : {}) }))
-  .filter((item) => item.text && !recent.some((kept) => kept.kind === "said" && ((item.messageId !== undefined && kept.messageId === item.messageId) || kept.text === item.text)));
+  .filter((item) => item.text && !recent.some((kept) => kept.kind === "said" && (kept.origin ?? "peer") === item.origin
+   && ((item.messageId !== undefined && kept.messageId === item.messageId) || kept.text === item.text)));
  const keep = new Set(rankByLiterals(output.done.map((item) => item.t)).slice(0, RECENT_DONE_PER_GEN));
  const outcomes = output.done.filter((_item, index) => keep.has(index))
   .map((item) => ({ kind: "done" as const, text: clipText(oneLine(item.t), ENTRY_TEXT_CAP), gen: block.gen, by: "outcome" as const }));

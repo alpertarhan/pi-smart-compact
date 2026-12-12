@@ -171,6 +171,29 @@ describe("B. rules slot", () => {
     expect(tags(selectQuotes(tasks(1, 8), [0, 1, 2, 3, 4, 5]))).toEqual(["Task 1 nominated", "Task 2 nominated", "Task 3 nominated", "Task 4 nominated"]);
   });
 
+  it("does not drop the user's own rule because a peer said the same thing earlier", () => {
+    const block = emptyBlock();
+    block.gen = 1;
+    appendRecent(block, none, [said(RULES, "user", "peer")]);
+    for (const gen of [2, 3]) {
+      block.gen = gen;
+      appendRecent(block, none, [said(RULES, "user", "user")]);
+    }
+    expect(block.recent?.map(item => item.origin)).toEqual(["peer", "user"]);
+  });
+
+  it("keeps the rules slot through aging when the reducer also nominated that quote", () => {
+    const block = emptyBlock();
+    block.gen = 1;
+    const rule = "Never edit the source. Do not publish without written approval.";
+    const fixed = "Fixed the header in " + hash(1);
+    appendRecent(block, none, [rule, "Check the totals.", fixed].map(text => said(text, "user", "user")), [0, 1, 2]);
+    block.gen = 3;
+    fitBlock(block);
+    expect(block.recent?.map(item => item.text)).toEqual([rule, fixed]);
+    expect(block.entries).toEqual([]);
+  });
+
   it("R9 aging never evicts a rules quote: it keeps a 240-character head, while the other quotes of its generation still age by identifier count", () => {
     const longRules = RULES + " " + "x".repeat(300);
     const block = emptyBlock();
