@@ -239,12 +239,19 @@ function foldRepeatedSentences(text: string): string {
  const sentences = text.split(/(?<=[.!?]) /);
  const kept: string[] = [];
  for (let i = 0; i < sentences.length;) {
-  const start = i++;
-  while (i < sentences.length && sentences[i] === sentences[start]) i++;
-  kept.push(sentences[start] + (i - start > 1 ? " [repeated " + (i - start) + " times]" : ""));
+  const start = i;
+  const sentence = sentences[i++];
+  while (i < sentences.length && sentences[i] === sentence) i++;
+  const count = i - start;
+  if (count === 1) {
+   kept.push(sentence);
+   continue;
+  }
+  const marker = " [repeated " + count + " times]";
+  if (marker.length < (count - 1) * (sentence.length + 1)) kept.push(sentence + marker);
+  else kept.push(...sentences.slice(start, i));
  }
- const folded = kept.join(" ");
- return folded.length < text.length ? folded : text;
+ return kept.join(" ");
 }
 
 function recentLine(item: BlockRecentItem): string {
