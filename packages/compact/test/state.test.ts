@@ -2,7 +2,7 @@ import { describe, it, expect } from "bun:test";
 import { makeExtraction as baseExtraction, makeState } from "./fixtures.ts";
 import fs from "node:fs";
 import path from "node:path";
-import { extractOpenLoops } from "../src/utils/extraction.ts";
+import { extractOpenLoops, extractStructured } from "../src/utils/extraction.ts";
 import {
   buildCompactionState,
   injectOpenLoopsSection,
@@ -29,7 +29,7 @@ import type {
   OpenLoop,
   CompactionState,
 } from "../../shared/src/types.ts";
-import { STATE_SNAPSHOT_MAX_FILES } from "../../shared/src/constants.ts";
+import { PROFILES, STATE_SNAPSHOT_MAX_FILES } from "../../shared/src/constants.ts";
 import { normalizeFactKey } from "../../shared/src/utils/text.ts";
 
 const makeExtraction = (partial: Partial<StructuredExtraction> = {}) =>
@@ -138,6 +138,29 @@ describe("extractOpenLoops", () => {
     );
     expect(loops.map((l) => l.sourceIndex)).toEqual([0, 6]);
   });
+
+  it.each(["ne bekliyorsun şimdi benden anlamadım", "Neyi bekliyoruz?", "Nerede kaldık?", "What are we waiting for?"])(
+    "does not carry a standalone progress check as work: %s", (content) => {
+      const goal = "Finish the migration";
+      const msgs: LlmMessage[] = [{ role: "user", content: goal }, { role: "user", content }];
+      const extraction = extractStructured(msgs, PROFILES.balanced);
+      const loops = extractOpenLoops(msgs, extraction);
+      expect(loops).toEqual([]);
+      expect(extraction.mainGoal).toBe(goal);
+      expect(extraction.lastUserMessages).toEqual([goal]);
+      const state = buildCompactionState(extraction, loops, null, [], []);
+      expect(renderContinuityCapsule(mergeCompactionStates(state, makeState({ goal: "Review the result" })))).not.toContain(content);
+    },
+  );
+
+  it.each(["What are you waiting for? Deploy is blocked on approval.", "Neyi bekliyoruz? Deploy için onay bekliyoruz."])(
+    "keeps a real blocker alongside a progress question: %s", (content) => {
+      const msgs: LlmMessage[] = [{ role: "user", content }];
+      const extraction = extractStructured(msgs, PROFILES.balanced);
+      expect(extraction.mainGoal).toBe(content);
+      expect(extractOpenLoops(msgs, extraction)).toMatchObject([{ type: "blocked", summary: content }]);
+    },
+  );
 
   it("creates blocked loops", () => {
     const extraction = makeExtraction({ errors: [] });
@@ -672,6 +695,17 @@ describe("continuity state", () => {
       { id: "2", type: "explicit" as const, summary: "Driver?", userResponse: "Keep the current one" },
     ];
     expect(sanitizeCompactionStateEvidence(makeFullState({ decisions })).decisions).toEqual([decisions[1]]);
+  });
+
+  it("retires a previously mined status check but honors an explicit pin", () => {
+    const summary = "Neyi bekliyoruz?";
+    const loop: OpenLoop = { id: "1", type: "blocked", status: "open", priority: "high", summary, files: [] };
+    const state = makeFullState({ goal: summary, openLoops: [loop] });
+    const cleaned = sanitizeCompactionStateEvidence(state);
+    expect(cleaned.openLoops).toEqual([]);
+    expect(cleaned.goal).toBeNull();
+    const pinned = { ...state, loopOverrides: [{ id: loop.id, summaryKey: normalizeFactKey(summary), pinned: true }] };
+    expect(sanitizeCompactionStateEvidence(pinned).openLoops).toEqual([loop]);
   });
 
   it("drops stale compaction status and transient diagnostics from continuity", () => {

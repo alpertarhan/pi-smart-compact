@@ -75,6 +75,15 @@ describe("extractGoalEvidence (message-pure raw evidence)", () => {
 });
 
 describe("resolveGoalEvidence (authoritative raw pair)", () => {
+	it("does not restore a progress check from either a host summary or its saved goal", () => {
+		const check = "Neyi bekliyoruz?";
+		expect(extractMainGoal([hostSummary(check)])).toBeNull();
+		const carrier = makeState({ goal: check, priorGoal: check });
+		const ge = resolveGoalEvidence(extractGoalEvidence([hostSummary(A)]), null, carrier);
+		expect(ge.direction).toBe(A);
+		expect(resolveGoalEvidence(extractGoalEvidence([user(B)]), null, carrier).prior).toBeNull();
+	});
+
 	it("first fallback with no host summary: prior falls to raw previous state goal", () => {
 		const ge = resolveGoalEvidence(
 			{ direction: B, directionSource: "user-turn", hostSummaryGoal: null },
