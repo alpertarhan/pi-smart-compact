@@ -809,9 +809,13 @@ export function extractDecisions(
           asked.length !== labels.length || labels.some((q, n) => asked[n]?.question !== q)) continue;
         labels.forEach((q, n) => record(q, batchAnswer(answers[n])));
       } else {
-        // Text-only transcripts have no trustworthy per-question boundaries.
+        // Without per-question evidence a partial batch must not overwrite the whole group's answers.
         const text = extractText(msg.content);
-        if (/^User answered [1-9]\d* of \d+ questions:/m.test(text)) record(labels.join(" / "), text);
+        const heading = typeof args.question === "string" ? args.question.trim() : "";
+        const body = heading && text.startsWith(heading + "\n") ? text.slice(heading.length + 1) : text;
+        if (body.startsWith("User answered " + labels.length + " of " + labels.length + " questions:")) {
+          record(labels.join(" / "), body);
+        }
       }
       continue;
     }

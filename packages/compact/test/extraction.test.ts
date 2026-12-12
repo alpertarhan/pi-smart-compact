@@ -746,6 +746,19 @@ describe("extractDecisions", () => {
     ])).toEqual([{ index: 0, type: "explicit", summary: "Storage? / Format?", userResponse: answer }]);
   });
 
+  it("does not replace a complete decision with a partial text-only batch", () => {
+    const questions = [{ question: "Storage?" }, { question: "Format?" }];
+    const first = "User answered 2 of 2 questions:\n1. Storage? → Disk\n2. Format? → JSON";
+    const replay = "User answered 1 of 2 questions:\n1. Storage? → Disk\n2. Format? → (skipped)";
+    const decisions = extractDecisions([
+      makeToolCallMessage("a", "ask_user", { questions }),
+      makeToolResultMessage("a", "ask_user", first),
+      makeToolCallMessage("b", "ask_user", { questions }),
+      makeToolResultMessage("b", "ask_user", replay),
+    ]);
+    expect(collapseDecisionsByQuestion(decisions)[0]?.userResponse).toBe(first);
+  });
+
   it("does not turn errors, cancellations, skipped batches or mismatched results into decisions", () => {
     const ask = makeToolCallMessage("a", "ask_user", { question: "Storage?" });
     const questions = [{ question: "Storage?" }, { question: "Format?" }];
