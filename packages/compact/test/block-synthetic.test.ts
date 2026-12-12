@@ -31,7 +31,7 @@ import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, makeToolCal
 //   0 and 0; K4 all kept
 // S. A seven-generation chain with a stub reducer: S1 a kill-order user quote lasts to generation 7, S2 an
 //    artifact outcome survives five generations of aging, S3 an early rules message is quoted, S4 the counters
-//    move both ways, S5 sizes in budget and two calls per generation
+//    move both ways, S5 sizes in budget and one reducer call per single-batch generation
 // G. Branch gate (reviewer brr-branch-gate.md)
 //   O1 a forged mesh header inside a peer body never renders as a user quote, in history or in the QUOTES list
 //   O2 a stored history line without an origin renders as a peer line, whatever its name
@@ -228,13 +228,20 @@ describe("S. a seven-generation chain with a stub reducer", () => {
       const rc = engineRc([...messages]);
       const previous = outs[outs.length - 1];
       if (previous) rc.branch = [{ type: "compaction", details: previous.rc.details }, ...(rc.branch as unknown[])];
-      // One map batch a generation, so the call count reads the chain and not the batching.
-      outs.push(await runBlockEngine(rc, engineOptions(() => answer(done), { batchMaxTokens: 20_000 })));
+      const phases: string[] = [];
+      const out = await runBlockEngine(rc, makeBlockEngineOptions(async (_model, _body, { phase }) => {
+        phases.push(phase ?? "unknown");
+        return makeAssistantMessage(phase === "batch" ? mapNote : answer(done), usage);
+      }, { batchMaxTokens: 20_000 }));
+      expect(phases).toEqual(["assemble"]);
+      expect(out.counters.mapCalls).toBe(0);
+      expect(out.rc.details.llmCalls).toBe(phases.length);
+      outs.push(out);
     }
     const rows = outs.map((out) => ({
       summary: out.rc.finalSummary, recent: out.rc.details.block!.recent ?? [],
       seen: out.rc.details.identifiersSeen, kept: out.rc.details.identifiersKept,
-      tokens: out.rc.details.summaryTokens, budget: out.rc.details.summaryBudgetTokens, calls: out.rc.details.llmCalls, rung: out.rc.details.engineRung,
+      tokens: out.rc.details.summaryTokens, budget: out.rc.details.summaryBudgetTokens, rung: out.rc.details.engineRung,
     }));
     expect(outs.map((out) => out.rc.details.block!.gen)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     // S1 the kill-order user quote of generation 1 is in every handoff to generation 7.
@@ -247,10 +254,10 @@ describe("S. a seven-generation chain with a stub reducer", () => {
     // S4 the counters are non-zero and move both ways.
     expect(rows.some((row) => row.kept! < row.seen!)).toBe(true);
     expect(rows.some((row) => row.kept === row.seen && row.seen! > 0)).toBe(true);
-    // S5 sizes in budget, two calls a generation, rung 1.
+    // S5 sizes in budget, rung 1.
     rows.forEach((row) => {
       expect(row.tokens).toBeLessThanOrEqual(row.budget!);
-      expect([row.calls, row.rung]).toEqual([2, 1]);
+      expect(row.rung).toBe(1);
     });
   });
 });

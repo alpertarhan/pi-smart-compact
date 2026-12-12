@@ -6,7 +6,7 @@ import { extractWithCache } from "../src/app/steps/extract.ts";
 import { applyObserved, findBase, runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
 import { emptyBlock, goalBound } from "../src/engine/block.ts";
 import type { ScanResult } from "../src/engine/scan-window.ts";
-import { YieldGateError } from "../src/domain/error-classes.ts";
+import { ModelCapacityError, YieldGateError } from "../src/domain/error-classes.ts";
 import { BudgetExceededError } from "../src/infra/services.ts";
 import { getPreviousCompactionContext } from "../src/utils/helpers.ts";
 import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, promptOf, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
@@ -272,6 +272,24 @@ describe("runBlockEngine", () => {
    expect(prompts[0].match(/^batch \d+ \(m\d+-m\d+\) not summarized/m)).toBeNull();
   });
 
+  it("does not count missing map credentials as map calls", async () => {
+   const calls: string[] = [];
+   const out = await run(many(4, 400), budgeted(calls, [], { mapCredentialsUnavailable: true }));
+   expect(calls).toEqual(["reducer"]);
+   expect(out.counters.mapFallbacks).toBeGreaterThan(1);
+   expect(out.counters.mapCalls).toBe(0);
+   expect(out.rc.details.llmCalls).toBe(1);
+  });
+
+  it("does not count requests refused by the local budget or capacity check", async () => {
+   const out = await run(many(4, 400), { complete: async (_model, _body, { phase }) => {
+    if (phase === "batch") throw new BudgetExceededError("calls");
+    throw new ModelCapacityError("assemble", "too large");
+   } });
+   expect(out.counters).toMatchObject({ mapCalls: 0, rung: 3 });
+   expect(out.rc.details.llmCalls).toBe(0);
+  });
+
   it("a batch the map model cannot hold is not sent: the batch is marked with the reason and the run stays on rung 1", async () => {
    const calls: string[] = [];
    const prompts: string[] = [];
@@ -311,6 +329,7 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.block?.entries.map((entry) => entry.text)).toEqual(["Use the block engine"]);
   expect(out.rc.details.block?.goal).toBe("Fix the parser.");
   expect(out.counters.mapCalls).toBe(0);
+  expect(out.rc.details.llmCalls).toBe(prompts.length);
   expect(prompts[0]).not.toContain("[object Object]");
  });
 
@@ -335,7 +354,18 @@ describe("runBlockEngine", () => {
  it("reducer failing on both rungs hands off notes only with the marker (case 7)", async () => {
   const rc = extractWithCache(makeTieredRc(session()));
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
-  const out = await runBlockEngine(rc, options({ complete: async (_m, body) => /NOTES/.test(promptOf(body)) ? Promise.reject(new Error("reducer down")) : makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) }));
+  const calls: string[] = [];
+  const out = await runBlockEngine(rc, options({
+   batchMaxTokens: 40, mapModel: { ...options().mapModel, id: "secondary" },
+   complete: async (model, _body, { phase }) => {
+    calls.push(model.id);
+    if (phase === "assemble") throw new Error("reducer down");
+    return makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } });
+   },
+  }));
+  expect(out.counters.mapCalls).toBeGreaterThan(1);
+  expect(calls.slice(-2)).toEqual(["gpt-5", "secondary"]);
+  expect(out.rc.details.llmCalls).toBe(calls.length);
   expect(out.counters.rung).toBe(3);
   expect(out.rc.finalSummary.startsWith("⚠ Handoff not updated by the model; previous state carried, notes below.")).toBe(true);
   expect(out.rc.details.summarySource).toBe("fallback");
