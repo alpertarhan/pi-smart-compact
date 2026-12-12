@@ -16,7 +16,6 @@
 
 import { randomUUID } from "node:crypto";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { deriveProjectIdFromCwd } from "../utils/fingerprint.ts";
 
 /** Structural slice of ExtensionContext; Pick keeps it tied to the host contract. */
 export type SessionIdentityContext = Pick<ExtensionContext, "sessionManager">;
@@ -82,19 +81,4 @@ export function resolveSessionId(ctx: SessionIdentityContext): string {
  */
 export function isUnresolvedSessionId(id: string): boolean {
   return id.startsWith(UNRESOLVED_PREFIX);
-}
-
-export interface SessionScope {
-  projectId: string;
-  sessionId: string;
-  branchHeadId?: string;
-}
-
-/** Project, session and branch head of the current turn; null outside a project or without a persisted session id. */
-export function resolveSessionScope(ctx: ExtensionContext): SessionScope | null {
-  const projectId = deriveProjectIdFromCwd(ctx.cwd);
-  const sessionId = resolveSessionId(ctx);
-  if (!projectId || isUnresolvedSessionId(sessionId)) return null;
-  const lineage = boundedBranchLineageIds(ctx.sessionManager.getBranch());
-  return { projectId, sessionId, branchHeadId: lineage.at(-1) };
 }

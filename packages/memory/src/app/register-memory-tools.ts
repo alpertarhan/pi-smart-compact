@@ -43,7 +43,6 @@ import {
  type ToolResult,
 } from "./memory-tool-rows.ts";
 import { formatMnemopiOutcome, mnemopiTarget, runMnemopi } from "./mnemopi-memory.ts";
-import { resolveSessionScope } from "../../../shared/src/infra/session-identity.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
 import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
 import * as log from "../../../shared/src/utils/logger.ts";
@@ -306,8 +305,7 @@ async function executeSaveMemory(
 ): Promise<ToolResult> {
  if (signal?.aborted) return textResult("Cancelled");
  const config = loadConfig();
- const scope = resolveSessionScope(ctx);
- const projectId = scope?.projectId ?? deriveProjectIdFromCwd(ctx.cwd);
+ const projectId = deriveProjectIdFromCwd(ctx.cwd);
  if (!projectId) {
   return textResult(
    "Saving project memory must run from a project directory and needs a persisted session id.",

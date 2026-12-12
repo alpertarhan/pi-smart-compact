@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { captureContextTool, fakePi } from "./helpers/fake-pi.ts";
 import { buildSessionProjection, collectEntriesForBranchSummary, createEventBus, CURRENT_SESSION_VERSION, SessionManager, type FileEntry } from "@earendil-works/pi-coding-agent";
 import type { Usage } from "@earendil-works/pi-ai";
@@ -418,9 +418,15 @@ describe("extension lifecycle end to end", () => {
     const compactionId = session.appendCompaction("Pi summary", first, 1_000);
     await dispatch(handlers, "session_compact", { type: "session_compact", fromExtension: false, compactionEntry: session.getEntry(compactionId) }, ctx);
     session.appendCustomMessageEntry("note", "passive entry", false);
-    const result = await dispatch(handlers, "before_agent_start", { type: "before_agent_start" }, ctx);
-    expect(result?.message?.customType).toBe("smart-compact-native-continuity");
-    expect(result.message.content).toContain("Keep the billing retry decision");
+    const reads = spyOn(session, "getBranch");
+    try {
+      const result = await dispatch(handlers, "before_agent_start", { type: "before_agent_start" }, ctx);
+      expect(result?.message?.customType).toBe("smart-compact-native-continuity");
+      expect(result.message.content).toContain("Keep the billing retry decision");
+      expect(reads).toHaveBeenCalledTimes(1);
+    } finally {
+      reads.mockRestore();
+    }
   });
 
   it("marks committed summary fallbacks and warns when they repeat in the session", async () => {
