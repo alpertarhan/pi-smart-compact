@@ -1,9 +1,4 @@
-/**
- * The window scan: one loop over the compacted messages builds closed tool
- * groups, the batches, the observed facts and the literal index. The two
- * reused primitives keep their own loops over the same tool-call index
- * (trackFileOps, catalogErrors), so the window is read at most three times.
- */
+/** The window scan shares the tool-call index across file tracking, error detection and observed facts. */
 
 import type { BlockLiteral, BlockOrigin, LlmChunk, LlmMessage } from "../../../shared/src/types.ts";
 import type { TokenEstimator } from "../../../shared/src/utils/tokens.ts";
@@ -72,34 +67,40 @@ const toolCallsOf = (message: LlmMessage): Block[] =>
   ? message.content.filter((block): block is Block => typeof block === "object" && block !== null && (block as Block).type === "toolCall")
   : [];
 
-/** A unit: an assistant message with tool calls plus every result of those calls, and of any calls made while they were pending; every other message is one unit. */
-export function unitsOf(messages: LlmMessage[]): Array<{ from: number; to: number }> {
- const out: Array<{ from: number; to: number }> = [];
- const resultAt = new Map<string, number>();
- messages.forEach((message, at) => { if (message.role === "toolResult" && message.toolCallId) resultAt.set(message.toolCallId, at); });
- let index = 0;
- while (index < messages.length) {
-  const calls = toolCallsOf(messages[index]);
-  if (messages[index].role !== "assistant" || !calls.length) {
-   out.push({ from: index, to: index + 1 });
-   index++;
-   continue;
-  }
-  // A call is never separated from its result: the unit runs to the last result
-  // of its calls and of the calls made in between. A call without a result, or
-  // one whose result carries a nested id, ends nothing, so no unit swallows the window.
-  const queue = calls.map((call) => call.id ?? "");
-  let end = index + 1;
-  for (let pending = 0; pending < queue.length; pending++) {
-   const at = resultAt.get(queue[pending]);
-   if (at === undefined || at < end) continue;
-   for (let j = end; j <= at; j++) {
-    if (messages[j].role === "assistant") for (const call of toolCallsOf(messages[j])) queue.push(call.id ?? "");
+interface WindowCall { call: Block; m: number; result?: number }
+
+/** A reused id starts a new call; a result belongs only to the latest preceding occurrence. */
+function windowCalls(messages: LlmMessage[]): WindowCall[] {
+ const calls: WindowCall[] = [];
+ const latest = new Map<string, WindowCall>();
+ messages.forEach((message, m) => {
+  if (message.role === "assistant") {
+   for (const call of toolCallsOf(message)) {
+    const current = { call, m };
+    calls.push(current);
+    if (call.id) latest.set(call.id, current);
    }
-   end = at + 1;
+  } else if (message.role === "toolResult" && message.toolCallId) {
+   const current = latest.get(message.toolCallId);
+   if (current) current.result = m;
   }
-  out.push({ from: index, to: end });
-  index = end;
+ });
+ return calls;
+}
+
+/** A unit extends through every result of the calls made while it was pending. */
+export function unitsOf(messages: LlmMessage[]): Array<{ from: number; to: number }> {
+ const calls = windowCalls(messages);
+ const out: Array<{ from: number; to: number }> = [];
+ let next = 0;
+ for (let from = 0; from < messages.length;) {
+  let to = from + 1;
+  while (next < calls.length && calls[next].m < to) {
+   const { result } = calls[next++];
+   if (result !== undefined) to = Math.max(to, result + 1);
+  }
+  out.push({ from, to });
+  from = to;
  }
  return out;
 }
@@ -275,24 +276,19 @@ const AGM_REPLY = /\bagm reply \S+ ([0-9a-f]{16})\b/g;
  * result in the window that is not an error; a reply_to passed through a variable cannot be seen.
  */
 export function meshReplies(messages: LlmMessage[]): MeshReply[] {
- const outcome = new Map<string, boolean>();
- for (const message of messages) if (message.role === "toolResult") outcome.set(message.toolCallId ?? "", !message.isError);
  const out: MeshReply[] = [];
- messages.forEach((message, m) => {
-  if (message.role !== "assistant") return;
-  for (const call of toolCallsOf(message)) {
-   const args = (call.arguments ?? {}) as { action?: unknown; reply_to?: unknown; code?: unknown; command?: unknown };
-   const name = normalizeToolName(call.name);
-   const tos = new Set<string>();
-   if (name === "agent_mesh" && args.action === "reply" && typeof args.reply_to === "string" && HEX16.test(args.reply_to)) tos.add(args.reply_to);
-   if (name === CODEMODE_TOOL && typeof args.code === "string") {
-    for (const match of args.code.matchAll(REPLY_TO_IN_CODE)) tos.add(match[1]!);
-    for (const match of args.code.matchAll(AGM_REPLY)) tos.add(match[1]!);
-   }
-   if (name === BASH_TOOL && typeof args.command === "string") for (const match of args.command.matchAll(AGM_REPLY)) tos.add(match[1]!);
-   for (const replyTo of tos) out.push({ replyTo, ok: outcome.get(call.id ?? "") === true, m });
+ for (const { call, m, result } of windowCalls(messages)) {
+  const args = (call.arguments ?? {}) as { action?: unknown; reply_to?: unknown; code?: unknown; command?: unknown };
+  const name = normalizeToolName(call.name);
+  const tos = new Set<string>();
+  if (name === "agent_mesh" && args.action === "reply" && typeof args.reply_to === "string" && HEX16.test(args.reply_to)) tos.add(args.reply_to);
+  if (name === CODEMODE_TOOL && typeof args.code === "string") {
+   for (const match of args.code.matchAll(REPLY_TO_IN_CODE)) tos.add(match[1]!);
+   for (const match of args.code.matchAll(AGM_REPLY)) tos.add(match[1]!);
   }
- });
+  if (name === BASH_TOOL && typeof args.command === "string") for (const match of args.command.matchAll(AGM_REPLY)) tos.add(match[1]!);
+  for (const replyTo of tos) out.push({ replyTo, ok: result !== undefined && !messages[result].isError, m });
+ }
  return out;
 }
 

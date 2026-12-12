@@ -793,6 +793,13 @@ describe("runBlockEngine", () => {
   const failed = await runOn([...quiet, makeToolCallMessage("c9", "bash", { command: "agm reply sc-techlead " + id }), makeToolResultMessage("c9", "bash", "not queued", true)], carried([request]), none);
   expect(failed.counters.peerAnswered).toBe(0);
   expect(failed.rc.details.block!.entries[0]).toMatchObject({ status: "open" });
+  const reused = await runOn([...quiet,
+   makeToolCallMessage("c9", "agent_mesh", { action: "reply", reply_to: id }),
+   makeToolResultMessage("c9", "agent_mesh", "not queued", true),
+   makeToolCallMessage("c9", "bash", { command: "bun test" }), makeToolResultMessage("c9", "bash", "3 pass"),
+  ], carried([request]), none);
+  expect(reused.counters.peerAnswered).toBe(0);
+  expect(reused.rc.details.block!.entries[0].status).toBe("open");
   const elsewhere = await runOn([...quiet, makeToolCallMessage("c9", "bash", { command: "agm reply sc-techlead 0000000000000000" }), makeToolResultMessage("c9", "bash", "queued")], carried([request]), none);
   expect(elsewhere.counters.peerAnswered).toBe(0);
   const pinned = await runBlockEngine((() => {

@@ -54,6 +54,14 @@ describe("unitsOf", () => {
 });
 
 describe("unitsOf: calls and results", () => {
+  it("keeps successive calls with a reused id in their own groups", () => {
+    const call = makeToolCallMessage("a", "bash", { command: "bun test" });
+    expect(unitsOf([
+      call, makeToolResultMessage("a", "bash", "failed", true),
+      makeUserMessage("Retry."), call, makeToolResultMessage("a", "bash", "passed"),
+    ])).toEqual([{ from: 0, to: 2 }, { from: 2, to: 3 }, { from: 3, to: 5 }]);
+  });
+
   it("a call without a result, or a result with a nested id, ends its own unit instead of swallowing the window", () => {
     const messages = [makeToolCallMessage("c1", "bash", { command: "bun test" }), makeUserMessage("after"), makeToolCallMessage("c2", "bash", { command: "tsc" }), makeToolResultMessage("c2", "bash", "ok"), makeToolResultMessage("c9", "bash", "nested")];
     expect(unitsOf(messages)).toEqual([{ from: 0, to: 1 }, { from: 1, to: 2 }, { from: 2, to: 4 }, { from: 4, to: 5 }]);
@@ -450,6 +458,19 @@ describe("injected custom messages in a recovered session (custom-message proven
 
 describe("the agent's own replies", () => {
  const id = "92a0dec0aff638d7";
+ it("matches a result only to the preceding reply with that id", () => {
+  const call = makeToolCallMessage("c", "agent_mesh", { action: "reply", reply_to: id });
+  expect(meshReplies([
+   makeToolResultMessage("c", "agent_mesh", "unpaired"),
+   call, call, makeToolResultMessage("c", "agent_mesh", "queued"),
+   call, makeToolResultMessage("c", "agent_mesh", "failed", true),
+   call,
+  ])).toEqual([
+   { replyTo: id, ok: false, m: 1 }, { replyTo: id, ok: true, m: 2 },
+   { replyTo: id, ok: false, m: 4 }, { replyTo: id, ok: false, m: 6 },
+  ]);
+ });
+
  it("collects a reply in each of the three forms, ok only with a result that is not an error", () => {
   const out = meshReplies([
    makeToolCallMessage("t1", "agent_mesh", { action: "reply", to: "sc-techlead", reply_to: id, body: "done" }), makeToolResultMessage("t1", "agent_mesh", "queued", false),
