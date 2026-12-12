@@ -180,6 +180,12 @@ describe("validateReducerOutput and runLadder (cases 7, 14, 30, 48)", () => {
     expect(out.rung).toBe(3);
   });
 
+  it("does not count a missing or unknown progress status as observed", () => {
+    const out = validateReducerOutput({ done: [{ t: "Deploy" }, { t: "Test", s: "maybe" }] });
+    expect(out?.done).toEqual([]);
+    expect(out?.inFlight).toEqual([{ t: "Deploy", s: "planned" }, { t: "Test", s: "planned" }]);
+  });
+
   it("reports rung, counters that add up, and recovered parse failures (case 30)", async () => {
     const out = await runLadder(input, model("p"), model("s"), 2_000, async () => makeAssistantMessage("{ not json", { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }));
     expect([1, 2, 3]).toContain(out.rung);
