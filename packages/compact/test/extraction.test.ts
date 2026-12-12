@@ -737,6 +737,28 @@ describe("extractDecisions", () => {
     expect(dec[0].summary).toContain("Which approach?");
   });
 
+  it("keeps a text-only batch together when the tool supplied no structured answers or heading", () => {
+    const questions = [{ question: "Storage?" }, { question: "Format?" }];
+    const answer = "User answered 2 of 2 questions:\n1. Storage? → Disk\n2. Format? → JSON";
+    expect(extractDecisions([
+      makeToolCallMessage("a", "ask_user", { questions }),
+      makeToolResultMessage("a", "ask_user", answer),
+    ])).toEqual([{ index: 0, type: "explicit", summary: "Storage? / Format?", userResponse: answer }]);
+  });
+
+  it("does not turn errors, cancellations, skipped batches or mismatched results into decisions", () => {
+    const ask = makeToolCallMessage("a", "ask_user", { question: "Storage?" });
+    const questions = [{ question: "Storage?" }, { question: "Format?" }];
+    for (const result of [
+      makeToolResultMessage("a", "ask_user", "Invalid arguments", true),
+      makeToolResultMessage("a", "ask_user", "User cancelled the question"),
+      makeToolResultMessage("a", "read", "file contents"),
+    ]) expect(extractDecisions([ask, result])).toEqual([]);
+    const batch = makeToolCallMessage("b", "ask_user", { question: "Settings", questions });
+    const result = makeToolResultMessage("b", "ask_user", "Settings\nUser answered 0 of 2 questions:\n1. Storage? → (skipped)\n2. Format? → (skipped)");
+    expect(extractDecisions([batch, result])).toEqual([]);
+  });
+
   it("extracts implicit decisions from user messages", () => {
     const msgs: LlmMessage[] = [
       { role: "user", content: "Let's go with React instead of Vue" },

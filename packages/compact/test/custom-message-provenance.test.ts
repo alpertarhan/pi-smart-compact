@@ -82,6 +82,29 @@ function userFactsOnly(extraction: ReturnType<typeof extractStructured>): void {
   expect(extraction.timeline.filter(item => item.event === "user_request").map(item => item.summary)).toEqual([USER_RULE, USER_GOAL]);
 }
 
+describe("projected dialog results", () => {
+  it.each(["", "Release options"])('retains each answered question, independent of heading "%s"', async heading => {
+    const questions = [{ question: "Storage?" }, { question: "Format?" }, { question: "Rollout?" }];
+    const session = SessionManager.inMemory();
+    session.appendMessage(assistant([{ type: "toolCall", id: "ask", name: "ask_user", arguments: { ...(heading ? { question: heading } : {}), questions } }], "toolUse"));
+    session.appendMessage({
+      role: "toolResult", toolName: "ask_user", toolCallId: "ask", isError: false, timestamp: 2,
+      content: [{ type: "text", text: "User answered 2 of 3 questions:\n1. Storage? → Disk, RAM — both\n2. Format? → (skipped)\n3. Rollout? → Later" }],
+      details: { kind: "batch", questions, cancelled: false, answers: [
+        { status: "answered", response: { kind: "selection", selections: ["Disk", "RAM"], comment: "both" } },
+        { status: "skipped" },
+        { status: "answered", response: { kind: "freeform", text: "Later" } },
+      ] },
+    });
+    const msgs = await recovered(session);
+    const decisions = extractStructured(msgs, PROFILES.balanced).decisions;
+    expect(decisions).toEqual([
+      { type: "explicit", index: 0, summary: "Storage?", userResponse: "Disk, RAM — both" },
+      { type: "explicit", index: 0, summary: "Rollout?", userResponse: "Later" },
+    ]);
+  });
+});
+
 describe("custom-message provenance", () => {
   it("carries customType on projected entries without changing context fingerprints", () => {
     const branch = sessionWithInjectedMessages().getBranch();

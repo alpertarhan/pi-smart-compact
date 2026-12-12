@@ -6,7 +6,7 @@
  * acceptance; current-generation caches keep working; legacy JSON still loads.
  */
 import { describe, it, expect } from "bun:test";
-import { makeExtraction } from "./fixtures.ts";
+import { makeExtraction, makeToolCallMessage, makeToolResultMessage } from "./fixtures.ts";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -94,6 +94,17 @@ describe("extractor generation stamp", () => {
       expect(selection.cache).toBe("miss");
       expect(selection.missReason).toBe("stale-extractor-generation");
       expect(selection.extraction.modifiedFiles.map((file) => file.path)).not.toContain(FAKE_PATH);
+    }
+  });
+
+  it("keeps a dialog answer when only its question was cached", () => {
+    const prefix = [makeToolCallMessage("a", "ask_user", { question: "Storage?" })];
+    const cached = matchingCache(prefix, 1, extractStructured(prefix, PROFILES.balanced), VERSION);
+    for (const name of ["ask_user", undefined]) {
+      const msgs = [...prefix, makeToolResultMessage("a", name, "Disk")];
+      expect(select(msgs, cached).extraction.decisions).toEqual([
+        { index: 0, type: "explicit", summary: "Storage?", userResponse: "Disk" },
+      ]);
     }
   });
 

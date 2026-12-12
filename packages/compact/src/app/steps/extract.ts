@@ -31,6 +31,7 @@ import { classifyToolOperation, extractShellFileOperations, isShellTool } from "
 import {
  extractStructured,
  buildToolCallIndex,
+ toolCallForResult,
  flattenToolCallBlock,
  injectedCarriedFacts,
  extractGoalEvidence,
@@ -196,6 +197,11 @@ export function selectCachedExtraction(input: {
   return { extraction: extractStructured(llmMessages, profileCfg, buildToolCallIndex(llmMessages)), cache: "miss", missReason: "delete-in-delta" };
  }
  const deltaTcIdx = buildToolCallIndex(newMsgs);
+ // An unanswered dialog has no cached decision to pair with a later result.
+ if (newMsgs.some((msg, i) => msg.role === "toolResult" && msg.toolCallId &&
+  (!msg.toolName || msg.toolName === "ask_user") && !toolCallForResult(deltaTcIdx, msg.toolCallId, i))) {
+  return { extraction: extractStructured(llmMessages, profileCfg), cache: "miss", missReason: "split-tool-result" };
+ }
  const delta = extractStructured(newMsgs, profileCfg, deltaTcIdx);
  const merged = mergeExtractions(cachedExt.extraction, delta, cachedExt.messageCount, newMsgs, deltaTcIdx);
  return { extraction: dropInjectedConstraints(merged, llmMessages), cache: "incremental" };
