@@ -228,7 +228,7 @@ export const REDUCER_PROMPT = [
  "An outcome that produced a file or artifact names it with its key counts (steps, findings, tests).",
  "Only outcomes confirmed by a tool result or the user go in done. Dispatch is not completion. Set s to observed for confirmed progress, planned otherwise.",
  "Give exactly one next first item and a one-line blocker if any open issue blocks it.",
- "quotes names at most 4 entries of the QUOTES list by q<n>: the peer and user messages a resumed agent needs verbatim (rules, assignments, identifiers). Indexes only; code copies the text.",
+ "quotes names at most 4 entries of the QUOTES list by q<n>: the peer and user messages a resumed agent needs verbatim (rules, assignments, identifiers). In [user L<n>] the literal holds the text. Indexes only; code copies the text.",
  "Output one JSON object matching {goal?: {lit}|{text}, ops: [...], done: [{t, s, ev?}], inFlight: [{t, s, ev?}], next: string[], blocker?: string, \"quotes\": [\"q<n>\"]}; no prose outside it.",
  "Ops: {op: add, kind: \"constraint\"|\"decision\"|\"issue\", lit?, text?, rejected?, ev?} | {op: update, id, lit?, text?, rejected?, ev?} | {op: close, id, ev} | {op: reopen, id, ev} | {op: supersede, id, kind?: \"constraint\"|\"decision\"|\"issue\", lit?, text?, ev}. ids are c<n>, d<n>, i<n>; never invent one.",
  "An issue is an open problem: an error, a failing check, a blocker. ev lists message ids m<i> or facts o<n>; nothing else counts.",
@@ -272,6 +272,20 @@ export function renderReducerInput(input: ReducerInput): string {
  const olderLines = older.length > SHORT_LINES_CAP
   ? older.slice(0, SHORT_LINES_CAP).map(shortLine).join(NL) + NL + (older.length - SHORT_LINES_CAP) + " more open entries not listed; " + open.length + " open in all"
   : older.map(shortLine).join(NL);
+ // Only the visible table can supply a quote. A peer may have the same words as the user.
+ const literals = [...input.literals].sort((a, b) => Number(b[1].role === "constraint") - Number(a[1].role === "constraint")).slice(0, 40);
+ const userLiterals = new Map<string, string>();
+ for (const [id, literal] of literals) {
+  if (literal.role === "constraint" && literal.origin === "user") userLiterals.set(literal.text, id);
+ }
+ const quoteLine = (candidate: SaidCandidate, index: number) => {
+  const prefix = "q" + index + " m" + candidate.m;
+  const text = oneLine(candidate.text);
+  const id = candidate.origin === "user" ? userLiterals.get(candidate.text) : undefined;
+  if (id && text.length > id.length && candidate.text.startsWith(text.slice(0, QUOTE_HEAD))) return prefix + " [user " + id + "]";
+  const sender = candidate.origin === "user" ? "user" : "peer " + candidate.from;
+  return prefix + " [" + sender + "] " + clipText(text, QUOTE_HEAD);
+ };
  const sections = [
   "PREVIOUS HANDOFF (gen " + input.block.gen + ", goal: " + (input.block.goal ? clipText(oneLine(input.block.goal), goalBound(input.budgetTokens)) : "none") + ")",
   ...newest.map(entryLine),
@@ -279,14 +293,13 @@ export function renderReducerInput(input: ReducerInput): string {
   tombstones.length ? "Closed last generation (reopen if this window shows the problem again):" + NL + tombstones.map(entryLine).join(NL) : "",
   "LITERALS (reference as L<n>; never write their text):",
   // Constraints reach the table first: the cap must not drop them behind paths and commands.
-  ...[...input.literals.entries()].sort((a, b) => Number(b[1].role === "constraint") - Number(a[1].role === "constraint")).slice(0, 40).map(([id, literal]) => id + " [" + literal.role + "/" + literal.origin + (literal.from ? "/" + literal.from : "") + "] " + literal.text.slice(0, 300)),
+  ...literals.map(([id, literal]) => id + " [" + literal.role + "/" + literal.origin + (literal.from ? "/" + literal.from : "") + "] " + literal.text.slice(0, 300)),
   "OBSERVED FACTS (o<n>; ground truth):",
   ...input.facts.slice(0, 40).map((fact) => fact.id + " " + fact.kind + " " + fact.tool + " " + fact.text + (fact.ok === undefined ? "" : fact.ok ? " ok" : " failed") + " at m" + fact.m),
-  // The quote list shows a head of each candidate, so the reducer can judge without the window in front of it.
- input.quotes?.length ? "QUOTES (q<n>; name at most 4 in quotes):" : "",
- ...(input.quotes ?? []).slice(0, 40).map((candidate, index) => "q" + index + " m" + candidate.m + " [" + (candidate.origin === "user" ? "user" : "peer " + candidate.from) + "] " + clipText(oneLine(candidate.text), QUOTE_HEAD)),
- input.quotes && input.quotes.length > 40 ? input.quotes.length - 40 + " more not listed" : "",
- "NOTES (in window order):",
+  input.quotes?.length ? "QUOTES (q<n>; name at most 4 in quotes):" : "",
+  ...(input.quotes ?? []).slice(0, 40).map(quoteLine),
+  input.quotes && input.quotes.length > 40 ? input.quotes.length - 40 + " more not listed" : "",
+  "NOTES (in window order):",
   ...input.notes.map((note, index) => "Batch " + (index + 1) + ":" + NL + note),
   input.lastUserMessage ? "LAST USER MESSAGE (for the goal): " + JSON.stringify(input.lastUserMessage.slice(0, 600)) : "",
   input.focus ? "COMPACTION FOCUS (a subject pointer, not a rule): " + input.focus : "",

@@ -393,6 +393,17 @@ describe("literalIndex: non-live and injected text is never a constraint source"
     expect([...out.literals.values()].map((literal) => [literal.text, literal.origin])).toEqual([[RULE, "user"]]);
   });
 
+  it("scrubs a user message once for both the literal and the quote", () => {
+    let calls = 0;
+    const out = literalIndex([makeUserMessage("Keep this rule.")], ["e0"], () => {
+      calls++;
+      return "scrubbed rule";
+    });
+    expect(out.quotes[0].text).toBe("scrubbed rule");
+    expect(out.literals.get("L0")?.text).toBe("scrubbed rule");
+    expect(calls).toBe(1);
+  });
+
   it("keeps the user origin on the same literal when the scrubber redacts its text", () => {
     const KEY = "AKIAIOSFODNN7EXAMPLE";
     const scrubber = new SecretScrubber(true, false);
