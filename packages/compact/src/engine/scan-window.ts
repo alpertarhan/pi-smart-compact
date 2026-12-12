@@ -145,7 +145,9 @@ export function renderForMap(message: LlmMessage): string {
   return call.name + " " + JSON.stringify(boundedJsonPreview(args, TOOL_ARGS_LIMITS)).slice(0, TRUNC.DETAIL);
  }).join("; ");
  const cap = custom === AGENT_MESH_TYPE ? 800 : message.role === "user" ? 2_000 : TRUNC.PREVIEW_XL;
- const shown = text.length > cap ? text.slice(0, cap) + " [… " + (text.length - cap) + " more chars]" : text;
+ const omitted = text.length - cap;
+ const shown = omitted <= 0 ? text : text.slice(0, cap) +
+  (message.role === "assistant" && !custom ? " […+" + omitted + "]" : " [… " + omitted + " more chars]");
  return "[" + transcriptRole(message) + "] " + shown + (calls ? NL + "[tool_calls] " + calls : "");
 }
 
