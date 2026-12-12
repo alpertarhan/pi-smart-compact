@@ -642,6 +642,38 @@ describe("recent history", () => {
   expect(lines(block)[0]).toContain("[… " + (task.length - 160) + " chars] 00a76fc b927b7e");
  });
 
+ it("keeps each aged outcome's identifiers with its own task across compactions", () => {
+  const block = emptyBlock();
+  block.gen = 1;
+  const first = "Parser fix: ".padEnd(116, "x") + " a3b5c7d after review.";
+  const second = "Cache fix: ".padEnd(125, "y") + " f8e6d4c in cache.ts";
+  appendRecent(block, { ...none, done: [outcome(first), outcome(second)] }, []);
+  for (const gen of [2, 3, 4]) {
+   block.gen = gen;
+   fitBlock(block);
+   const [parser, cache] = block.recent!;
+   expect(parser.text).toStartWith("Parser fix:");
+   expect(quotableLiterals(parser.text)).toEqual(["a3b5c7d"]);
+   expect(cache.text).toStartWith("Cache fix:");
+   expect(quotableLiterals(cache.text)).toEqual(["f8e6d4c", "cache.ts"]);
+  }
+ });
+
+ it("does not duplicate identifiers or exceed the aged line budget for a long path", () => {
+  const block = emptyBlock();
+  block.gen = 1;
+  const pair = "Fixed a1b2c3d then " + "reviewed the patch ".repeat(6) + "at b2c3d4e";
+  const long = "Wrote docs/" + "nested/".repeat(18) + "report.md";
+  appendRecent(block, { ...none, done: [outcome(pair), outcome(long)] }, []);
+  block.gen = 3;
+  fitBlock(block);
+  const [fix, file] = block.recent!;
+  expect(fix.text.match(/a1b2c3d/g)).toHaveLength(1);
+  expect(fix.text).toContain("b2c3d4e");
+  expect(file.text.length).toBeLessThanOrEqual(120);
+  expect(file.text).toEndWith("…");
+ });
+
  it("between quotes with as many literals the newest is kept, and a quote shorter than the head is left whole", () => {
   const block = emptyBlock();
   block.gen = 1;
