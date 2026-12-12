@@ -238,6 +238,16 @@ describe("observedFacts (case 17)", () => {
     ]);
   });
 
+  it("does not credit a passing command to a later call that reused its id", () => {
+    const result = scan([
+      makeToolCallMessage("c", "bash", { command: "bun lint" }),
+      makeToolResultMessage("c", "bash", "ok"),
+      makeToolCallMessage("c", "bash", { command: "bun test" }),
+    ]);
+    expect(result.facts.map(f => f.sig)).toEqual(["execute\0bash\0bun lint"]);
+    expect(result.promptFacts).toEqual(result.facts);
+  });
+
   it("keeps the prompt at its run-fact limit even when later results drive issue state", () => {
     const messages = Array.from({ length: 22 }, (_, i) => [
       makeToolCallMessage("c" + i, "bash", { command: "bun test " + i }),
