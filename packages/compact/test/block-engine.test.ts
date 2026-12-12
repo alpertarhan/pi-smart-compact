@@ -236,6 +236,30 @@ describe("runBlockEngine", () => {
    return runBlockEngine(rc, options(over));
   };
 
+  it("only runs listed in the map and reducer prompts can be cited as facts", async () => {
+   const messages = Array.from({ length: 22 }, (_, i) => [
+    makeToolCallMessage("c" + i, "bash", { command: "bun test " + i }),
+    makeToolResultMessage("c" + i, "bash", "3 pass"),
+   ]).flat();
+   const reply = JSON.stringify({ ops: [
+    { op: "add", kind: "issue", text: "Verify the parser" },
+    { op: "close", id: "i1", ev: ["o21"] },
+   ] });
+   const maps: string[] = [];
+   let assembly = "";
+   const out = await run(messages, { complete: async (_model, body, { phase }) => {
+    if (phase === "batch") maps.push(promptOf(body));
+    else assembly = promptOf(body);
+    return makeAssistantMessage(phase === "batch" ? mapNote : reply, { stopReason: "stop" });
+   } });
+   const visible = Array.from({ length: 20 }, (_, i) => "o" + i);
+   for (const prompt of [maps.join(NL), assembly]) {
+    expect(Array.from(prompt.matchAll(/^o\d+\b/gm), match => match[0])).toEqual(visible);
+   }
+   expect(out.counters.ops?.closeOpsRejectedNoEvidence).toBe(1);
+   expect(out.rc.details.openLoops).toHaveLength(1);
+  });
+
   it("a window that packs into four batches under three maps: three maps, every batch summarized, the reducer on rung 1", async () => {
    const calls: string[] = [];
    const prompts: string[] = [];
