@@ -312,7 +312,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    bump("opsRejected");
    return null;
   }
-  if (verb === "close" && entry.kind === "issue" && entry.sig) {
+  if (entry.kind === "issue" && entry.sig) {
    const failure = ctx.facts.findLast((fact) => fact.kind === "open" && fact.sig === entry.sig);
    if (failure && !indexes.some((index) => index > failure.m)) {
     bump("opsRejected");
@@ -583,10 +583,7 @@ export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said
  recent.push(...quotes, ...outcomes, ...wrote_);
 }
 
-/**
- * Storage bound before render (spec 3.3, 3.5). Nothing open is ever deleted,
- * refused or clipped by count: the newest user instruction always stays.
- */
+/** The count limit applies to open decisions, not to open constraints or issues. */
 export function fitBlock(block: ContinuityBlock): void {
  const expired = block.entries.filter((entry) => entry.closedGen !== undefined && entry.closedGen < block.gen);
  for (const entry of expired) block.entries.splice(block.entries.indexOf(entry), 1);
