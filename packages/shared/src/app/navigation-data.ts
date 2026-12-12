@@ -299,10 +299,10 @@ const peekedCwdCache = new Map<string, { stamp: string; cwd: string | undefined 
 // line of a file.
 /** Bytes read at a time; a chunk handed to scanSessionLines holds this many plus SCAN_OVERLAP_BYTES. */
 export const READ_CHUNK_BYTES = 512 * 1024;
-/** LF, CRLF and a bare CR each end a line, which is how the session reader always split them. */
-const LINE_ENDINGS = [Buffer.from("\n"), Buffer.from("\r")];
 /** Byte forms of what may mark an anchor line. All ASCII, so a byte search finds exactly what a search on the decoded line would. */
 const ANCHOR_KEY = Buffer.from('"anchor"');
+// On Node, finding the prefix and checking the closing quote beats an eight-byte search.
+const ANCHOR_PREFIX = ANCHOR_KEY.subarray(0, -1);
 const ANCHOR_MARKERS = [`"${NAVIGATION_TOOL_NAME}"`, `"${LEGACY_CONTEXT_TOOL_NAME}"`, `"${ANCHOR_CUSTOM_TYPE}"`].map(marker => Buffer.from(marker));
 const LONGEST_MARKER = Math.max(ANCHOR_KEY.length, ...ANCHOR_MARKERS.map(marker => marker.length));
 /** A chunk handed to scanSessionLines must start at least this many bytes before the previous one ended. */
@@ -319,13 +319,6 @@ export interface ScannedLine {
  bytes: Buffer | null;
 }
 
-/** Every offset of `needle` in `hay`. */
-function positions(hay: Buffer, needle: Buffer): number[] {
- const found: number[] = [];
- for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + 1)) found.push(at);
- return found;
-}
-
 /**
  * Call `onLine` for the first line of a file and for every line that may hold
  * an anchor, in file order, ending with a last line that has no line ending.
@@ -340,59 +333,49 @@ function positions(hay: Buffer, needle: Buffer): number[] {
  * false stops the scan.
  */
 export async function scanSessionLines(chunks: AsyncIterable<{ start: number; bytes: Buffer }>, onLine: (line: ScannedLine) => boolean | void | Promise<boolean | void>): Promise<void> {
- // Offset where the pending line begins; everything before it was reported with its line.
- let done = 0;
+ let lineStart = 0;
+ let end = 0;
  let key = false;
  let marker = false;
- let lastStart = 0;
- let lastBytes: Buffer = Buffer.alloc(0);
  for await (const { start, bytes } of chunks) {
-  const end = start + bytes.length;
-  lastStart = start;
-  lastBytes = bytes;
-  const newlines = LINE_ENDINGS.flatMap(ending => positions(bytes, ending)).sort((a, b) => a - b);
-  const keys = positions(bytes, ANCHOR_KEY).map(at => start + at);
-  const marks = ANCHOR_MARKERS.map(needle => positions(bytes, needle).map(at => start + at)).flat().sort((a, b) => a - b);
-  let keyAt = 0;
-  let markAt = 0;
-  // Hits before the pending line were counted with the line they belong to.
-  while (keyAt < keys.length && keys[keyAt]! < done) keyAt++;
-  while (markAt < marks.length && marks[markAt]! < done) markAt++;
-  for (const newline of newlines) {
-   const close = start + newline;
-   if (close < done) continue;
-   while (keyAt < keys.length && keys[keyAt]! < close) {
-    key = true;
-    keyAt++;
+  end = start + bytes.length;
+  let from = Math.max(0, lineStart - start);
+  const next = (needle: number) => {
+   const pos = bytes.indexOf(needle, from);
+   return pos < 0 ? bytes.length : pos;
+  };
+  // Track both endings so an LF-only file isn't searched for CR again on every line.
+  let lf = next(10);
+  let cr = next(13);
+  let keyAt = bytes.indexOf(ANCHOR_PREFIX, from);
+  while (from < bytes.length) {
+   const close = Math.min(lf, cr);
+   const pending = close === bytes.length;
+   while (keyAt >= 0 && keyAt < close) {
+    if (bytes[keyAt + ANCHOR_PREFIX.length] === 34) key = true;
+    keyAt = bytes.indexOf(ANCHOR_PREFIX, keyAt + ANCHOR_PREFIX.length);
    }
-   while (markAt < marks.length && marks[markAt]! < close) {
-    marker = true;
-    markAt++;
+   // Only an unfinished line can acquire its key in a later chunk.
+   if (!marker && (key || pending)) {
+    const part = bytes.subarray(from, close);
+    marker = ANCHOR_MARKERS.some(needle => part.includes(needle));
    }
-   const lineStart = done;
+   if (pending) break;
    const candidate = key && marker;
-   done = close + 1;
+   if (lineStart === 0 || candidate) {
+    const line = lineStart < start ? null : bytes.subarray(from, close);
+    if (await onLine({ start: lineStart, end: start + close, candidate, bytes: line }) === false) return;
+   }
+   from = close + 1;
+   lineStart = start + from;
    key = false;
    marker = false;
-   // The first line decides the scope; no other line is worth parsing unless it may hold an anchor.
-   if (lineStart > 0 && !candidate) continue;
-   const whole = lineStart >= start;
-   const lineBytes = whole ? bytes.subarray(lineStart - start, close - start) : null;
-   if ((await onLine({ start: lineStart, end: close, candidate, bytes: lineBytes })) === false) return;
-  }
-  // Hits up to the end of the chunk belong to the pending line; the next chunk sees them again in its overlap.
-  while (keyAt < keys.length && keys[keyAt]! < end) {
-   key = true;
-   keyAt++;
-  }
-  while (markAt < marks.length && marks[markAt]! < end) {
-   marker = true;
-   markAt++;
+   if (lf === close) lf = next(10);
+   if (cr === close) cr = next(13);
   }
  }
- if (lastStart + lastBytes.length > done && (done === 0 || (key && marker))) {
-  // The buffer of the last chunk may have been reused since the scan moved past it.
-  await onLine({ start: done, end: lastStart + lastBytes.length, candidate: key && marker, bytes: null });
+ if (end > lineStart && (lineStart === 0 || (key && marker))) {
+  await onLine({ start: lineStart, end, candidate: key && marker, bytes: null });
  }
 }
 
