@@ -582,6 +582,12 @@ The selected row shows the anchor's summary. The dim hint reads
   of a session this one was handed off or forked from is readable from here with
   `smart_context` `"scope":"lineage"`.
 
+Search never modifies session files. Its local index stores only hashed file
+identities and the byte ranges of headers and anchor entries. After a restart,
+search reads those entries from unchanged indexed files, not the messages in
+between. It scans changed or unindexed files in full. You can safely delete
+the index; search rebuilds it as it scans.
+
 Returning to an anchor:
 
 - The conversation continues from the anchor on a new branch. The carryover is
@@ -985,6 +991,7 @@ rejected with a settings issue and the default folder is used (see the
 | `smart-compact-memory/mnemopi/<projectId>/memory.sqlite` | Mnemopi facts (only when selected) | Until resolved |
 | `.cache/compact-extraction-<session>.json` | Incremental extraction cache | Cache |
 | `.cache/compact-metrics.jsonl` | Local metrics | 5 MiB cap |
+| `.cache/smart-compact/anchor-index.json` | Disposable anchor offsets, no session text or paths | 2 MiB cap |
 | `.cache/smart-compact/projects/` | Project fingerprints | Small |
 | `.cache/smart-compact/states/` | Continuity state and loop overrides | Per branch |
 | `.cache/smart-compact/run-locks/` | Cross-process run leases | Transient |

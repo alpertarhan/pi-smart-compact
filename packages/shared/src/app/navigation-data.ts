@@ -16,6 +16,7 @@ import type {
  NavigationSession,
 } from "./navigation-types.ts";
 import { isRecord } from "../utils/type-guards.ts";
+import { fileStamp, openAnchorIndex, type LineRange } from "./anchor-index.ts";
 
 export const NAVIGATION_TOOL_NAME = "smart_navigation";
 /** Tool name used by pi-toolkit; its recorded anchors stay readable as session data. */
@@ -234,11 +235,6 @@ interface SessionFile {
  stamp: string;
 }
 
-// A sync or restore can replace a file without changing its size or mtime.
-function fileStamp(stat: fs.BigIntStats): string {
- return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
-}
-
 /**
  * Every session file under every project directory, newest first. Pi's cwd
  * directory encoding has changed across releases, so one project may own several
@@ -256,7 +252,7 @@ async function listSessionFiles(sessionsDir: string, signal: AbortSignal | undef
    if (!name.endsWith(".jsonl")) continue;
    const file = path.join(dirPath, name);
    const stat = await fs.promises.lstat(file, { bigint: true }).catch(() => null);
-   if (stat?.isFile()) files.push({ file, mtimeNs: stat.mtimeNs, size: Number(stat.size), stamp: fileStamp(stat) });
+   if (stat?.isFile()) files.push({ file, mtimeNs: stat.mtimeNs, size: Number(stat.size), stamp: fileStamp(file, stat) });
   }
  }
  return files.sort((a, b) => Number(b.mtimeNs - a.mtimeNs));
@@ -411,99 +407,122 @@ function readAt(fd: number, buffer: Buffer, offset: number, length: number, posi
  });
 }
 
-/**
- * Read a file through `scanSessionLines`. `readBack` returns the bytes of a line
- * that came without bytes, or nothing when they cannot be had in full. Resolves
- * with the number of bytes read; short means the file changed underneath, so
- * the caller does not remember it as scanned.
- */
-async function scanSessionFile(file: string, signal: AbortSignal | undefined, onLine: (line: ScannedLine, readBack: (start: number, end: number) => Promise<Buffer | undefined>) => boolean | void | Promise<boolean | void>): Promise<number> {
+async function readBack(fd: number, start: number, end: number, signal: AbortSignal | undefined): Promise<Buffer | undefined> {
+ const bytes = Buffer.allocUnsafe(end - start);
+ let read = 0;
+ while (read < bytes.length) {
+  const count = await readAt(fd, bytes, read, bytes.length - read, start + read);
+  throwIfAborted(signal);
+  if (count === 0) return undefined;
+  read += count;
+ }
+ return bytes;
+}
+
+/** Only a complete scan can establish that no other anchor lines exist. */
+async function scanSessionFile(fd: number, size: number, result: SessionAnchors, signal: AbortSignal | undefined): Promise<LineRange[] | undefined> {
+ // One buffer serves the whole file; a chunk keeps the tail of the previous one in front of it.
+ const overlap = SCAN_OVERLAP_BYTES;
+ const window = Buffer.alloc(overlap + READ_CHUNK_BYTES);
+ let position = 0;
+ async function* chunks(): AsyncGenerator<{ start: number; bytes: Buffer }> {
+  let kept = 0;
+  for (;;) {
+   throwIfAborted(signal);
+   const bytesRead = await readAt(fd, window, kept, READ_CHUNK_BYTES, position);
+   if (bytesRead === 0) return;
+   yield { start: position - kept, bytes: window.subarray(0, kept + bytesRead) };
+   const filled = kept + bytesRead;
+   kept = Math.min(filled, overlap);
+   window.copy(window, 0, filled - kept, filled);
+   position += bytesRead;
+  }
+ }
+ const found: LineRange[] = [];
+ let complete = true;
+ await scanSessionLines(chunks(), async line => {
+  throwIfAborted(signal);
+  const bytes = line.bytes ?? await readBack(fd, line.start, line.end, signal);
+  throwIfAborted(signal);
+  if (!bytes) {
+   complete = false;
+   return false;
+  }
+  if (acceptLine(result, bytes, line.start === 0)) found.push([line.start, line.end]);
+  else if (line.start === 0) return false;
+ });
+ throwIfAborted(signal);
+ return complete && position === size && found.length ? found : undefined;
+}
+
+function acceptLine(result: SessionAnchors, bytes: Buffer, header: boolean): boolean {
+ let entry: unknown;
+ try {
+  entry = JSON.parse(bytes.toString("utf8"));
+ } catch {
+  return false;
+ }
+ if (header) {
+  if (!isRecord(entry) || entry.type !== "session") return false;
+  if (typeof entry.id === "string") result.sessionId = entry.id;
+  if (typeof entry.cwd === "string") result.cwd = entry.cwd;
+  return true;
+ }
+ const data = anchorFromEntry(entry);
+ if (!data || !isRecord(entry) || typeof entry.id !== "string") return false;
+ result.anchors.push({ id: entry.id, data, timestamp: typeof entry.timestamp === "string" ? entry.timestamp : "" });
+ return true;
+}
+
+async function readIndexed(fd: number, size: number, ranges: LineRange[], result: SessionAnchors, signal: AbortSignal | undefined): Promise<boolean> {
+ for (const [start, end] of ranges) {
+  throwIfAborted(signal);
+  if (end > size) return false;
+  const from = Math.max(0, start - 1);
+  const bytes = await readBack(fd, from, Math.min(size, end + 1), signal);
+  throwIfAborted(signal);
+  if (!bytes) return false;
+  // An offset must name a whole JSONL entry, never a nested object in another message.
+  if (start && bytes[0] !== 10 && bytes[0] !== 13) return false;
+  if (end < size && bytes[end - from] !== 10 && bytes[end - from] !== 13) return false;
+  if (!acceptLine(result, bytes.subarray(start - from, end - from), start === 0)) return false;
+ }
+ return true;
+}
+
+type AnchorIndex = Awaited<ReturnType<typeof openAnchorIndex>>;
+
+async function loadSessionAnchors(session: SessionFile, index: AnchorIndex, signal: AbortSignal | undefined): Promise<SessionAnchors> {
+ throwIfAborted(signal);
+ const { file, stamp, size } = session;
+ const empty = (): SessionAnchors => ({ stamp, sessionId: "", cwd: "", anchors: [] });
+ const finish = (result: SessionAnchors, complete = true) => {
+  result.anchors.reverse();
+  if (complete) sessionAnchorCache.set(file, result);
+  return result;
+ };
+ const ranges = index.get(stamp);
+ if (ranges?.length === 0) return finish(empty());
+
  const fd = await openFile(file);
  try {
-  const readBack = async (start: number, end: number): Promise<Buffer | undefined> => {
-   const bytes = Buffer.allocUnsafe(end - start);
-   let read = 0;
-   while (read < bytes.length) {
-    const count = await readAt(fd, bytes, read, bytes.length - read, start + read);
-    if (count === 0) return undefined;
-    read += count;
-   }
-   return bytes;
-  };
-  // One buffer serves the whole file; a chunk keeps the tail of the previous one in front of it.
-  const overlap = SCAN_OVERLAP_BYTES;
-  const window = Buffer.alloc(overlap + READ_CHUNK_BYTES);
-  let position = 0;
-  async function* chunks(): AsyncGenerator<{ start: number; bytes: Buffer }> {
-   let kept = 0;
-   for (;;) {
-    throwIfAborted(signal);
-    const bytesRead = await readAt(fd, window, kept, READ_CHUNK_BYTES, position);
-    if (bytesRead === 0) return;
-    yield { start: position - kept, bytes: window.subarray(0, kept + bytesRead) };
-    const filled = kept + bytesRead;
-    kept = Math.min(filled, overlap);
-    window.copy(window, 0, filled - kept, filled);
-    position += bytesRead;
-   }
+  const matches = () => fileStamp(file, fs.fstatSync(fd, { bigint: true })) === stamp;
+  const stable = matches();
+  if (stable && ranges) {
+   const hit = empty();
+   const valid = await readIndexed(fd, size, ranges, hit, signal).catch(() => false);
+   throwIfAborted(signal);
+   if (valid && matches()) return finish(hit);
   }
-  await scanSessionLines(chunks(), line => onLine(line, readBack));
-  throwIfAborted(signal);
-  return position;
+
+  const result = empty();
+  const found = await scanSessionFile(fd, size, result, signal);
+  if (!found || !stable || !matches()) return finish(result, false);
+  index.remember(stamp, result.anchors.length ? found : []);
+  return finish(result);
  } finally {
   fs.closeSync(fd);
  }
-}
-
-async function loadSessionAnchors(session: SessionFile, signal: AbortSignal | undefined): Promise<SessionAnchors> {
- const cached = sessionAnchorCache.get(session.file);
- if (cached?.stamp === session.stamp) return cached;
- throwIfAborted(signal);
-
- const result: SessionAnchors = { stamp: session.stamp, sessionId: "", cwd: "", anchors: [] };
- let complete = true;
- try {
-  const scanned = await scanSessionFile(session.file, signal, async (line, readBack) => {
-   throwIfAborted(signal);
-   const isHeader = line.start === 0;
-   const bytes = line.bytes ?? (await readBack(line.start, line.end));
-   // A read-back can take as long as a large line.
-   throwIfAborted(signal);
-   // A line that cannot be read back in full means the file is changing underneath:
-   // nothing more of it is trusted, neither its scope nor its anchors.
-   if (!bytes) {
-    complete = false;
-    return false;
-   }
-   let entry: unknown = null;
-   try {
-    entry = JSON.parse(bytes.toString("utf8"));
-   } catch {
-    // A malformed entry line is skipped; a malformed header disowns the file below.
-   }
-   if (isHeader) {
-    // Without a session header the file is not a session: no project, no anchors.
-    if (!isRecord(entry) || entry.type !== "session") return false;
-    if (typeof entry.id === "string") result.sessionId = entry.id;
-    if (typeof entry.cwd === "string") result.cwd = entry.cwd;
-    return;
-   }
-   const data = anchorFromEntry(entry);
-   if (!data || !isRecord(entry) || typeof entry.id !== "string") return;
-   result.anchors.push({ id: entry.id, data, timestamp: typeof entry.timestamp === "string" ? entry.timestamp : "" });
-  });
-  throwIfAborted(signal);
-  complete = complete && scanned === session.size;
- } catch {
-  if (signal?.aborted) throw abortError();
-  // Unreadable file: remember it as anchor-free until it changes on disk.
-  Object.assign(result, { sessionId: "", cwd: "", anchors: [] });
-  complete = true;
- }
- result.anchors.reverse();
- // A file that changed while it was read is read again by the next recall.
- if (complete) sessionAnchorCache.set(session.file, result);
- return result;
 }
 
 function timeValue(timestamp: string): number {
@@ -523,6 +542,7 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
  const wantCwd = homeRelative(options.cwd);
  const files = await listSessionFiles(options.sessionsDir, signal);
  const hits: AnchorRecallHit[] = [];
+ let index: AnchorIndex | undefined;
 
  for (const session of files) {
   throwIfAborted(signal);
@@ -534,7 +554,17 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
    }
    if (peek.cwd !== undefined && homeRelative(peek.cwd) !== wantCwd) continue;
   }
-  const loaded = await loadSessionAnchors(session, signal);
+  let loaded = sessionAnchorCache.get(session.file);
+  if (loaded?.stamp !== session.stamp) {
+   index ??= await openAnchorIndex();
+   try {
+    loaded = await loadSessionAnchors(session, index, signal);
+   } catch {
+    throwIfAborted(signal);
+    // An unreadable file isn't known to be anchor-free. Retry on the next recall.
+    continue;
+   }
+  }
   if (scope === "cwd" && (!loaded.cwd || homeRelative(loaded.cwd) !== wantCwd)) continue;
   for (const anchor of loaded.anchors) {
    if (!matchesKeyword(anchor.data, options.keyword)) continue;
@@ -542,6 +572,9 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
   }
  }
 
+ throwIfAborted(signal);
+ await index?.save(files);
+ throwIfAborted(signal);
  const onDisk = new Set(files.map(session => session.file));
  for (const file of sessionAnchorCache.keys()) {
   if (!onDisk.has(file) && file.startsWith(options.sessionsDir + path.sep)) sessionAnchorCache.delete(file);

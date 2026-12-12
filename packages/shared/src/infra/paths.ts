@@ -81,6 +81,10 @@ export function toolArtifactsDir(): string {
  return path.join(piAgentDir(), "smart-compact-artifacts");
 }
 
+export function anchorIndexFile(): string {
+ return path.join(smartCompactCacheDir(), "anchor-index.json");
+}
+
 /** Damage reports JSONL log. */
 export function damageReportsFile(): string {
  return path.join(smartCompactCacheDir(), "damage-reports.jsonl");
