@@ -257,6 +257,17 @@ describe("observedFacts (case 17)", () => {
     expect(promptFacts.map(f => [f.id, f.m])).toEqual(Array.from({ length: 20 }, (_, i) => ["o" + i, 2 * i + 1]));
   });
 
+  it("keeps all errors ahead of earlier runs, even beyond the run limit", () => {
+    const messages = Array.from({ length: 42 }, (_, i) => [
+      makeToolCallMessage("c" + i, "bash", { command: "bun test " + i }),
+      makeToolResultMessage("c" + i, "bash", i < 20 ? "3 pass" : "1 fail", i >= 20),
+    ]).flat();
+    const { promptFacts } = scan(messages);
+    expect(promptFacts.map(f => [f.id, f.kind, f.m])).toEqual(
+      Array.from({ length: 22 }, (_, i) => ["o" + i, "open", 41 + 2 * i]),
+    );
+  });
+
   it("records a free-form tool's first success as a run fact keyed by tool, and failure text in a success opens nothing", () => {
     const messages = [
       makeToolCallMessage("c1", "codemode", { code: "text(" }), makeToolResultMessage("c1", "codemode", "Script error:\nSyntaxError: a", true),

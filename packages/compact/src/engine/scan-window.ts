@@ -327,7 +327,7 @@ export function peerBlocks(text: string): PeerBlock[] {
 const RUN_PREFERRED_RE = /test|build|lint|tsc|check/;
 const FACT_CAP = 20;
 
-/** The prompt cites the first free-form success; later successes still decide carried issues. */
+/** All errors, the last run per command, and the first free-form success per tool. Later successes still decide carried issues. */
 function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalogErrors>, tcIdx: ToolCallIndex) {
  const facts: ObservedFact[] = [];
  const push = (fact: Omit<ObservedFact, "id">) => facts.push({ id: "o" + facts.length, ...fact });
