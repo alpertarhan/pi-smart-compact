@@ -1093,7 +1093,8 @@ function buildTimeline(
       if (
         !txt.startsWith("/") &&
         !isInjectedMessage(m, txt) &&
-        !HISTORY_SUMMARY_RE.test(txt)
+        !HISTORY_SUMMARY_RE.test(txt) &&
+        !isProgressCheck(txt)
       )
         timeline.push({
           index: i,
@@ -1130,6 +1131,13 @@ export const HISTORY_SUMMARY_RE =
 export const ACK_ONLY_RE =
   /^(?:(?:ok(?:ay)?|tamam|evet|yes|thanks?|teşekkürler|continue|devam(?:\s+et)?|go\s+ahead|proceed)[\s.!]*){1,3}$/iu;
 
+/** Match the whole turn: a blocker or instruction after a question is still live. */
+export function isProgressCheck(text: string): boolean {
+  const turn = text.trim();
+  return /^(?:what are (?:you|we) waiting for|where did we leave off)[?!.]*$/i.test(turn)
+    || /^(?:ne(?:yi)? bekliyor(?:sun(?:uz)?|uz)|nerede kald[ıi]k|son durum (?:ne|nedir))(?: (?:[şs]imdi|benden|anlamad[ıi]m)){0,3}[?!.]*$/iu.test(turn);
+}
+
 /** Machine status from an earlier compaction is context, not an active user goal. */
 export function isCompactionStatusText(text: string): boolean {
   const candidate = summaryEvidenceLine(text, TRUNC.MESSAGE)
@@ -1155,7 +1163,7 @@ function hostSummaryGoalOf(text: string): string | null {
     (findSection(text, "goal")?.body ?? "").replace(/\s*<\/summary>\s*$/, ""),
     TRUNC.MESSAGE,
   );
-  return carried && !isCompactionStatusText(carried) ? carried : null;
+  return carried && !isCompactionStatusText(carried) && !isProgressCheck(carried) ? carried : null;
 }
 
 export function extractGoalEvidence(msgs: LlmMessage[]): RawGoalEvidence {
@@ -1180,7 +1188,7 @@ export function extractGoalEvidence(msgs: LlmMessage[]): RawGoalEvidence {
         hostSummaryGoal: carried,
       };
     }
-    if (text.startsWith("/") || ACK_ONLY_RE.test(text)) continue;
+    if (text.startsWith("/") || ACK_ONLY_RE.test(text) || isProgressCheck(text)) continue;
     const direction = summaryEvidenceLine(text, TRUNC.MESSAGE) || null;
     if (!direction) {
       // Keep legacy extractMainGoal semantics: the FIRST substantive turn
@@ -1314,6 +1322,7 @@ export function extractOpenLoops(
         txt.length < 10 ||
         txt.startsWith("/") ||
         isInjectedMessage(msg, txt) ||
+        isProgressCheck(txt) ||
         // A prior summary's open work is carried by the continuity state.
         HISTORY_SUMMARY_RE.test(txt)
       )
@@ -1352,6 +1361,7 @@ export function extractOpenLoops(
         if (
           turn.length < 10 ||
           ACK_ONLY_RE.test(turn) ||
+          isProgressCheck(turn) ||
           isInjectedMessage(message, turn)
         )
           continue;

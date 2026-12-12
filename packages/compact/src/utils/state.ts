@@ -30,6 +30,7 @@ import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import {
  HISTORY_SUMMARY_RE,
  isCompactionStatusText,
+ isProgressCheck,
  isNonLiveConstraintText,
  isInjectedMessage,
  isTransientToolDiagnostic,
@@ -76,7 +77,7 @@ export function sanitizeCompactionStateEvidence(
  const isNoise = (text: string) =>
   isTransientToolDiagnostic(text.replace(/^Unresolved error:\s*/i, ""));
  const goal =
-  state.goal && !isCompactionStatusText(state.goal) ? state.goal : null;
+  state.goal && !isCompactionStatusText(state.goal) && !isProgressCheck(state.goal) ? state.goal : null;
  const decisions = state.decisions.filter(
   (item) => item.type !== "implicit" || !HISTORY_SUMMARY_RE.test(item.summary),
  );
@@ -89,7 +90,11 @@ export function sanitizeCompactionStateEvidence(
  const resolvedErrors = state.resolvedErrors.filter(
   (item) => !isNoise(item.message),
  );
- const openLoops = state.openLoops.filter((item) => !isNoise(item.summary));
+ const openLoops = state.openLoops.filter((item) => {
+  if (isNoise(item.summary)) return false;
+  if ((item.type !== "blocked" && item.type !== "follow-up") || !isProgressCheck(item.summary)) return true;
+  return state.loopOverrides?.some(o => o.pinned && o.summaryKey === normalizeFactKey(item.summary));
+ });
  const criticalContext = state.criticalContext.filter(
   (item) => !isNoise(item),
  );
@@ -106,6 +111,7 @@ export function sanitizeCompactionStateEvidence(
  return {
   ...state,
   goal,
+  ...(state.goal && !goal ? { goalKey: undefined } : {}),
   decisions,
   constraints,
   unresolvedErrors,
@@ -1122,11 +1128,11 @@ export function resolveGoalEvidence(
  // coerce. A malformed priorGoal is treated as absent and the state's other
  // facts stay usable; no string conversion can gain authority.
  const rawPriorGoal =
- typeof goalSource?.priorGoal === "string" && goalSource.priorGoal
+ typeof goalSource?.priorGoal === "string" && goalSource.priorGoal && !isProgressCheck(goalSource.priorGoal)
  ? goalSource.priorGoal
  : null;
  const rawGoal =
- goalSource?.goal !== null && typeof goalSource?.goal === "string"
+ typeof goalSource?.goal === "string" && !isProgressCheck(goalSource.goal)
  ? goalSource.goal
  : null;
  // Bound the carried-raw direction ONCE at resolution, exactly like prior:
