@@ -287,6 +287,7 @@ describe("runBlockEngine", () => {
    expect(prompts[0]).toContain("Do not overwrite the export.");
    expect(out.rc.details).toMatchObject({ chunkCount: 1, llmCalls: 1, engineRung: 1 });
    expect(out.rc.summaries).toMatchObject([{ startIndex: 0, endIndex: messages.length }]);
+   expect(out.rc.summaries[0].summary).toBe(out.rc.finalSummary);
   });
 
   it("uses the reducer's one-pass limit even when the chat model prices the transcript higher", async () => {
@@ -306,6 +307,7 @@ describe("runBlockEngine", () => {
    expect(out.rc.details).toMatchObject({ llmCalls: 1, engineRung: 3, summarySource: "fallback" });
    expect(out.rc.finalSummary).toContain("user message, not a constraint: Details:");
    expect(out.rc.finalSummary).not.toContain("m0 [assistant]");
+   expect(out.rc.summaries[0].summary).toBe(out.rc.finalSummary);
   });
 
   it("keeps both maps for a separate route, a smaller one-pass limit or a reducer that cannot fit the full request", async () => {
