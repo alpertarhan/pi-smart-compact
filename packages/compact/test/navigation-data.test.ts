@@ -337,6 +337,93 @@ describe("the session reader", () => {
   };
   const recall = (dir: string) => recallAnchors({ sessionsDir: dir, cwd: project, scope: "all" });
 
+  function freshRecall(agent: string) {
+    const moduleUrl = new URL("../../shared/src/app/navigation-data.ts", import.meta.url).href;
+    const query = { sessionsDir: path.join(agent, "sessions"), cwd: project, scope: "all", keyword: "needle" };
+    const script = `
+      import { spyOn } from "bun:test";
+      import * as fs from "node:fs";
+      import { recallAnchors } from ${JSON.stringify(moduleUrl)};
+      const reads = spyOn(fs, "read");
+      const page = await recallAnchors(${JSON.stringify(query)});
+      const requested = reads.mock.calls.reduce((sum, call) => sum + call[3], 0);
+      console.log(JSON.stringify({ page, requested }));
+    `;
+    const run = Bun.spawnSync([process.execPath, "-e", script], { env: { ...process.env, PI_CODING_AGENT_DIR: agent } });
+    expect(run.stderr.toString()).toBe("");
+    expect(run.exitCode).toBe(0);
+    return JSON.parse(run.stdout.toString()) as { page: Awaited<ReturnType<typeof recallAnchors>>; requested: number };
+  }
+
+  it("reads only indexed lines in a fresh process without storing session text or paths", () => {
+    const agent = root();
+    const dir = path.join(agent, "sessions");
+    const legacy = JSON.stringify({ type: "message", id: "legacy", message: { role: "toolResult", toolName: "context",
+      details: { anchor: { name: "earlier", summary: "needle" } } } });
+    write(dir, "private.jsonl", [header, legacy, plain(800_000), anchor("önemli", "2026-01-01T00:00:02.000Z")], "\r\n", false);
+    write(dir, "empty.jsonl", [header, plain(800_000)]);
+    const first = freshRecall(agent);
+    expect(first.page.anchors.map(hit => hit.data.name)).toEqual(["önemli", "earlier"]);
+    expect(first.requested).toBeGreaterThan(1_600_000);
+    const next = freshRecall(agent);
+    expect(next.page).toEqual(first.page);
+    expect(next.requested).toBeLessThan(4096);
+    const index = fs.readFileSync(path.join(agent, ".cache", "smart-compact", "anchor-index.json"), "utf8");
+    expect(index).not.toMatch(/needle|önemli|earlier|private\.jsonl|reader-proj|legacy/);
+  });
+
+  it("rescans changed sessions after restart, including previously anchor-free files", () => {
+    const agent = root();
+    const dir = path.join(agent, "sessions");
+    const file = write(dir, "s.jsonl", [header, plain(800_000)]);
+    expect(freshRecall(agent).page.total).toBe(0);
+    fs.appendFileSync(file, anchor("added", "2026-01-01T00:00:01.000Z") + "\n");
+    expect(freshRecall(agent).page.anchors.map(hit => hit.data.name)).toEqual(["added"]);
+    const next = file + ".new";
+    fs.writeFileSync(next, fs.readFileSync(file, "utf8").replaceAll("added", "newer"));
+    fs.renameSync(next, file);
+    expect(freshRecall(agent).page.anchors.map(hit => hit.data.name)).toEqual(["newer"]);
+  });
+
+  it("falls back to session files if the index loses offsets or cannot be written", () => {
+    const agent = root();
+    const dir = path.join(agent, "sessions");
+    write(dir, "s.jsonl", [header, anchor("first", "2026-01-01T00:00:01.000Z"), anchor("last", "2026-01-01T00:00:02.000Z")]);
+    const { page } = freshRecall(agent);
+    expect(page.total).toBe(2);
+    const index = path.join(agent, ".cache", "smart-compact", "anchor-index.json");
+    const data = JSON.parse(fs.readFileSync(index, "utf8"));
+    data.files[Object.keys(data.files)[0]!].pop();
+    fs.writeFileSync(index, JSON.stringify(data));
+    expect(freshRecall(agent).page).toEqual(page);
+    fs.unlinkSync(index);
+    fs.mkdirSync(index);
+    expect(freshRecall(agent).page).toEqual(page);
+  });
+
+  it("retries the scan rather than dropping a session when an indexed read fails", async () => {
+    const agent = root();
+    const dir = path.join(agent, "sessions");
+    write(dir, "s.jsonl", [header, plain(800_000), anchor("keep", "2026-01-01T00:00:01.000Z")]);
+    const { page } = freshRecall(agent);
+    const previous = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = agent;
+    const read = spyOn(fs, "read").mockImplementationOnce(((_fd: number, _buffer: Buffer, _offset: number, _length: number, _position: number, callback: (error: Error) => void) => {
+      queueMicrotask(() => callback(new Error("read failed")));
+    }) as unknown as typeof fs.read);
+    try {
+      const actual = await recall(dir);
+      const lengths = read.mock.calls.map((args: unknown[]) => Number(args[3]));
+      expect(lengths[0]!).toBeLessThan(4096);
+      expect(lengths[1]).toBe(READ_CHUNK_BYTES);
+      expect(actual).toEqual(page);
+    } finally {
+      read.mockRestore();
+      if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previous;
+    }
+  });
+
   it("does not buffer a line that cannot hold an anchor", async () => {
     const dir = root();
     write(dir, "s.jsonl", [header, anchor("before", "2026-01-01T00:00:01.000Z"), plain(16 * 1024 * 1024), anchor("after", "2026-01-01T00:00:02.000Z")]);
