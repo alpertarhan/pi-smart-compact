@@ -541,6 +541,58 @@ describe("runBlockEngine", () => {
   expect(base).toEqual(original);
  });
 
+ it("uses the last result of a free-form tool for carried issues, not the order facts were collected", async () => {
+  const call = (id: string, error: boolean) => [
+   makeToolCallMessage(id, "codemode", { code: error ? "oops()" : "return 1" }),
+   makeToolResultMessage(id, "codemode", error ? "TypeError: oops is not a function" : "Script completed", error),
+  ];
+  const unchanged = JSON.stringify({ ops: [], next: ["Check the result"] });
+  const open = await runOn(call("a", true), [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text: "Script failed", ev: ["m1"] }],
+  }));
+  const base = { id: "b1", type: "compaction", details: open.rc.details };
+  const closing = await runOn([...call("a", true), ...call("b", false)], [base], unchanged);
+  expect(closing.counters.autoClosed).toBe(1);
+  expect(closing.rc.details.block!.entries[0]).toMatchObject({ gen: 2, ev: ["m-3"] });
+  const closed = { id: "b2", type: "compaction", details: closing.rc.details };
+  const passing = [...call("a", false), ...call("b", true), ...call("c", false)];
+  const failing = [...call("a", false), ...call("b", true)];
+  for (const prior of [base, closed]) {
+   const failure = await runOn(failing, [prior], unchanged);
+   expect(failure.rc.details.openLoops).toHaveLength(1);
+   if (prior === closed) expect(failure.rc.details.block!.entries[0]).toMatchObject({ gen: 3, ev: ["m-3"] });
+   const retry = await runOn(passing, [prior], unchanged);
+   expect(retry.rc.details.openLoops).toHaveLength(0);
+  }
+ });
+
+ it("does not revive a closed issue when a later run passed outside the short retry window", async () => {
+  const block: ContinuityBlock = { ...emptyBlock(), gen: 2, seq: 2, entries: [{
+   id: "i1", kind: "issue", status: "closed", text: "Tests failed", origin: "observed",
+   sig: "execute\0bash\0bun test", ev: [], born: 1, gen: 2, closedGen: 2,
+  }] };
+  const out = await runOn([
+   makeToolCallMessage("a", "bash", { command: "bun test" }), makeToolResultMessage("a", "bash", "1 fail", true),
+   ...Array.from({ length: 10 }, (_, n) => makeUserMessage("Check file " + n)),
+   makeToolCallMessage("b", "bash", { command: "bun test" }), makeToolResultMessage("b", "bash", "3 pass 0 fail"),
+  ], [{ id: "b", type: "compaction", details: { engine: "block/1", block } }], reducer);
+  expect(out.counters.reopened).toBe(0);
+  expect(out.rc.details.openLoops).toHaveLength(0);
+ });
+
+ it("matches a wrapped tool success to the same tool's carried error", async () => {
+  const issue = { ops: [{ op: "add", kind: "issue", text: "Script failed", ev: ["m1"] }] };
+  const failed = await runOn([
+   makeToolCallMessage("a", "codemode", { code: "oops()" }),
+   makeToolResultMessage("a", "codemode", "TypeError: oops is not a function", true),
+  ], [], JSON.stringify(issue));
+  const passed = await runOn([
+   makeToolCallMessage("b", "functions.codemode", { code: "return 1" }),
+   makeToolResultMessage("b", "functions.codemode", "Script completed"),
+  ], [{ id: "b", type: "compaction", details: failed.rc.details }], reducer);
+  expect(passed.counters.autoClosed).toBe(1);
+ });
+
  it("an issue opened from a failing run closes by code when the same command passes, and reopens when it fails again (cases 17 and 35, end to end)", async () => {
   const session = (outcome: string, failed: boolean) => [makeUserMessage("Fix the build."), makeToolCallMessage("c1", "bash", { command: "bun test" }), makeToolResultMessage("c1", "bash", outcome, failed)];
   const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });

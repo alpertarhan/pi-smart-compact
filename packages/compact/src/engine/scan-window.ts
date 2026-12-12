@@ -344,7 +344,8 @@ function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalog
   const text = extractText(message.content);
   const operation = classifyToolOperation(call.arguments, call.name);
   if (operation === "unknown") {
-   if (!message.isError && !firstFreeSuccess.has(call.name)) firstFreeSuccess.set(call.name, i);
+   const tool = normalizeToolName(call.name);
+   if (!message.isError && !firstFreeSuccess.has(tool)) firstFreeSuccess.set(tool, i);
    continue;
   }
   if (operation !== "execute") continue;
@@ -361,7 +362,8 @@ function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalog
   if (facts.length >= FACT_CAP) break;
   push({ kind: "run", tool: run.tool, sig, text: run.ok ? "passed" : "failed", m: run.m, ok: run.ok });
  }
- return facts;
+ // Collect by priority for the cap, then resolve state transitions in message order.
+ return facts.sort((a, b) => a.m - b.m);
 }
 
 // ── Literal index and steering candidates (spec 4.1) ────────────────────────
