@@ -324,6 +324,14 @@ describe("the prompts state what the code reads", () => {
   expect(REDUCER_PROMPT).toContain("ev lists message ids m<i> or facts o<n>; nothing else counts.");
  });
 
+ it("distinguishes lasting state from history and gives a usable rule op", () => {
+  expect(REDUCER_PROMPT).toContain("Set goal when missing or changed");
+  expect(REDUCER_PROMPT).toContain("quotes are history, not active rules");
+  expect(REDUCER_PROMPT).toContain('{"op":"add","kind":"constraint","lit":"L<n>"}');
+  expect(REDUCER_PROMPT).toContain("Record each new blocker as an issue");
+  expect(REDUCER_PROMPT).not.toContain("code expands");
+ });
+
  it("gives the map a place for unfinished assignments separate from durable choices", () => {
   expect(MAP_PROMPT).toContain('"inFlight": [{t, m: "m<i>"}]');
   expect(MAP_PROMPT).toContain("inFlight: pending tasks with owners");
