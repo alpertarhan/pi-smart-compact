@@ -372,6 +372,43 @@ describe("the session reader", () => {
     expect(index).not.toMatch(/needle|önemli|earlier|private\.jsonl|reader-proj|legacy/);
   });
 
+  it("never persists a partial list when one session exceeds the index budget", () => {
+    const agent = root();
+    const dir = path.join(agent, "sessions");
+    const at = "2026-01-01T00:00:01.000Z";
+    write(dir, "small.jsonl", [header, anchor("small", at)]);
+    const large = write(dir, "large.jsonl", [header]);
+    // Even the serialized offsets alone exceed 2 MiB. Build the session in bounded chunks.
+    const count = 130_000;
+    for (let start = 0; start < count; start += 1000) {
+      const lines = Array.from({ length: 1000 }, (_, i) => anchor("z" + (start + i), at));
+      fs.appendFileSync(large, lines.join("\n") + "\n");
+    }
+    for (let run = 0; run < 2; run++) {
+      const { page } = freshRecall(agent);
+      expect(page.total).toBe(count + 1);
+      expect(page.anchors.map(hit => hit.data.name)).toContain("z129999");
+    }
+    const index = JSON.parse(fs.readFileSync(path.join(agent, ".cache", "smart-compact", "anchor-index.json"), "utf8"));
+    const entries = Object.values(index.files);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toHaveLength(2);
+  });
+
+  it("invalidates an empty index entry on an in-place rewrite with restored mtime", () => {
+    const agent = root();
+    const line = anchor("added", "2026-01-01T00:00:01.000Z");
+    const file = write(path.join(agent, "sessions"), "s.jsonl", [header, line.replace("smart-context-anchor", "smart-context-hidden")]);
+    fs.utimesSync(file, 100, 100);
+    const before = fs.statSync(file, { bigint: true });
+    expect(freshRecall(agent).page.total).toBe(0);
+    fs.writeFileSync(file, header + "\n" + line + "\n");
+    fs.utimesSync(file, 100, 100);
+    const after = fs.statSync(file, { bigint: true });
+    expect([after.ino, after.size, after.mtimeNs]).toEqual([before.ino, before.size, before.mtimeNs]);
+    expect(freshRecall(agent).page.anchors.map(hit => hit.data.name)).toEqual(["added"]);
+  });
+
   it("rescans changed sessions after restart, including previously anchor-free files", () => {
     const agent = root();
     const dir = path.join(agent, "sessions");
