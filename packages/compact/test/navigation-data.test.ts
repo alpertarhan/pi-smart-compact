@@ -461,6 +461,21 @@ describe("the session reader", () => {
     }
   });
 
+  it("reuses one scan buffer and needs one read per small session", async () => {
+    const dir = root();
+    write(dir, "one.jsonl", [header, anchor("one", "2026-01-01T00:00:01.000Z")]);
+    write(dir, "two.jsonl", [header, anchor("two", "2026-01-01T00:00:02.000Z")]);
+    const read = spyOn(fs, "read");
+    try {
+      expect((await recall(dir)).anchors.map(hit => hit.data.name)).toEqual(["two", "one"]);
+      const scans = read.mock.calls.filter((args: unknown[]) => args[3] === READ_CHUNK_BYTES);
+      expect(scans).toHaveLength(2);
+      expect(scans[0]![1]).toBe(scans[1]![1]);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it("does not buffer a line that cannot hold an anchor", async () => {
     const dir = root();
     write(dir, "s.jsonl", [header, anchor("before", "2026-01-01T00:00:01.000Z"), plain(16 * 1024 * 1024), anchor("after", "2026-01-01T00:00:02.000Z")]);
@@ -627,7 +642,7 @@ describe("the session reader", () => {
   it("stops at a header that cannot be read back, so later entries are not anchors of an unknown session", async () => {
     const dir = root();
     // A header longer than one chunk is the first line that needs a read back.
-    write(dir, "s.jsonl", [JSON.stringify({ ...JSON.parse(header), pad: "p".repeat(300_000) }), anchor("after", "2026-01-01T00:00:01.000Z")]);
+    write(dir, "s.jsonl", [JSON.stringify({ ...JSON.parse(header), pad: "p".repeat(READ_CHUNK_BYTES + 1) }), anchor("after", "2026-01-01T00:00:01.000Z")]);
     const reads = shortReads("read-backs");
     try {
       const names = async () => (await recall(dir)).anchors.map(a => a.data.name);
