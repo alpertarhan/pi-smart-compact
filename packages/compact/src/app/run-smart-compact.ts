@@ -12,7 +12,7 @@ import { acquireRunLock, releaseRunLock } from "../../../shared/src/app/session-
 import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
 import type { Model, Api } from "@earendil-works/pi-ai";
 import type { CompactionMode } from "../../../shared/src/types.ts";
-import { MODE_POLICIES, modeFromLegacyProfile, resolveMode } from "./mode-policy.ts";
+import { blockSinglePassLimit, MODE_POLICIES, modeFromLegacyProfile, resolveMode } from "./mode-policy.ts";
 import { clearCompactProgress, showProgressOverlay, showResultScreen } from "../ui/overlays.ts";
 import * as log from "../../../shared/src/utils/logger.ts";
 import { shortReason, type RunOutcome } from "./footer-status.ts";
@@ -385,7 +385,7 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
    maxMaps: Math.max(1, extracted.services.budget.remainingCalls() - 1),
    budgetTokens: extracted.profileCfg.summaryBudgetTokens,
    batchMaxTokens: extracted.profileCfg.batchMaxTokens,
-   singlePassMaxTokens: extracted.profileCfg.singlePassMaxTokens,
+   singlePassMaxTokens: blockSinglePassLimit(extracted.profile, extracted.profileCfg),
    navigationEnabled: navigation,
    // The newest snapshot on the ancestry holds the pins: the engine's own sidecar, else an older state.
    // shortcut: a run of the previous engine between two block runs writes a newer schema-2 state whose pins win, until the state reader takes schema 3.
