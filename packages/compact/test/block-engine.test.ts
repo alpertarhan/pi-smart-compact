@@ -636,6 +636,20 @@ describe("runBlockEngine", () => {
   expect(next.rc.finalSummary).toContain("gen 1 done: Built the package");
  });
 
+ it("a reducer cannot use a pass before the latest failure to close a carried issue", async () => {
+  const block: ContinuityBlock = { ...emptyBlock(), gen: 1, seq: 2, entries: [{
+   id: "i1", kind: "issue", status: "open", text: "Tests failed", origin: "observed",
+   sig: "execute\0bash\0bun test", ev: [], born: 1, gen: 1,
+  }] };
+  const out = await runOn([
+   makeToolCallMessage("a", "bash", { command: "bun test" }), makeToolResultMessage("a", "bash", "3 pass"),
+   makeToolCallMessage("b", "bash", { command: "bun test" }), makeToolResultMessage("b", "bash", "1 fail", true),
+  ], [{ id: "b", type: "compaction", details: { engine: "block/1", block } }],
+   JSON.stringify({ ops: [{ op: "close", id: "i1", ev: ["m1"] }] }));
+  expect(out.counters.ops?.opsRejected).toBe(1);
+  expect(out.rc.details.openLoops).toHaveLength(1);
+ });
+
  it("an issue opened from a failing run closes by code when the same command passes, and reopens when it fails again (cases 17 and 35, end to end)", async () => {
   const session = (outcome: string, failed: boolean) => [makeUserMessage("Fix the build."), makeToolCallMessage("c1", "bash", { command: "bun test" }), makeToolResultMessage("c1", "bash", outcome, failed)];
   const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
