@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { captureContextTool, fakePi } from "./helpers/fake-pi.ts";
 import { buildSessionProjection, collectEntriesForBranchSummary, createEventBus, CURRENT_SESSION_VERSION, SessionManager, type FileEntry } from "@earendil-works/pi-coding-agent";
+import type { Usage } from "@earendil-works/pi-ai";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,11 +9,13 @@ import smartCompactExtension from "../src/index.ts";
 import { branchEntryIds } from "../packages/shared/src/infra/session-identity.ts";
 import { resetLlmClient, setLlmClient } from "../packages/compact/src/infra/llm-client.ts";
 import { blockEngineEnabled } from "../packages/compact/src/app/engine-flag.ts";
+import { REDUCER_PROMPT } from "../packages/compact/src/engine/reduce.ts";
+import { makeAssistantMessage, promptOf } from "../packages/compact/test/fixtures.ts";
 import { buildMetricsReport } from "../packages/compact/src/ui/metrics-report.ts";
 import { __resetProcessCalibrationForTests } from "../packages/compact/src/infra/services.ts";
 import { deriveProjectIdFromCwd, loadProjectFingerprint } from "../packages/shared/src/utils/fingerprint.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
-import { loadScopedCompactionState, saveCompactionState } from "../packages/compact/src/utils/state.ts";
+import { loadScopedCompactionState, loadScopedLoopOverrides, saveCompactionState } from "../packages/compact/src/utils/state.ts";
 import { readMetricsLog } from "../packages/compact/src/utils/cache.ts";
 import { resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 import { createSessionRunLock } from "../packages/shared/src/app/session-run-lock.ts";
@@ -97,6 +100,44 @@ function activeBranch() {
   });
 }
 
+function installLifecycleModel() {
+  const inputs: number[] = [];
+  setLlmClient({
+    complete: async (_model, body) => {
+      // Realistic input keeps token calibration honest; one batch goes straight to the reducer.
+      const input = Math.ceil(JSON.stringify(body).length / 4);
+      inputs.push(input);
+      const block = blockEngineEnabled();
+      if (block && !promptOf(body).startsWith(REDUCER_PROMPT)) throw new Error("Expected a reducer request");
+      const text = block
+        ? JSON.stringify({ goal: { text: "Preserve lifecycle continuity" }, ops: [], done: [], inFlight: [], next: [] })
+        : "## Goal\nPreserve lifecycle continuity\n\n" +
+          "## Progress\n### Done\n- No completion claimed\n### In Progress\n- Preserve lifecycle continuity\n### Blocked\n- None\n\n" +
+          "## Key Decisions\n- Use SQLite\n\n" +
+          "## Critical Context\n- Lifecycle evidence remains active";
+      return makeAssistantMessage(text, {
+        stopReason: "stop",
+        usage: { input, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: input + 100, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      });
+    },
+  });
+  return inputs;
+}
+
+// Only the applied run's own provider usage belongs in Pi's totals.
+function expectRunUsage(usage: Usage | undefined, input: number | undefined) {
+  if (input === undefined) {
+    expect(usage).toBeUndefined();
+    return;
+  }
+  expect(usage).toBeDefined();
+  const { cost, ...tokens } = usage!;
+  expect(tokens).toEqual({ input, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: input + 100 });
+  expect(cost.input).toBeCloseTo(input / 1_000_000, 12);
+  expect(cost.output).toBeCloseTo(1_000 / 1_000_000, 12);
+  expect(cost.total).toBeCloseTo((input + 1_000) / 1_000_000, 12);
+}
+
 /** Native notification/transform dispatch runs every handler, not just the first. */
 async function dispatch(handlers: Map<string, Array<(event: any, ctx: any) => unknown>>, name: string, event: any, ctx: any): Promise<any> {
   let result: any;
@@ -134,6 +175,7 @@ describe("extension lifecycle end to end", () => {
       maxTokens: 16_384,
     };
     const ctx = {
+      cwd,
       hasUI: true,
       isIdle: () => true,
       model,
@@ -168,24 +210,7 @@ describe("extension lifecycle end to end", () => {
         custom: async () => null,
       },
     };
-    setLlmClient({
-      complete: async () =>
-        ({
-          role: "assistant",
-          content: [
-            {
-              type: "text",
-              text:
-                "## Goal\nPreserve lifecycle continuity\n\n" +
-                "## Progress\n### Done\n- No completion claimed\n### In Progress\n- Preserve lifecycle continuity\n### Blocked\n- None\n\n" +
-                "## Key Decisions\n- Use SQLite\n\n" +
-                "## Critical Context\n- Lifecycle evidence remains active",
-            },
-          ],
-          usage: { inputTokens: 100, outputTokens: 100, totalTokens: 200 },
-          stopReason: "endTurn",
-        }) as any,
-    });
+    const inputs = installLifecycleModel();
 
     const before = (event: any, ctx: any) => dispatch(handlers, "session_before_compact", event, ctx);
     const response = (await before(
@@ -205,8 +230,18 @@ describe("extension lifecycle end to end", () => {
     expect(widgets.some((value) => value != null)).toBe(true);
     expect(readMetricsLog().filter(entry => entry.status === "success")).toHaveLength(0);
 
-    const projectId = response.compaction.details.compactionState.scope
-      .projectId as string;
+    expect(inputs).toHaveLength(1);
+    const projectId = deriveProjectIdFromCwd(cwd)!;
+    const scope = { projectId, sessionId: "lifecycle-session" };
+    const ancestry = branchEntryIds(branch);
+    if (blockEngineEnabled()) {
+      expect(response.compaction.details).toMatchObject({
+        summarySource: "llm", engineRung: 1, block: { goal: "Preserve lifecycle continuity" },
+      });
+      expect(loadScopedLoopOverrides(scope, ancestry)).toBeNull();
+    } else {
+      expect(response.compaction.details.compactionState.scope.projectId).toBe(projectId);
+    }
     expect(loadProjectFingerprint(projectId)).toBeNull();
     const applied = (event: unknown, ctx: unknown) => dispatch(handlers, "session_compact", event, ctx);
     const event = {
@@ -231,12 +266,13 @@ describe("extension lifecycle end to end", () => {
       );
     }
     expect(fingerprint.sessionCount).toBe(1);
-    expect(
-      loadScopedCompactionState(
-        { projectId, sessionId: "lifecycle-session" },
-        branchEntryIds(branch),
-      )?.goal,
-    ).toContain("Lifecycle evidence segment");
+    const state = loadScopedCompactionState(scope, ancestry);
+    if (blockEngineEnabled()) {
+      expect(state).toBeNull();
+      expect(loadScopedLoopOverrides(scope, ancestry)).toEqual([]);
+    } else {
+      expect(state?.goal).toContain("Lifecycle evidence segment");
+    }
     expect(
       readMetricsLog().filter(
         (entry) =>
@@ -623,9 +659,10 @@ describe("extension lifecycle end to end", () => {
       maxTokens: 16_384,
       cost: { input: 1, output: 10, cacheRead: 0.1, cacheWrite: 0 },
     };
-    const appliedRunIds: string[] = [];
+    const appliedRuns: Array<{ runId: string; usage?: Usage }> = [];
     let compactRequests = 0;
-    let llmCalls = 0;
+    const block = blockEngineEnabled();
+    const inputs = installLifecycleModel();
     let usageTokens = totalTokens;
     const statusWrites: Array<string | undefined> = [];
     let ctx: any;
@@ -683,25 +720,8 @@ describe("extension lifecycle end to end", () => {
             ));
             if (!response?.compaction)
               throw new Error("settled host request returned no compaction");
-            appliedRunIds.push(response.compaction.details.runId);
-            // Provider-reported usage of the extension's own calls rides the
-            // result into Pi's session totals, priced at the run model's rates.
-            // The first applied run owns every call so far (settled fresh run
-            // or the prepared background candidate); later runs, and the fresh
-            // run after a stale discard, may reuse caches and report only
-            // their own calls, or none.
-            const usage = response.compaction.usage;
-            if (appliedRunIds.length === 1 && change !== "stale-tail") {
-              const { cost, ...tokens } = usage;
-              expect(tokens).toEqual({ input: reportedInput, output: 100 * llmCalls, cacheRead: 0, cacheWrite: 0, totalTokens: reportedInput + 100 * llmCalls });
-              expect(cost.input).toBeCloseTo(reportedInput / 1_000_000, 12);
-              expect(cost.output).toBeCloseTo(1_000 * llmCalls / 1_000_000, 12);
-              expect(cost.total).toBeCloseTo((reportedInput + 1_000 * llmCalls) / 1_000_000, 12);
-            } else if (usage) {
-              expect(usage.output % 100).toBe(0);
-              expect(usage.cost.total).toBeCloseTo((usage.input + 10 * usage.output) / 1_000_000, 12);
-            }
-            if (strategy === "background" && appliedRunIds.length === 1) {
+            appliedRuns.push({ runId: response.compaction.details.runId, usage: response.compaction.usage });
+            if (strategy === "background" && appliedRuns.length === 1) {
               const projected = buildSessionProjection([...session.getBranch(), {
                 type: "compaction", id: "projected-apply", parentId: session.getLeafId(),
                 timestamp: new Date().toISOString(), ...response.compaction,
@@ -734,30 +754,6 @@ describe("extension lifecycle end to end", () => {
         custom: async () => null,
       },
     };
-    let reportedInput = 0;
-    setLlmClient({
-      complete: async (_target: unknown, body: unknown) => {
-        llmCalls++;
-        // Realistic reported input keeps token calibration honest; output is fixed.
-        const input = Math.ceil(JSON.stringify(body).length / 4);
-        reportedInput += input;
-        return {
-          role: "assistant",
-          content: [
-            {
-              type: "text",
-              text:
-                "## Goal\nPreserve lifecycle continuity\n\n" +
-                "## Progress\n### Done\n- No completion claimed\n### In Progress\n- Preserve lifecycle continuity\n### Blocked\n- None\n\n" +
-                "## Key Decisions\n- Use SQLite\n\n" +
-                "## Critical Context\n- Lifecycle evidence remains active",
-            },
-          ],
-          usage: { input, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: input + 100, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-          stopReason: "endTurn",
-        } as any;
-      },
-    });
 
     await dispatch(handlers, "session_start", { type: "session_start", reason: "startup" }, ctx);
     const toolSignal = new AbortController().signal;
@@ -772,37 +768,35 @@ describe("extension lifecycle end to end", () => {
       const backgroundStatusFrom = statusWrites.length;
       // Background preparation is silent (no footer status): wait for its one
       // model call, then let the pipeline finish staging.
-      for (let waited = 0; llmCalls < 1 && waited < 5_000; waited += 10) {
+      for (let waited = 0; inputs.length < 1 && waited < 5_000; waited += 10) {
         await new Promise(resolve => setTimeout(resolve, 10));
       }
       await new Promise(resolve => setTimeout(resolve, 200));
-      expect(llmCalls).toBe(1);
+      expect(inputs).toHaveLength(1);
       expect(statusWrites.slice(backgroundStatusFrom).filter(Boolean)).toEqual([]);
       expect(compactRequests).toBe(0);
       expect(readMetricsLog().filter(entry => entry.status === "success")).toHaveLength(0);
       session.appendMessage({ role: "user", content: [{ type: "text", text: "TAIL_AFTER_BACKGROUND_SNAPSHOT" }], timestamp: Date.now() });
       // Growth that crosses the 80% apply gate but stays inside the mode
       // target's headroom keeps the prepared candidate valid at apply; growth
-      // past the headroom is discarded as stale and a fresh run (synthesis
-      // cache, no new model call) applies instead.
+      // past the headroom requires a fresh run. Only the legacy engine reuses synthesis.
       usageTokens = change === "stale-tail" ? model.contextWindow * 0.85 : totalTokens + Math.ceil(model.contextWindow * 0.05) + 1;
     }
     const settled = () => dispatch(handlers, "agent_settled", { type: "agent_settled" }, ctx);
     await settled();
 
+    const callsAtApply = change === "stale-tail" && block ? 2 : 1;
     expect(compactRequests).toBe(1);
-    expect(llmCalls).toBe(1);
-    expect(appliedRunIds).toHaveLength(1);
-    expect(
-      readMetricsLog().filter(
-        (entry) =>
-          entry.sessionId === "settled-lifecycle-session" &&
-          entry.status === "success" &&
-          entry.runId === appliedRunIds[0],
-      ),
-    ).toHaveLength(1);
+    expect(inputs).toHaveLength(callsAtApply);
+    expect(appliedRuns).toHaveLength(1);
+    const first = appliedRuns[0]!;
+    expectRunUsage(first.usage, inputs[change === "stale-tail" ? 1 : 0]);
+    const successes = readMetricsLog().filter(entry =>
+      entry.sessionId === "settled-lifecycle-session" && entry.status === "success" && entry.runId === first.runId,
+    );
+    expect(successes).toHaveLength(1);
     if (strategy === "background") {
-      const applied = readMetricsLog().find(entry => entry.runId === appliedRunIds[0] && entry.status === "success")!;
+      const applied = successes[0]!;
       // Discard accounting is asynchronous; host apply need not wait for its write.
       if (change === "stale-tail") {
         for (let waited = 0; !readMetricsLog().some(entry => entry.status === "discarded") && waited < 1_000; waited += 10) {
@@ -812,7 +806,12 @@ describe("extension lifecycle end to end", () => {
       const discarded = readMetricsLog().filter(entry => entry.status === "discarded");
       if (change === "stale-tail") {
         expect(applied.preparation).toBeUndefined();
-        expect(discarded.map(entry => entry.preparationDiscardReason)).toEqual(["stale"]);
+        expect(discarded).toEqual([expect.objectContaining({
+          preparationDiscardReason: "stale", totalCalls: 1, totalInput: inputs[0], totalOutput: 100, summarySource: "llm",
+        })]);
+        expect(applied).toMatchObject(block
+          ? { totalCalls: 1, totalInput: inputs[1], totalOutput: 100, summarySource: "llm" }
+          : { totalCalls: 0, totalInput: 0, totalOutput: 0 });
       } else {
         expect(applied.preparation).toBe("background");
         expect(discarded).toHaveLength(0);
@@ -821,22 +820,22 @@ describe("extension lifecycle end to end", () => {
 
     await settled();
     expect(compactRequests).toBe(1);
-    expect(llmCalls).toBe(1);
+    expect(inputs).toHaveLength(callsAtApply);
 
     session = SessionManager.inMemory(cwd, undefined, [header("settled-tool-session"), ...session.getBranch()] as FileEntry[]);
     await dispatch(handlers, "session_start", { type: "session_start", reason: "resume" }, ctx);
     if (change === "manual-model") {
       // The reader changes after the manual run stages its summary, before the host applies it.
-      const applied = appliedRunIds.length;
+      const applied = appliedRuns.length;
       await commands.get("smart-compact")!.handler("fast", ctx);
       await new Promise(resolve => setTimeout(resolve, 50));
       expect(compactRequests).toBe(2);
-      expect(appliedRunIds).toHaveLength(applied);
+      expect(appliedRuns).toHaveLength(applied);
       await dispatch(handlers, "session_shutdown", {}, ctx);
       return;
     }
     await loadTools("compaction"); // lazy: the agent loads smart_compact before calling it
-    const callsBeforeTool = llmCalls;
+    const callsBeforeTool = inputs.length;
     const toolResult = await smartCompactTool.execute(
       "tool-call",
       { mode: "fast" },
@@ -846,8 +845,9 @@ describe("extension lifecycle end to end", () => {
     );
     const stagedRunId = toolResult.details?.runId;
     expect(stagedRunId).toBeString();
-    expect([callsBeforeTool, callsBeforeTool + 1]).toContain(llmCalls); // identical prefixes may hit synthesis cache
-    const callsAfterTool = llmCalls;
+    if (block) expect(inputs).toHaveLength(callsBeforeTool + 1);
+    else expect([callsBeforeTool, callsBeforeTool + 1]).toContain(inputs.length);
+    const callsAfterTool = inputs.length;
 
     if (change !== "unchanged" && change !== "stale-tail") {
       // Isolate staged reuse: rejected candidates must fall through to the native
@@ -913,7 +913,7 @@ describe("extension lifecycle end to end", () => {
         preparation: change === "native-reserve" ? { settings: { reserveTokens: model.contextWindow - 1 } } : undefined,
       }, ctx);
       expect(response).toBeUndefined();
-      expect(llmCalls).toBe(callsAfterTool);
+      expect(inputs).toHaveLength(callsAfterTool);
       expect(readMetricsLog().some(entry => entry.runId === stagedRunId && entry.status === "success")).toBe(false);
       await dispatch(handlers, "session_shutdown", {}, ctx);
       return;
@@ -921,8 +921,10 @@ describe("extension lifecycle end to end", () => {
 
     await settled();
     expect(compactRequests).toBe(2);
-    expect(llmCalls).toBe(callsAfterTool);
-    expect(appliedRunIds.at(-1)).toBe(stagedRunId);
+    expect(inputs).toHaveLength(callsAfterTool);
+    expect(appliedRuns).toHaveLength(2);
+    expect(appliedRuns[1]!.runId).toBe(stagedRunId);
+    expectRunUsage(appliedRuns[1]!.usage, inputs[callsBeforeTool]);
     expect(
       readMetricsLog().filter(
         (entry) =>
