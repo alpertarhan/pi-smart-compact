@@ -298,7 +298,7 @@ const peekedCwdCache = new Map<string, { stamp: string; cwd: string | undefined 
 // hold an anchor is never buffered whole, so memory does not follow the longest
 // line of a file.
 /** Bytes read at a time; a chunk handed to scanSessionLines holds this many plus SCAN_OVERLAP_BYTES. */
-export const READ_CHUNK_BYTES = 256 * 1024;
+export const READ_CHUNK_BYTES = 512 * 1024;
 /** LF, CRLF and a bare CR each end a line, which is how the session reader always split them. */
 const LINE_ENDINGS = [Buffer.from("\n"), Buffer.from("\r")];
 /** Byte forms of what may mark an anchor line. All ASCII, so a byte search finds exactly what a search on the decoded line would. */
@@ -421,10 +421,8 @@ async function readBack(fd: number, start: number, end: number, signal: AbortSig
 }
 
 /** Only a complete scan can establish that no other anchor lines exist. */
-async function scanSessionFile(fd: number, size: number, result: SessionAnchors, record: (start: number, end: number) => void, signal: AbortSignal | undefined): Promise<boolean> {
- // One buffer serves the whole file; a chunk keeps the tail of the previous one in front of it.
+async function scanSessionFile(fd: number, window: Buffer, size: number, result: SessionAnchors, record: (start: number, end: number) => void, signal: AbortSignal | undefined): Promise<boolean> {
  const overlap = SCAN_OVERLAP_BYTES;
- const window = Buffer.alloc(overlap + READ_CHUNK_BYTES);
  let position = 0;
  async function* chunks(): AsyncGenerator<{ start: number; bytes: Buffer }> {
   let kept = 0;
@@ -437,6 +435,7 @@ async function scanSessionFile(fd: number, size: number, result: SessionAnchors,
    kept = Math.min(filled, overlap);
    window.copy(window, 0, filled - kept, filled);
    position += bytesRead;
+   if (position === size) return;
   }
  }
  let complete = true;
@@ -491,7 +490,7 @@ async function readIndexed(fd: number, size: number, ranges: LineRange[], result
 
 type AnchorIndex = Awaited<ReturnType<typeof openAnchorIndex>>;
 
-async function loadSessionAnchors(session: SessionFile, index: AnchorIndex, signal: AbortSignal | undefined): Promise<SessionAnchors> {
+async function loadSessionAnchors(session: SessionFile, index: AnchorIndex, scanBuffer: () => Buffer, signal: AbortSignal | undefined): Promise<SessionAnchors> {
  throwIfAborted(signal);
  const { file, stamp, size } = session;
  const empty = (): SessionAnchors => ({ stamp, sessionId: "", cwd: "", anchors: [] });
@@ -516,7 +515,7 @@ async function loadSessionAnchors(session: SessionFile, index: AnchorIndex, sign
 
   const result = empty();
   const scan = index.beginScan(stamp);
-  const complete = await scanSessionFile(fd, size, result, scan.add, signal);
+  const complete = await scanSessionFile(fd, scanBuffer(), size, result, scan.add, signal);
   if (!complete || !stable || !matches()) return finish(result, false);
   scan.commit();
   return finish(result);
@@ -543,6 +542,9 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
  const files = await listSessionFiles(options.sessionsDir, signal);
  const hits: AnchorRecallHit[] = [];
  let index: AnchorIndex | undefined;
+ // Scans are sequential within a recall, but concurrent recalls need separate buffers.
+ let buffer: Buffer | undefined;
+ const scanBuffer = () => buffer ??= Buffer.alloc(SCAN_OVERLAP_BYTES + READ_CHUNK_BYTES);
 
  for (const session of files) {
   throwIfAborted(signal);
@@ -558,7 +560,7 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
   if (loaded?.stamp !== session.stamp) {
    index ??= await openAnchorIndex(files);
    try {
-    loaded = await loadSessionAnchors(session, index, signal);
+    loaded = await loadSessionAnchors(session, index, scanBuffer, signal);
    } catch {
     throwIfAborted(signal);
     // An unreadable file isn't known to be anchor-free. Retry on the next recall.
