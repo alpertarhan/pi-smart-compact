@@ -1158,6 +1158,13 @@ describe("generations and the extract step (goal-continuity, constraint-origin, 
   }
  });
 
+ it("never coerces a malformed goal reference to a sentence id", async () => {
+  const out = await runOn([makeUserMessage("Preview the draft. Never publish it.")], [], JSON.stringify({
+   goal: { lit: ["L0.2"], text: "Fallback" }, quotes: ["q0"],
+  }));
+  expect(out.rc.details.block!.goal).toBeNull();
+ });
+
  it("the goal is the reducer's pick of the latest direction; a literal that does not exist keeps the carried goal", async () => {
   const carried = [{ id: "b1", type: "compaction", details: { engine: "block/1", block: { v: 1, gen: 1, seq: 1, goal: "Carried goal", cover: { from: "", to: "" }, entries: [] } } }];
   const withGoal = (goal: unknown) => JSON.stringify({ goal, ops: [], done: [], inFlight: [], next: ["Continue"] });
