@@ -167,7 +167,11 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const found = findBase(branch);
  const base = found.base ?? emptyBlock();
  // This generation: the base plus one; a legacy state lands on it before any model call.
- const block: ContinuityBlock = { ...base, entries: base.entries.map((entry) => ({ ...entry })), gen: base.gen + 1, notes: [] };
+ const block: ContinuityBlock = {
+  ...base, gen: base.gen + 1, notes: [],
+  entries: base.entries.map((entry) => ({ ...entry })),
+  recent: base.recent?.map((item) => ({ ...item })),
+ };
  // Ids the branch still contains: evidence and anchors that left the path are dropped, never refused (4.5).
  // An entry without an id is on no one's branch: it must not make an id-less anchor or evidence id count as present.
  const branchIds = new Set((branch as Array<{ id?: string }>).map((entry) => (typeof entry?.id === "string" ? entry.id : null)));

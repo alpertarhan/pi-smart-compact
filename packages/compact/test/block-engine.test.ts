@@ -532,6 +532,15 @@ describe("runBlockEngine", () => {
   expect(applyObserved(passing, { facts: [...facts].reverse() } as unknown as ScanResult, new Set())).toEqual({ autoClosed: 2, reopened: 0 });
  });
 
+ it("does not age or append to the stored history when preparing a new handoff", async () => {
+  const base = { ...emptyBlock(), gen: 2, recent: [{ kind: "done" as const, text: "x".repeat(180), gen: 1 }] };
+  const original = structuredClone(base);
+  const branch = [{ id: "b", type: "compaction", details: { engine: "block/1", block: base } }];
+  const next = await runOn([makeUserMessage("Review the latest changes.")], branch, reducer);
+  expect(next.rc.details.block!.recent![0].text.length).toBe(120);
+  expect(base).toEqual(original);
+ });
+
  it("an issue opened from a failing run closes by code when the same command passes, and reopens when it fails again (cases 17 and 35, end to end)", async () => {
   const session = (outcome: string, failed: boolean) => [makeUserMessage("Fix the build."), makeToolCallMessage("c1", "bash", { command: "bun test" }), makeToolResultMessage("c1", "bash", outcome, failed)];
   const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
