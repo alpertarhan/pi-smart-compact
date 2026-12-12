@@ -181,6 +181,13 @@ describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
     expect(peerLits.map((literal) => literal.from)).toEqual(["lead", "other"]);
   });
 
+  it("keeps identical words addressable by speaker, even when a peer said them first", () => {
+    const rule = "Wait for my approval.";
+    const peer = (from: string) => makeUserMessage("agm message a from " + from + ":\n  " + rule, { customType: "agent_mesh" });
+    const out = scan([peer("lead"), makeUserMessage(rule), peer("other"), makeUserMessage(rule)]);
+    expect([...out.literals.values()].map(lit => lit.from ?? lit.origin)).toEqual(["lead", "user", "other"]);
+  });
+
   it("a slash command is not a constraint source", () => {
     const out = scan([makeUserMessage("/compact now and keep the rules"), makeUserMessage("Never push to main.")]);
     expect(out.steering).toEqual([{ m: 1, origin: "user" }]);

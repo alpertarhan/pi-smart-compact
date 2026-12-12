@@ -188,12 +188,7 @@ function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number[] {
  return out;
 }
 
-function literalOf(op: BlockOp, ctx: EvidenceContext): BlockLiteral | undefined {
- const ref = "lit" in op ? op.lit : undefined;
- return ref ? ctx.literals.get(ref) : undefined;
-}
-
-type Sourced = { text: string; origin: BlockOrigin; from?: string; messageId?: string };
+type Sourced = { text: string; origin: BlockOrigin; from?: string; messageId?: string; role?: BlockLiteral["role"] };
 
 /** Stored text: scrubbed, and clipped to the cap its kind allows (a constraint keeps whole, up to 2,000 chars). */
 function storedText(text: string, kind: BlockKind | "rejected", scrub: (text: string) => string): string {
@@ -201,8 +196,8 @@ function storedText(text: string, kind: BlockKind | "rejected", scrub: (text: st
 }
 
 function entryText(op: BlockOp, ctx: EvidenceContext): Sourced | undefined {
- const literal = literalOf(op, ctx);
- if (literal) return { text: literal.text, origin: literal.origin, from: literal.from, messageId: literal.messageId };
+ const literal = "lit" in op && op.lit ? ctx.literals.get(op.lit) : undefined;
+ if (literal) return literal;
  const text = "text" in op && typeof op.text === "string" ? op.text.trim() : "";
  return text ? { text: storedText(text, "decision", ctx.scrub), origin: "model" } : undefined;
 }
@@ -241,14 +236,17 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   for (const id of resolveEv(op, ctx)) if (!entry.ev.includes(id)) entry.ev.push(id);
  };
 
+ const validSource = (kind: BlockKind, source: Sourced | undefined) => {
+  if (kind === "decision") return source?.role ? source.origin === "user" : source?.origin !== "peer";
+  if (kind !== "constraint") return true;
+  if (source?.role === "constraint" && (source.origin === "user" || source.origin === "peer")) return true;
+  bump("textOnlyConstraintOpsRejected");
+  return false;
+ };
+
  const add = (op: Extract<BlockOp, { op: "add" }>) => {
-  if (op.kind === "constraint" && !literalOf(op, ctx)) {
-   // H2: a constraint is a contained quote, never model text.
-   bump("textOnlyConstraintOpsRejected");
-   return bump("opsRejected");
-  }
   const source = entryText(op, ctx);
-  if (!source) return bump("opsRejected");
+  if (!validSource(op.kind, source) || !source) return bump("opsRejected");
   const text = storedText(source.text, op.kind, ctx.scrub);
   if (op.kind === "constraint") {
    const twin = openEntries("constraint").find((entry) => normalizeFactKey(entry.text) === normalizeFactKey(text));
@@ -347,11 +345,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   if (!entry) return;
   const source = entryText(op, ctx);
   const kind = op.kind ?? entry.kind;
-  // H2 holds for a supersede too: the new constraint is a contained quote, never model text.
-  if (kind === "constraint" && !literalOf(op, ctx)) {
-   bump("textOnlyConstraintOpsRejected");
-   return bump("opsRejected");
-  }
+  if (!validSource(kind, source ?? entry)) return bump("opsRejected");
   const next: BlockEntry = {
    id: KIND_LETTER[kind] + block.seq++,
    kind,
@@ -412,6 +406,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    bump("originChangeOpsRejected");
    return bump("opsRejected");
   }
+  if (source && !validSource(entry.kind, source)) return bump("opsRejected");
   if (source) entry.text = storedText(source.text, entry.kind, ctx.scrub);
   if (typeof op.rejected === "string") entry.rejected = storedText(op.rejected, "rejected", ctx.scrub);
   appendEv(entry, op);

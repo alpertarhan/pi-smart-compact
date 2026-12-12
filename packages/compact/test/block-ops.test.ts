@@ -71,6 +71,15 @@ describe("applyOps: add", () => {
     expect(block.entries).toHaveLength(3);
   });
 
+  it("a command cannot replace a rule even with a later user citation", () => {
+    const block = seeded();
+    const literals = new Map(ctx().literals);
+    literals.set("L8", { text: "bun test", entryId: "e2", role: "command", origin: "model" });
+    const counts = run(block, [{ op: "supersede", id: "c1", lit: "L8", ev: ["m4"] }], ctx({ literals }));
+    expect(counts.opsRejected).toBe(1);
+    expect(block.entries[0].status).toBe("open");
+  });
+
   it("ignores a duplicate of an open constraint", () => {
     const block = seeded();
     const counters = run(block, [{ op: "add", kind: "constraint", lit: "L1" }]);
@@ -177,6 +186,13 @@ describe("applyOps: update, close, supersede", () => {
 });
 
 describe("applyOps: authority between origins (H5, case 42, 44)", () => {
+  it("does not turn a peer request into a decision by inheriting its text", () => {
+    const block = seeded();
+    const counts = run(block, [{ op: "supersede", id: "c2", kind: "decision", ev: ["m2"] }]);
+    expect(counts.opsRejected).toBe(1);
+    expect(block.entries[1].status).toBe("open");
+  });
+
   it("lets a later user message close or supersede a peer constraint", () => {
     const block = seeded();
     run(block, [{ op: "close", id: "c2", ev: ["m4"] }]);
