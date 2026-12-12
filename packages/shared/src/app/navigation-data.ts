@@ -420,7 +420,7 @@ async function readBack(fd: number, start: number, end: number, signal: AbortSig
 }
 
 /** Only a complete scan can establish that no other anchor lines exist. */
-async function scanSessionFile(fd: number, size: number, result: SessionAnchors, signal: AbortSignal | undefined): Promise<LineRange[] | undefined> {
+async function scanSessionFile(fd: number, size: number, result: SessionAnchors, record: (start: number, end: number) => void, signal: AbortSignal | undefined): Promise<boolean> {
  // One buffer serves the whole file; a chunk keeps the tail of the previous one in front of it.
  const overlap = SCAN_OVERLAP_BYTES;
  const window = Buffer.alloc(overlap + READ_CHUNK_BYTES);
@@ -438,21 +438,19 @@ async function scanSessionFile(fd: number, size: number, result: SessionAnchors,
    position += bytesRead;
   }
  }
- const found: LineRange[] = [];
  let complete = true;
  await scanSessionLines(chunks(), async line => {
   throwIfAborted(signal);
   const bytes = line.bytes ?? await readBack(fd, line.start, line.end, signal);
   throwIfAborted(signal);
-  if (!bytes) {
+  if (bytes && acceptLine(result, bytes, line.start === 0)) record(line.start, line.end);
+  else if (!bytes || line.start === 0) {
    complete = false;
    return false;
   }
-  if (acceptLine(result, bytes, line.start === 0)) found.push([line.start, line.end]);
-  else if (line.start === 0) return false;
  });
  throwIfAborted(signal);
- return complete && position === size && found.length ? found : undefined;
+ return complete && position === size;
 }
 
 function acceptLine(result: SessionAnchors, bytes: Buffer, header: boolean): boolean {
@@ -516,9 +514,10 @@ async function loadSessionAnchors(session: SessionFile, index: AnchorIndex, sign
   }
 
   const result = empty();
-  const found = await scanSessionFile(fd, size, result, signal);
-  if (!found || !stable || !matches()) return finish(result, false);
-  index.remember(stamp, result.anchors.length ? found : []);
+  const scan = index.beginScan(stamp);
+  const complete = await scanSessionFile(fd, size, result, scan.add, signal);
+  if (!complete || !stable || !matches()) return finish(result, false);
+  scan.commit();
   return finish(result);
  } finally {
   fs.closeSync(fd);
@@ -556,7 +555,7 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
   }
   let loaded = sessionAnchorCache.get(session.file);
   if (loaded?.stamp !== session.stamp) {
-   index ??= await openAnchorIndex();
+   index ??= await openAnchorIndex(files);
    try {
     loaded = await loadSessionAnchors(session, index, signal);
    } catch {
@@ -573,7 +572,7 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
  }
 
  throwIfAborted(signal);
- await index?.save(files);
+ await index?.save();
  throwIfAborted(signal);
  const onDisk = new Set(files.map(session => session.file));
  for (const file of sessionAnchorCache.keys()) {

@@ -52,26 +52,52 @@ async function readIndex(file: string): Promise<Files> {
  }
 }
 
-export async function openAnchorIndex() {
+// Reserve a quoted SHA-256 key with its delimiters, then two 16-digit offsets and punctuation per range.
+function entryBytes(lines: number): number {
+ return 70 + 36 * lines;
+}
+
+export async function openAnchorIndex(sessions: { stamp: string }[]) {
  const file = anchorIndexFile();
  const files = await readIndex(file);
+ const current = new Set(sessions.map(session => session.stamp));
+ let remaining = MAX_INDEX_BYTES - 128; // version, checksum and wrapper
  let changed = false;
+ for (const [stamp, ranges] of Object.entries(files)) {
+  const bytes = entryBytes(ranges.length);
+  if (current.has(stamp) && bytes <= remaining) remaining -= bytes;
+  else {
+   delete files[stamp];
+   changed = true;
+  }
+ }
  return {
   get(stamp: string): LineRange[] | undefined {
    return files[stamp];
   },
-  remember(stamp: string, ranges: LineRange[]) {
-   if (!validRanges(ranges)) return;
-   files[stamp] = ranges;
-   changed = true;
-  },
-  async save(sessions: { stamp: string }[]) {
-   const current = new Set(sessions.map(session => session.stamp));
-   for (const key of Object.keys(files)) {
-    if (current.has(key)) continue;
-    delete files[key];
+  beginScan(stamp: string) {
+   if (files[stamp]) {
+    remaining += entryBytes(files[stamp].length);
+    delete files[stamp];
     changed = true;
    }
+   let ranges: LineRange[] | undefined = [];
+   return {
+    add(start: number, end: number) {
+     if (!ranges) return;
+     // A partial list would hide anchors; drop this file, not the rest of the index.
+     if (end - start > MAX_LINE_BYTES || entryBytes(ranges.length + 1) > remaining) ranges = undefined;
+     else ranges.push([start, end]);
+    },
+    commit() {
+     if (!ranges?.length) return;
+     files[stamp] = ranges.length === 1 ? [] : ranges;
+     remaining -= entryBytes(files[stamp].length);
+     changed = true;
+    },
+   };
+  },
+  async save() {
    if (!changed) return;
    const text = JSON.stringify({ version: VERSION, checksum: digest(JSON.stringify(files)), files });
    if (Buffer.byteLength(text) <= MAX_INDEX_BYTES) await atomicWriteFile(file, text).catch(() => undefined);
