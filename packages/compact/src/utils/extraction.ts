@@ -23,7 +23,7 @@ import {
   EXTRACTION_LIMITS,
 } from "../../../shared/src/constants.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
-import { isToolCallBlock, isTextBlock } from "../../../shared/src/utils/type-guards.ts";
+import { isRecord, isToolCallBlock, isTextBlock } from "../../../shared/src/utils/type-guards.ts";
 import { buildPathNeedles, GENERIC_BASENAMES } from "./file-needles.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import {
@@ -753,49 +753,62 @@ export function latestRawAssertions(
   return (text) => latest.get(factKey(text));
 }
 
+function batchAnswer(answer: unknown): string {
+  if (!isRecord(answer) || answer.status !== "answered" || !isRecord(answer.response)) return "";
+  const { kind, text, selections, comment } = answer.response;
+  if (kind === "freeform" && typeof text === "string") return text;
+  if (kind !== "selection" || !Array.isArray(selections) || !selections.length ||
+    !selections.every(item => typeof item === "string")) return "";
+  return selections.join(", ") + (typeof comment === "string" && comment ? " — " + comment : "");
+}
+
 export function extractDecisions(
   msgs: LlmMessage[],
   _tcIdx?: ToolCallIndex,
 ): StructuredExtraction["decisions"] {
   const tcIdx = _tcIdx ?? buildToolCallIndex(msgs);
   const decisions: StructuredExtraction["decisions"] = [];
-
-  for (const [id, tc] of tcIdx) {
-    if (tc.name !== "ask_user") continue;
-    const args = tc.arguments;
-    const asked = typeof args === "string" ? args : (args?.question ?? args?.prompt);
-    const question = typeof asked === "string" ? asked : "";
-    if (!question) continue;
-    // Bind the dialog answer by tool-call id: parallel calls in the same
-    // assistant message (or any later traffic) must not detach the answer
-    // from its question. The result always follows its call, so scan forward
-    // to the end of the window instead of a positional message-count limit.
-    for (let i = tc.msgIndex + 1; i < msgs.length; i++) {
-      if (msgs[i]?.role === "toolResult" && msgs[i]?.toolCallId === id) {
-        decisions.push({
-          index: tc.msgIndex,
-          type: "explicit",
-          summary: question.slice(0, TRUNC.DECISION_SUMMARY),
-          userResponse: extractText(msgs[i].content).slice(
-            0,
-            TRUNC.USER_RESPONSE,
-          ),
-        });
-        break;
+  for (const [i, msg] of msgs.entries()) {
+    if (msg.role === "user") {
+      const txt = extractText(msg.content);
+      if (!isInjectedMessage(msg, txt) && !HISTORY_SUMMARY_RE.test(txt) && CHOICE_RE.test(txt)) {
+        decisions.push({ index: i, type: "implicit", summary: txt.slice(0, TRUNC.DECISION_SUMMARY) });
       }
+      continue;
     }
-  }
-
-  for (let i = 0; i < msgs.length; i++) {
-    if (msgs[i]?.role !== "user") continue;
-    const txt = extractText(msgs[i].content);
-    if (isInjectedMessage(msgs[i], txt) || HISTORY_SUMMARY_RE.test(txt)) continue;
-    if (CHOICE_RE.test(txt)) {
+    if (msg.role !== "toolResult" || msg.isError || !msg.toolCallId || (msg.toolName && msg.toolName !== "ask_user")) continue;
+    const call = toolCallForResult(tcIdx, msg.toolCallId, i);
+    if (call?.name !== "ask_user") continue;
+    const args = call.arguments;
+    const details = "details" in msg && isRecord(msg.details) ? msg.details : undefined;
+    if (details?.cancelled) continue;
+    const record = (question: unknown, answer: string) => {
+      if (typeof question !== "string" || !question.trim() || !answer.trim()) return;
       decisions.push({
-        index: i,
-        type: "implicit",
-        summary: txt.slice(0, TRUNC.DECISION_SUMMARY),
+        index: call.msgIndex, type: "explicit",
+        summary: question.trim().slice(0, TRUNC.DECISION_SUMMARY),
+        userResponse: answer.slice(0, TRUNC.USER_RESPONSE),
       });
+    };
+    const questions = args?.questions;
+    if (Array.isArray(questions)) {
+      const labels = questions.map(q => isRecord(q) && typeof q.question === "string" ? q.question.trim() : "");
+      if (!labels.length || labels.some(label => !label)) continue;
+      if (details?.kind === "batch") {
+        const { answers, questions: asked } = details;
+        if (!Array.isArray(answers) || !Array.isArray(asked) || answers.length !== labels.length ||
+          asked.length !== labels.length || labels.some((q, n) => asked[n]?.question !== q)) continue;
+        labels.forEach((q, n) => record(q, batchAnswer(answers[n])));
+      } else {
+        // Text-only transcripts have no trustworthy per-question boundaries.
+        const text = extractText(msg.content);
+        if (/^User answered [1-9]\d* of \d+ questions:/m.test(text)) record(labels.join(" / "), text);
+      }
+      continue;
+    }
+    const answer = extractText(msg.content);
+    if (answer.trim() !== "User cancelled the question") {
+      record(typeof args === "string" ? args : args?.question ?? args?.prompt, answer);
     }
   }
   return decisions;
