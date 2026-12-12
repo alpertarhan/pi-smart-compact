@@ -246,7 +246,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  let mapFallbacks = 0;
  let mapsSkipped = 0;
  const direct = noSummary ? undefined : tryDirectPair(scan, fields, options, rc);
- if (scan.batches.length <= 1) {
+ const mapped = scan.batches.length > 1;
+ if (!mapped) {
   notes = direct?.notes ?? [scan.batches[0] ? mapBatchInput(scan.batches[0]) : ""];
  } else {
   const anchors = options.anchors.map((anchor) => anchor.id + " " + anchor.name);
@@ -321,7 +322,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
 
  // Rung 3 (4.4): batch notes newest first, the newest 6 user messages, then the previous summary prose.
  // A single batch has no note: the reducer read the rendered batch directly, and it is not carried here.
- const noteLines = (scan.batches.length > 1 ? notes : []).map((note, index) => (note.startsWith("batch ") ? note : "batch " + (index + 1) + ": " + note)).reverse();
+ const noteLines = (mapped ? notes : []).map((note, index) => (note.startsWith("batch ") ? note : "batch " + (index + 1) + ": " + note)).reverse();
  const userLines = scan.steering.filter((candidate) => candidate.origin === "user").slice(-6).reverse()
   .map((candidate) => "user message, not a constraint: " + clipText(scrub(textOf(rc.llmMessages[candidate.m])), 240));
  const unreduced = notesOnly ? { lines: [...noteLines, ...userLines].flatMap((line) => line.split(NL)), prose } : null;
@@ -369,7 +370,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const compactionState = paddedOverrideState(rc.continuityScope, pins, rc.extraction);
  Object.assign(rc, {
   finalSummary: summary, method: "eesv", methodForMetrics: "eesv", generationFallbacks, llmCalls: details.llmCalls,
-  summaries: scan.batches.map((batch, index): ChunkSummary => ({ topic: "batch-" + (index + 1), startIndex: batch.startIndex, endIndex: batch.endIndex, summary: scrub(notes[index] ?? ""), keyDecisions: [], filesModified: [], filesRead: [], filesDeleted: [], priority: batch.priority })),
+  summaries: scan.batches.map((batch, index): ChunkSummary => ({ topic: "batch-" + (index + 1), startIndex: batch.startIndex, endIndex: batch.endIndex, summary: mapped ? scrub(notes[index] ?? "") : summary, keyDecisions: [], filesModified: [], filesRead: [], filesDeleted: [], priority: batch.priority })),
   explorationReport: null, explorationRounds: 0, chunkCount: scan.batches.length,
   verificationScore: 100, verificationGaps: [], verificationProvenance: provenance, verified: true,
   openLoops, compactionState, details: safe.details, tokensSaved: yieldEstimate.estimatedSavedTokens,
