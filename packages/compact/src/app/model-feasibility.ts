@@ -214,7 +214,14 @@ export async function createModelFeasibilityResolver(
    const summary = stage === "summary" ? model : selectedSummary;
    const map = stage === "segmentation" ? model : configuredMap ?? summary;
    const current = enginePlan(summary, map, modePreference);
-   return checkRequests(model, stage === "segmentation" ? current.maps : [current.reducer]);
+   if (stage === "segmentation") return checkRequests(model, current.maps);
+   const reducer = checkRequests(model, [current.reducer]);
+   // Inherited maps must also fit, but do not count as summary calls.
+   if (reducer.selectable && !configuredMap && current.maps.length) {
+    const maps = checkRequests(model, current.maps);
+    if (!maps.selectable) return { ...reducer, selectable: false, reason: maps.reason };
+   }
+   return reducer;
   }
   if (stage === "summary") {
    const current = summaryPlan(model, modePreference);
