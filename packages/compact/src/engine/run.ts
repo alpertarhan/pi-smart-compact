@@ -122,38 +122,31 @@ function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: rea
  * closed in this window or whose command passed; reopen a tombstone of the
  * previous generation whose problem this window shows again.
  */
-export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: ReadonlySet<string>): { autoClosed: number; reopened: number } {
+export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: ReadonlySet<string>, entryIds: readonly (string | null)[] = []): { autoClosed: number; reopened: number } {
  let autoClosed = 0;
  let reopened = 0;
- const again = new Set(scan.facts.filter((fact) => fact.kind === "open" || fact.ok === false).flatMap((fact) => (fact.sig ? [fact.sig] : [])));
- // A free-form tool's signature is the prefix of its error classes: a success of the tool closes each of them.
- const resolves = (sig: string, sigs: ReadonlySet<string>) => [...sigs].some((candidate) => candidate === sig || (candidate.startsWith("free" + NUL) && sig.startsWith(candidate + NUL)));
- const relates = (sig: string, fact: ScanResult["facts"][number]) => Boolean(fact.sig) && (resolves(sig, new Set([fact.sig!])) || resolves(fact.sig!, new Set([sig])));
- // The last fact of a signature in window order decides: a success followed by the same error leaves the issue open.
- const lastOutcome = (sig: string) => {
-  let outcome: boolean | undefined;
-  for (const fact of scan.facts) {
-   if (!relates(sig, fact)) continue;
-   if (fact.kind === "closed") outcome = true;
-   else if (fact.kind === "run") outcome = fact.ok === true;
-   else if (fact.kind === "open" || fact.ok === false) outcome = false;
-  }
-  return outcome;
- };
- const notes = () => (block.notes ??= []);
  for (const entry of block.entries) {
-  // A pinned issue is never closed by code (Q-a).
-  if (!pinned.has(entry.id) && entry.status === "open" && entry.kind === "issue" && entry.sig && lastOutcome(entry.sig) === true) {
+  const sig = entry.sig;
+  if (entry.kind !== "issue" || !sig) continue;
+  // A success of a free-form tool resolves every error class of that tool.
+  const last = scan.facts.findLast(fact => fact.sig === sig ||
+   (fact.ok && fact.sig?.startsWith("free" + NUL) && sig.startsWith(fact.sig + NUL)));
+  if (!last) continue;
+  const passed = last.kind === "closed" || last.ok === true;
+  if (entry.status === "open" && passed && !pinned.has(entry.id)) {
    entry.status = "closed";
    entry.closedGen = block.gen;
    autoClosed++;
-   notes().push("closed by a later success (unverified): " + entry.id);
-  } else if (entry.status === "closed" && entry.closedGen === block.gen - 1 && entry.sig && resolves(entry.sig, again)) {
+   (block.notes ??= []).push("closed by a later success (unverified): " + entry.id);
+  } else if (entry.status === "closed" && entry.closedGen === block.gen - 1 && !passed) {
    entry.status = "open";
    entry.closedGen = undefined;
    reopened++;
-   notes().push("reopened " + entry.id);
-  }
+   (block.notes ??= []).push("reopened " + entry.id);
+  } else continue;
+  entry.gen = block.gen;
+  const evidence = entryIds[last.m];
+  if (evidence && !entry.ev.includes(evidence)) entry.ev.push(evidence);
  }
  return { autoClosed, reopened };
 }
@@ -189,7 +182,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   batchMaxTokens: options.batchMaxTokens, maxMaps: options.maxMaps,
   estimator: rc.readerEstimator, scrubText: scrub,
  });
- const observed = applyObserved(imported, scan, options.pinned);
+ const observed = applyObserved(imported, scan, options.pinned, entryIds);
 
  // Without summary credentials nothing is called: the carried block and the unreduced notes are the handoff.
  const noSummary = options.summaryCredentialsUnavailable === true;
