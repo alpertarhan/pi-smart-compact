@@ -706,6 +706,30 @@ describe("recent history", () => {
   expect(line.length).toBeLessThanOrEqual(120);
  });
 
+ it("does not turn a repeated filename into a different file when the head ends inside it", () => {
+  const block = emptyBlock();
+  block.gen = 1;
+  const text = "Fixed cache.tsx and " + "checked ".repeat(11) + "abc cache.tsx after review.";
+  appendRecent(block, { ...none, done: [outcome(text)] }, []);
+  block.gen = 3;
+  fitBlock(block);
+  expect(quotableLiterals(block.recent![0].text)).toEqual(["cache.tsx"]);
+ });
+
+ it("does not invent a shorter extension when the whole path exceeds the line budget", () => {
+  const block = emptyBlock();
+  block.gen = 1;
+  const long = "src/" + "x".repeat(112) + ".tsx.map";
+  appendRecent(block, { ...none, done: [outcome(long)] }, []);
+  block.gen = 3;
+  fitBlock(block);
+  const line = block.recent![0].text;
+  expect(line).toStartWith("src/");
+  expect(line).toEndWith("…");
+  expect(line.length).toBeLessThanOrEqual(120);
+  expect(quotableLiterals(line)).toEqual([]);
+ });
+
  it("does not duplicate identifiers or exceed the aged line budget for a long path", () => {
   const block = emptyBlock();
   block.gen = 1;
