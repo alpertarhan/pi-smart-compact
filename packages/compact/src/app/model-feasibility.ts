@@ -157,7 +157,7 @@ export async function createModelFeasibilityResolver(
   const preview = planManualPreflight(ctx, model, initialMode, services.tokenCalibration, config, shared);
   const data = prefix(preview.plan?.keepFrom ?? 0, prepared.profileCfg, MODE_POLICIES[initialMode].profile);
   const { profileCfg } = prepared;
-  const callCap = resolveCallBudget(config.maxLlmCalls, initialMode);
+  const callCap = resolveCallBudget(config.maxLlmCalls, initialMode, undefined, config.autoTrigger);
   const scan = scanWindow({ messages: data.messages, entryIds: data.messages.map((_, index) => "e" + index), branch: [], navigationEnabled: false, batchMaxTokens: profileCfg.batchMaxTokens, maxMaps: Math.max(1, callCap - 1), estimator: shared.readerEstimator, scrubText: (text) => text });
   const found = findBase(shared.branch);
   const base = found.base ?? emptyBlock();
