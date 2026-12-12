@@ -470,8 +470,8 @@ function compressQuote(text: string): string {
 
 const recentCost = (item: BlockRecentItem) => estimateTokens(item.text) + RECENT_LINE_TOKENS;
 
-/** Outcomes by worth: the most identifiers first, the newest first among equals. */
-function rankOutcomes(texts: readonly string[]): number[] {
+/** The most identifiers first, the newest first among equals. */
+function rankByLiterals(texts: readonly string[]): number[] {
  return texts.map((text, index) => ({ index, literals: quotableLiterals(text).length }))
   .sort((a, b) => b.literals - a.literals || b.index - a.index).map((entry) => entry.index);
 }
@@ -514,7 +514,7 @@ function ageRecent(block: ContinuityBlock): void {
  for (const gen of new Set(recent.map((item) => item.gen))) {
   if (gen > block.gen - FULL_GENS) continue;
   const outcomes = recent.filter((item) => item.kind === "done" && item.gen === gen);
-  const kept = new Set(rankOutcomes(outcomes.map((item) => item.text)).slice(0, OLD_DONE_KEPT));
+  const kept = new Set(rankByLiterals(outcomes.map((item) => item.text)).slice(0, OLD_DONE_KEPT));
   outcomes.forEach((item, index) => {
    if (kept.has(index)) item.text = agedOutcome(item.text);
    else recent.splice(recent.indexOf(item), 1);
@@ -567,12 +567,14 @@ export function selectQuotes(said: ReadonlyArray<SaidCandidate>, nominated: Read
  const rule = said.map((candidate, index) => ({ index, density: directiveDensity(candidate.text) }))
   .filter((entry) => entry.density > 0).sort((a, b) => b.density - a.density || b.index - a.index)[0]?.index;
  const chosen = rule === undefined ? [] : [rule];
- const rest = [...named, ...said.map((_candidate, index) => index).filter((index) => !named.has(index))
-  .sort((a, b) => quotableLiterals(said[b].text).length - quotableLiterals(said[a].text).length || b - a)];
- for (const index of rest) {
-  if (chosen.length >= cap) break;
-  if (!chosen.includes(index)) chosen.push(index);
- }
+ const fill = (indexes: Iterable<number>) => {
+  for (const index of indexes) {
+   if (chosen.length >= cap) break;
+   if (!chosen.includes(index)) chosen.push(index);
+  }
+ };
+ fill(named);
+ if (chosen.length < cap) fill(rankByLiterals(said.map((candidate) => candidate.text)));
  return chosen.sort((a, b) => a - b).map((index) => ({ ...said[index], by: named.has(index) ? "nominated" as const : index === rule ? "rules" as const : "filled" as const }));
 }
 
@@ -585,7 +587,7 @@ export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said
  const quotes = selectQuotes(said, nominated)
   .map((candidate) => ({ kind: "said" as const, text: clipText(oneLine(candidate.text), SAID_CHARS), gen: block.gen, from: candidate.from, origin: candidate.origin, by: candidate.by, ...(candidate.messageId ? { messageId: candidate.messageId } : {}) }))
   .filter((item) => item.text && !recent.some((kept) => kept.kind === "said" && ((item.messageId !== undefined && kept.messageId === item.messageId) || kept.text === item.text)));
- const keep = new Set(rankOutcomes(output.done.map((item) => item.t)).slice(0, RECENT_DONE_PER_GEN));
+ const keep = new Set(rankByLiterals(output.done.map((item) => item.t)).slice(0, RECENT_DONE_PER_GEN));
  const outcomes = output.done.filter((_item, index) => keep.has(index))
   .map((item) => ({ kind: "done" as const, text: clipText(oneLine(item.t), ENTRY_TEXT_CAP), gen: block.gen, by: "outcome" as const }));
  // The modified files come newest first; the lines are stored oldest first, as everything in a generation is.
