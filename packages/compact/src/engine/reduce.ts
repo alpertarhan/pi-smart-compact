@@ -256,6 +256,7 @@ const SHORT_TEXT = 80;
 /** Head of a quote candidate as the reducer sees it: past a task label and its first rules. */
 const QUOTE_HEAD = 240;
 const SHORT_LINES_CAP = 240;
+export const REDUCER_FACT_CAP = 40;
 
 /** The reducer input: the block's render window in full, older open entries one line each, the notes, the literals, the facts, the steering. */
 export function renderReducerInput(input: ReducerInput): string {
@@ -296,7 +297,7 @@ export function renderReducerInput(input: ReducerInput): string {
   // Constraints reach the table first: the cap must not drop them behind paths and commands.
   ...literals.map(([id, literal]) => id + " [" + literal.role + "/" + literal.origin + (literal.from ? "/" + literal.from : "") + "] " + literal.text.slice(0, 300)),
   "OBSERVED FACTS (o<n>; ground truth):",
-  ...input.facts.slice(0, 40).map((fact) => fact.id + " " + fact.kind + " " + fact.tool + " " + fact.text + (fact.ok === undefined ? "" : fact.ok ? " ok" : " failed") + " at m" + fact.m),
+  ...input.facts.slice(0, REDUCER_FACT_CAP).map((fact) => fact.id + " " + fact.kind + " " + fact.tool + " " + fact.text + (fact.ok === undefined ? "" : fact.ok ? " ok" : " failed") + " at m" + fact.m),
   input.quotes?.length ? "QUOTES (q<n>; name at most 4 in quotes):" : "",
   ...(input.quotes ?? []).slice(0, 40).map(quoteLine),
   input.quotes && input.quotes.length > 40 ? input.quotes.length - 40 + " more not listed" : "",

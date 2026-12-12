@@ -22,7 +22,7 @@ import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { appendRecent, applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, quotableLiterals, isBlockRecord, readableRecent, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
 import { mapBatchInput, meshReplies, scanWindow, type ScanResult } from "./scan-window.ts";
-import { emptyLiteralCounters, promptContext, REDUCER_PROMPT, renderReducerInput, type ReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
+import { emptyLiteralCounters, promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, renderReducerInput, type ReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
 const NUL = String.fromCharCode(0);
@@ -167,7 +167,7 @@ export function tryDirectPair(
  { llmMessages, readerEstimator, services }: Pick<ExtractedRc, "llmMessages" | "readerEstimator" | "services">,
  inputBudget = services.budget.remainingInputTokens(),
 ) {
- if (scan.batches.length !== 2 || scan.mapInputTokens > singlePassMaxTokens ||
+ if (scan.batches.length !== 2 || scan.mapInputTokens > singlePassMaxTokens || fields.facts.length > REDUCER_FACT_CAP ||
      summaryModel.provider !== mapModel.provider || summaryModel.id !== mapModel.id) return;
  const estimate = (text: string) => estimateTokens(text, summaryModel.provider, summaryModel.id, services.tokenCalibration);
  const transcript = mapBatchInput({ startIndex: 0, messages: llmMessages });
