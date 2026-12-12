@@ -789,7 +789,7 @@ export function extractDecisions(
   for (let i = 0; i < msgs.length; i++) {
     if (msgs[i]?.role !== "user") continue;
     const txt = extractText(msgs[i].content);
-    if (isInjectedMessage(msgs[i], txt)) continue;
+    if (isInjectedMessage(msgs[i], txt) || HISTORY_SUMMARY_RE.test(txt)) continue;
     if (CHOICE_RE.test(txt)) {
       decisions.push({
         index: i,
@@ -1438,10 +1438,10 @@ export function extractStructured(
     Object.entries(overflow).filter(([, count]) => count > 0),
   );
   const mainGoal = extractMainGoal(msgs);
-  const lastUserMessages = msgs
-    .filter((m) => m.role === "user" && !isInjectedMessage(m))
+  const lastUserMessages = allTimeline
+    .filter((item) => item.event === "user_request")
     .slice(-5)
-    .map((m) => extractText(m.content));
+    .map((item) => extractText(msgs[item.index].content));
   const lastErrors = errors.filter((e) => !e.resolved).slice(-3).map((e) => e.message);
   return {
     modifiedFiles,

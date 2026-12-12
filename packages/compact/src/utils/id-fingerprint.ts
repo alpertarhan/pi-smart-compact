@@ -28,7 +28,8 @@ import type { EntryIdFingerprint, LlmMessage } from "../../../shared/src/types.t
 
 /** Content proof for projected/recovered messages whose source IDs can stay unchanged. */
 export function hashMessages(messages: readonly LlmMessage[], count = messages.length): string {
-  const hash = crypto.createHash("sha256");
+  // Invalidate older extraction rules even when two builds share a package version.
+  const hash = crypto.createHash("sha256").update("extraction:2\n");
   for (let index = 0; index < Math.min(count, messages.length); index++) {
     hash.update(JSON.stringify(messages[index]));
     hash.update("\n");

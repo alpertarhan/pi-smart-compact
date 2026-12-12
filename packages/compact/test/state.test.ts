@@ -665,6 +665,15 @@ describe("continuity state", () => {
     ).toEqual(active.map((loop) => loop.summary));
   });
 
+  it("drops old history wrappers mined as decisions but keeps actual dialog answers", () => {
+    const history = "The conversation history before this point was compacted into the following summary:\n<summary>\nAvoid changing drivers.";
+    const decisions = [
+      { id: "1", type: "implicit" as const, summary: history },
+      { id: "2", type: "explicit" as const, summary: "Driver?", userResponse: "Keep the current one" },
+    ];
+    expect(sanitizeCompactionStateEvidence(makeFullState({ decisions })).decisions).toEqual([decisions[1]]);
+  });
+
   it("drops stale compaction status and transient diagnostics from continuity", () => {
     const clean = sanitizeCompactionStateEvidence(
       makeFullState({
