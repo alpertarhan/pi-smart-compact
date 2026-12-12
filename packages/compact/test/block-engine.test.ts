@@ -554,6 +554,8 @@ describe("runBlockEngine", () => {
   const closing = await runOn([...call("a", true), ...call("b", false)], [base], unchanged);
   expect(closing.counters.autoClosed).toBe(1);
   expect(closing.rc.details.block!.entries[0]).toMatchObject({ gen: 2, ev: ["m-3"] });
+  const cleared = await runOn([...call("a", false), ...call("b", false)], [base], unchanged);
+  expect(cleared.rc.details.block!.entries[0].ev).toEqual(["m-3"]);
   const closed = { id: "b2", type: "compaction", details: closing.rc.details };
   const passing = [...call("a", false), ...call("b", true), ...call("c", false)];
   const failing = [...call("a", false), ...call("b", true)];
@@ -566,14 +568,17 @@ describe("runBlockEngine", () => {
   }
  });
 
- it("does not revive a closed issue when a later run passed outside the short retry window", async () => {
+ it.each([false, true])("does not revive an issue after a late pass (extra failures fill the prompt: %s)", async (crowded) => {
   const block: ContinuityBlock = { ...emptyBlock(), gen: 2, seq: 2, entries: [{
    id: "i1", kind: "issue", status: "closed", text: "Tests failed", origin: "observed",
    sig: "execute\0bash\0bun test", ev: [], born: 1, gen: 2, closedGen: 2,
   }] };
   const out = await runOn([
    makeToolCallMessage("a", "bash", { command: "bun test" }), makeToolResultMessage("a", "bash", "1 fail", true),
-   ...Array.from({ length: 10 }, (_, n) => makeUserMessage("Check file " + n)),
+   ...Array.from({ length: 22 }, (_, n) => crowded ? [
+    makeToolCallMessage("x" + n, "bash", { command: "bun test other" + n }),
+    makeToolResultMessage("x" + n, "bash", "1 fail", true),
+   ] : [makeUserMessage("Check file " + n)]).flat(),
    makeToolCallMessage("b", "bash", { command: "bun test" }), makeToolResultMessage("b", "bash", "3 pass 0 fail"),
   ], [{ id: "b", type: "compaction", details: { engine: "block/1", block } }], reducer);
   expect(out.counters.reopened).toBe(0);

@@ -50,7 +50,10 @@ interface SteeringCandidate { m: number; origin: BlockOrigin; from?: string }
 
 export interface ScanResult {
  batches: LlmChunk[];
+ /** In message order, including outcomes that did not fit the model's input. */
  facts: ObservedFact[];
+ /** In selection order, with stable o<n> ids for the map, reducer and evidence checks. */
+ promptFacts: ObservedFact[];
  literals: Map<string, BlockLiteral>;
  steering: SteeringCandidate[];
  quotes: SaidCandidate[];
@@ -325,7 +328,7 @@ const RUN_PREFERRED_RE = /test|build|lint|tsc|check/;
 const FACT_CAP = 20;
 
 /** Closed and open errors from catalogErrors; for each execute signature the last run and whether it passed; each free-form tool's first success. */
-function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalogErrors>, tcIdx: ToolCallIndex): ObservedFact[] {
+function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalogErrors>, tcIdx: ToolCallIndex) {
  const facts: ObservedFact[] = [];
  const push = (fact: Omit<ObservedFact, "id">) => facts.push({ id: "o" + facts.length, ...fact });
  for (const error of errors) {
@@ -335,7 +338,7 @@ function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalog
    : { kind: "open", tool: error.tool, sig: error.operationSignature, text, m: error.index });
  }
  const lastRun = new Map<string, { m: number; ok: boolean; tool: string }>();
- const firstFreeSuccess = new Map<string, number>();
+ const freeSuccess = new Map<string, { first: number; last: number }>();
  for (let i = 0; i < messages.length; i++) {
   const message = messages[i];
   if (message.role !== "toolResult") continue;
@@ -344,8 +347,11 @@ function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalog
   const text = extractText(message.content);
   const operation = classifyToolOperation(call.arguments, call.name);
   if (operation === "unknown") {
+   if (message.isError) continue;
    const tool = normalizeToolName(call.name);
-   if (!message.isError && !firstFreeSuccess.has(tool)) firstFreeSuccess.set(tool, i);
+   const prior = freeSuccess.get(tool);
+   if (prior) prior.last = i;
+   else freeSuccess.set(tool, { first: i, last: i });
    continue;
   }
   if (operation !== "execute") continue;
@@ -353,17 +359,19 @@ function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalog
   const ok = message.isError ? isCleanCommandExitOne(text, command) : !hasCommandFailureSignal(text, command);
   lastRun.set(toolOperationSignature(call.name, call.arguments), { m: i, ok, tool: call.name });
  }
- for (const [tool, m] of firstFreeSuccess) {
-  if (facts.length >= FACT_CAP) break;
+ for (const [tool, { first: m }] of freeSuccess) {
   push({ kind: "run", tool, sig: "free" + NUL + tool, text: "first success", m, ok: true });
  }
  const runs = [...lastRun.entries()].sort((a, b) => Number(RUN_PREFERRED_RE.test(b[0])) - Number(RUN_PREFERRED_RE.test(a[0])));
  for (const [sig, run] of runs) {
-  if (facts.length >= FACT_CAP) break;
   push({ kind: "run", tool: run.tool, sig, text: run.ok ? "passed" : "failed", m: run.m, ok: run.ok });
  }
- // Collect by priority for the cap, then resolve state transitions in message order.
- return facts.sort((a, b) => a.m - b.m);
+ // Only the prompt is capped. A later run still decides the issue even if no run fits.
+ const promptFacts = facts.slice(0, Math.max(errors.length, FACT_CAP));
+ for (const [tool, { first, last: m }] of freeSuccess) {
+  if (m !== first) push({ kind: "run", tool, sig: "free" + NUL + tool, text: "last success", m, ok: true });
+ }
+ return { promptFacts, facts: facts.sort((a, b) => a.m - b.m) };
 }
 
 // ── Literal index and steering candidates (spec 4.1) ────────────────────────
@@ -447,7 +455,7 @@ export function scanWindow(input: ScanInput): ScanResult {
  const fileOps = trackFileOps(messages, tcIdx);
  const errors = catalogErrors(messages, tcIdx);
  const index = literalIndex(messages, entryIds, input.scrubText);
- const facts = observedFacts(messages, errors, tcIdx);
+ const { facts, promptFacts } = observedFacts(messages, errors, tcIdx);
  const anchors = anchorEntryIds(branch, input.navigationEnabled);
  const anchorAt = new Set<number>();
  messages.forEach((message, i) => {
@@ -468,7 +476,7 @@ export function scanWindow(input: ScanInput): ScanResult {
   if (custom !== undefined && omittedFromMap(custom)) customOmitted[custom] = (customOmitted[custom] ?? 0) + 1;
  }
  return {
-  batches, facts, literals: index.literals, steering: index.steering, quotes: index.quotes, paths: index.paths, commands: index.commands,
+  batches, facts, promptFacts, literals: index.literals, steering: index.steering, quotes: index.quotes, paths: index.paths, commands: index.commands,
   fileOps, errors, mapInputTokens: batches.reduce((sum, batch) => sum + batch.tokenEstimate, 0), counters: { customOmitted },
  };
 }

@@ -238,6 +238,15 @@ describe("observedFacts (case 17)", () => {
     ]);
   });
 
+  it("keeps the prompt at its run-fact limit even when later results drive issue state", () => {
+    const messages = Array.from({ length: 22 }, (_, i) => [
+      makeToolCallMessage("c" + i, "bash", { command: "bun test " + i }),
+      makeToolResultMessage("c" + i, "bash", "3 pass"),
+    ]).flat();
+    const { promptFacts } = scan(messages);
+    expect(promptFacts.map(f => [f.id, f.m])).toEqual(Array.from({ length: 20 }, (_, i) => ["o" + i, 2 * i + 1]));
+  });
+
   it("records a free-form tool's first success as a run fact keyed by tool, and failure text in a success opens nothing", () => {
     const messages = [
       makeToolCallMessage("c1", "codemode", { code: "text(" }), makeToolResultMessage("c1", "codemode", "Script error:\nSyntaxError: a", true),
