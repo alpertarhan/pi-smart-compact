@@ -173,6 +173,14 @@ describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
     expect([...out.literals.values()].map((literal) => literal.text)).toEqual(["Never push to main."]);
   });
 
+  it("does not treat a bare progress check as a new directive or as evidence to override one", () => {
+    const request = "Neyi bekliyoruz? Release için onayımı bekle.";
+    const out = scan([makeUserMessage(request), makeUserMessage("Neyi bekliyoruz?")]);
+    expect(out.steering).toEqual([{ m: 0, origin: "user" }]);
+    expect(out.quotes.map(quote => quote.text)).toEqual([request]);
+    expect([...out.literals.values()].map(literal => literal.text)).toEqual([request]);
+  });
+
   it("a host compaction summary contributes no literal, and grants no authority", () => {
     const summary = "The conversation history before this point was compacted. <summary>## Goal\nShip the parser.\n## Constraints & Preferences\n- Never push to main.\n## Progress\n- shipped the release yesterday\n</summary>";
     const out = scan([makeUserMessage(summary), makeUserMessage("Continue.")]);
