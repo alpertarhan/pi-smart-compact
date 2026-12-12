@@ -94,6 +94,24 @@ describe("renderHandoff", () => {
     expect(out.summary).toContain("1. Run bun test packages/compact");
   });
 
+  it("keeps the newest decisions when the decision section overflows", () => {
+    const block = emptyBlock();
+    block.entries = Array.from({ length: 30 }, (_, n) =>
+      entry("d" + (n + 1), "decision", { text: "Choice ".repeat(24), rejected: "Alternative ".repeat(9) }));
+    const { summary } = renderHandoff(block, input({ budgetTokens: 3_000 }));
+    expect(summary).toContain("more decisions in details.block");
+    expect(summary).toContain("[d30]");
+    expect(summary).not.toContain("[d1]");
+    expect(block.entries).toHaveLength(30);
+  });
+
+  it("orders decisions born together by insertion, not by id spelling", () => {
+    const block = emptyBlock();
+    block.entries = [entry("d9", "decision", { born: 4 }), entry("d10", "decision", { born: 4 })];
+    const { summary } = renderHandoff(block, input());
+    expect(summary).toContain("[d10]\n- d9 text [d9]");
+  });
+
   it("stores every open constraint and shows the newest Nc with one omission line (case 34)", () => {
     const block = emptyBlock();
     block.entries = Array.from({ length: 40 }, (_, n) => entry("c" + (n + 41), "constraint", { text: "Rule number " + (n + 1) }));
