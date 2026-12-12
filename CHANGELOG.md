@@ -12,6 +12,8 @@
 - `settings` is one list instead of tabs: this session's overrides first (`inherits` uses the saved setting), then presets, models and the rest. `r` resets a row; retention rows are read-only.
 - Bare `handoff` in the TUI runs on Pi's own dialogs: an optional note, the whole seed in the scrolling viewer, then `Go back` (the first choice) or `Open the new session`; `Go back` or `Esc` there brings the note editor back with the note, as does `Esc` in the dialog that holds the wait for the seed; a failed or empty collection brings the note editor back too. The handoff panel and its screen kit are gone.
 - `/smart-compact context` opens the anchors list instead of the navigation panel: one list with the keys of the status and undo lists. Enter returns to an anchor after a carryover and a confirm, `v` reads the summary, `n` marks this point, `s` searches this project's earlier sessions, widens to all projects when pressed again, and returns to this session the third time; a search waits in one of Pi's dialogs, and Esc stops it.
+- All projects anchor search reuses a local index after a restart. It scans new or changed sessions in full and keeps all matching anchors.
+- `replay-eval` skips session files over 250 MB before reading them and prints their names in the terminal. The JSON report includes only the skipped count for those files.
 
 ### Removed
 

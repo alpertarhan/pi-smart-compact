@@ -294,9 +294,7 @@ const peekedCwdCache = new Map<string, { stamp: string; cwd: string | undefined 
 
 // ── Session reader ─────────────────────────────────
 
-// A session is read in fixed chunks into one reused buffer. A line that cannot
-// hold an anchor is never buffered whole, so memory does not follow the longest
-// line of a file.
+// Only the header and possible anchor records need to fit in memory as whole lines.
 /** Bytes read at a time; a chunk handed to scanSessionLines holds this many plus SCAN_OVERLAP_BYTES. */
 export const READ_CHUNK_BYTES = 512 * 1024;
 /** Byte forms of what may mark an anchor line. All ASCII, so a byte search finds exactly what a search on the decoded line would. */
