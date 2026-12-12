@@ -78,6 +78,13 @@ function writeSettings(extra: Record<string, unknown>): void {
 const memoryDir = () => path.join(home, ".pi", "agent", "smart-compact-memory", "mnemopi");
 
 describe("Mnemopi confirmed project memory", () => {
+  it("can prepare a project save without loading the conversation", async () => {
+    const harness = setup();
+    harness.ctx.sessionManager.getBranch = () => { throw new Error("unexpected branch scan"); };
+    harness.approve(false);
+    expect((await harness.save({ content: FACT })).details.approved).toBe(false);
+  });
+
   it("does not create a memory store without host consent, including cancellation during confirmation", async () => {
     const harness = setup();
     harness.ctx.hasUI = false;

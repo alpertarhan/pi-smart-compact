@@ -31,7 +31,6 @@ import {
  branchEntryIds,
  resolveSessionId,
  isUnresolvedSessionId,
- resolveSessionScope,
 } from "../../shared/src/infra/session-identity.ts";
 import {
  createPendingSlot,
@@ -668,15 +667,16 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
 
  pi.on("before_agent_start", async (_event, ctx) => {
   flushIssues(ctx);
-  const scope = resolveSessionScope(ctx);
-  if (!scope?.branchHeadId) return;
+  const sessionId = resolveSessionId(ctx);
+  if (isUnresolvedSessionId(sessionId)) return;
+  const projectId = deriveProjectIdFromCwd(ctx.cwd);
+  if (!projectId) return;
+  const branch = ctx.sessionManager.getBranch();
+  const branchHeadId = branch.findLast(entry => typeof entry.id === "string")?.id;
+  if (!branchHeadId) return;
   // Staged under the compaction entry: appends after it must not strand the capsule.
-  const compaction = ctx.sessionManager.getBranch().findLast(entry => entry.type === "compaction");
-  const content = nativeContinuity.take({
-   projectId: scope.projectId,
-   sessionId: scope.sessionId,
-   branchHeadId: compaction?.id ?? scope.branchHeadId,
-  });
+  const compaction = branch.findLast(entry => entry.type === "compaction");
+  const content = nativeContinuity.take({ projectId, sessionId, branchHeadId: compaction?.id ?? branchHeadId });
   if (!content) return;
   return {
    message: {
@@ -685,10 +685,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
      "Native compaction continuity bridge (preserve these unresolved facts):\n\n" +
      content,
     display: false,
-    details: {
-     sessionId: scope.sessionId,
-     branchHeadId: scope.branchHeadId,
-    },
+    details: { sessionId, branchHeadId },
    },
   };
  });
