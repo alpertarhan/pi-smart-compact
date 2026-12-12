@@ -364,7 +364,7 @@ export function validateReducerOutput(parsed: unknown): ReducerOutput | null {
   if (item.s === "observed") done.push(item);
   else inFlight.push({ ...item, s: "planned" });
  }
- const goal = isRecord(raw.goal) && (typeof raw.goal.lit === "string" || typeof raw.goal.text === "string")
+ const goal = isRecord(raw.goal) && ("lit" in raw.goal ? typeof raw.goal.lit === "string" : typeof raw.goal.text === "string")
   ? raw.goal as ReducerOutput["goal"] : undefined;
  const next = Array.isArray(raw.next) ? raw.next.filter((step): step is string => typeof step === "string") : [];
  const quotes = Array.isArray(raw.quotes) ? raw.quotes.filter((ref): ref is string => typeof ref === "string" && /^q\d+$/.test(ref)) : [];
