@@ -434,8 +434,9 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
    // Its Constraints section is partly the previous model's inference, and a user origin would launder that.
    if (isLiveUserTurn(message, text)) {
     steering.push({ m: i, origin: "user" });
-    quotes.push({ text: scrubText(text), from: "user", origin: "user", m: i });
-    add(scrubText(text), i, "constraint", "user");
+    const scrubbed = scrubText(text);
+    quotes.push({ text: scrubbed, from: "user", origin: "user", m: i });
+    add(scrubbed, i, "constraint", "user");
    }
   }
   for (const call of toolCallsOf(message)) {

@@ -196,6 +196,25 @@ describe("validateReducerOutput and runLadder (cases 7, 14, 30, 48)", () => {
 });
 
 describe("renderReducerInput", () => {
+ it("shares only an identical, visible user literal and keeps the quote and message indexes", () => {
+  const text = "Preserve the export until approval. ".repeat(12);
+  const user = (text: string, m: number) => ({ text, origin: "user" as const, from: "user", m });
+  const literal = (text: string) => ({ text, entryId: "e1", role: "constraint" as const, origin: "user" as const });
+  const literals = new Map([["L7", literal(text)], ["L3", literal("line\n".repeat(100) + "distinct tail")]]);
+  for (let i = 0; i < 38; i++) literals.set("L" + (i + 10), literal("note " + i));
+  literals.set("L99", literal("outside the table"));
+  const quotes = [user(text, 8), user(text + "new condition", 9), user("outside the table", 10),
+   { ...user(text, 11), origin: "peer" as const }, user(literals.get("L3")!.text, 12)];
+  const request = renderReducerInput({ block: emptyBlock(), quotes, literals, notes: [], facts: [],
+   lastUserMessage: null, focus: null, userNote: null, budgetTokens: 6_000, pinned: new Set() });
+  expect(request).toContain("L7 [constraint/user] " + text.slice(0, 300));
+  expect(request).toContain("q0 m8 [user L7]\n");
+  expect(request).toContain("q1 m9 [user] Preserve the export");
+  expect(request).toContain("q2 m10 [user] outside the table");
+  expect(request).toContain("q3 m11 [peer user] Preserve the export");
+  expect(request).toContain("q4 m12 [user] line line");
+ });
+
   it("puts peer text in as data and carries the focus and the note as steering (E8)", () => {
     const block = emptyBlock();
     block.gen = 2;
