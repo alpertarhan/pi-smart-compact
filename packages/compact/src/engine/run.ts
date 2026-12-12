@@ -111,7 +111,7 @@ function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: rea
   isUser: (index) => scan.steering.some((candidate) => candidate.m === index && candidate.origin === "user"),
   peerSender: (index) => scan.steering.find((candidate) => candidate.m === index && candidate.origin === "peer")?.from ?? null,
   isErrorResult: (index) => messages[index]?.role === "toolResult" && Boolean(messages[index].isError),
-  facts: scan.facts,
+  facts: scan.promptFacts,
   literals,
   scrub,
  };
@@ -203,7 +203,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   const outcomes: MapOutcome[] = noSummary ? []
    : options.mapCredentialsUnavailable ? scan.batches.map(() => ({ note: null, error: "map credentials unavailable" }))
    : await Promise.all(scan.batches.map((batch) =>
-    runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, MAP_NOTE_MAX_TOKENS), estimate: (value) => rc.readerEstimator.text(value) }, scan.facts, complete, anchors)));
+    runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, MAP_NOTE_MAX_TOKENS), estimate: (value) => rc.readerEstimator.text(value) }, scan.promptFacts, complete, anchors)));
   mapsSkipped = outcomes.filter((outcome) => outcome.skipped).length;
   mapCalls = outcomes.length - mapsSkipped;
   // A failed map leaves one marker naming its range; the facts of that range still reach the reducer.
@@ -227,7 +227,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
 
  const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
  const prose = found.baseIsNewest ? "" : rc.prevContext;
- const input = renderReducerInput({ block: imported, notes, literals, facts: scan.facts, prose, quotes: scan.quotes, lastUserMessage: lastUserIndex === undefined ? null : textOf(rc.llmMessages[lastUserIndex]), focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
+ const input = renderReducerInput({ block: imported, notes, literals, facts: scan.promptFacts, prose, quotes: scan.quotes, lastUserMessage: lastUserIndex === undefined ? null : textOf(rc.llmMessages[lastUserIndex]), focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
  // Rung 2 retries on the map model: without its credentials that call cannot succeed.
  const ladder: LadderResult = noSummary
   ? { output: null, rung: 3, notesOnly: true, parseFailures: 0 }
