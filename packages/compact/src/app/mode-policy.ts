@@ -1,7 +1,7 @@
 import type {
-  CompactionMode, CompactionState, CompressionProfile, EffectiveCompactionMode, StructuredExtraction,
+  CompactionMode, CompactionState, CompressionProfile, EffectiveCompactionMode, ProfileConfig, StructuredExtraction,
 } from "../../../shared/src/types.ts";
-import { AUTO_TRIGGER_MAX_LLM_CALLS, REASONING_OUTPUT_HEADROOM_TOKENS } from "../../../shared/src/constants.ts";
+import { AUTO_TRIGGER_MAX_LLM_CALLS, PROFILES, REASONING_OUTPUT_HEADROOM_TOKENS } from "../../../shared/src/constants.ts";
 
 interface ModePolicy {
   profile: CompressionProfile;
@@ -32,6 +32,11 @@ export const MODE_POLICIES: Readonly<Record<EffectiveCompactionMode, ModePolicy>
     batchOutput: { min: 1_500, perChunk: 400, max: 6_000 }, targetContextPercent: 50,
   },
 };
+
+/** A lowered batch limit is a request to split, even if the one-pass preset would fit. */
+export function blockSinglePassLimit(profile: CompressionProfile, cfg: ProfileConfig): number {
+  return cfg.batchMaxTokens < PROFILES[profile].batchMaxTokens ? 0 : cfg.singlePassMaxTokens;
+}
 
 export function modeFromLegacyProfile(profile: CompressionProfile): EffectiveCompactionMode {
   return profile === "light" ? "thorough" : profile === "aggressive" ? "fast" : "balanced";

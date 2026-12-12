@@ -12,7 +12,7 @@ import { pruneRedundant } from "../utils/pruning.ts";
 import { createBatches, getPreviousCompactionContext } from "../utils/helpers.ts";
 import { findModelById, resolveModels } from "./model-routing.ts";
 import { planManualPreflight, prepareManualPreflightContext, preparePreflightProfile } from "./preflight.ts";
-import { batchOutputLimit, continuityRisk, deterministicExtractionConfidence, effectiveBudget, MODE_POLICIES, resolveCallBudget, resolveMode } from "./mode-policy.ts";
+import { batchOutputLimit, blockSinglePassLimit, continuityRisk, deterministicExtractionConfidence, effectiveBudget, MODE_POLICIES, resolveCallBudget, resolveMode } from "./mode-policy.ts";
 import { recoverSourceMessages } from "./steps/recover.ts";
 import { loadExtractionContinuity, selectCachedExtraction } from "./steps/extract.ts";
 import { buildBatchRequest, buildSinglePassRequest, chunkLlmMessages, heuristicTopicBoundaries, type SynthesisRequest } from "../phases/synthesize.ts";
@@ -167,7 +167,7 @@ export async function createModelFeasibilityResolver(
    lastUserMessage: scan.quotes.findLast((quote) => quote.origin === "user")?.text ?? null,
    focus: steering.focus ?? null, userNote: steering.userNote ?? null, budgetTokens: profileCfg.summaryBudgetTokens, pinned: new Set<string>(),
   };
-  const direct = tryDirectPair(scan, fields, { summaryModel: model, mapModel, singlePassMaxTokens: profileCfg.singlePassMaxTokens },
+  const direct = tryDirectPair(scan, fields, { summaryModel: model, mapModel, singlePassMaxTokens: blockSinglePassLimit(MODE_POLICIES[initialMode].profile, profileCfg) },
    { llmMessages: data.messages, readerEstimator: shared.readerEstimator, services }, effectiveBudget(config.maxLlmInputTokens, MODE_POLICIES[initialMode].maxInputTokens));
   const maps: EngineRequests = scan.batches.length > 1 ? scan.batches.map((batch, index) => ({
    phase: "Map batch " + (index + 1) + "/" + scan.batches.length,
