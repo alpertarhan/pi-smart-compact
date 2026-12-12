@@ -968,6 +968,16 @@ describe("extractMainGoal", () => {
     ).toBe("Ship the stable release");
   });
 
+  it("keeps a host summary's goal and constraints without inventing a new user decision or request", () => {
+    const history = "The conversation history before this point was compacted into the following summary:\n<summary>\n"
+      + "## Goal\nFinish the migration\n## Constraints & Preferences\n- Avoid replacing the database.\n</summary>";
+    const extraction = extractStructured([makeUserMessage(history)], PC);
+    expect(extraction.mainGoal).toBe("Finish the migration");
+    expect(extraction.constraints.map(c => c.text)).toContain("Avoid replacing the database.");
+    expect(extraction.decisions).toEqual([]);
+    expect(extraction.lastUserMessages).toEqual([]);
+  });
+
   it("treats a goal-less host summary as a boundary to older raw goals", () => {
     const compacted =
       "The conversation history before this point was compacted into the following summary:\n\n<summary>\n## Progress\n- working\n</summary>";

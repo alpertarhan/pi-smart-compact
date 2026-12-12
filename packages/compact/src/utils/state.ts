@@ -28,6 +28,7 @@ import {
 import { inferSessionType } from "./helpers.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import {
+ HISTORY_SUMMARY_RE,
  isCompactionStatusText,
  isNonLiveConstraintText,
  isInjectedMessage,
@@ -76,6 +77,9 @@ export function sanitizeCompactionStateEvidence(
   isTransientToolDiagnostic(text.replace(/^Unresolved error:\s*/i, ""));
  const goal =
   state.goal && !isCompactionStatusText(state.goal) ? state.goal : null;
+ const decisions = state.decisions.filter(
+  (item) => item.type !== "implicit" || !HISTORY_SUMMARY_RE.test(item.summary),
+ );
  const constraints = state.constraints.filter(
   (item) => !isNonLiveConstraintText(item.text),
  );
@@ -91,6 +95,7 @@ export function sanitizeCompactionStateEvidence(
  );
  if (
   goal === state.goal &&
+  decisions.length === state.decisions.length &&
   constraints.length === state.constraints.length &&
   unresolvedErrors.length === state.unresolvedErrors.length &&
   resolvedErrors.length === state.resolvedErrors.length &&
@@ -101,6 +106,7 @@ export function sanitizeCompactionStateEvidence(
  return {
   ...state,
   goal,
+  decisions,
   constraints,
   unresolvedErrors,
   resolvedErrors,

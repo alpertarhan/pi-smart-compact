@@ -7,6 +7,7 @@
  */
 import { describe, it, expect } from "bun:test";
 import { makeExtraction } from "./fixtures.ts";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { selectCachedExtraction } from "../src/app/steps/extract.ts";
@@ -70,6 +71,13 @@ function select(
 }
 
 describe("extractor generation stamp", () => {
+  it("rejects an exact cache built before history was excluded, even at the same package version", () => {
+    const msgs: LlmMessage[] = [{ role: "user", content: "Use the existing database." }];
+    const cached = matchingCache(msgs, 1, makeExtraction({ messageCount: 1 }), VERSION);
+    cached.messagePrefixHash = createHash("sha256").update(JSON.stringify(msgs[0]) + "\n").digest("hex");
+    expect(select(msgs, cached).cache).toBe("miss");
+  });
+
   it("rejects an exact cache without a generation stamp despite matching fingerprints", () => {
     const msgs = sedWindow([{ role: "user", content: "thanks, continue" }]);
     const selection = select(msgs, matchingCache(msgs, msgs.length, staleSedExtraction(msgs.length)));
