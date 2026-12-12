@@ -10,7 +10,9 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { BlockLiteral, ChunkSummary, ContinuityBlock, LlmMessage, OpenLoop, ReducerOutput, SmartCompactDetails } from "../../../shared/src/types.ts";
 import type { ExtractedRc, ReducedRc, StatedRc } from "../app/run-context.ts";
 import { advance } from "../app/run-context.ts";
+import { ModelCapacityError } from "../domain/error-classes.ts";
 import { verifyCompactionYield } from "../domain/yield-gate.ts";
+import { BudgetExceededError } from "../infra/services.ts";
 import { BLOCK_ENGINE_ID, VERSION } from "../../../shared/src/constants.ts";
 import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
@@ -190,9 +192,22 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const literalCounters = emptyLiteralCounters();
  const mapNotes: MapNote[] = [];
  let notes: string[];
- let mapCalls = 0;
- // Every call carries the run's signal, and maps take the segmentation thinking level (E7).
- const complete: Complete = (model, body, opts) => options.complete(model, body, { ...opts, ...(options.signal ? { signal: options.signal } : {}), ...(opts.phase === "batch" && options.mapThinkingLevel ? { reasoning: options.mapThinkingLevel } : {}) });
+ const calls = { batch: 0, assemble: 0 };
+ const complete: Complete = async (model, body, opts) => {
+  const phase = opts.phase ?? "assemble";
+  calls[phase]++;
+  try {
+   return await options.complete(model, body, {
+    ...opts,
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(phase === "batch" && options.mapThinkingLevel ? { reasoning: options.mapThinkingLevel } : {}),
+   });
+  } catch (error) {
+   // The adapter refuses these before dispatch; provider failures still count.
+   if (error instanceof ModelCapacityError || error instanceof BudgetExceededError) calls[phase]--;
+   throw error;
+  }
+ };
  let mapFallbacks = 0;
  let mapsSkipped = 0;
  if (scan.batches.length <= 1) {
@@ -205,7 +220,6 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
    : await Promise.all(scan.batches.map((batch) =>
     runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, MAP_NOTE_MAX_TOKENS), estimate: (value) => rc.readerEstimator.text(value) }, scan.promptFacts, complete, anchors)));
   mapsSkipped = outcomes.filter((outcome) => outcome.skipped).length;
-  mapCalls = outcomes.length - mapsSkipped;
   // A failed map leaves one marker naming its range; the facts of that range still reach the reducer.
   notes = outcomes.map((outcome, index) => {
    if (outcome.note) { mapNotes.push(outcome.note); return JSON.stringify(outcome.note); }
@@ -301,7 +315,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   topics: [imported.goal ?? "", ...imported.entries.filter((entry) => entry.status === "open").map((entry) => entry.text.slice(0, 60))].filter(Boolean).slice(0, 10),
   readFiles: scan.fileOps.read, modifiedFiles: scan.fileOps.modified.map((file) => file.path),
   totalMessages: rc.toCompact.length, totalTokensSummarized: rc.convTokens,
-  llmCalls: noSummary ? 0 : (options.mapCredentialsUnavailable ? 0 : Math.min(scan.batches.length, options.maxMaps) - mapsSkipped) + (ladder.rung > 1 && ladder.rung < 3 ? 2 : 1),
+  llmCalls: calls.batch + calls.assemble,
   profile: rc.profile, mode: rc.mode, backupPath: rc.backupPath, tokensSaved: yieldEstimate.estimatedSavedTokens,
   verified: true, gaps: [], explorationRounds: 0, explorationBoundaries: 0, model: rc.modelLabel,
   providerRoutes: { explore: route(options.mapModel), synthesize: route(options.summaryModel), verify: route(options.summaryModel) },
@@ -324,6 +338,6 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   openLoops, compactionState, details: safe.details, tokensSaved: yieldEstimate.estimatedSavedTokens,
  });
  advance<ExtractedRc, ReducedRc>(rc, "reduced");
- return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls, mapFallbacks, mapsSkipped, basesSkipped: found.basesSkipped, rung: ladder.rung, parseFailures: ladder.parseFailures,
+ return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls: calls.batch, mapFallbacks, mapsSkipped, basesSkipped: found.basesSkipped, rung: ladder.rung, parseFailures: ladder.parseFailures,
    mapInputTokens: scan.mapInputTokens, customOmitted: scan.counters.customOmitted, neverClosedIssues: carried(3, false), freeFormIssuesCarried2: carried(2, true), proseUnverified: rendered.proseUnverified, peerAnswered, peerOpenOver2: imported.entries.filter((entry) => entry.origin === "peer" && entry.status === "open" && entry.born <= imported.gen - 2).length } };
 }
