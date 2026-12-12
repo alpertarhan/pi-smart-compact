@@ -636,7 +636,10 @@ describe("runBlockEngine", () => {
   expect(next.rc.finalSummary).toContain("gen 1 done: Built the package");
  });
 
- it("a reducer cannot use a pass before the latest failure to close a carried issue", async () => {
+ it.each([
+  ["close", {}],
+  ["supersede", { kind: "decision", text: "Tests pass" }],
+ ] as const)("a reducer cannot use a pass before the latest failure to %s a carried issue", async (op, replacement) => {
   const block: ContinuityBlock = { ...emptyBlock(), gen: 1, seq: 2, entries: [{
    id: "i1", kind: "issue", status: "open", text: "Tests failed", origin: "observed",
    sig: "execute\0bash\0bun test", ev: [], born: 1, gen: 1,
@@ -645,7 +648,7 @@ describe("runBlockEngine", () => {
    makeToolCallMessage("a", "bash", { command: "bun test" }), makeToolResultMessage("a", "bash", "3 pass"),
    makeToolCallMessage("b", "bash", { command: "bun test" }), makeToolResultMessage("b", "bash", "1 fail", true),
   ], [{ id: "b", type: "compaction", details: { engine: "block/1", block } }],
-   JSON.stringify({ ops: [{ op: "close", id: "i1", ev: ["m1"] }] }));
+   JSON.stringify({ ops: [{ op, ...replacement, id: "i1", ev: ["m1"] }] }));
   expect(out.counters.ops?.opsRejected).toBe(1);
   expect(out.rc.details.openLoops).toHaveLength(1);
  });
