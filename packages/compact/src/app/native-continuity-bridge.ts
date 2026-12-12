@@ -69,6 +69,8 @@ export function createNativeContinuityBridge(opts: {
     } catch { return null; }
   };
 
+  const expired = (entry: Entry) => Math.abs(now() - entry.createdAt) > ttlMs;
+
   const prune = (reserve: number, keep?: string): Array<{ file: string; entry: Entry }> => {
     const fresh: Array<{ file: string; entry: Entry }> = [];
     let names: string[] = [];
@@ -79,7 +81,7 @@ export function createNativeContinuityBridge(opts: {
     for (const name of files) {
       const file = path.join(dir, name);
       const entry = readEntry(file);
-      if (!entry || now() - entry.createdAt > ttlMs || entry.createdAt - now() > ttlMs) {
+      if (!entry || expired(entry)) {
         try { fs.unlinkSync(file); } catch { /* another process won */ }
       } else if (file !== keep) {
         fresh.push({ file, entry });
@@ -120,14 +122,14 @@ export function createNativeContinuityBridge(opts: {
     take(scope) {
       if (!validScope(scope)) return null;
       try {
+        const target = fileFor(scope);
+        // This runs on every prompt. Only stage needs a directory-wide eviction pass.
+        if (!fs.existsSync(target)) return null;
         return locked(() => {
-          prune(0);
-          const target = fileFor(scope);
           const entry = readEntry(target);
           if (!entry || !sameScope(entry.scope, scope)) return null;
-          const expired = now() - entry.createdAt > ttlMs;
           try { fs.unlinkSync(target); } catch { return null; }
-          return expired ? null : entry.text;
+          return expired(entry) ? null : entry.text;
         });
       } catch (error) {
         log.debug("native continuity take failed", error);

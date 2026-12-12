@@ -29,6 +29,36 @@ describe("NativeContinuityBridge", () => {
     expect(reloaded.take(scope("head-a"))).toBeNull();
   });
 
+  it("takes no lock on a miss and reads only the target on a hit", () => {
+    const bridge = createNativeContinuityBridge({ dir: tempDir() });
+    bridge.stage(scope("other"), "unrelated");
+    bridge.stage(scope("wanted"), "expected");
+    const reads = spyOn(fs, "readFileSync");
+    const writes = spyOn(fs, "writeFileSync");
+    const capsules = () => reads.mock.calls.filter(([file]) => String(file).endsWith(".json"));
+    try {
+      expect(bridge.take(scope("absent"))).toBeNull();
+      expect(capsules()).toHaveLength(0);
+      expect(writes).not.toHaveBeenCalled();
+      expect(bridge.take(scope("wanted"))).toBe("expected");
+      expect(capsules()).toHaveLength(1);
+    } finally {
+      reads.mockRestore();
+      writes.mockRestore();
+    }
+    expect(bridge.take(scope("other"))).toBe("unrelated");
+  });
+
+  it("rejects a handoff too far in the future even without a retention sweep", () => {
+    let now = 50;
+    const bridge = createNativeContinuityBridge({ dir: tempDir(), ttlMs: 10, now: () => now });
+    bridge.stage(scope("future"), "untrusted time");
+    now = 39;
+    expect(bridge.take(scope("future"))).toBeNull();
+    now = 50;
+    expect(bridge.take(scope("future"))).toBeNull();
+  });
+
   it("does not cross project, session, or divergent-branch boundaries", () => {
     const dir = tempDir();
     const bridge = createNativeContinuityBridge({ dir });
