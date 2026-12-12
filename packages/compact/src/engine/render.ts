@@ -13,7 +13,7 @@ import { clipText, goalBound, oneLine, ONE_LINE_SHARE, SECTION_SHARE } from "./b
 /** The open entries of a kind, newest first. */
 function newestFirst(block: ContinuityBlock, kind: BlockKind): BlockEntry[] {
  return block.entries.filter((entry) => entry.kind === kind && entry.status === "open")
-  .slice().sort((a, b) => b.born - a.born || (b.id > a.id ? 1 : -1));
+  .sort((a, b) => a.born - b.born).reverse();
 }
 
 /** Up to the cap by whole sentences; longer text ends with a marked elision, never a bare clip. */
@@ -74,9 +74,9 @@ export interface RenderResult { summary: string; proseUnverified: number; tokens
 
 const tokens = (text: string) => estimateTokens(text);
 
-/** Whole lines within a token cap: the newest for lists, the oldest for narrative. */
-function fitLines(lines: string[], capTokens: number, keep: "newest" | "oldest"): string[] {
- const order = keep === "newest" ? lines.slice().reverse() : lines;
+/** A decision list already starts with the newest entries, unlike the branch's anchors. */
+function fitLines(lines: string[], capTokens: number, keep: "head" | "tail" = "head"): string[] {
+ const order = keep === "tail" ? lines.slice().reverse() : lines;
  const kept: string[] = [];
  let used = 0;
  for (const line of order) {
@@ -85,7 +85,7 @@ function fitLines(lines: string[], capTokens: number, keep: "newest" | "oldest")
   kept.push(line);
   used += cost;
  }
- return keep === "newest" ? kept.reverse() : kept;
+ return keep === "tail" ? kept.reverse() : kept;
 }
 
 /** Previous summary prose for rung 3: at most 12,000 chars, then cut from its end to the room left, saying how much was cut. */
@@ -149,33 +149,32 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
   const i = shownIssues.map(issueLine);
   const iLeft = unpinned.length - Math.min(showI, unpinned.length);
   if (iLeft > 0) i.push(omission(iLeft, "issue", unpinned.slice(showI)));
-  // Anchors are one line each, the newest first, within their own share; the rest are counted.
   const anchorLines = input.anchors.map((anchor) => "Anchor (unverified): " + clipText(oneLine(anchor.name), 160) + " [" + clipText(anchor.id, 80) + "]");
-  const anchors = fitLines(anchorLines, 0.04 * B, "newest");
+  const anchors = fitLines(anchorLines, 0.04 * B, "tail");
   if (anchors.length < anchorLines.length) anchors.push((anchorLines.length - anchors.length) + " more anchors in the session");
   const criticalFixed = [input.backup ? "Backup: " + oneLine(input.backup).slice(0, Math.floor(ONE_LINE_SHARE * B)) : ""].filter(Boolean);
   // The issue lines are printed under Blocked and under Open Loops, so they cost the block share twice.
   const decisionCap = blockCap - tokens(constraintsBody) - 2 * tokens(i.join("\n"));
-  const decisionLines = fitLines(decisions.map(decisionLine), Math.max(0, decisionCap), "newest");
+  const decisionLines = fitLines(decisions.map(decisionLine), Math.max(0, decisionCap));
   if (decisionLines.length < decisions.length) decisionLines.push((decisions.length - decisionLines.length) + " more decisions in details.block");
-  const done = fitLines(labelItems(input.done, known, unverified), SECTION_SHARE * B, "oldest");
-  const inFlight = fitLines(labelItems(input.inFlight, known, unverified), SECTION_SHARE * B, "oldest");
-  const next = fitLines(labelLines(input.next, known, unverified), 0.06 * B, "oldest");
+  const done = fitLines(labelItems(input.done, known, unverified), SECTION_SHARE * B);
+  const inFlight = fitLines(labelItems(input.inFlight, known, unverified), SECTION_SHARE * B);
+  const next = fitLines(labelLines(input.next, known, unverified), 0.06 * B);
   const blocker = input.blocker ? markUnverified(clipText(oneLine(input.blocker), Math.min(BLOCKER_CHARS, Math.floor(ONE_LINE_SHARE * B))), known) : null;
   if (blocker) unverified.n += blocker.added;
   const loops = (blocker ? ["- " + blocker.line] : []).concat(i);
   const dropped = (block.notes ?? []).length
-   ? fitLines(["Notes: " + (block.notes ?? []).join("; ")], 0.06 * B, "oldest")
+   ? fitLines(["Notes: " + (block.notes ?? []).join("; ")], 0.06 * B)
    : [];
   const narrativeCap = Math.max(0, B - blockCap - fixedCap);
   const unreducedRoom = input.unreduced
    ? Math.max(0, narrativeCap - tokens(done.join("\n")) - tokens(inFlight.join("\n")) - tokens(next.join("\n")) - 120)
    : 0;
-  const unreducedLines = input.unreduced ? fitLines(input.unreduced.lines, unreducedRoom, "oldest") : [];
+  const unreducedLines = input.unreduced ? fitLines(input.unreduced.lines, unreducedRoom) : [];
   const unreduced = input.unreduced
    ? ["### Unreduced notes (not re-checked by the model)", unreducedLines.join("\n"), clipProse(input.unreduced.prose, unreducedRoom - tokens(unreducedLines.join("\n")))].filter(Boolean)
    : [];
-  const criticalLines = [...anchors, ...fitLines(criticalFixed, SECTION_SHARE * B, "newest"), ...dropped, ...unreduced];
+  const criticalLines = [...anchors, ...fitLines(criticalFixed, SECTION_SHARE * B), ...dropped, ...unreduced];
   const critical = criticalLines.join("\n") || "- None.";
   return {
    constraints: constraintsBody,
@@ -281,7 +280,7 @@ function renderFiles(files: RenderInput["files"], capTokens: number): { modified
  let cap = capTokens;
  const out = { modified: "- None.", read: "- None.", deleted: "- None." };
  for (const [name, lines] of lists) {
-  const kept = fitLines(lines, Math.max(0, cap), "newest");
+  const kept = fitLines(lines, Math.max(0, cap), "tail");
   cap -= kept.reduce((sum, line) => sum + tokens(line) + 1, 0);
   if (kept.length < lines.length) kept.push("+ " + (lines.length - kept.length) + " more in details");
   out[name] = kept.join("\n") || "- None.";
