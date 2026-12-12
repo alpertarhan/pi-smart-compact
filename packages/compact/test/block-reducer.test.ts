@@ -344,6 +344,11 @@ describe("the prompts state what the code reads", () => {
   expect(REDUCER_PROMPT).not.toContain("code expands");
  });
 
+ it("requires an output location to survive as a rule rather than a decision", () => {
+  expect(REDUCER_PROMPT).toContain("Required output formats and destinations are constraints, not decisions");
+  expect(REDUCER_PROMPT).toContain('{"op":"supersede","id":"c1","lit":"L2.1","ev":["m4"]}');
+ });
+
  it("gives the map a place for unfinished assignments separate from durable choices", () => {
   expect(MAP_PROMPT).toContain('"inFlight": [{t, m: "m<i>"}]');
   expect(MAP_PROMPT).toContain("inFlight: pending tasks with owners");
