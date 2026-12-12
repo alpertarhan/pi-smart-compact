@@ -902,6 +902,7 @@ export function isNonLiveConstraintText(text: string): boolean {
   return (
     isDiagnosticConstraintText(candidate) ||
     isCompactionStatusText(candidate) ||
+    isProgressCheck(candidate) ||
     OWN_OUTPUT_CONTEXT_RE.test(candidate) ||
     COMPLETED_CHECKLIST_RE.test(candidate) ||
     FLOOR_TOPIC_LINE_RE.test(candidate)
