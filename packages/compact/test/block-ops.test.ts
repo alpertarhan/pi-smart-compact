@@ -659,6 +659,16 @@ describe("recent history", () => {
   }
  });
 
+ it("distinguishes a commit and a filename from longer references with the same prefix", () => {
+  const block = emptyBlock();
+  block.gen = 1;
+  const text = "Fixed cache.tsx at b76ea493; " + "checked the report ".repeat(6) + "then cache.ts at b76ea49";
+  appendRecent(block, { ...none, done: [outcome(text)] }, []);
+  block.gen = 3;
+  fitBlock(block);
+  expect(quotableLiterals(block.recent![0].text)).toEqual(["cache.tsx", "b76ea493", "cache.ts", "b76ea49"]);
+ });
+
  it("does not duplicate identifiers or exceed the aged line budget for a long path", () => {
   const block = emptyBlock();
   block.gen = 1;

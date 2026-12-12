@@ -464,7 +464,7 @@ function agedOutcome(text: string): string {
  const label = " … refs:";
  let tail = "";
  for (const id of quotableLiterals(text).reverse()) {
-  if (head.includes(id)) continue;
+  if (quotableLiterals(head).includes(id)) continue;
   tail = " " + id + tail;
   const room = OLD_DONE_CHARS - label.length - tail.length;
   if (room <= 0) return clipText(text, OLD_DONE_CHARS);
