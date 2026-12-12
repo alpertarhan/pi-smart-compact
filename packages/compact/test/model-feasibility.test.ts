@@ -101,6 +101,28 @@ describe("planned-request model eligibility", () => {
     }
   });
 
+  it("prices automatic block maps under the four-call cap without restricting manual plans", async () => {
+    const f = fixture();
+    process.env.SMART_COMPACT_ENGINE = "block";
+    try {
+      const plan = (autoTrigger: boolean, maxLlmCalls = 0) =>
+        createModelFeasibilityResolver(f.ctx, { ...f.config, autoTrigger, maxLlmCalls });
+      const manual = await plan(false);
+      const automatic = await plan(true);
+      const capped = await plan(false, 4);
+      const maps = automatic(f.small, "segmentation");
+      const full = manual(f.small, "segmentation");
+      expect(full.requests).toBeGreaterThan(3);
+      expect(maps).toEqual(capped(f.small, "segmentation"));
+      expect(maps.largestRequestTokens).toBeGreaterThan(full.largestRequestTokens!);
+      const narrow = model("inherited", 16_000);
+      expect(manual(narrow, "summary").selectable).toBe(true);
+      expect(automatic(narrow, "summary")).toMatchObject({ selectable: false, reason: expect.stringMatching(/^Map batch /) });
+    } finally {
+      delete process.env.SMART_COMPACT_ENGINE;
+    }
+  });
+
   it("previews a direct reducer only when both stages use the same model and the window fits", async () => {
     const f = fixture();
     const profile = { ...f.config.profiles.balanced, batchMaxTokens: 24_000, singlePassMaxTokens: 40_000 };

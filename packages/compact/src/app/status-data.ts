@@ -126,7 +126,7 @@ export async function buildStatus(
  const snapshot = dependencies.policy.snapshot();
  const runtime = dependencies.getRuntimeState?.(ctx);
  const effectiveConfig = { ...config, autoTrigger: snapshot.autoTrigger };
- const readiness = await describeReadiness(ctx, effectiveConfig, runtime, await createModelFeasibilityResolver(ctx, config));
+ const readiness = await describeReadiness(ctx, effectiveConfig, runtime, await createModelFeasibilityResolver(ctx, effectiveConfig));
  const tool = agentToolState(snapshot, config.toolLoading);
  const storage = await inspectArtifactStorage();
  const { retention, totals } = storage;
