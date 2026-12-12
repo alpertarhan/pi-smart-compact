@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
-import { estimateTokens } from "../../shared/src/utils/tokens.ts";
+import { estimateTokens, makeReaderTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { extractWithCache } from "../src/app/steps/extract.ts";
 import { applyObserved, findBase, runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
 import { emptyBlock, goalBound } from "../src/engine/block.ts";
-import type { ScanResult } from "../src/engine/scan-window.ts";
+import { mapBatchInput, type ScanResult } from "../src/engine/scan-window.ts";
 import { ModelCapacityError, YieldGateError } from "../src/domain/error-classes.ts";
 import { BudgetExceededError } from "../src/infra/services.ts";
 import { getPreviousCompactionContext } from "../src/utils/helpers.ts";
@@ -287,6 +287,25 @@ describe("runBlockEngine", () => {
    expect(prompts[0]).toContain("Do not overwrite the export.");
    expect(out.rc.details).toMatchObject({ chunkCount: 1, llmCalls: 1, engineRung: 1 });
    expect(out.rc.summaries).toMatchObject([{ startIndex: 0, endIndex: messages.length }]);
+  });
+
+  it("uses the reducer's one-pass limit even when the chat model prices the transcript higher", async () => {
+   const rc = extractWithCache(makeTieredRc(messages));
+   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+   rc.readerEstimator = makeReaderTokenEstimator({ provider: "anthropic", id: "reader", api: "anthropic-messages" }, rc.services.tokenCalibration);
+   const transcript = mapBatchInput({ startIndex: 0, messages: rc.llmMessages });
+   const singlePassMaxTokens = rc.estimator.text(transcript);
+   expect(rc.readerEstimator.text(transcript)).toBeGreaterThan(singlePassMaxTokens);
+   const calls: string[] = [];
+   await runBlockEngine(rc, budgeted(calls, [], { ...pair, singlePassMaxTokens }));
+   expect(calls).toEqual(["reducer"]);
+  });
+
+  it("keeps user evidence without copying the raw batch when a direct reduction fails", async () => {
+   const out = await run(messages, { ...pair, complete: async () => { throw new Error("reducer down"); } });
+   expect(out.rc.details).toMatchObject({ llmCalls: 1, engineRung: 3, summarySource: "fallback" });
+   expect(out.rc.finalSummary).toContain("user message, not a constraint: Details:");
+   expect(out.rc.finalSummary).not.toContain("m0 [assistant]");
   });
 
   it("keeps both maps for a separate route, a smaller one-pass limit or a reducer that cannot fit the full request", async () => {
