@@ -10,17 +10,17 @@ import { loadCachedExtraction } from "../utils/cache.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { pruneRedundant } from "../utils/pruning.ts";
 import { createBatches, getPreviousCompactionContext } from "../utils/helpers.ts";
-import { resolveModels } from "./model-routing.ts";
+import { findModelById, resolveModels } from "./model-routing.ts";
 import { planManualPreflight, prepareManualPreflightContext, preparePreflightProfile } from "./preflight.ts";
-import { batchOutputLimit, continuityRisk, deterministicExtractionConfidence, MODE_POLICIES, resolveMode } from "./mode-policy.ts";
+import { batchOutputLimit, continuityRisk, deterministicExtractionConfidence, effectiveBudget, MODE_POLICIES, resolveCallBudget, resolveMode } from "./mode-policy.ts";
 import { recoverSourceMessages } from "./steps/recover.ts";
 import { loadExtractionContinuity, selectCachedExtraction } from "./steps/extract.ts";
 import { buildBatchRequest, buildSinglePassRequest, chunkLlmMessages, heuristicTopicBoundaries, type SynthesisRequest } from "../phases/synthesize.ts";
 import { blockEngineEnabled } from "./engine-flag.ts";
 import { mapBatchInput, scanWindow } from "../engine/scan-window.ts";
-import { MAP_PROMPT, REDUCER_PROMPT, renderReducerInput } from "../engine/reduce.ts";
+import { MAP_PROMPT, promptContext, REDUCER_PROMPT, renderReducerInput } from "../engine/reduce.ts";
 import { emptyBlock, importLegacyState, MAP_NOTE_MAX_TOKENS } from "../engine/block.ts";
-import { findBase } from "../engine/run.ts";
+import { findBase, tryDirectPair } from "../engine/run.ts";
 import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { buildDirectExplorationRequest, buildExplorerRequest, explorationToolSupportKey, shouldExplore } from "../phases/explore.ts";
 import { buildPatchRequest } from "../phases/verify.ts";
@@ -143,31 +143,40 @@ export async function createModelFeasibilityResolver(
   return current;
  }
  /** The block engine's requests: one map call per batch (none for a single batch) and the reducer on the base block. */
+ const configuredMap = config.segmentationModel ? findModelById(ctx, config.segmentationModel) : undefined;
  const enginePlans = new Map<string, { maps: EngineRequests; reducer: EngineRequests[number] }>();
- function enginePlan(model: Model<Api>, modePreference: CompactionMode): { maps: EngineRequests; reducer: EngineRequests[number] } {
-  const key = model.provider + "/" + model.id + ":" + modePreference;
+ function enginePlan(model: Model<Api>, mapModel: Model<Api>, modePreference: CompactionMode): { maps: EngineRequests; reducer: EngineRequests[number] } {
+  const key = JSON.stringify([
+   model.provider, model.id, model.contextWindow, model.maxTokens, model.reasoning,
+   mapModel.provider, mapModel.id, mapModel.maxTokens, mapModel.reasoning, modePreference,
+  ]);
   const existing = enginePlans.get(key);
   if (existing) return existing;
   const initialMode = resolveMode(modePreference, shared.contextPercent);
   const prepared = preparePreflightProfile({ summaryModel: model, mode: initialMode, tokenCalibration: services.tokenCalibration, config });
   const preview = planManualPreflight(ctx, model, initialMode, services.tokenCalibration, config, shared);
   const data = prefix(preview.plan?.keepFrom ?? 0, prepared.profileCfg, MODE_POLICIES[initialMode].profile);
-  const { profileCfg, estimator } = prepared;
-  const callCap = config.maxLlmCalls > 0 ? Math.min(config.maxLlmCalls, MODE_POLICIES[initialMode].maxLlmCalls) : MODE_POLICIES[initialMode].maxLlmCalls;
-  const scan = scanWindow({ messages: data.messages, entryIds: data.messages.map((_, index) => "e" + index), branch: [], navigationEnabled: false, batchMaxTokens: profileCfg.batchMaxTokens, maxMaps: Math.max(1, callCap - 1), estimator, scrubText: (text) => text });
-  // The engine sends the message list itself as the body, as the run's adapter does; the cast keeps the estimate honest.
-  const request = (prompt: string, input: string, visibleTokens: number): SynthesisRequest => ({ context: [{ role: "user", content: prompt + "\\n\\n" + input }], maxTokens: outputCeiling(model, visibleTokens) } as unknown as SynthesisRequest);
-  const maps: EngineRequests = scan.batches.length > 1 ? scan.batches.map((batch, index) => ({
-   phase: "Map batch " + (index + 1) + "/" + scan.batches.length,
-   request: request(MAP_PROMPT, mapBatchInput(batch), MAP_NOTE_MAX_TOKENS),
-  })) : [];
+  const { profileCfg } = prepared;
+  const callCap = resolveCallBudget(config.maxLlmCalls, initialMode);
+  const scan = scanWindow({ messages: data.messages, entryIds: data.messages.map((_, index) => "e" + index), branch: [], navigationEnabled: false, batchMaxTokens: profileCfg.batchMaxTokens, maxMaps: Math.max(1, callCap - 1), estimator: shared.readerEstimator, scrubText: (text) => text });
   const found = findBase(shared.branch);
   const base = found.base ?? emptyBlock();
   const block = found.legacy ? importLegacyState({ ...base, entries: base.entries.map((entry) => ({ ...entry })), gen: base.gen + 1, notes: [] }, found.legacy) : base;
-  // Map notes do not exist yet; each is capped at MAP_NOTE_MAX_TOKENS tokens (spec 8), so the placeholder is that cap.
-  // One batch has no map call: the reducer reads the batch itself, so its real text is checked here; the run's request also carries the window's facts, quotes and last user message.
-  const notes = scan.batches.length > 1 ? scan.batches.map(() => "x".repeat(1400)) : [scan.batches[0] ? mapBatchInput(scan.batches[0]) : ""];
-  const reducer = { phase: "Reducer", request: request(REDUCER_PROMPT, renderReducerInput({ block, notes, literals: scan.literals, facts: [], lastUserMessage: null, focus: steering.focus ?? null, userNote: steering.userNote ?? null, budgetTokens: profileCfg.summaryBudgetTokens, pinned: new Set() }), profileCfg.summaryBudgetTokens) };
+  const fields = {
+   block, literals: scan.literals, facts: scan.promptFacts, quotes: scan.quotes, prose: found.baseIsNewest ? "" : data.prevContext,
+   lastUserMessage: scan.quotes.findLast((quote) => quote.origin === "user")?.text ?? null,
+   focus: steering.focus ?? null, userNote: steering.userNote ?? null, budgetTokens: profileCfg.summaryBudgetTokens, pinned: new Set<string>(),
+  };
+  const direct = tryDirectPair(scan, fields, { summaryModel: model, mapModel, singlePassMaxTokens: profileCfg.singlePassMaxTokens },
+   { llmMessages: data.messages, readerEstimator: shared.readerEstimator, services }, effectiveBudget(config.maxLlmInputTokens, MODE_POLICIES[initialMode].maxInputTokens));
+  const maps: EngineRequests = scan.batches.length > 1 ? scan.batches.map((batch, index) => ({
+   phase: "Map batch " + (index + 1) + "/" + scan.batches.length,
+   request: { context: promptContext(MAP_PROMPT, mapBatchInput(batch)), maxTokens: outputCeiling(mapModel, MAP_NOTE_MAX_TOKENS) },
+  })) : [];
+  // Map notes are not generated yet. A single batch goes to the reducer verbatim.
+  const notes = direct?.notes ?? (maps.length ? maps.map(() => "x".repeat(1400)) : [scan.batches[0] ? mapBatchInput(scan.batches[0]) : ""]);
+  const input = direct?.input ?? renderReducerInput({ ...fields, notes });
+  const reducer = { phase: "Reducer", request: { context: promptContext(REDUCER_PROMPT, input), maxTokens: outputCeiling(model, profileCfg.summaryBudgetTokens) } };
   const current = { maps, reducer };
   enginePlans.set(key, current);
   return current;
@@ -202,7 +211,9 @@ export async function createModelFeasibilityResolver(
   if (blockEngineEnabled()) {
    // The block engine sends its map calls on the segmentation model and one reducer call on the summary model.
    if (stage === "verification") return { selectable: true, reason: "The block engine makes no verification call." };
-   const current = enginePlan(stage === "segmentation" ? model : selectedSummary, modePreference);
+   const summary = stage === "summary" ? model : selectedSummary;
+   const map = stage === "segmentation" ? model : configuredMap ?? summary;
+   const current = enginePlan(summary, map, modePreference);
    return checkRequests(model, stage === "segmentation" ? current.maps : [current.reducer]);
   }
   if (stage === "summary") {

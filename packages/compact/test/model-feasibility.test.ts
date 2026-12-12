@@ -101,6 +101,26 @@ describe("planned-request model eligibility", () => {
     }
   });
 
+  it("previews a direct reducer only when both stages use the same model and the window fits", async () => {
+    const f = fixture();
+    const profile = { ...f.config.profiles.balanced, batchMaxTokens: 24_000, singlePassMaxTokens: 40_000 };
+    const config = { ...f.config, profiles: { ...f.config.profiles, balanced: profile } };
+    process.env.SMART_COMPACT_ENGINE = "block";
+    try {
+      const eligible = await createModelFeasibilityResolver(f.ctx, config);
+      expect(eligible(f.small, "segmentation")).toMatchObject({ selectable: true, requests: 2 });
+      expect(eligible(f.reader, "segmentation")).toMatchObject({ selectable: true, requests: 0 });
+      expect(eligible(f.reader, "summary").largestRequestTokens).toBeGreaterThan(profile.batchMaxTokens);
+      const split = await createModelFeasibilityResolver(f.ctx, { ...config, segmentationModel: "capacity-fixture/small" });
+      expect(split(f.reader, "summary").largestRequestTokens).toBeLessThan(profile.batchMaxTokens);
+      const limited = await createModelFeasibilityResolver(f.ctx, { ...config, maxLlmInputTokens: 20_000 });
+      expect(limited(f.reader, "segmentation")).toMatchObject({ selectable: true, requests: 2 });
+      expect(f.authCalls()).toBe(0);
+    } finally {
+      delete process.env.SMART_COMPACT_ENGINE;
+    }
+  });
+
   it("accepts a chunk-capable model smaller than the chat, but rejects requests that exceed its window", async () => {
     const f = fixture();
     expect(f.ctx.getContextUsage()!.tokens!).toBeGreaterThan(f.small.contextWindow);

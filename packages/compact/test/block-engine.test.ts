@@ -272,6 +272,47 @@ describe("runBlockEngine", () => {
    expect(prompts[0].match(/^batch \d+ \(m\d+-m\d+\) not summarized/m)).toBeNull();
   });
 
+  const pair = { batchMaxTokens: 1_200, singlePassMaxTokens: 2_400 };
+  const messages = [
+   ...Array.from({ length: 14 }, (_, i) => makeAssistantMessage("Record " + i + ". " + "a".repeat(410))),
+   makeUserMessage("Details: " + "b".repeat(900) + " Do not overwrite the export."),
+  ];
+
+  it("lets the same reducer read two small batches once, with every message and the late rule intact", async () => {
+   const calls: string[] = [];
+   const prompts: string[] = [];
+   const out = await run(messages, budgeted(calls, prompts, pair));
+   expect(calls).toEqual(["reducer"]);
+   expect(Array.from(prompts[0].matchAll(/^m\d+ /gm), match => match[0])).toEqual(messages.map((_, i) => "m" + i + " "));
+   expect(prompts[0]).toContain("Do not overwrite the export.");
+   expect(out.rc.details).toMatchObject({ chunkCount: 1, llmCalls: 1, engineRung: 1 });
+   expect(out.rc.summaries).toMatchObject([{ startIndex: 0, endIndex: messages.length }]);
+  });
+
+  it("keeps both maps for a separate route, a smaller one-pass limit or a reducer that cannot fit the full request", async () => {
+   const model = options().summaryModel;
+   for (const over of [
+    { mapModel: { ...model, id: "mapper" } },
+    { singlePassMaxTokens: 1_600 },
+    { summaryModel: { ...model, contextWindow: 14_000 }, focus: "detailed focus ".repeat(750) },
+    { summaryModel: { ...model, contextWindow: 21_000, maxTokens: 32_000, reasoning: true } },
+   ]) {
+    const calls: string[] = [];
+    await run(messages, budgeted(calls, [], { ...pair, ...over }));
+    expect(calls).toEqual(["map", "map", "reducer"]);
+   }
+  });
+
+  it("does not switch to a single request above the remaining input budget", async () => {
+   const calls: string[] = [];
+   const rc = extractWithCache(makeTieredRc(messages));
+   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+   rc.services.budget.setLimits(4, 3_000);
+   rc.services.budget.reserveCall(1_000);
+   await runBlockEngine(rc, budgeted(calls, [], pair));
+   expect(calls).toEqual(["map", "map", "reducer"]);
+  });
+
   it("does not count missing map credentials as map calls", async () => {
    const calls: string[] = [];
    const out = await run(many(4, 400), budgeted(calls, [], { mapCredentialsUnavailable: true }));

@@ -146,10 +146,12 @@ describe("BudgetGuard", () => {
     const guard = new BudgetGuard(0, 0, { now: () => 0 }, 100, 50);
     guard.reserveCall(70);
     expect(guard.inputTokenCount()).toBe(70);
+    expect(guard.remainingInputTokens()).toBe(30);
     expect(() => guard.reserveCall(40)).toThrow("tokens budget exhausted");
     guard.reconcileInput(70, 20);
     guard.reserveCall(40);
     expect(guard.inputTokenCount()).toBe(60);
+    expect(guard.remainingInputTokens()).toBe(40);
     guard.recordOutput(50);
     expect(guard.outputTokenCount()).toBe(50);
     expect(() => guard.reserveCall(1)).toThrow("tokens budget exhausted");

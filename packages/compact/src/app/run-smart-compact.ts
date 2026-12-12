@@ -385,6 +385,7 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
    maxMaps: Math.max(1, extracted.services.budget.remainingCalls() - 1),
    budgetTokens: extracted.profileCfg.summaryBudgetTokens,
    batchMaxTokens: extracted.profileCfg.batchMaxTokens,
+   singlePassMaxTokens: extracted.profileCfg.singlePassMaxTokens,
    navigationEnabled: navigation,
    // The newest snapshot on the ancestry holds the pins: the engine's own sidecar, else an older state.
    // shortcut: a run of the previous engine between two block runs writes a newer schema-2 state whose pins win, until the state reader takes schema 3.

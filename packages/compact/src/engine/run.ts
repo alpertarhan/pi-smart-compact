@@ -11,17 +11,18 @@ import type { BlockLiteral, ChunkSummary, ContinuityBlock, LlmMessage, OpenLoop,
 import type { ExtractedRc, ReducedRc, StatedRc } from "../app/run-context.ts";
 import { advance } from "../app/run-context.ts";
 import { ModelCapacityError } from "../domain/error-classes.ts";
+import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { verifyCompactionYield } from "../domain/yield-gate.ts";
 import { BudgetExceededError } from "../infra/services.ts";
 import { BLOCK_ENGINE_ID, VERSION } from "../../../shared/src/constants.ts";
-import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
+import { estimateTokens, outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
 import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { appendRecent, applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, quotableLiterals, isBlockRecord, readableRecent, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
 import { mapBatchInput, meshReplies, scanWindow, type ScanResult } from "./scan-window.ts";
-import { emptyLiteralCounters, renderReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
+import { emptyLiteralCounters, promptContext, REDUCER_PROMPT, renderReducerInput, type ReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
 const NUL = String.fromCharCode(0);
@@ -34,6 +35,7 @@ export interface EngineOptions {
  maxMaps: number;
  budgetTokens: number;
  batchMaxTokens: number;
+ singlePassMaxTokens: number;
  navigationEnabled: boolean;
  pinned: ReadonlySet<string>;
  anchors: Array<{ id: string; name: string }>;
@@ -156,6 +158,32 @@ export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: 
 const textOf = (message: LlmMessage) => extractText(message.content);
 const route = (model: Model<Api>) => model.provider + "/" + model.id;
 
+/** Only bypass a pair of maps on the same route. The one-pass limit covers the transcript;
+ * the model and the run budget must also fit the block, steering, facts and prompt. */
+export function tryDirectPair(
+ scan: ScanResult,
+ fields: Omit<ReducerInput, "notes">,
+ { summaryModel, mapModel, singlePassMaxTokens }: Pick<EngineOptions, "summaryModel" | "mapModel" | "singlePassMaxTokens">,
+ { llmMessages, readerEstimator, services }: Pick<ExtractedRc, "llmMessages" | "readerEstimator" | "services">,
+ inputBudget = services.budget.remainingInputTokens(),
+) {
+ if (scan.batches.length !== 2 || scan.mapInputTokens > singlePassMaxTokens ||
+     summaryModel.provider !== mapModel.provider || summaryModel.id !== mapModel.id) return;
+ const estimate = (text: string) => estimateTokens(text, summaryModel.provider, summaryModel.id, services.tokenCalibration);
+ const transcript = mapBatchInput({ startIndex: 0, messages: llmMessages });
+ if (estimate(transcript) > singlePassMaxTokens) return;
+ const notes = [transcript];
+ const input = renderReducerInput({ ...fields, notes });
+ const request = services.scrubber.scrubValue(promptContext(REDUCER_PROMPT, input)).value;
+ const tokens = estimate(JSON.stringify(request));
+ if (tokens > inputBudget || modelRequestCapacityReason(summaryModel, tokens, outputCeiling(summaryModel, fields.budgetTokens))) return;
+
+ const tokenEstimate = readerEstimator.text(transcript);
+ scan.batches = [{ ...scan.batches[0], messages: llmMessages, endIndex: llmMessages.length, tokenEstimate }];
+ scan.mapInputTokens = tokenEstimate;
+ return { notes, input };
+}
+
 /** Run the engine on an extracted context and return the stated context. */
 export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): Promise<{ rc: StatedRc; counters: EngineCounters }> {
  const branch = rc.branch as readonly unknown[];
@@ -185,6 +213,13 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   estimator: rc.readerEstimator, scrubText: scrub,
  });
  const observed = applyObserved(imported, scan, options.pinned, entryIds);
+ const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
+ const prose = found.baseIsNewest ? "" : rc.prevContext;
+ const fields = {
+  block: imported, literals: scan.literals, facts: scan.promptFacts, prose, quotes: scan.quotes,
+  lastUserMessage: lastUserIndex === undefined ? null : textOf(rc.llmMessages[lastUserIndex]),
+  focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned,
+ };
 
  // Without summary credentials nothing is called: the carried block and the unreduced notes are the handoff.
  const noSummary = options.summaryCredentialsUnavailable === true;
@@ -210,8 +245,9 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  };
  let mapFallbacks = 0;
  let mapsSkipped = 0;
+ const direct = noSummary ? undefined : tryDirectPair(scan, fields, options, rc);
  if (scan.batches.length <= 1) {
-  notes = [scan.batches[0] ? mapBatchInput(scan.batches[0]) : ""];
+  notes = direct?.notes ?? [scan.batches[0] ? mapBatchInput(scan.batches[0]) : ""];
  } else {
   const anchors = options.anchors.map((anchor) => anchor.id + " " + anchor.name);
   // Without map credentials no map is tried: every batch keeps a marker naming the cause.
@@ -239,9 +275,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  }
  const ctx = evidenceContext(scan, rc.llmMessages, entryIds, literals, scrub);
 
- const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
- const prose = found.baseIsNewest ? "" : rc.prevContext;
- const input = renderReducerInput({ block: imported, notes, literals, facts: scan.promptFacts, prose, quotes: scan.quotes, lastUserMessage: lastUserIndex === undefined ? null : textOf(rc.llmMessages[lastUserIndex]), focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned });
+ const input = direct?.input ?? renderReducerInput({ ...fields, notes, literals });
  // Rung 2 retries on the map model: without its credentials that call cannot succeed.
  const ladder: LadderResult = noSummary
   ? { output: null, rung: 3, notesOnly: true, parseFailures: 0 }
