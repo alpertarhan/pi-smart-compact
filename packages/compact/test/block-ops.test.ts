@@ -108,6 +108,24 @@ describe("applyOps: update, close, supersede", () => {
     expect(block.entries[2].status).toBe("open");
   });
 
+  it("requires a real citation after the latest open error of this issue only", () => {
+    const block = seeded();
+    block.entries[2].sig = "test";
+    const context = ctx({
+      entryIds: ["e0", "e1", "e2", null, "e4", "e5"],
+      facts: [
+        { id: "o0", kind: "open", tool: "bash", sig: "test", text: "fail", m: 0 },
+        { id: "o1", kind: "open", tool: "bash", sig: "test", text: "fail again", m: 2 },
+        { id: "o2", kind: "open", tool: "bash", sig: "lint", text: "lint failed", m: 5 },
+      ],
+    });
+    const close = (ev: string[]) => run(block, [{ op: "close", id: "i3", ev }], context);
+    expect(close(["m1", "m3"]).opsRejected).toBe(1);
+    expect(close(["o1"]).opsRejected).toBe(1);
+    expect(close(["m1", "m4"]).opsApplied).toBe(1);
+    expect(block.entries[2].status).toBe("closed");
+  });
+
   it("closes an issue on any evidence in the window and appends it", () => {
     const block = seeded();
     const counters = run(block, [{ op: "close", id: "i3", ev: ["m2"] }]);

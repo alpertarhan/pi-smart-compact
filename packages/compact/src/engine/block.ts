@@ -306,11 +306,18 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    bump("opsRejected");
    return null;
   }
-  const indexes = evIndexesOf(op, ctx);
-  if (!resolveEv(op, ctx).length) {
+  const indexes = evIndexesOf(op, ctx).filter((index) => ctx.entryIds[index]);
+  if (!indexes.length) {
    bump("closeOpsRejectedNoEvidence");
    bump("opsRejected");
    return null;
+  }
+  if (verb === "close" && entry.kind === "issue" && entry.sig) {
+   const failure = ctx.facts.findLast((fact) => fact.kind === "open" && fact.sig === entry.sig);
+   if (failure && !indexes.some((index) => index > failure.m)) {
+    bump("opsRejected");
+    return null;
+   }
   }
   // Authority is needed over a constraint or a peer entry only: a decision or an issue ends on later evidence.
   if (entry.kind === "constraint" || entry.origin === "peer") {
