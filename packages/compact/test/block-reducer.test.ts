@@ -196,6 +196,18 @@ describe("validateReducerOutput and runLadder (cases 7, 14, 30, 48)", () => {
 });
 
 describe("renderReducerInput", () => {
+ it("offers separate rule references after the transcript without using more table slots", () => {
+  const text = "Keep v2.1. Never overwrite input.csv.";
+  const request = renderReducerInput({
+   block: emptyBlock(), literals: new Map([["L0", { text, entryId: "e", role: "constraint", origin: "user" }]]),
+   notes: ["m0 [user] " + text], facts: [], quotes: [{ text, m: 0, origin: "user", from: "user" }],
+   lastUserMessage: null, focus: null, userNote: null, budgetTokens: 6_000, pinned: new Set(),
+  });
+  expect(request).toContain("L0 [constraint/user] (L0.1) Keep v2.1. (L0.2) Never overwrite input.csv.");
+  expect(request).toContain("q0 m0 [user L0]");
+  expect(request.indexOf("LITERALS (")).toBeGreaterThan(request.indexOf("m0 [user]"));
+ });
+
  it("shares only an identical, visible user literal and keeps the quote and message indexes", () => {
   const text = "Preserve the export until approval. ".repeat(12);
   const user = (text: string, m: number) => ({ text, origin: "user" as const, from: "user", m });

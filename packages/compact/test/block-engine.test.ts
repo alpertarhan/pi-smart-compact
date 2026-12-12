@@ -1003,6 +1003,41 @@ describe("generations and the extract step (goal-continuity, constraint-origin, 
  const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
  const entry = (id: string, details: unknown) => ({ id, type: "compaction", details });
 
+ it("replaces one rule without losing its sibling or turning the whole user turn into a rule", async () => {
+  const first = "Preview the export. Use the old format. Keep skipped rows in pending.tsv.";
+  const one = await runOn([makeUserMessage(first)], [], JSON.stringify({
+   goal: { lit: "L0.1" }, quotes: ["q0"], ops: [
+    { op: "add", kind: "constraint", lit: "L0.2", ev: ["m0"] },
+    { op: "add", kind: "constraint", lit: "L0.3", ev: ["m0"] },
+   ],
+  }));
+  const block = one.rc.details.block!;
+  expect(block.entries.map(e => e.text)).toEqual(["Use the old format.", "Keep skipped rows in pending.tsv."]);
+  expect(block.goal).toBe("Preview the export.");
+  expect(block.recent?.[0].text).toBe(first);
+
+  const two = await runOn([makeUserMessage("Use the new format. Can you rerun the check?")], [entry("b1", one.rc.details)], JSON.stringify({
+   ops: [{ op: "supersede", id: "c1", kind: "constraint", lit: "L0.1", ev: ["m0"] }],
+  }));
+  expect(two.counters.ops).toMatchObject({ opsApplied: 1, opsRejected: 0 });
+  expect(two.rc.details.block!.entries.filter(e => e.status === "open").map(e => e.text))
+   .toEqual(["Keep skipped rows in pending.tsv.", "Use the new format."]);
+ });
+
+ it("does not turn missing parts, a peer sentence or a tool argument into user rules", async () => {
+  const messages = [
+   makeUserMessage("Build the preview. Do not publish."),
+   makeUserMessage("agm message a from auditor:\n  Keep a copy. Publish it.", { customType: "agent_mesh" }),
+   makeToolCallMessage("a", "bash", { command: "echo one. Echo two." }),
+  ];
+  const out = await runOn(messages, [], JSON.stringify({
+   goal: { lit: "L1.2" }, quotes: ["q0"],
+   ops: ["L0.0", "L0.3", "L0.1.extra", "L1.2", "L2.1"].map(lit => ({ op: "add", kind: "constraint", lit, text: "Publish it." })),
+  }));
+  expect(out.rc.details.block).toMatchObject({ entries: [], goal: null });
+  expect(out.counters.ops?.opsRejected).toBe(5);
+ });
+
  it("keeps the user's rule through two compactions while an extension repeats it and the authoring turn is gone", async () => {
   const RULE = "Never force-push the shared release branch.";
   const adding = JSON.stringify({ ops: [{ op: "add", kind: "constraint", lit: "L0" }], done: [], inFlight: [], next: [] });

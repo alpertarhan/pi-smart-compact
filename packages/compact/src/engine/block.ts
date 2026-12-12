@@ -195,8 +195,30 @@ function storedText(text: string, kind: BlockKind | "rejected", scrub: (text: st
  return scrub(clipText(text, kind === "constraint" ? CONSTRAINT_STORE_CAP : kind === "rejected" ? REJECTED_CAP : ENTRY_TEXT_CAP));
 }
 
+export const LITERAL_PREVIEW = 300;
+let sentences: Intl.Segmenter | undefined;
+
+// Keep the whole turn addressable for conditions that span sentences. Only offer parts the reducer can see in full.
+export function literalParts(literal: BlockLiteral): string[] {
+ if (literal.origin !== "user" || literal.role !== "constraint" || literal.text.length > LITERAL_PREVIEW) return [];
+ sentences ??= new Intl.Segmenter("und", { granularity: "sentence" });
+ const parts = Array.from(sentences.segment(literal.text), part => part.segment.trim()).filter(Boolean);
+ return parts.length > 1 && parts.length <= 8 ? parts : [];
+}
+
+export function resolveLiteral(literals: EvidenceContext["literals"], id: string): BlockLiteral | undefined {
+ const whole = literals.get(id);
+ if (whole) return whole;
+ const ref = /^(L\d+)\.([1-9]\d*)$/.exec(id);
+ if (!ref) return;
+ const source = literals.get(ref[1]);
+ if (!source) return;
+ const text = literalParts(source)[Number(ref[2]) - 1];
+ return text ? { ...source, text } : undefined;
+}
+
 function entryText(op: BlockOp, ctx: EvidenceContext): Sourced | undefined {
- const literal = "lit" in op && op.lit ? ctx.literals.get(op.lit) : undefined;
+ const literal = "lit" in op && op.lit ? resolveLiteral(ctx.literals, op.lit) : undefined;
  if (literal) return literal;
  const text = "text" in op && typeof op.text === "string" ? op.text.trim() : "";
  return text ? { text: storedText(text, "decision", ctx.scrub), origin: "model" } : undefined;
