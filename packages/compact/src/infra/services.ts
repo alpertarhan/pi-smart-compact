@@ -193,6 +193,9 @@ export class BudgetGuard {
   callCount(): number { return this.calls; }
   remainingCalls(): number { return this.maxCalls > 0 ? Math.max(0, this.maxCalls - this.calls) : Number.POSITIVE_INFINITY; }
   inputTokenCount(): number { return this.inputTokens; }
+  remainingInputTokens(): number {
+    return this.maxInputTokens > 0 ? Math.max(0, this.maxInputTokens - this.inputTokens) : Number.POSITIVE_INFINITY;
+  }
   outputTokenCount(): number { return this.outputTokens; }
   remainingOutputTokens(): number {
     return this.maxOutputTokens > 0

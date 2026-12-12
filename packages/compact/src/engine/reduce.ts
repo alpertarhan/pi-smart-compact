@@ -151,7 +151,8 @@ export function resolveLiterals(
 export type Complete = (model: Model<Api>, body: Context, opts: { maxTokens: number; reasoning?: string; signal?: AbortSignal; phase?: "batch" | "assemble" }) => Promise<AssistantMessage>;
 
 /** A prompt and its input as one user message, built the way the synthesis step builds its messages. */
-function promptContext(text: string): Context {
+export function promptContext(prompt: string, input: string): Context {
+ const text = prompt + NL + NL + input;
  return { messages: [{ role: "user", content: [{ type: "text", text }], timestamp: Date.now() }] };
 }
 
@@ -200,7 +201,7 @@ export async function runMap(
   if (reason) return { note: null, error: reason, skipped: true };
  }
  try {
-  const response = await complete(call.model, promptContext(MAP_PROMPT + NL + NL + input), { maxTokens: call.maxTokens, phase: "batch" });
+  const response = await complete(call.model, promptContext(MAP_PROMPT, input), { maxTokens: call.maxTokens, phase: "batch" });
   const text = response.content.filter((block): block is TextContent => block.type === "text").map((block) => block.text).join("");
   const parsed = parseLooseJson(text) as MapNote | undefined;
   if (!parsed || typeof parsed !== "object") return { note: null, error: "unparsable" };
@@ -382,7 +383,7 @@ export async function runLadder(
  let parseFailures = 0;
  const attempt = async (model: Model<Api>): Promise<{ output: ReducerOutput | null; failure?: string }> => {
   try {
-   const response = await complete(model, promptContext(REDUCER_PROMPT + NL + NL + input), { maxTokens, phase: "assemble" });
+   const response = await complete(model, promptContext(REDUCER_PROMPT, input), { maxTokens, phase: "assemble" });
    const text = response.content.filter((block): block is TextContent => block.type === "text").map((block) => block.text).join("");
    if (response.stopReason === "length") return { output: null, failure: "truncated" };
    const validated = validateReducerOutput(parseLooseJson(text));

@@ -212,7 +212,7 @@ export function makeBlockEngineOptions(
 	return {
 		summaryModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
 		mapModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
-		maxMaps: 4, budgetTokens: 6_000, batchMaxTokens: 200, navigationEnabled: false,
+		maxMaps: 4, budgetTokens: 6_000, batchMaxTokens: 200, singlePassMaxTokens: 200, navigationEnabled: false,
 		pinned: new Set(), anchors: [], focus: null, userNote: null,
 		allowRung2: async () => true,
 		complete,
