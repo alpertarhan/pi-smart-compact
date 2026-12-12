@@ -52,6 +52,7 @@ export function anchorFromMessage(message: unknown): AnchorState | null {
  return null;
 }
 
+// Bump VERSION in anchor-index.ts if this recognizer or ANCHOR_MARKERS accepts new lines.
 export function anchorFromEntry(entry: unknown): AnchorState | null {
  if (!isRecord(entry)) return null;
  if (entry.type === "message") return anchorFromMessage(entry.message);
