@@ -113,6 +113,9 @@ describe("planned-request model eligibility", () => {
       expect(eligible(f.reader, "summary").largestRequestTokens).toBeGreaterThan(profile.batchMaxTokens);
       const split = await createModelFeasibilityResolver(f.ctx, { ...config, segmentationModel: "capacity-fixture/small" });
       expect(split(f.reader, "summary").largestRequestTokens).toBeLessThan(profile.batchMaxTokens);
+      const reducerOnly = model("reducer-only", 16_000);
+      expect(split(reducerOnly, "summary")).toMatchObject({ selectable: true, requests: 1 });
+      expect(eligible(reducerOnly, "summary")).toMatchObject({ selectable: false, reason: expect.stringMatching(/^Map batch /) });
       const smaller = await createModelFeasibilityResolver(f.ctx, {
         ...config, profiles: { ...config.profiles, balanced: { ...profile, batchMaxTokens: 20_000 } },
       });
