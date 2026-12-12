@@ -472,6 +472,15 @@ describe("injected custom messages in a recovered session (custom-message proven
     expect([...out.literals.values()].some((literal) => literal.origin === "user" && literal.text.includes(RESTORED))).toBe(true);
   });
 
+  it("marks carried summaries and progress checks as context without renumbering the new rule", () => {
+    const summary = "The conversation history before this point was compacted. <summary>Use the old format.</summary>";
+    const messages = [summary, "Nerede kaldık?", "Use the new format."].map(text => makeUserMessage(text));
+    expect(mapBatchInput({ messages, startIndex: 0 })).toBe(
+      "m0 [context] " + summary + "\nm1 [context] Nerede kaldık?\nm2 [user] Use the new format.",
+    );
+    expect(scan(messages).steering).toEqual([{ m: 2, origin: "user" }]);
+  });
+
   it("labels a custom message in the map input as an extension message, and a user turn stays [user]", () => {
     const rendered = renderForMap({ role: "user", customType: "some-new-extension", content: "Never do X." } as LlmMessage);
     expect(rendered.startsWith("[some-new-extension] ")).toBe(true);

@@ -148,7 +148,8 @@ export function renderForMap(message: LlmMessage): string {
  const omitted = text.length - cap;
  const shown = omitted <= 0 ? text : text.slice(0, cap) +
   (message.role === "assistant" && !custom ? " […+" + omitted + "]" : " [… " + omitted + " more chars]");
- return "[" + transcriptRole(message) + "] " + shown + (calls ? NL + "[tool_calls] " + calls : "");
+ const role = !custom && message.role === "user" && !isLiveUserTurn(message, text) ? "context" : transcriptRole(message);
+ return "[" + role + "] " + shown + (calls ? NL + "[tool_calls] " + calls : "");
 }
 
 /** A batch as the map reads it: one numbered line per message, `m<n>` being the message's place in the window. */
