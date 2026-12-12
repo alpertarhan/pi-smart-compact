@@ -24,6 +24,10 @@
 
 ### Fixed
 
+- A previous summary no longer counts as a new user decision. Standalone progress checks such as “What are we waiting for?” no longer replace the goal or become blockers.
+- Compaction keeps answered `ask_user` questions separately when Pi records structured answers. A skipped question no longer replaces a previous answer.
+- File lists now include successful `read`, `edit` and `write` calls inside `codemode` when Pi recorded their arguments, even if the script later failed.
+- Starting a prompt no longer reads unrelated sessions’ native handoffs. Saving project memory no longer loads the conversation.
 - Trim, automatic cleanup and `smart_context` trim were always refused on Claude models whose requests Pi sends with `thinking.block_binding.prefix_mismatch_behavior: "drop_block"` (Opus 5.5, Sonnet 5.5 with thinking on). The signed-thinking guard steps aside once a request for the current model and thinking level was seen to carry it; Anthropic then drops the thinking after the edit, and the prompt cache rebuilds from there. Reported by @ritvij14 in #350.
 - Restoring a backup from another session with undo closed Pi.
 - A failing step while a session opens closed Pi in the same way: queueing the restored backup in undo, or writing the handoff seed. The session now opens and its notice names the failure.
