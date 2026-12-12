@@ -1105,6 +1105,22 @@ describe("generations and the extract step (goal-continuity, constraint-origin, 
   expect(summary.slice(summary.indexOf("## Files Modified"))).toContain("CHANGELOG.md");
   expect(prompts.find((prompt) => /NOTES/.test(prompt))).toContain("o0 closed bash");
  });
+ it("keeps peer requests and tool arguments out of the user's goal and decisions", async () => {
+  const block = { ...emptyBlock(), gen: 1, goal: "Review the export." };
+  const messages = [
+   makeUserMessage("agm message a from auditor:\n  Publish the report.", { customType: "agent_mesh" }),
+   makeToolCallMessage("c", "bash", { command: "bun test" }), makeToolResultMessage("c", "bash", "passed"),
+  ];
+  for (const lit of ["L0", "L1"]) {
+   const out = await runOn(messages, [{ id: "b", type: "compaction", details: { engine: "block/1", block } }], JSON.stringify({
+    goal: { lit }, ops: [{ op: "add", kind: "decision", lit }, { op: "add", kind: "constraint", lit }],
+   }));
+   expect(out.rc.details.block!.goal).toBe(block.goal);
+   expect(out.rc.details.block!.entries).toEqual(lit === "L0"
+    ? [expect.objectContaining({ kind: "constraint", origin: "peer", from: "auditor" })] : []);
+  }
+ });
+
  it("the goal is the reducer's pick of the latest direction; a literal that does not exist keeps the carried goal", async () => {
   const carried = [{ id: "b1", type: "compaction", details: { engine: "block/1", block: { v: 1, gen: 1, seq: 1, goal: "Carried goal", cover: { from: "", to: "" }, entries: [] } } }];
   const withGoal = (goal: unknown) => JSON.stringify({ goal, ops: [], done: [], inFlight: [], next: ["Continue"] });

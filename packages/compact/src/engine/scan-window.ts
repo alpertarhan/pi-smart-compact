@@ -40,7 +40,7 @@ export interface ObservedFact {
  ok?: boolean;
 }
 
-interface SteeringCandidate { m: number; origin: BlockOrigin; from?: string }
+interface SteeringCandidate { m: number; origin: "user" | "peer"; from?: string }
 
 export interface ScanResult {
  batches: LlmChunk[];
@@ -405,6 +405,11 @@ export function isLiveUserTurn(message: LlmMessage, text: string): boolean {
  return !HISTORY_SUMMARY_RE.test(text) && !isInjectedMessage(message) && Boolean(text.trim()) && !text.startsWith("/") && !isNonLiveConstraintText(text);
 }
 
+/** Identical words from different speakers do not carry the same authority. */
+export function literalKey({ role, origin, from, messageId, text }: BlockLiteral): string {
+ return [role, origin, from, messageId, text].join(NUL);
+}
+
 /** Every live user message and every agent_mesh block is a constraint source; paths and commands come from tool-call arguments. */
 export function literalIndex(messages: LlmMessage[], entryIds: readonly (string | null)[], scrubText: (text: string) => string): LiteralIndex {
  const literals = new Map<string, BlockLiteral>();
@@ -412,13 +417,13 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
  const quotes: SaidCandidate[] = [];
  const paths = new Set<string>();
  const commands = new Set<string>();
- // One literal per distinct text and role: two calls of the same command are one reference.
  const seen = new Set<string>();
  const add = (text: string, m: number, role: BlockLiteral["role"], origin: BlockOrigin, from?: string, messageId?: string): void => {
-  const key = role + NUL + text;
+  const literal = { text, entryId: entryIds[m] ?? "", role, origin, ...(from ? { from } : {}), ...(messageId ? { messageId } : {}) };
+  const key = literalKey(literal);
   if (seen.has(key)) return;
   seen.add(key);
-  literals.set("L" + literals.size, { text, entryId: entryIds[m] ?? "", role, origin, ...(from ? { from } : {}), ...(messageId ? { messageId } : {}) });
+  literals.set("L" + literals.size, literal);
  };
  for (let i = 0; i < messages.length; i++) {
   const message = messages[i];

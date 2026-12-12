@@ -7,7 +7,7 @@
  */
 
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { BlockLiteral, ChunkSummary, ContinuityBlock, LlmMessage, OpenLoop, ReducerOutput, SmartCompactDetails } from "../../../shared/src/types.ts";
+import type { ChunkSummary, ContinuityBlock, LlmMessage, OpenLoop, ReducerOutput, SmartCompactDetails } from "../../../shared/src/types.ts";
 import type { ExtractedRc, ReducedRc, StatedRc } from "../app/run-context.ts";
 import { advance } from "../app/run-context.ts";
 import { ModelCapacityError } from "../domain/error-classes.ts";
@@ -21,7 +21,7 @@ import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts"
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { appendRecent, applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, quotableLiterals, isBlockRecord, readableRecent, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
-import { mapBatchInput, meshReplies, scanWindow, type ScanResult } from "./scan-window.ts";
+import { literalKey, mapBatchInput, meshReplies, scanWindow, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, renderReducerInput, type ReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
@@ -109,14 +109,14 @@ export function findBase(branch: readonly unknown[] | unknown[]): { base: Contin
  return { base, baseEntryId, legacy, baseIsNewest: baseAt === newest, basesSkipped };
 }
 
-function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: readonly (string | null)[], literals: Map<string, BlockLiteral>, scrub: (text: string) => string): EvidenceContext {
+function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: readonly (string | null)[], scrub: (text: string) => string): EvidenceContext {
  return {
   entryIds,
   isUser: (index) => scan.steering.some((candidate) => candidate.m === index && candidate.origin === "user"),
   peerSender: (index) => scan.steering.find((candidate) => candidate.m === index && candidate.origin === "peer")?.from ?? null,
   isErrorResult: (index) => messages[index]?.role === "toolResult" && Boolean(messages[index].isError),
   facts: scan.promptFacts,
-  literals,
+  literals: scan.literals,
   scrub,
  };
 }
@@ -264,18 +264,20 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
    return "batch " + (index + 1) + " (m" + batch.startIndex + "-m" + (batch.endIndex - 1) + ") not summarized: " + outcome.error;
   });
  }
- const sourceOf = (index: number) => (scan.steering.find((candidate) => candidate.m === index)?.origin ?? null) as "user" | "peer" | null;
- // One literal table for the prompt and the applier: the scan's index first, then every
- // literal the maps found that the scan did not (their ids continue the scan's numbering).
- const literals: Map<string, BlockLiteral> = new Map(scan.literals);
- const known = new Set([...scan.literals.values()].map((literal) => literal.text));
- for (const [id, literal] of resolveLiterals(mapNotes, rc.llmMessages, entryIds, sourceOf, scrub, literalCounters)) {
-  if (!known.has(literal.text)) { literals.set("L" + literals.size, literal); known.add(literal.text); }
-  void id;
+ // The prompt and the applier share the scan's table and numbering.
+ if (mapNotes.length) {
+  const sourceOf = (index: number) => scan.steering.find((candidate) => candidate.m === index)?.origin ?? null;
+  const known = new Set(Array.from(scan.literals.values(), literalKey));
+  for (const literal of resolveLiterals(mapNotes, rc.llmMessages, entryIds, sourceOf, scrub, literalCounters).values()) {
+   const key = literalKey(literal);
+   if (known.has(key)) continue;
+   known.add(key);
+   scan.literals.set("L" + scan.literals.size, literal);
+  }
  }
- const ctx = evidenceContext(scan, rc.llmMessages, entryIds, literals, scrub);
+ const ctx = evidenceContext(scan, rc.llmMessages, entryIds, scrub);
 
- const input = direct?.input ?? renderReducerInput({ ...fields, notes, literals });
+ const input = direct?.input ?? renderReducerInput({ ...fields, notes });
  // Rung 2 retries on the map model: without its credentials that call cannot succeed.
  const ladder: LadderResult = noSummary
   ? { output: null, rung: 3, notesOnly: true, parseFailures: 0 }
@@ -284,10 +286,11 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const output: ReducerOutput | null = ladder.output;
  const ops = output ? applyOps(imported, output, ctx) : null;
  // The goal is bounded once, to its share of the handoff budget; one that scrubs to nothing clears it instead of resurrecting the carried one.
- if (output?.goal) {
-  const goal = "lit" in output.goal ? literals.get(output.goal.lit)?.text ?? imported.goal : scrub(output.goal.text);
-  imported.goal = goal ? boundGoal(goal, options.budgetTokens) : null;
- }
+ const goal = output?.goal;
+ if (goal && "lit" in goal) {
+  const literal = scan.literals.get(goal.lit);
+  if (literal?.origin === "user") imported.goal = boundGoal(literal.text, options.budgetTokens);
+ } else if (goal) imported.goal = boundGoal(scrub(goal.text), options.budgetTokens);
  imported.cover = { from: entryIds[0] ?? "", to: entryIds[entryIds.length - 1] ?? "" };
  // A peer request the agent has answered closes in code: its own successful reply is the evidence. A pinned one stays open.
  const replied = new Map(meshReplies(rc.llmMessages).filter((reply) => reply.ok).map((reply) => [reply.replyTo, reply.m]));
