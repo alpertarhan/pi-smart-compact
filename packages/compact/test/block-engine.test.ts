@@ -593,6 +593,20 @@ describe("runBlockEngine", () => {
   expect(passed.counters.autoClosed).toBe(1);
  });
 
+ it("keeps planned work visible without promoting it to completion in this or the next handoff", async () => {
+  const plan = "Deploy the worker";
+  const planned = await runOn([makeUserMessage("Prepare a deploy.")], [], JSON.stringify({
+   done: [{ t: plan, s: "planned" }, { t: "Built the package", s: "observed" }],
+  }));
+  expect(planned.rc.finalSummary).toContain("### In Progress\n- " + plan + " (planned)");
+  expect(planned.rc.finalSummary).toContain("### Done\n- Built the package");
+  const next = await runOn([makeUserMessage("Review the build.")], [
+   { id: "b", type: "compaction", details: planned.rc.details },
+  ], reducer);
+  expect(next.rc.finalSummary).not.toContain("gen 1 done: " + plan);
+  expect(next.rc.finalSummary).toContain("gen 1 done: Built the package");
+ });
+
  it("an issue opened from a failing run closes by code when the same command passes, and reopens when it fails again (cases 17 and 35, end to end)", async () => {
   const session = (outcome: string, failed: boolean) => [makeUserMessage("Fix the build."), makeToolCallMessage("c1", "bash", { command: "bun test" }), makeToolResultMessage("c1", "bash", outcome, failed)];
   const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });

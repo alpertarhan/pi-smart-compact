@@ -336,13 +336,20 @@ export function validateReducerOutput(parsed: unknown): ReducerOutput | null {
  const rawOps = Array.isArray(raw.ops) ? raw.ops : [];
  const droppedOps = rawOps.filter((op) => !op || typeof op !== "object").length;
  const ops = rawOps.filter((op): op is Record<string, unknown> => Boolean(op) && typeof op === "object").map(normalizeOp);
- const items = (value: unknown) => Array.isArray(value) ? value.filter(isItem) : [];
+ const done: ReducerOutput["done"] = [];
+ const inFlight = Array.isArray(raw.inFlight) ? raw.inFlight.filter(isItem) : [];
+ // Only the done list survives as history, where the progress status is no longer present.
+ for (const item of Array.isArray(raw.done) ? raw.done : []) {
+  if (!isItem(item)) continue;
+  if (item.s === "observed") done.push(item);
+  else inFlight.push({ ...item, s: "planned" });
+ }
  const goal = isRecord(raw.goal) && (typeof raw.goal.lit === "string" || typeof raw.goal.text === "string")
   ? raw.goal as ReducerOutput["goal"] : undefined;
  const next = Array.isArray(raw.next) ? raw.next.filter((step): step is string => typeof step === "string") : [];
  const quotes = Array.isArray(raw.quotes) ? raw.quotes.filter((ref): ref is string => typeof ref === "string" && /^q\d+$/.test(ref)) : [];
  const blocker = typeof raw.blocker === "string" ? raw.blocker : undefined;
- const out: ReducerOutput = { ops, done: items(raw.done), inFlight: items(raw.inFlight), next, ...(goal ? { goal } : {}), ...(blocker ? { blocker } : {}), ...(quotes.length ? { quotes } : {}), ...(droppedOps ? { droppedOps } : {}) };
+ const out: ReducerOutput = { ops, done, inFlight, next, ...(goal ? { goal } : {}), ...(blocker ? { blocker } : {}), ...(quotes.length ? { quotes } : {}), ...(droppedOps ? { droppedOps } : {}) };
  return hasNarrative(out) || ops.length ? out : null;
 }
 
