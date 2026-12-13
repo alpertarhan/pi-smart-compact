@@ -556,10 +556,12 @@ goal, constraints, decisions and issues.
    Status, session handoff and the native continuity bridge can read the block
    even with the switch off. A newer legacy state takes precedence there.
 2. **Collect evidence.** `engine/scan-window.ts` distinguishes live user text
-   from previous summaries and peer requests. A later success for the same
-   command can close an unpinned issue before the model runs. The reducer sees
-   a bounded list of these closures because an earlier batch can still describe
-   the work as pending.
+   from previous summaries and peer requests. Within an assistant preview,
+   a `[repeat]` marker can stand for an exact sentence defined earlier in
+   that preview. This does not change the stored messages or literal offsets.
+   A later success for the same command can close an unpinned issue before
+   the model runs. The reducer sees a bounded list of these closures because
+   an earlier batch can still describe the work as pending.
 3. **Update the record.** A single batch goes straight to the reducer, the
    model call that proposes changes. Two batches can share one call if the
    routes match and the request fits. Otherwise map calls produce short notes;
