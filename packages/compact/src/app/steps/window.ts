@@ -340,8 +340,7 @@ export function resolveCompactionWindow(rc: PreparedRc): WindowedRc | null {
   return null;
  }
 
- const mode =
-  rc.mode ?? (rc.profile ? modeFromLegacyProfile(rc.profile) : "balanced");
+ const mode = rc.mode ?? modeFromLegacyProfile(rc.profile);
  const modelContextWindow = rc.ctx.model?.contextWindow;
  const overflowedContext =
   !!rc.flags.overflowRecovery ||

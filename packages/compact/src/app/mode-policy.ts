@@ -1,7 +1,7 @@
 import type {
   CompactionMode, CompactionState, CompressionProfile, EffectiveCompactionMode, ProfileConfig, StructuredExtraction,
 } from "../../../shared/src/types.ts";
-import { AUTO_TRIGGER_MAX_LLM_CALLS, PROFILES, REASONING_OUTPUT_HEADROOM_TOKENS } from "../../../shared/src/constants.ts";
+import { AUTO_TRIGGER_MAX_LLM_CALLS, MODE_FOR_PROFILE, PROFILES, REASONING_OUTPUT_HEADROOM_TOKENS } from "../../../shared/src/constants.ts";
 
 interface ModePolicy {
   profile: CompressionProfile;
@@ -38,8 +38,8 @@ export function blockSinglePassLimit(profile: CompressionProfile, cfg: ProfileCo
   return cfg.batchMaxTokens < PROFILES[profile].batchMaxTokens ? 0 : cfg.singlePassMaxTokens;
 }
 
-export function modeFromLegacyProfile(profile: CompressionProfile): EffectiveCompactionMode {
-  return profile === "light" ? "thorough" : profile === "aggressive" ? "fast" : "balanced";
+export function modeFromLegacyProfile(profile?: CompressionProfile): EffectiveCompactionMode {
+  return profile && Object.hasOwn(MODE_FOR_PROFILE, profile) ? MODE_FOR_PROFILE[profile] : "balanced";
 }
 
 /** Cheap preflight choice used before deterministic extraction is available. */
@@ -49,7 +49,7 @@ export function resolveMode(
   extraction?: StructuredExtraction,
   additionalRisk = 0,
 ): EffectiveCompactionMode {
-  if (requested !== "auto") return requested === "aggressive" ? "fast" : requested;
+  if (requested !== "auto") return requested === "aggressive" ? MODE_FOR_PROFILE.aggressive : requested;
   if (contextPercent >= 85) return "fast";
   if (!extraction) return contextPercent < 70 ? "fast" : "balanced";
 

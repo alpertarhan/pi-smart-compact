@@ -12,7 +12,7 @@ import { acquireRunLock, releaseRunLock } from "../../../shared/src/app/session-
 import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
 import type { Model, Api } from "@earendil-works/pi-ai";
 import type { CompactionMode } from "../../../shared/src/types.ts";
-import { blockSinglePassLimit, MODE_POLICIES, modeFromLegacyProfile, resolveMode } from "./mode-policy.ts";
+import { blockSinglePassLimit, MODE_POLICIES, resolveMode } from "./mode-policy.ts";
 import { clearCompactProgress, showProgressOverlay, showResultScreen } from "../ui/overlays.ts";
 import * as log from "../../../shared/src/utils/logger.ts";
 import { shortReason, type RunOutcome } from "./footer-status.ts";
@@ -126,7 +126,7 @@ function makeBase(opts: SmartCompactOptions): RcBase {
  };
  const vlog = (msg: string) => { if (opts.verbose) log.info(msg); };
  const pipelineStart = Date.now();
- const requestedMode = opts.mode ?? modeFromLegacyProfile("balanced");
+ const requestedMode = opts.mode ?? "balanced";
  const entryServices = createProductionServices({
   modelRuntime: opts.ctx.modelRegistry,
   isUsingOAuth: (model) => usesOAuth(opts.ctx, model),

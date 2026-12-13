@@ -4,6 +4,7 @@ import {
  CONFIG_KEY,
  CONFIG_KEY_ALT,
  DEFAULT_CONFIG,
+ MODE_FOR_PROFILE,
  PROFILES,
 } from "../constants.ts";
 import { acquireLock, atomicWriteFile } from "../infra/fs.ts";
@@ -264,12 +265,7 @@ export function loadConfig(): CompactConfig {
   validateSmartCompactConfig(sc);
   const merged = { ...defaultConfig(), ...sc } as CompactConfig;
   if (!("mode" in sc) && isOneOf(COMPRESSION_PROFILES, legacyProfile)) {
-   merged.mode =
-    legacyProfile === "light"
-     ? "thorough"
-     : legacyProfile === "aggressive"
-      ? "fast"
-      : "balanced";
+   merged.mode = MODE_FOR_PROFILE[legacyProfile];
   }
   if (sc.profiles) {
    const overrides = sc.profiles as Record<

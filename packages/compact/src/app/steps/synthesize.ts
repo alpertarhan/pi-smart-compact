@@ -173,7 +173,7 @@ export async function summarizeConversation(
  let synthPhaseStart = Date.now();
  const extraction = rc.extraction;
  // Backwards-compatible direct callers/tests may construct a pre-mode Rc.
- rc.mode ??= rc.profile ? modeFromLegacyProfile(rc.profile) : "balanced";
+ rc.mode ??= modeFromLegacyProfile(rc.profile);
  rc.requestedMode ??= rc.mode;
  if (rc.requestedMode === "auto") {
   const refined = resolveMode(

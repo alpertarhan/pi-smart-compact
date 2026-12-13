@@ -117,8 +117,7 @@ export async function verifyAndPatch(rc: SynthesizedRc): Promise<VerifiedRc> {
 		deterministicPatched.push(...repaired.patched);
 	}
 
-	const mode =
-		rc.mode ?? (rc.profile ? modeFromLegacyProfile(rc.profile) : "balanced");
+	const mode = rc.mode ?? modeFromLegacyProfile(rc.profile);
 	if (MODE_POLICIES[mode].allowLlmPatch && !verification.ok) {
 		rc.notify(
 			"Phase 4 Verify: deterministic repair insufficient (score=" +
