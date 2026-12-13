@@ -19,7 +19,7 @@ import { createModelFeasibilityResolver } from "./model-feasibility.ts";
 import { agentToolState, type SmartCompactPolicy } from "./smart-compact-policy.ts";
 import type { EffectiveRuntimeState } from "./effective-state.ts";
 
-export interface StatusRow {
+interface StatusRow {
  label: string;
  value: string;
  description?: string;
@@ -37,7 +37,7 @@ export interface LoopRow extends StatusRow {
 
 export type LoopChange = "pin" | "dismiss" | "priority";
 
-export interface LoopEditor {
+interface LoopEditor {
  /** Open loops first, dismissed ones at the end. */
  rows(): LoopRow[];
  /** Persists at once; false when the save failed and nothing changed. */

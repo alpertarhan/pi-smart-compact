@@ -383,7 +383,7 @@ export function inputSettingItem(
   return item;
 }
 
-export function inputSettingsList(
+function inputSettingsList(
   settings: readonly InputSetting[],
   requestRender: () => void,
   done: () => void,
@@ -429,7 +429,7 @@ export function modeBudgetItems(
 }
 
 /** "N changed" or "defaults" for a set of stored paths. */
-export function countChangedPaths(ids: readonly GlobalConfigPath[]): string {
+function countChangedPaths(ids: readonly GlobalConfigPath[]): string {
   const changed = ids.filter((id) => readGlobalConfigValue(id) !== undefined).length;
   return changed ? `${changed} changed` : "defaults";
 }

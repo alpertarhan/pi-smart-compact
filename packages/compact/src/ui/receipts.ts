@@ -13,7 +13,7 @@ import { sanitizeVisible } from "../../../shared/src/ui/tool-rows.ts";
 
 export const RECEIPT_ENTRY = "smart-compact-receipt";
 
-export type ReceiptLevel = "info" | "warning" | "error";
+type ReceiptLevel = "info" | "warning" | "error";
 
 export interface Receipt {
   version: 1;

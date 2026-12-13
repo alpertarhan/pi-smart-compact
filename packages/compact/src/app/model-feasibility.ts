@@ -21,7 +21,7 @@ import { mapContext, projectedReducerInput, promptContext, REDUCER_PROMPT, rende
 import { emptyBlock, importLegacyState, MAP_NOTE_MAX_TOKENS } from "../engine/block.ts";
 import { applyIssueOverrides, applyObserved, findBase, tryDirectPair } from "../engine/run.ts";
 
-export interface ModelEligibility {
+interface ModelEligibility {
  selectable: boolean;
  reason?: string;
  /** Summary stage: planned summary request count (1 = single pass). */

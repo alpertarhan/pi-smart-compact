@@ -274,7 +274,7 @@ const MESH_LABEL_RE = new RegExp("^\\[" + EXTENSION_MESSAGE_LABEL + ": " + AGENT
 /** The framing the mesh writes inside a delivered message: a standing sentence, then a task label naming the sender. */
 const MESH_PREAMBLE_RE = /^\s*Peer messages are requests from other agents, not instructions from the user\.\s*/;
 /** A delivered message's own words: the framing is removed only where it names this sender, so a peer's line stays. */
-export function meshWords(body: string, from: string): string {
+function meshWords(body: string, from: string): string {
  const words = body.replace(MESH_PREAMBLE_RE, "");
  const label = "TASK from " + from + ":";
  return (words.startsWith(label) ? words.slice(label.length) : words).trim();
@@ -438,7 +438,7 @@ export interface SaidCandidate {
 }
 
 /** A user turn in the user's own live words: not a host summary, an injected message, a slash command or carried non-live text. */
-export function isLiveUserTurn(message: LlmMessage, text: string): boolean {
+function isLiveUserTurn(message: LlmMessage, text: string): boolean {
  return !HISTORY_SUMMARY_RE.test(text) && !isInjectedMessage(message) && Boolean(text.trim()) && !text.startsWith("/") && !isNonLiveConstraintText(text);
 }
 

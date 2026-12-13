@@ -16,9 +16,9 @@ import { extractFileRefs } from "../utils/file-ref-detect.ts";
 
 const OPS_CAP = 40;
 /** The goal is one line of the handoff: text past its bound is the previous summary's prose, not a direction. */
-export const GOAL_CHARS = 1_200;
+const GOAL_CHARS = 1_200;
 /** Share of the summary budget the goal may take, in characters where the budget is known. */
-export const GOAL_SHARE = 0.16;
+const GOAL_SHARE = 0.16;
 /** Share of the summary budget that the other single lines may take: the line naming what blocks progress and the backup line. */
 export const ONE_LINE_SHARE = 0.08;
 /** Share of the summary budget that each of the three short sections (done, in progress, fixed critical lines) may take. */

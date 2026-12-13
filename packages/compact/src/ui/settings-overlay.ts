@@ -592,7 +592,7 @@ function routingList(
 }
 
 /** Persist several global paths as one change, then run the live-apply hook for each. */
-export function appliedPatchWriter(onApplied: GlobalSettingApplied): (patch: ConfigPatch) => Promise<CompactConfig> {
+function appliedPatchWriter(onApplied: GlobalSettingApplied): (patch: ConfigPatch) => Promise<CompactConfig> {
   return async (patch) => {
     const config = await writeGlobalConfigValues(patch);
     for (const path of Object.keys(patch) as GlobalConfigPath[]) await onApplied(path, config);
@@ -666,7 +666,7 @@ export function createSettingsController(
 }
 
 /** Persist one global path, then run the live-apply hook with the new config. */
-export function appliedConfigWriter(onApplied: GlobalSettingApplied): GlobalConfigWriter {
+function appliedConfigWriter(onApplied: GlobalSettingApplied): GlobalConfigWriter {
   return async (path, value) => {
     const config = await writeGlobalConfigValue(path, value);
     await onApplied(path, config);

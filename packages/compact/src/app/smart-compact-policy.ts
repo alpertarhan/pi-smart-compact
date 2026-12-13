@@ -32,7 +32,7 @@ interface PersistedSmartCompactPolicy {
   overrides: Partial<DesiredSmartCompactPolicy>;
 }
 
-export type SmartCompactPolicyField = keyof DesiredSmartCompactPolicy;
+type SmartCompactPolicyField = keyof DesiredSmartCompactPolicy;
 
 type SmartCompactPolicyUpdate =
   | { ok: true; policy: SmartCompactPolicySnapshot }
