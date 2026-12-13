@@ -151,7 +151,7 @@ export function resolveLiterals(
 /** One engine call: a pi-ai Context, which is what the host runtime reads (its messages, first of all). */
 export type Complete = (model: Model<Api>, body: Context, opts: { maxTokens: number; reasoning?: string; signal?: AbortSignal; phase?: "batch" | "assemble" }) => Promise<AssistantMessage>;
 
-/** A prompt and its input as one user message, built the way the synthesis step builds its messages. */
+/** A prompt and its input as one user message. */
 export function promptContext(prompt: string, input: string): Context {
  const text = prompt + NL + NL + input;
  return { messages: [{ role: "user", content: [{ type: "text", text }], timestamp: Date.now() }] };

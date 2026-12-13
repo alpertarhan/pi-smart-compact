@@ -158,7 +158,7 @@ export function registerSmartCompactCommand(
      );
      return;
     }
-    const { segModel, sumModel, verifyModel } = resolveModels(
+    const { segModel, sumModel } = resolveModels(
      ctx,
      explicitModel ?? ctx.model,
      config,
@@ -172,7 +172,6 @@ export function registerSmartCompactCommand(
      ctx,
      summaryModel: sumModel,
      segModel: segModel ?? sumModel,
-     verifyModel: verifyModel ?? sumModel,
      mode: input.mode ?? config.mode,
      verbose: input.verbose,
      dryRun: input.dryRun,

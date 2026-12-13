@@ -4,10 +4,7 @@ import { errorDetail, recordIssue, reportIssue } from "../../../shared/src/utils
 import { metricsLogFile } from "../../../shared/src/infra/paths.ts";
 import { appendLineLockedAsync } from "../../../shared/src/infra/fs.ts";
 import { RUNTIME_LOG_MAX_BYTES } from "../../../shared/src/constants.ts";
-import { getMetricsSummary } from "./llm-call.ts";
-import type { SmartCompactServices } from "../infra/services.ts";
 
-// ── Metrics log ──
 /** Append a metrics entry; the caller supplies every metric field. */
 export async function appendMetricsSnapshot(
  sessionId: string,
@@ -20,19 +17,6 @@ export async function appendMetricsSnapshot(
    RUNTIME_LOG_MAX_BYTES,
   );
   return true;
- } catch (error) {
-  recordIssue({ key: "metrics.append", message: "Metrics could not be recorded (" + errorDetail(error) + ").", error });
-  return false;
- }
-}
-
-export async function appendMetricsLog(
- sessionId: string,
- extra: Partial<Omit<CompactMetricsEntry, "ts" | "sessionId" | keyof ReturnType<typeof getMetricsSummary>>> | undefined,
- services: SmartCompactServices,
-): Promise<boolean> {
- try {
-  return await appendMetricsSnapshot(sessionId, { ...getMetricsSummary(services), ...extra });
  } catch (error) {
   recordIssue({ key: "metrics.append", message: "Metrics could not be recorded (" + errorDetail(error) + ").", error });
   return false;

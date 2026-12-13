@@ -43,8 +43,6 @@ function makePreparedRc(branch: SessionMessageEntry[], keepRecentTokens = 30_000
     profileCfg: {
       keepRecentTokens,
       summaryBudgetTokens: 6_000,
-      minChunkTokens: 500,
-      maxChunkTokens: 8_000,
       singlePassMaxTokens: 30_000,
       batchMaxTokens: 24_000,
     },
@@ -456,7 +454,7 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     expect(result!.compactTokens).toBeGreaterThan(100_000);
     expect(result!.accTokens).toBeGreaterThanOrEqual(30_000);
     expect(notices.join(" ")).toContain("Manual compaction override at 22%");
-    expect(notices.join(" ")).toContain("verification remains fail-closed");
+    expect(notices.join(" ")).toContain("the minimum saving still applies");
   });
 
   it("accepts a manual absolute-tail plan even when fixed context exceeds the relative mode target", () => {
@@ -498,7 +496,6 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     ];
     const profileCfg = {
       summaryBudgetTokens: 6_000, keepRecentTokens: 20_000,
-      minChunkTokens: 500, maxChunkTokens: 8_000,
       singlePassMaxTokens: 30_000, batchMaxTokens: 24_000,
     };
     const plan = planCompactionWindow({
@@ -521,7 +518,6 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     ];
     const profileCfg = {
       summaryBudgetTokens: 6_000, keepRecentTokens: 20_000,
-      minChunkTokens: 500, maxChunkTokens: 8_000,
       singlePassMaxTokens: 30_000, batchMaxTokens: 24_000,
     };
     const allowance = estimateFinalSummaryAllowance(
@@ -666,7 +662,6 @@ describe("resolveCompactionWindow tool-result boundary", () => {
   it("never scales estimated messages up over fixed context during overflow", () => {
     const profileCfg = {
       summaryBudgetTokens: 3_000, keepRecentTokens: 10_000,
-      minChunkTokens: 300, maxChunkTokens: 6_000,
       singlePassMaxTokens: 20_000, batchMaxTokens: 18_000,
     };
     const msgs = Array.from({ length: 5 }, (_, index) => messageEntry(

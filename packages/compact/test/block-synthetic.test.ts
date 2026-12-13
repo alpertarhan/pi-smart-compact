@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { BlockRecentItem, LlmMessage } from "../../shared/src/types.ts";
 import { estimateTokens, makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
-import { extractWithCache } from "../src/app/steps/extract.ts";
+import { prepareInput } from "../src/app/steps/extract.ts";
 import { appendRecent, emptyBlock, fitBlock, isBlockRecord, selectQuotes } from "../src/engine/block.ts";
 import { renderReducerInput } from "../src/engine/reduce.ts";
 import { renderHandoff, type RenderInput } from "../src/engine/render.ts";
@@ -61,8 +61,8 @@ function engineOptions(answer: () => string, over: Partial<EngineOptions> = {}):
 }
 
 function engineRc(messages: LlmMessage[]) {
-  const rc = extractWithCache(makeTieredRc(messages));
-  rc.compactionPlan = { keepFrom: 0, compactTokens: 20_000, retainedTokens: 1_000, projectedAfterTokens: 10_000, projectedSavedTokens: 40_000, projectedYield: 0.8, fixedContextTokens: 0, retentionTargetTokens: 1_000, summaryBudgetTokens: 6_000, targetAfterTokens: 45_000, hardBoundaryAdjusted: false, viable: true, reason: "viable", relaxedSoftBoundaries: [] } as unknown as ReturnType<typeof extractWithCache>["compactionPlan"];
+  const rc = prepareInput(makeTieredRc(messages));
+  rc.compactionPlan = { keepFrom: 0, compactTokens: 20_000, retainedTokens: 1_000, projectedAfterTokens: 10_000, projectedSavedTokens: 40_000, projectedYield: 0.8, fixedContextTokens: 0, retentionTargetTokens: 1_000, summaryBudgetTokens: 6_000, targetAfterTokens: 45_000, hardBoundaryAdjusted: false, viable: true, reason: "viable", relaxedSoftBoundaries: [] } as unknown as ReturnType<typeof prepareInput>["compactionPlan"];
   rc.totalTokens = 50_000;
   return rc;
 }

@@ -510,7 +510,7 @@ describe("run budgets (pipeline-integration, batch-synthesis, eval-adversarial)"
    llm: { complete: async () => ({ role: "assistant", content: [{ type: "text", text: "ok" }], usage: { input: 1, output: 1 } }) as never },
   });
   const args = [{ id: "m", provider: "openai", contextWindow: 128_000, maxTokens: 4096 } as never, { messages: [] } as never, {}, services] as const;
-  await trackedComplete("single-pass", ...args);
+  await trackedComplete("assemble", ...args);
   expect(() => services.budget.reserveCall()).toThrow(BudgetExceededError);
  });
 

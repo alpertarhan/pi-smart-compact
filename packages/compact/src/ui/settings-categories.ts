@@ -168,12 +168,6 @@ const GROUPS: readonly Group[] = [
         values: ["lazy", "eager", "off"],
         labels: { lazy: "On demand", eager: "Always available", off: "Off" },
       }),
-      choice({
-        id: "zeroCallEnabled",
-        label: "Local summaries",
-        description: "For simple conversations, builds the summary locally: faster and free, no model call.",
-        values: BOOLEAN_VALUES,
-      }),
       limit("maxLlmCalls"),
       limit("maxLlmInputTokens"),
       limit("maxLatencyMs"),

@@ -400,7 +400,7 @@ describe("packBatches balances a small trailing batch against the one before it"
 
 // Ports of recompaction-gate, constraint-origin and custom-message-provenance (spec 15.6).
 describe("literalIndex: non-live and injected text is never a constraint source", () => {
-  const OWN_ERROR_TAIL = "unchanged. Review /smart-compact metrics; do not bypass verification. For local evidence, restart Pi with DEBUG=smart-compact.";
+  const OWN_ERROR_TAIL = "unchanged. Review /smart-compact metrics; do not bypass validation. For local evidence, restart Pi with DEBUG=smart-compact.";
   const sources = (messages: LlmMessage[]) => literalIndex(messages, messages.map((_, index) => "e" + index), (text) => text).steering;
 
   it("skips this extension's own error prose, its output pasted into a recap, completed checklist items and the fallback's Topics lines", () => {
@@ -411,22 +411,22 @@ describe("literalIndex: non-live and injected text is never a constraint source"
   });
 
   it("skips a wrapped own-output paste as a whole, so a phrase it shares with a rule cannot reseed one (A05)", () => {
-    expect(sources([makeUserMessage("Smart compact failed.\ndo not bypass verification.\n- Do not run migrations on production without approval")])).toEqual([]);
+    expect(sources([makeUserMessage("Smart compact failed.\ndo not bypass validation.\n- Do not run migrations on production without approval")])).toEqual([]);
   });
 
   it("skips a pasted own error tail that names status, not only the older tail that named metrics", () => {
-    expect(sources([makeUserMessage("Review /smart-compact status.\ndo not bypass verification.")])).toEqual([]);
+    expect(sources([makeUserMessage("Review /smart-compact status.\ndo not bypass validation.")])).toEqual([]);
   });
 
   it("keeps a genuine rule, including one that shares words with this extension's prose (A05)", () => {
-    const out = literalIndex([makeUserMessage("Never use tabs in this codebase, spaces only"), makeUserMessage("Do not bypass verification.")], ["e0", "e1"], (text) => text);
+    const out = literalIndex([makeUserMessage("Never use tabs in this codebase, spaces only"), makeUserMessage("Do not bypass validation.")], ["e0", "e1"], (text) => text);
     expect(out.steering).toEqual([{ m: 0, origin: "user" }, { m: 1, origin: "user" }]);
-    expect([...out.literals.values()].map((literal) => literal.text)).toEqual(["Never use tabs in this codebase, spaces only", "Do not bypass verification."]);
+    expect([...out.literals.values()].map((literal) => literal.text)).toEqual(["Never use tabs in this codebase, spaces only", "Do not bypass validation."]);
   });
 
   it("origin is user only for a typed message: a pasted own-output notice and an extension's quote of the rule never mint it", () => {
     const RULE = "Never force-push the shared release branch.";
-    const pasted = "Smart compact failed: the gate rejected the summary.\nDo not bypass verification.";
+    const pasted = "Smart compact failed: the gate rejected the summary.\nDo not bypass validation.";
     const messages = [makeUserMessage(pasted), { role: "user", customType: "smart-context-report", content: "Research handoff:\n- " + RULE } as LlmMessage, makeUserMessage(RULE)];
     const out = literalIndex(messages, messages.map((_, index) => "e" + index), (text) => text);
     // Only the typed rule is a source; its literal says user whatever else repeated it.

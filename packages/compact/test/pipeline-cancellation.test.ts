@@ -14,11 +14,7 @@ import { readMetricsLog } from "../src/utils/cache.ts";
 import { countFailures } from "../src/domain/telemetry.ts";
 import { buildMetricsReport } from "../src/ui/metrics-report.ts";
 import { resetConfigCache } from "../../shared/src/utils/config.ts";
-import { verifyAndPatch } from "../src/app/steps/verify.ts";
-import { __resetProcessCalibrationForTests, createServices } from "../src/infra/services.ts";
-import { writeVerificationGapHints } from "../src/utils/damage.ts";
-import { remediationHintsFile } from "../../shared/src/infra/paths.ts";
-import { previewMergedContinuity } from "../src/utils/state.ts";
+import { __resetProcessCalibrationForTests } from "../src/infra/services.ts";
 
 const originalHome = process.env.HOME;
 let home: string;
@@ -91,7 +87,7 @@ describe("auth-wait cancellation (A10)", () => {
       let settled = false;
       const running = runSmartCompact({
         ctx, summaryModel: model, segModel: model, mode: "fast", dryRun: true,
-        config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
+        config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, requireApproval: false, backupEnabled: false },
         pendingRef, isRunning, cancellationOut, abortSignal: host.signal,
       }).then((outcome) => { settled = true; return outcome; });
 
@@ -157,7 +153,7 @@ describe("auth-wait cancellation (A10)", () => {
     try {
       outcome = await runSmartCompact({
         ctx, summaryModel: model, segModel: model, mode: "fast", dryRun: true,
-        config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
+        config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, requireApproval: false, backupEnabled: false },
         pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false },
         cancellationOut, abortSignal: host.signal,
       });
@@ -184,7 +180,7 @@ describe("auth-wait cancellation (A10)", () => {
     } as unknown as ExtensionContext;
     const result = await runSmartCompact({
       ctx, summaryModel: model, segModel: model, mode: "fast", dryRun: true,
-      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
+      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, requireApproval: false, backupEnabled: false },
       pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false },
       abortSignal: host.signal,
     });
@@ -230,7 +226,7 @@ describe("cancelled pipeline outcomes", () => {
     const isRunning = { value: false };
     const result = await runSmartCompact({
       ctx, summaryModel: model, segModel: model, mode: "fast", dryRun,
-      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
+      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, requireApproval: false, backupEnabled: false },
       pendingRef, isRunning, cancellationOut, abortSignal: hostCancellation.signal,
     });
     expect(providerCalls).toBe(1);
@@ -258,56 +254,12 @@ describe("run setup failure", () => {
     const isRunning = { value: false };
     const options = {
       ctx, summaryModel: model, segModel: model, mode: "fast" as const, dryRun: true,
-      config: { ...DEFAULT_CONFIG, mode: "fast" as const, minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
+      config: { ...DEFAULT_CONFIG, mode: "fast" as const, minContextPercent: 0, requireApproval: false, backupEnabled: false },
       pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning,
     };
     await expect(runSmartCompact(options)).rejects.toThrow("stale ctx");
     expect(isRunning.value).toBe(false);
     await expect(runSmartCompact(options)).rejects.toThrow("stale ctx");
-  });
-});
-
-describe("cancellation during semantic repair", () => {
-  for (const abortIn of ["llm call", "auth resolution"] as const) it("leaves the project verification hints untouched when the abort lands in the " + abortIn, async () => {
-    const projectId = "abort-hints";
-    writeVerificationGapHints(projectId, ["missing-decision"]);
-    const file = remediationHintsFile(projectId);
-    const seeded = fs.readFileSync(file);
-    const controller = new AbortController();
-    let patchCalls = 0;
-    const services = createServices({
-      llm: { complete: async () => { patchCalls++; controller.abort(); throw new DOMException("Compaction cancelled", "AbortError"); } },
-    });
-    const extraction = {
-      modifiedFiles: [], readFiles: [], deletedFiles: [], errors: [], decisions: [],
-      constraints: [{ index: 1, text: "Must publish stable now", category: "requirement", confidence: 1 }],
-      topics: [], timeline: [], mainGoal: null, lastUserMessages: [], lastErrors: [], messageCount: 0,
-    };
-    const previousState = {
-      goal: null, decisions: [],
-      constraints: [{ id: "c1", text: "Do not publish stable", category: "prohibition", confidence: 1 }],
-      modifiedFiles: [], readFiles: [], deletedFiles: [], unresolvedErrors: [], resolvedErrors: [], openLoops: [],
-      topics: [], nextActions: [], criticalContext: [], sessionType: "implementation", compactionVersion: "8.0.0-rc.3",
-    };
-    const rc: any = {
-      finalSummary: "## Goal\nRelease\n## Constraints & Preferences\n- undecided\n## Progress\n- working\n## Critical Context\n- none",
-      extraction, summaries: [], previousState, mode: "thorough", flags: { autoTriggered: true },
-      projectId, services, notify: () => { }, vlog: () => { },
-      cancellation: { controller, signal: controller.signal, timedOut: false, timeoutId: null },
-      summaryModel: model, segModel: model, verifyModel: model,
-      ...(abortIn === "llm call" ? { summaryAuth: { apiKey: "k" }, segAuth: { apiKey: "k" }, verifyAuth: { apiKey: "k" } } : {}),
-      ctx: {
-        cwd: home, hasUI: false, ui: { notify() { }, setWidget() { }, setStatus() { } },
-        modelRegistry: { getApiKeyAndHeaders: async () => { controller.abort(); throw new DOMException("Compaction cancelled", "AbortError"); } },
-      },
-      stage: "synthesized",
-    };
-    rc.verificationContinuity = previewMergedContinuity(extraction as any, previousState as any, []);
-    const error = await verifyAndPatch(rc).then(() => undefined, (e: unknown) => e);
-    expect(patchCalls).toBe(abortIn === "llm call" ? 1 : 0);
-    expect((error as Error | undefined)?.name).toBe("AbortError");
-    expect(controller.signal.aborted).toBe(true);
-    expect(fs.readFileSync(file).equals(seeded)).toBe(true);
   });
 });
 
@@ -339,7 +291,7 @@ describe("synchronous apply failure", () => {
     const pendingRef = createPendingSlot({ ttlMs: 60_000 });
     await expect(runSmartCompact({
       ctx, summaryModel: model, segModel: model, mode: "fast",
-      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
+      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, requireApproval: false, backupEnabled: false },
       pendingRef, isRunning: { value: false },
     })).rejects.toThrow("host refused compact");
     expect(pendingRef.isPresent()).toBe(false);
@@ -367,7 +319,7 @@ describe("run slot contention", () => {
     } as unknown as ExtensionContext;
     const run = runSmartCompact({
       ctx, summaryModel: model, segModel: model, mode: "fast", dryRun: true,
-      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
+      config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, requireApproval: false, backupEnabled: false },
       pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: lock, abortSignal: host.signal, background,
     });
     return { run, authCalls: () => authCalls };
@@ -396,16 +348,10 @@ describe("run slot contention", () => {
   });
 });
 
-describe("block engine credentials", () => {
-  const originalFlag = process.env.SMART_COMPACT_ENGINE;
+describe("run credentials", () => {
   /** Earlier tests train the process-wide token estimate; the pre-run feasibility check reads it. */
   beforeEach(() => {
-    process.env.SMART_COMPACT_ENGINE = "block";
     __resetProcessCalibrationForTests();
-  });
-  afterEach(() => {
-    if (originalFlag === undefined) delete process.env.SMART_COMPACT_ENGINE;
-    else process.env.SMART_COMPACT_ENGINE = originalFlag;
   });
 
   /** The registry answers per model, so the map stage can fail alone. */
@@ -418,7 +364,7 @@ describe("block engine credentials", () => {
   } as unknown as ExtensionContext);
   const run = (ctx: ExtensionContext, segModel: Model<Api>, config: Partial<CompactConfig> = {}) => runSmartCompact({
     ctx, summaryModel: model, segModel, mode: "fast", dryRun: true,
-    config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false, ...config },
+    config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, requireApproval: false, backupEnabled: false, ...config },
     pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false }, cancellationOut: { value: null }, abortSignal: new AbortController().signal,
   });
 
@@ -437,7 +383,7 @@ describe("block engine credentials", () => {
   });
 
   /** Small batches: more than one, so the maps are needed. */
-  const smallBatches: Partial<CompactConfig> = { profiles: { ...DEFAULT_CONFIG.profiles, aggressive: { ...DEFAULT_CONFIG.profiles.aggressive, minChunkTokens: 500, maxChunkTokens: 3_000, batchMaxTokens: 4_000 } } };
+  const smallBatches: Partial<CompactConfig> = { profiles: { ...DEFAULT_CONFIG.profiles, aggressive: { ...DEFAULT_CONFIG.profiles.aggressive, batchMaxTokens: 4_000 } } };
 
   it("marks every batch and runs only the reducer when just the map credentials are missing", async () => {
     const mapModel = { ...model, id: "cancellation-map" } as Model<Api>;

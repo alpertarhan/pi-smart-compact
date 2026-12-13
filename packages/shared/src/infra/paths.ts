@@ -7,7 +7,6 @@
 
 import path from "node:path";
 import os from "node:os";
-import { EXTRACTION_CACHE_PREFIX } from "../constants.ts";
 
 /**
  * `HOME` wins so tests can override the root. Windows' `USERPROFILE` is the
@@ -34,11 +33,6 @@ function cacheDir(): string {
 /** Smart-compact specific cache root (`~/.pi/agent/.cache/smart-compact`). */
 export function smartCompactCacheDir(): string {
  return path.join(cacheDir(), "smart-compact");
-}
-
-/** Project fingerprint directory. */
-function projectFingerprintDir(): string {
- return path.join(smartCompactCacheDir(), "projects");
 }
 
 /** Compaction state directory. */
@@ -88,19 +82,6 @@ export function anchorIndexFile(): string {
 /** Damage reports JSONL log. */
 export function damageReportsFile(): string {
  return path.join(smartCompactCacheDir(), "damage-reports.jsonl");
-}
-
-/** Extraction cache file for a given session. */
-export function extractionCacheFile(sessionId: string): string {
- return path.join(
-  cacheDir(),
-  EXTRACTION_CACHE_PREFIX + sessionId.replace(/[^a-zA-Z0-9-]/g, "_") + ".json",
- );
-}
-
-/** Project fingerprint file for a given project id. */
-export function projectFingerprintFile(projectId: string): string {
- return path.join(projectFingerprintDir(), projectId + ".json");
 }
 
 /** Legacy project-wide compaction state file (v1). */

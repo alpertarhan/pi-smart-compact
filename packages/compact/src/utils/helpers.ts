@@ -1,39 +1,23 @@
 /**
- * Helpers: boundary guards, batching, summaries, tiers.
+ * Helpers: boundary guards, tool-share measure, tiers.
  */
 
-import type {
-  ChunkSummary,
-  ExplorationReport,
-  LlmChunk,
-  SessionMessageEntry,
-  SessionType,
-  StructuredExtraction,
-} from "../../../shared/src/types.ts";
+import type { SessionMessageEntry } from "../../../shared/src/types.ts";
 import { TRUNC } from "../../../shared/src/constants.ts";
 import { flattenToolCallBlock } from "./extraction.ts";
 import { extractToolPath } from "../domain/tool-semantics.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { reportIssue } from "../../../shared/src/utils/issues.ts";
-import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 
-/** With "branch" the last compaction on the branch is the previous context; the default keeps the latest timestamp, as the old engine reads it. */
-export function getPreviousCompactionContext(branch: unknown[], order: "timestamp" | "branch" = "timestamp"): string {
+/** The last compaction on the branch is the previous context. */
+export function getPreviousCompactionContext(branch: unknown[]): string {
   interface BranchEntry {
     type: string;
-    timestamp?: string;
     summary?: string;
-    details?: { topics?: string[]; method?: string };
+    details?: { topics?: string[]; engine?: string; method?: string };
   }
-  const compactions = branch.filter(
-    (e): e is BranchEntry => (e as BranchEntry).type === "compaction",
-  );
-  if (!compactions.length) return "";
-  const last = order === "branch" ? compactions[compactions.length - 1] : compactions.reduce((latest, entry) => {
-    const latestTime = Date.parse(latest.timestamp ?? "") || 0;
-    const entryTime = Date.parse(entry.timestamp ?? "") || 0;
-    return entryTime >= latestTime ? entry : latest;
-  });
+  const last = branch.findLast((e): e is BranchEntry => (e as BranchEntry)?.type === "compaction");
+  if (!last) return "";
   const topics = Array.isArray(last.details?.topics) ? last.details.topics : [];
   const previousSummary =
     typeof last.summary === "string"
@@ -41,17 +25,15 @@ export function getPreviousCompactionContext(branch: unknown[], order: "timestam
       : "";
   return [
     "[IMPORTANT: Previous compaction exists (" +
-      (last.details?.method ?? "unknown") +
+      (last.details?.engine ?? last.details?.method ?? "unknown") +
       "). Already summarized topics: " +
       (topics.join(", ") || "unknown") +
       ". Build upon this, don't drop still-relevant facts.]",
-    previousSummary ? "Previous verified summary:\n" + previousSummary : "",
+    previousSummary ? "Previous summary:\n" + previousSummary : "",
   ]
     .filter(Boolean)
     .join("\n\n");
 }
-
-// SessionMessageEntry is now imported from types.ts
 
 type SmartBoundaryKind = "topical";
 
@@ -222,218 +204,6 @@ export function advancePastToolCallBoundary(
   return msgs.length;
 }
 
-export function createBatches(
-  chunks: LlmChunk[],
-  maxTokens: number,
-): LlmChunk[][] {
-  const batches: LlmChunk[][] = [];
-  let batch: LlmChunk[] = [],
-    bt = 0;
-  for (const ch of chunks) {
-    if (batch.length && bt + ch.tokenEstimate > maxTokens) {
-      batches.push(batch);
-      batch = [];
-      bt = 0;
-    }
-    batch.push(ch);
-    bt += ch.tokenEstimate;
-  }
-  if (batch.length) batches.push(batch);
-  return batches;
-}
-
-/**
- * Allocate token budget per topic based on priority, error density, and recency.
- * Topics with higher weights get more detail preserved.
- */
-function allocateTopicBudgets(
-  summaries: ChunkSummary[],
-  totalBudget: number,
-  focus?: string,
-): Map<string, number> {
-  const n = summaries.length;
-  if (n === 0) return new Map();
-
-  const weights = summaries.map((s, i) => {
-    let w = 1.0;
-    // Priority weighting
-    if (s.priority === "critical") w *= 2.0;
-    else if (s.priority === "high") w *= 1.5;
-    else if (s.priority === "low") w *= 0.6;
-    // Error density — topics with errors need more context
-    const errorKeywords = (
-      s.summary.match(/error|fail|bug|fix|crash|exception/gi) ?? []
-    ).length;
-    w *= 1 + errorKeywords * 0.2;
-    // Recency — later topics are more relevant
-    const recency = (i + 1) / n;
-    w *= 0.6 + recency * 0.4;
-    // Topics with decisions are important
-    if (s.keyDecisions.length > 0) w *= 1.3;
-    if (focus) {
-      const needle = normalizeFactKey(focus);
-      const haystack = normalizeFactKey(
-        [s.topic, s.summary, ...s.filesModified, ...s.filesRead].join(" "),
-      );
-      if (needle && haystack.includes(needle)) w *= 1.75;
-    }
-    return w;
-  });
-
-  const totalWeight = weights.reduce((a, b) => a + b, 0);
-  const baseTokensPerTopic = Math.floor(totalBudget / n);
-  const budgetMap = new Map<string, number>();
-  for (let i = 0; i < summaries.length; i++) {
-    const allocated = Math.round(
-      baseTokensPerTopic * (weights[i] / (totalWeight / n)),
-    );
-    budgetMap.set(summaries[i].topic, Math.max(200, allocated)); // minimum 200 tokens per topic
-  }
-  return budgetMap;
-}
-
-function compareCodePoints(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-export function preProcessSummaries(
-  summaries: ChunkSummary[],
-  budgetTokens?: number,
-  focus?: string,
-) {
-  const topicBudgets = budgetTokens
-    ? allocateTopicBudgets(summaries, budgetTokens, focus)
-    : null;
-  return {
-    decisions: [...new Set(summaries.flatMap((s) => s.keyDecisions))],
-    modified: [...new Set(summaries.flatMap((s) => s.filesModified))].sort(
-      compareCodePoints,
-    ),
-    read: [...new Set(summaries.flatMap((s) => s.filesRead))].sort(
-      compareCodePoints,
-    ),
-    deleted: [...new Set(summaries.flatMap((s) => s.filesDeleted ?? []))].sort(
-      compareCodePoints,
-    ),
-    text: summaries
-      .map((cs, i) => {
-        const budgetHint = topicBudgets?.get(cs.topic);
-        const budgetLine = budgetHint
-          ? "\nBudget: ~" + budgetHint + " tokens"
-          : "";
-        return (
-          "### Segment " +
-          (i + 1) +
-          ": " +
-          cs.topic +
-          "\nPriority: " +
-          cs.priority +
-          " | msgs " +
-          cs.startIndex +
-          "-" +
-          cs.endIndex +
-          budgetLine +
-          "\n\n" +
-          cs.summary +
-          "\n\nDecisions: " +
-          (cs.keyDecisions.join("; ") || "None") +
-          "\nModified: " +
-          (cs.filesModified.join(", ") || "None") +
-          "\nRead: " +
-          (cs.filesRead.join(", ") || "None") +
-          "\nDeleted: " +
-          ((cs.filesDeleted ?? []).join(", ") || "None")
-        );
-      })
-      .join("\n---\n"),
-  };
-}
-
-function renderDeduped<T>(
-  items: readonly T[],
-  keyOf: (item: T) => string,
-  render: (item: T) => string,
-): string {
-  const grouped = new Map<string, { item: T; count: number }>();
-  for (const item of items) {
-    const key = normalizeFactKey(keyOf(item));
-    const existing = grouped.get(key);
-    if (existing) existing.count++;
-    else grouped.set(key, { item, count: 1 });
-  }
-  return [...grouped.values()]
-    .map(({ item, count }) => render(item) + (count > 1 ? " ×" + count : ""))
-    .join("; ");
-}
-
-export function buildExtractionContext(
-  extraction: StructuredExtraction,
-  forRange?: { start: number; end: number },
-): string {
-  const inRange = (index: number): boolean =>
-    !forRange || (index >= forRange.start && index <= forRange.end);
-  const files = forRange
-    ? extraction.modifiedFiles.filter((f) => inRange(f.lastModifiedIndex))
-    : extraction.modifiedFiles;
-  const readFiles = forRange ? [] : extraction.readFiles;
-  const deletedFiles = forRange ? [] : extraction.deletedFiles;
-  const errors = extraction.errors.filter((error) => inRange(error.index));
-  const decisions = extraction.decisions.filter((decision) =>
-    inRange(decision.index),
-  );
-  const constraints = extraction.constraints.filter((constraint) =>
-    inRange(constraint.index),
-  );
-  const media = (extraction.mediaAttachments ?? []).filter((attachment) =>
-    inRange(attachment.index),
-  );
-  const overflow = Object.entries(extraction.evidenceOverflow ?? {})
-    .filter(([, count]) => typeof count === "number" && count > 0)
-    .map(([kind, count]) => kind + ": +" + count)
-    .join(", ");
-  return [
-    "## Deterministic Extraction (verified facts)",
-    "Files modified: " + (files.map((f) => f.path).join(", ") || "none"),
-    "Files read: " + (readFiles.join(", ") || "none"),
-    "Files deleted: " + (deletedFiles.join(", ") || "none"),
-    "Errors: " +
-      (renderDeduped(
-        errors,
-        (e) => e.tool + ":" + e.message + ":" + e.resolved,
-        (e) =>
-          "[" +
-          e.tool +
-          "] " +
-          e.message.slice(0, TRUNC.SNIPPET) +
-          (e.resolved ? " ✓" : ""),
-      ) || "none"),
-    "Decisions: " +
-      (renderDeduped(
-        decisions,
-        (d) => d.type + ":" + d.summary,
-        (d) => d.type + ": " + d.summary.slice(0, TRUNC.DECISION_DETAIL),
-      ) || "none"),
-    "Constraints: " +
-      (renderDeduped(
-        constraints,
-        (c) => c.category + ":" + c.text,
-        (c) => "[" + c.category + "] " + c.text.slice(0, TRUNC.DECISION_DETAIL),
-      ) || "none"),
-    "Media attachments: " +
-      (media
-        .map(
-          (a) =>
-            a.kind +
-            (a.name ? ":" + a.name : "") +
-            (a.mimeType ? " (" + a.mimeType + ")" : "") +
-            " @msg" +
-            a.index,
-        )
-        .join("; ") || "none"),
-    "Evidence omitted by safety bounds: " + (overflow || "none"),
-  ].join("\n");
-}
-
 /**
  * Minimal structural shape of a branch entry we care about for tool-share
  * accounting. Defined locally so we don't drag the full SessionEntry type
@@ -488,68 +258,4 @@ export function selectCompactionTier(
   if (contextPercent < minContextPercent) return "none";
   if (contextPercent < 80) return "light";
   return "full";
-}
-
-/**
- * Infer session type from extraction data when exploration report is absent.
- *
- * Heuristic priority:
- *  1. If exploration report provides a classification → trust it
- *  2. Active errors + code changes → debugging
- *  3. Reads only, no modifications → review
- *  4. Decisions but no code changes → discussion
- *  5. Code modifications → implementation
- *  6. Fallback → implementation (most common agent activity)
- */
-export function inferSessionType(
-  extraction: StructuredExtraction,
-  report: ExplorationReport | null,
-): SessionType {
-  if (report?.sessionType) return report.sessionType;
-
-  const hasModifications = extraction.modifiedFiles.length > 0;
-  const hasUnresolvedErrors = extraction.errors.some((e) => !e.resolved);
-  const hasResolvedErrors = extraction.errors.some((e) => e.resolved);
-  const hasReadsOnly = extraction.readFiles.length > 2 && !hasModifications;
-  const hasDecisions = extraction.decisions.length > 0;
-
-  if (hasUnresolvedErrors && (hasModifications || hasResolvedErrors))
-    return "debugging";
-  if (hasReadsOnly && !hasDecisions) return "review";
-  if (hasDecisions && !hasModifications && !hasUnresolvedErrors)
-    return "discussion";
-  if (hasModifications) return "implementation";
-
-  return "implementation";
-}
-
-export function buildExplorationContext(report: ExplorationReport): string {
-  if (
-    !report.mainGoal &&
-    !report.crossReferences.length &&
-    !report.enrichedConstraints.length
-  )
-    return "";
-  return [
-    "## Exploration Report",
-    "Main goal: " + report.mainGoal,
-    "Session type: " + report.sessionType,
-    report.crossReferences.length
-      ? "Cross-references: " + report.crossReferences.join("; ")
-      : "",
-    report.enrichedConstraints.length
-      ? "Enriched constraints: " + report.enrichedConstraints.join("; ")
-      : "",
-    report.statusAssessment.done.length
-      ? "Assessed done: " + report.statusAssessment.done.join("; ")
-      : "",
-    report.statusAssessment.inProgress.length
-      ? "Assessed in-progress: " + report.statusAssessment.inProgress.join("; ")
-      : "",
-    report.criticalContext.length
-      ? "Critical context: " + report.criticalContext.join("; ")
-      : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
 }

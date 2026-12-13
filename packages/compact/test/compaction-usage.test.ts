@@ -13,7 +13,7 @@ const catalog = new Map([
 const resolve = (provider: string, id: string) => catalog.get(provider + "/" + id);
 
 const route = (fields: Partial<ProviderRouteMetric> & Pick<ProviderRouteMetric, "provider" | "model" | "inputTokens" | "outputTokens">): ProviderRouteMetric => ({
-  stage: "synthesize", calls: 1, successes: 1, avgLatencyMs: 1, usageBasis: "reported", ...fields,
+  stage: "reduce", calls: 1, successes: 1, avgLatencyMs: 1, usageBasis: "reported", ...fields,
 });
 
 const snapshot = (fields: Partial<Parameters<typeof compactionUsage>[0]>) => ({
@@ -25,7 +25,7 @@ describe("compactionUsage", () => {
     const usage = compactionUsage(snapshot({
       providerRoutes: [
         route({ provider: "openai", model: "summary", inputTokens: 1_000_000, outputTokens: 100_000, cacheReadTokens: 2_000_000 }),
-        route({ stage: "verify", provider: "anthropic", model: "verify", inputTokens: 1_000_000, outputTokens: 0, cacheWriteTokens: 1_000_000 }),
+        route({ stage: "map", provider: "anthropic", model: "verify", inputTokens: 1_000_000, outputTokens: 0, cacheWriteTokens: 1_000_000 }),
       ],
     }), resolve);
     expect(usage).toEqual({
@@ -55,7 +55,7 @@ describe("compactionUsage", () => {
     expect(compactionUsage(snapshot({
       providerRoutes: [
         route({ provider: "openai", model: "summary", inputTokens: 10, outputTokens: 1 }),
-        route({ stage: "verify", provider: "openai", model: "summary", inputTokens: 10, outputTokens: 1, usageBasis: "estimated" }),
+        route({ stage: "map", provider: "openai", model: "summary", inputTokens: 10, outputTokens: 1, usageBasis: "estimated" }),
       ],
     }), resolve)).toBeUndefined();
     expect(compactionUsage(snapshot({ totalCalls: 0, provider: "openai", model: "summary" }), resolve)).toBeUndefined();

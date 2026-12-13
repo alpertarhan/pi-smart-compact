@@ -11,9 +11,7 @@
  * upcast lives here with a comment documenting the data's provenance so a
  * reader can verify soundness without re-deriving it.
  *
- * Note: the explore-tool feedback loop does NOT use these — it builds its
- * conversation buffer in native `Message[]` directly (see `phases/explore.ts`),
- * which is the preferred pattern for any new code that talks to a provider.
+ * New code that talks to a provider should build native `Message[]` directly.
  */
 
 import { contentText, type Message } from "@earendil-works/pi-ai";

@@ -69,7 +69,7 @@ describe("artifact storage inventory", () => {
     expect(by(referenced)).toMatchObject({ status: "live", reasons: ["artifact-reference"], files: 1, bytes: 30 });
     expect(by(unreferenced)).toMatchObject({ status: "unreferenced-in-scan", reasons: [], files: 2, bytes: 90 });
     expect(report.totals).toMatchObject({ owners: 3, files: 5, bytes: 150, liveBytes: 60, unreferencedBytes: 90, unknownBytes: 0 });
-    expect(report.retention).toMatchObject({ backupMaxFiles: 20, backupMaxAgeDays: 14, extractionCachePruneDays: 7, artifacts: "no automatic deletion" });
+    expect(report.retention).toMatchObject({ backupMaxFiles: 20, backupMaxAgeDays: 14, legacyCachePruneDays: 7, artifacts: "no automatic deletion" });
     // Readonly: every byte inspected is still on disk afterwards.
     expect(report.owners.every(owner => fs.existsSync(path.join(report.root, owner.owner)))).toBe(true);
   });

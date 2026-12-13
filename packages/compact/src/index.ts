@@ -1,7 +1,5 @@
 /**
- * Smart Compact application (EESV Architecture) for Pi Coding Agent.
- *
- * Architecture: Extract -> Explore -> Synthesize -> Verify
+ * Smart Compact application for Pi Coding Agent.
  */
 
 import { readerUsage } from "./app/context-usage.ts";
@@ -173,12 +171,12 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   toolSignature: () => JSON.stringify(activeToolDefinitions()),
   async prepare(ctx, config, signal) {
    if (signal.aborted || isRunning.isSessionActive(resolveSessionId(ctx))) return null;
-   const { sumModel, segModel, verifyModel } = resolveModels(ctx, undefined, config);
-   if (!sumModel || !segModel || !verifyModel) return null;
+   const { sumModel, segModel } = resolveModels(ctx, undefined, config);
+   if (!sumModel || !segModel) return null;
    // A cancelled background run must never clear or replace a foreground payload.
    const localPending = createPendingSlot({ ttlMs: config.pendingTtlMs });
    const outcome = await runSmartCompact({
-    ctx, config, summaryModel: sumModel, segModel, verifyModel,
+    ctx, config, summaryModel: sumModel, segModel,
     mode: config.mode, autoTriggered: true, background: true,
     pendingRef: localPending, isRunning, abortSignal: signal,
     timeoutMs: Math.min(config.autoTriggerTimeoutMs, AUTO_TRIGGER_TIMEOUT_CAP_MS),
@@ -462,7 +460,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
    if (event.reason !== "overflow" && pct < config.minContextPercent) return;
    const cur = ctx.model;
    if (!cur) return;
-   const { segModel, sumModel, verifyModel } = resolveModels(
+   const { segModel, sumModel } = resolveModels(
     ctx,
     cur,
     config,
@@ -510,7 +508,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
       ctx,
       summaryModel: sumModel,
       segModel: segModel ?? sumModel,
-      verifyModel: verifyModel ?? sumModel,
       mode: config.mode,
       pendingRef,
       isRunning,

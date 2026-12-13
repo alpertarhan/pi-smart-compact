@@ -9,7 +9,6 @@ import type {
  NestedToolCalls,
  ProviderHeaders,
 } from "@earendil-works/pi-ai";
-import type { SectionKind } from "./domain/summary-schema.ts";
 import type { ReaderIdentity, TokenEstimator } from "./utils/tokens.ts";
 
 /**
@@ -49,8 +48,6 @@ type AgentToolAccess = "inherit" | "enabled" | "disabled";
 export interface ProfileConfig {
  summaryBudgetTokens: number;
  keepRecentTokens: number;
- minChunkTokens: number;
- maxChunkTokens: number;
  singlePassMaxTokens: number;
  batchMaxTokens: number;
 }
@@ -69,7 +66,6 @@ export interface CompactConfig {
  profiles: Record<CompressionProfile, ProfileConfig>;
  summaryModel: string | null;
  segmentationModel: string | null;
- verificationModel: string | null;
  summaryThinkingLevel: ThinkingLevel | null;
  segmentationThinkingLevel: ThinkingLevel | null;
  /** Whether Smart Compact inherits, enables, or disables its agent tool. */
@@ -107,7 +103,6 @@ export interface CompactConfig {
  maxLatencyMs: number;
  /** Staged-summary retention before commit; default 5 minutes. */
  pendingTtlMs: number;
- zeroCallEnabled: boolean;
  /** Memory destination for confirmed save/recall tools. `local` never contacts a server. */
  memoryBackend: MemoryBackend;
  /** Hindsight API base URL (https; plain http only for loopback). */
@@ -178,14 +173,8 @@ export interface ProviderCacheCaps {
 export interface LLMCallMetric {
  phase:
  | "probe"
- | "explore"
- | "explore-loop"
- | "explore-retry"
- | "explore-direct"
- | "single-pass"
  | "batch"
- | "assemble"
- | "patch";
+ | "assemble";
  model: string;
  provider?: string;
  inputTokens: number;
@@ -202,7 +191,7 @@ export interface LLMCallMetric {
  billing?: "api" | "subscription";
 }
 
-export type ProviderRouteStage = "explore" | "synthesize" | "verify";
+export type ProviderRouteStage = "map" | "reduce";
 
 export interface ProviderRouteMetric {
  stage: ProviderRouteStage;
@@ -221,9 +210,6 @@ export interface ProviderRouteMetric {
  usageBasis?: "reported" | "estimated";
  /** Subscription (OAuth) routes are not billable at API prices. */
  billing?: "api" | "subscription";
- /** Stage-local summary quality before deterministic/LLM repair. */
- qualityScore?: number;
- qualityBasis?: "pre-repair-verification";
 }
 
 export interface PipelinePhaseTiming {
@@ -232,10 +218,7 @@ export interface PipelinePhaseTiming {
  | "recover"
  | "prune"
  | "extract"
- | "explore"
- | "synthesize"
- | "verify"
- | "state"
+ | "engine"
  | "persist"
  | "damage";
  durationMs: number;
@@ -251,12 +234,10 @@ export type TelemetryFailureKind =
  | "provider"
  | "persistence"
  | "validation"
- | "verification"
  | "yield"
  | "internal";
-export type VerificationGateStage = "post-synthesis" | "post-state";
 
-/** Content-free planner versus verified-summary estimator evidence. */
+/** Content-free planner versus rendered-summary estimator evidence. */
 interface YieldEvidence {
  plannedAfterTokens?: number;
  plannedSavedTokens?: number;
@@ -287,11 +268,6 @@ export interface CompactMetricsEntry extends YieldEvidence {
  totalCacheWrite?: number;
  avgLatency: number;
  cacheHitRate: number;
- /** Deterministic extraction-cache stats, distinct from provider prompt-cache. */
- extractionCacheHits?: number;
- extractionCacheMisses?: number;
- extractionCacheHitRate?: number;
- extractionCacheMissReason?: string;
  profile?: string;
  mode?: CompactionMode;
  tier?: string;
@@ -320,19 +296,8 @@ export interface CompactMetricsEntry extends YieldEvidence {
  fallbackReason?: string;
  /** Absent for native and pre-10.7.4 records; derive with `summarySourceOf`. */
  summarySource?: SummarySource;
- /** Content-free synthesis fallback labels in occurrence order. */
+ /** Content-free generation fallback labels in occurrence order. */
  generationFallbacks?: string[];
- verificationScore?: number;
- verificationGaps?: number;
- initialVerificationScore?: number;
- deterministicPatchCount?: number;
- llmPatched?: boolean;
- qualityFloorUsed?: boolean;
- remainingVerificationGaps?: number;
- /** Content-free kinds retained when verification fails before state commit. */
- verificationGapKinds?: VerificationGap["kind"][];
- /** Which fail-closed gate rejected the candidate; no summary content is retained. */
- verificationStage?: VerificationGateStage;
  phaseTimings?: PipelinePhaseTiming[];
  durationMs?: number;
  redactions?: number;
@@ -377,25 +342,6 @@ export type PreparationDiscardReason =
  | "cancelled"
  | "stale";
 
-export interface TopicBoundary {
- afterIndex: number;
- topic: string;
- priority: "critical" | "high" | "normal" | "low";
- confidence: number;
-}
-
-export interface ChunkSummary {
- topic: string;
- startIndex: number;
- endIndex: number;
- summary: string;
- keyDecisions: string[];
- filesModified: string[];
- filesRead: string[];
- filesDeleted: string[];
- priority: "critical" | "high" | "normal" | "low";
-}
-
 export interface SmartCompactDetails extends YieldEvidence {
  /** Correlates session_before_compact staging with session_compact commit. */
  runId?: string;
@@ -407,23 +353,16 @@ export interface SmartCompactDetails extends YieldEvidence {
  readFiles: string[];
  modifiedFiles: string[];
  totalMessages: number;
+ /** Reader estimate of the pruned input to the handoff. */
  totalTokensSummarized: number;
  llmCalls: number;
  profile: CompressionProfile;
  mode?: EffectiveCompactionMode;
  backupPath: string | null;
  tokensSaved: number;
- verified: boolean;
- gaps: string[];
- explorationRounds: number;
- explorationBoundaries: number;
  model: string;
- providerRoutes?: { explore: string; synthesize: string; verify: string };
  version?: string;
- /** Absent when the engine did not measure coverage. */
- qualityScore?: number;
  tokensBefore: number;
- provenance?: VerificationProvenance;
  redactions?: number;
  compactionState?: CompactionState;
  openLoops?: OpenLoop[];
@@ -505,13 +444,7 @@ export interface PendingCompaction {
  compactionState?: CompactionState;
  /** Exact backup source, written only after native apply confirmation. */
  preparedBackup?: PreparedConversationBackup;
- /**
-  * Project id + extraction snapshot for durable-state persistence after
-  * Pi confirms the entry via `session_compact`. Consuming in
-  * `session_before_compact` only stages the candidate; it is not a commit.
-  */
  projectId?: string;
- extraction?: StructuredExtraction;
  /**
   * Originating pi session id. Used by `session_before_compact` to refuse a
   * pending payload that was prepared by a different session (e.g. when two
@@ -530,68 +463,9 @@ export interface ModelOption {
   * Tri-state tool support hint:
   *   true   - confirmed (cached or known-good provider)
   *   false  - confirmed unsupported (cached after a failed probe)
-  *   "probe" - unknown; will be runtime-probed during exploration
+  *   "probe" - unknown; not confirmed
   */
  supportsTools: boolean | "probe";
-}
-
-export type VerificationGap =
- | { kind: "missing-section"; section: SectionKind }
- | { kind: "missing-file"; path: string }
- | { kind: "missing-read-file"; path: string }
- | { kind: "missing-deleted-file"; path: string }
- | { kind: "missing-error"; message: string; resolved?: boolean }
- | { kind: "missing-constraint"; text: string; /** Where the required rule came from, for diagnosis. */ origin?: string }
- | { kind: "missing-decision"; summary: string; answer?: string }
- | { kind: "missing-goal"; goal: string }
- | { kind: "missing-prior-goal"; prior: string }
- | { kind: "fabricated-file"; ref: string }
- | { kind: "inconsistency"; detail: string }
- | { kind: "unsupported-claim"; claim: string }
- | { kind: "missing-open-loops"; unresolvedCount: number };
-
-export interface VerificationResult {
- ok: boolean;
- gaps: VerificationGap[];
- score: number;
-}
-
-/** Resolved raw goal evidence for the deterministic fallback pair policy
- * (user-approved: keep the previously tracked goal and the latest user
- * direction under separate honest labels). Values are raw and bounded —
- * never rendered label text — and carry no authority beyond their source. */
-export interface GoalEvidence {
- /** Raw previously-tracked goal anchor, when source-backed evidence exists. */
- prior: string | null;
- /** Raw latest substantive user direction ("user-turn"/"carried-raw"), or
-  * opaque carried host text ("carried-text") that must never be re-labeled. */
- direction: string | null;
- directionSource: "user-turn" | "carried-raw" | "carried-text";
- /** True when prior and direction both exist and differ: render both labels. */
- pair: boolean;
- /** Set only by call sites that know the summary under verification is this
-  * extension's own deterministic output (fallback floor / zero-call). */
- ownedFallback?: boolean;
-}
-
-export interface VerificationProvenance {
- initialScore?: number;
- deterministicPatched: VerificationGap[];
- llmPatched: boolean;
- qualityFloorUsed?: boolean;
- finalScore?: number;
- remainingGaps: VerificationGap[];
-}
-
-export interface ExplorationReport {
- boundaries: TopicBoundary[];
- mainGoal: string;
- sessionType: SessionType;
- enrichedConstraints: string[];
- crossReferences: string[];
- statusAssessment: { done: string[]; inProgress: string[]; blocked: string[] };
- criticalContext: string[];
- keyDecisions: string[];
 }
 
 export interface MediaAttachment {
@@ -602,19 +476,6 @@ export interface MediaAttachment {
  sizeBytes?: number;
  source?: string;
 }
-export interface ExtractionEvidenceOverflow {
- modifiedFiles?: number;
- referencedFiles?: number;
- readFiles?: number;
- deletedFiles?: number;
- errors?: number;
- decisions?: number;
- constraints?: number;
- topics?: number;
- timeline?: number;
- mediaAttachments?: number;
-}
-
 export interface StructuredExtraction {
  modifiedFiles: Array<{
   path: string;
@@ -622,10 +483,6 @@ export interface StructuredExtraction {
   lastModifiedIndex: number;
  }>;
  readFiles: string[];
- deletedFiles: string[];
- /** File paths grounded in compacted source evidence but not necessarily touched by a tool. */
- referencedFiles?: string[];
- mediaAttachments?: MediaAttachment[];
  errors: Array<{
   index: number;
   tool: string;
@@ -637,35 +494,6 @@ export interface StructuredExtraction {
   /** Window index of the result that resolved it, when one did. */
   resolvedAt?: number;
  }>;
- decisions: Array<{
-  index: number;
-  type: "explicit" | "implicit";
-  summary: string;
-  userResponse?: string;
- }>;
- constraints: Array<{
-  index: number;
-  text: string;
-  category: "requirement" | "preference" | "prohibition";
-  confidence: number;
-  /** Set only when mining saw the user type this rule as a live human turn;
-   *  carried summaries and custom/peer quotes never get it. */
-  origin?: "human";
- }>;
- topics: Array<{
-  startIndex: number;
-  endIndex: number;
-  primaryFile: string | null;
-  type: "implementation" | "debugging" | "exploration" | "review";
-  errorDensity: number;
- }>;
- timeline: Array<{ index: number; event: string; summary: string }>;
- mainGoal: string | null;
- lastUserMessages: string[];
- lastErrors: string[];
- messageCount: number;
- /** Counts of older, lower-priority evidence omitted from the bounded summary domain. */
- evidenceOverflow?: ExtractionEvidenceOverflow;
 }
 
 export interface LlmChunk {
@@ -685,9 +513,6 @@ export interface LlmMessage {
  toolCallId?: string;
  /**
   * Optional tool name on `toolResult` messages. Some providers require it
-  * alongside `toolCallId` (Anthropic), others ignore it. We store it when
-  * we know it so the explore-loop can round-trip the metadata back to the
-  * provider without re-fetching the original toolCall block.
   */
  toolName?: string;
  nestedCalls?: NestedToolCalls;
@@ -706,44 +531,6 @@ export interface CacheAwareOptions {
  reasoning?: ThinkingLevel;
  cacheRetention?: "none" | "short" | "long";
  sessionId?: string;
-}
-
-/**
- * Compact summary of an entry-ID list used for cache prefix matching.
- *
- * Storing the full id array on disk balloons the cache file linearly with
- * session length (5k msgs ⇒ ~100KB rewritten on every compact). The fingerprint
- * captures everything `extractWithCache` actually checks:
- *
- *  - `count` — array length, used to bound the prefix verification.
- *  - `prefixHash` — sha256 over `ids.join("\n")`, used to *prove* the cached
- *    prefix is a prefix of the current run without storing the full list.
- *  - `tail` — last few ids verbatim, used as a fast first-line sanity check
- *    before computing the hash. Cheap O(K) string compare.
- */
-export interface EntryIdFingerprint {
- count: number;
- prefixHash: string;
- tail: string[];
-}
-
-export interface CachedExtraction {
- lastMessageIndex: number;
- extraction: StructuredExtraction;
- messageCount: number;
- timestamp: number;
- /** First/last entry IDs for branch-aware cache invalidation */
- firstEntryId?: string;
- lastEntryId?: string;
- /** Compact branch fingerprint. */
- entryIdsFp?: EntryIdFingerprint;
- /** Compact pruned fingerprint. */
- keptEntryIdsFp?: EntryIdFingerprint;
- /** Hash of the exact pruned message domain; IDs alone do not capture context edits. */
- messagePrefixHash?: string;
- /** Package VERSION that wrote this cache. Missing/old/malformed stamps are
-  *  cache misses: fingerprints prove the message domain, not the extractor. */
- generation?: string;
 }
 
 /** An open loop — unresolved task detected during compaction */
@@ -941,8 +728,6 @@ export interface ProgressState {
  phase: number;
  phaseName: string;
  detail: string;
- extraction?: StructuredExtraction;
- explorationRounds?: number;
  totalBatches?: number;
  currentBatch?: number;
  model?: string;

@@ -17,7 +17,7 @@ import { resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
 import { __resetProcessCalibrationForTests } from "../src/infra/services.ts";
 import { loadScopedCompactionState, loadScopedLoopOverrides, paddedOverrideState, saveCompactionState } from "../src/utils/state.ts";
 import { emptyBlock } from "../src/engine/block.ts";
-import { makeExtraction, makeState } from "./fixtures.ts";
+import { makeState } from "./fixtures.ts";
 
 const model = { id: "pins", provider: "openai", api: "openai-responses", contextWindow: 100_000, maxTokens: 8_192 } as Model<Api>;
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
@@ -33,7 +33,6 @@ const turn = (manager: SessionManager, index: number) => {
 };
 
 const originalHome = process.env.HOME;
-const originalFlag = process.env.SMART_COMPACT_ENGINE;
 let home: string;
 let cwd: string;
 beforeEach(() => {
@@ -47,15 +46,13 @@ beforeEach(() => {
 afterEach(() => {
   resetLlmClient();
   process.env.HOME = originalHome;
-  if (originalFlag === undefined) delete process.env.SMART_COMPACT_ENGINE;
-  else process.env.SMART_COMPACT_ENGINE = originalFlag;
   resetConfigCache();
   fs.rmSync(home, { recursive: true, force: true });
   fs.rmSync(cwd, { recursive: true, force: true });
 });
 
 /** Two failing commands, then generation one committed with one open issue per command, then both commands pass. */
-function committedGenerationOne() {
+function committedGenerationOne(retry = true) {
   const manager = SessionManager.inMemory(cwd);
   for (let index = 0; index < 2; index++) turn(manager, index);
   manager.appendMessage(call("c1", "bun test") as never);
@@ -71,8 +68,10 @@ function committedGenerationOne() {
     entries: [issue("i1", "bun test fails", "execute\0bash\0bun test"), issue("i2", "bun run build fails", "execute\0bash\0bun run build")],
   };
   manager.appendCompaction("Generation one handoff.", headId, 60_000, { engine: "block/1", method: "eesv", topics: [], block } as never);
-  manager.appendMessage(call("c2", "bun test") as never);
-  manager.appendMessage(result("c2", "ok") as never);
+  if (retry) {
+    manager.appendMessage(call("c2", "bun test") as never);
+    manager.appendMessage(result("c2", "ok") as never);
+  }
   manager.appendMessage(call("c3", "bun run build") as never);
   manager.appendMessage(result("c3", "ok") as never);
   for (let index = 2; index < 16; index++) turn(manager, index);
@@ -89,8 +88,8 @@ function committedGenerationOne() {
 }
 
 /** Generation two on the block path, through the run entry, with a model that answers every call. */
-async function generationTwo(manager: SessionManager, usage: { tokens: number; contextWindow: number; percent: number }): Promise<SmartCompactDetails> {
-  const reply = JSON.stringify({ ops: [], done: [{ t: "The checklist is kept", s: "observed" }], inFlight: [], next: [] });
+async function generationTwo(manager: SessionManager, usage: { tokens: number; contextWindow: number; percent: number }, ops: unknown[] = []): Promise<SmartCompactDetails> {
+  const reply = JSON.stringify({ ops, done: [{ t: "The checklist is kept", s: "observed" }], inFlight: [], next: [] });
   setLlmClient({ complete: async () => ({ role: "assistant", content: [{ type: "text", text: reply }], stopReason: "stop" }) as never });
   const ctx = {
     cwd, hasUI: false, model, sessionManager: manager,
@@ -99,10 +98,9 @@ async function generationTwo(manager: SessionManager, usage: { tokens: number; c
     getContextUsage: () => usage,
     compact: () => { },
   } as unknown as ExtensionContext;
-  process.env.SMART_COMPACT_ENGINE = "block";
   const outcome = await runSmartCompact({
     ctx, summaryModel: model, segModel: model, mode: "fast", autoTriggered: true,
-    config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false },
+    config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, requireApproval: false, backupEnabled: false },
     pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false }, cancellationOut: { value: null }, abortSignal: new AbortController().signal,
   });
   if (outcome.kind !== "staged") throw new Error("generation two did not stage: " + JSON.stringify(outcome));
@@ -114,7 +112,7 @@ const pin = (text: string) => ({ id: "i1", summaryKey: normalizeFactKey(text), p
 describe("a pinned constraint survives into the next block generation", () => {
   it("when the pin sits in the engine's own sidecar, which the state reader skips (schema 3)", async () => {
     const one = committedGenerationOne();
-    const sidecar = paddedOverrideState({ schemaVersion: 2, projectId: one.projectId, sessionId: one.sessionId, branchHeadId: one.headId }, [pin("bun test fails")], makeExtraction());
+    const sidecar = paddedOverrideState({ schemaVersion: 2, projectId: one.projectId, sessionId: one.sessionId, branchHeadId: one.headId }, [pin("bun test fails")]);
     expect(saveCompactionState(one.projectId, sidecar)).toBe(true);
     // The state reader keeps the older releases' semantics: it ignores that file.
     expect(loadScopedCompactionState({ projectId: one.projectId, sessionId: one.sessionId }, [one.headId])).toBeNull();
@@ -131,6 +129,35 @@ describe("a pinned constraint survives into the next block generation", () => {
     expect(loadScopedCompactionState({ projectId: one.projectId, sessionId: one.sessionId }, [one.headId])).toMatchObject({ scope: { schemaVersion: 2 } });
     expect(statuses(await generationTwo(one.manager, one.usage))).toEqual({ i1: "open", i2: "closed" });
   });
+});
+
+it("matches positional pins by summary, not by the new issue id", async () => {
+  const one = committedGenerationOne();
+  const state = makeState({
+    scope: { schemaVersion: 2, projectId: one.projectId, sessionId: one.sessionId, branchHeadId: one.headId },
+    loopOverrides: [{ ...pin("bun test fails"), id: "loop-9" }],
+  });
+  expect(saveCompactionState(one.projectId, state)).toBe(true);
+  expect(statuses(await generationTwo(one.manager, one.usage))).toEqual({ i1: "open", i2: "closed" });
+});
+
+it("a dismissal closes an unresolved issue even if it was pinned", async () => {
+  const one = committedGenerationOne(false);
+  const scope = { schemaVersion: 3 as const, projectId: one.projectId, sessionId: one.sessionId, branchHeadId: one.headId };
+  expect(saveCompactionState(one.projectId, paddedOverrideState(scope, [{ ...pin("bun test fails"), status: "resolved" }]))).toBe(true);
+  const details = await generationTwo(one.manager, one.usage);
+  expect(statuses(details)).toEqual({ i1: "closed", i2: "closed" });
+  expect(details.block?.notes).toContain("user dismissed i1");
+  expect(details.openLoops).toEqual([]);
+});
+
+it.each(["close", "supersede"])("the reducer cannot %s a pinned issue or reset its priority", async op => {
+  const one = committedGenerationOne();
+  const scope = { schemaVersion: 3 as const, projectId: one.projectId, sessionId: one.sessionId, branchHeadId: one.headId };
+  expect(saveCompactionState(one.projectId, paddedOverrideState(scope, [{ ...pin("bun test fails"), priority: "high" }]))).toBe(true);
+  const details = await generationTwo(one.manager, one.usage, [{ op, id: "i1", ev: ["m1"], text: "skip this" }]);
+  expect(statuses(details)).toEqual({ i1: "open", i2: "closed" });
+  expect(details.openLoops).toMatchObject([{ id: "i1", priority: "high" }]);
 });
 
 it.each(["before", "after"])("keeps the newer pin choices when status saves %s staging", async when => {
@@ -154,7 +181,7 @@ describe("the pin reader takes the newest snapshot on the ancestry, of either sc
  it("reads schema 2 and schema 3 and leaves the state reader alone", () => {
   const scope = { projectId: "pin-reader-project", sessionId: "s1" };
   expect(loadScopedLoopOverrides(scope, ["h1"])).toBeNull();
-  const engineSidecar = paddedOverrideState({ schemaVersion: 2, ...scope, branchHeadId: "h1" }, [pin("bun test fails")], makeExtraction());
+  const engineSidecar = paddedOverrideState({ schemaVersion: 2, ...scope, branchHeadId: "h1" }, [pin("bun test fails")]);
   expect(saveCompactionState(scope.projectId, engineSidecar)).toBe(true);
   expect(loadScopedLoopOverrides(scope, ["h1"])).toEqual([pin("bun test fails")]);
   expect(loadScopedCompactionState(scope, ["h1"])).toBeNull();

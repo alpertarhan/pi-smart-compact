@@ -230,7 +230,6 @@ export function logDamageReport(
     profile: details.profile,
     mode: details.mode,
     version: details.version,
-    qualityScore: details.qualityScore,
     damageScore: report.damageScore,
     signals: report.signals.length,
     summary: report.summary,
@@ -255,13 +254,10 @@ const REMEDIATION_TTL_MS = SEVEN_DAYS_MS;
  */
 interface RemediationHintsFile {
   files?: unknown;
-  /** When `files` was last written; the name predates gap kinds. */
   updatedAt?: number;
-  gapKinds?: unknown;
-  gapKindsUpdatedAt?: number;
 }
 
-/** Each hint set has its own clock, so writing one never revives the other. */
+/** Hints older than the TTL are ignored. */
 function hintsFresh(writtenAt: unknown): boolean {
   return typeof writtenAt !== "number" || Date.now() - writtenAt <= REMEDIATION_TTL_MS;
 }
@@ -271,8 +267,7 @@ function readRemediationFile(projectId: string): RemediationHintsFile {
   return readJsonSync<RemediationHintsFile>(remediationHintsFile(projectId)) ?? {};
 }
 
-/** Both hint sets share one file, so each update is a locked read-modify-write
- * and neither writer clobbers the other's set. The lock never waits (see
+/** Each update is a locked read-modify-write of the hints file. The lock never waits (see
  * acquireLockSync): under contention this update is dropped and recorded as an
  * issue, which best-effort hints can afford. `update` returns null to skip. */
 function writeRemediationFile(
@@ -307,39 +302,6 @@ export function writeRemediationHints(
   ];
   if (!cleaned.length) return;
   writeRemediationFile(projectId, () => ({ files: cleaned, updatedAt: Date.now() }), "Re-read file hints");
-}
-
-/** Verification gap kinds that name content a summary can include, in prompt
- * words. Defect kinds (fabricated files, inconsistencies, unsupported claims)
- * are verify's job: they are not stored and never take a hint's place. */
-const GAP_HINTS = new Map([
-  ["missing-goal", "the current goal"], ["missing-prior-goal", "earlier goals"], ["missing-section", "required sections"],
-  ["missing-file", "modified files"], ["missing-read-file", "files that were read"], ["missing-deleted-file", "deleted files"],
-  ["missing-error", "errors"], ["missing-decision", "decisions"], ["missing-constraint", "constraints"], ["missing-open-loops", "open loops"],
-]);
-
-/**
- * Persist the content kinds a summary initially missed so the next synthesis
- * for this project is told to take extra care with them — the smallest form
- * of refining the compression guidance against failures. A run that missed
- * nothing clears the stored kinds.
- */
-export function writeVerificationGapHints(projectId: string, kinds: string[]): void {
-  const cleaned = [...new Set(kinds)].filter((kind) => GAP_HINTS.has(kind));
-  writeRemediationFile(
-    projectId,
-    // With nothing to record and nothing stored, there is nothing to write.
-    (current) => (cleaned.length || Array.isArray(current.gapKinds) ? { gapKinds: cleaned, gapKindsUpdatedAt: Date.now() } : null),
-    "Verification gap hints",
-  );
-}
-
-/** What earlier summaries for this project left out, in prompt words. */
-export function readVerificationGapHints(projectId: string): string[] {
-  const data = readRemediationFile(projectId);
-  if (!Array.isArray(data.gapKinds) || !hintsFresh(data.gapKindsUpdatedAt)) return [];
-  // Known kinds only: a hand-edited file must not put free text into every later prompt.
-  return data.gapKinds.flatMap((kind) => GAP_HINTS.get(String(kind)) ?? []);
 }
 
 /**

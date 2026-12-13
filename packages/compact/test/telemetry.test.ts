@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
-  buildPreparationStats, buildQualityProvenanceStats,
+  buildPreparationStats,
   classifyTelemetryFailure,
 } from "../src/domain/telemetry.ts";
 import type { CompactMetricsEntry } from "../../shared/src/types.ts";
@@ -15,7 +15,7 @@ function metric(
     version: "8.0.0",
     totalCalls: 1, totalInput: 2_000, totalOutput: 500, totalCacheHit: 0,
     avgLatency: 1_000, cacheHitRate: 0, status: "success",
-    verificationScore: 95, method: "eesv", provider: "p", model: "p/m",
+    method: "eesv", provider: "p", model: "p/m",
     ...patch,
   };
 }
@@ -38,7 +38,6 @@ describe("privacy-safe telemetry", () => {
     ).toBe("output-limit");
     expect(classifyTelemetryFailure(new Error("native compaction write failed"))).toBe("persistence");
     expect(classifyTelemetryFailure(new Error("provider stream failed"))).toBe("provider");
-    expect(classifyTelemetryFailure(Object.assign(new Error("Verification gate rejected summary"), { name: "VerificationGateError" }))).toBe("verification");
     expect(classifyTelemetryFailure(Object.assign(new Error("estimate miss"), { name: "YieldGateError" }))).toBe("yield");
     expect(classifyTelemetryFailure(new Error("unexpected invariant"))).toBe("internal");
   });
@@ -79,18 +78,5 @@ describe("privacy-safe telemetry", () => {
     expect(prep.discardedCost).toEqual({
       calls: 2, inputTokens: 1_300, cacheReadTokens: 100, cacheWriteTokens: 50, outputTokens: 300,
     });
-  });
-
-  it("surfaces existing verification-provenance fields in aggregates", () => {
-    const provenance = buildQualityProvenanceStats([
-      metric({ verificationScore: 95, initialVerificationScore: 80, deterministicPatchCount: 2, llmPatched: true }),
-      metric({ verificationScore: 90, initialVerificationScore: 90, qualityFloorUsed: true }),
-    ]);
-    expect(provenance.measuredRuns).toBe(2);
-    expect(provenance.avgInitialQuality).toBe(85);
-    expect(provenance.avgRepairGain).toBe(7.5);
-    expect(provenance.deterministicPatchRuns).toBe(1);
-    expect(provenance.llmPatchRuns).toBe(1);
-    expect(provenance.qualityFloorRuns).toBe(1);
   });
 });

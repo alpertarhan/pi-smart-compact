@@ -1,22 +1,16 @@
 import { performance } from "node:perf_hooks";
 import { PROFILES } from "../packages/shared/src/constants.ts";
-import {
-  buildToolCallIndex,
-  extractStructured,
-} from "../packages/compact/src/utils/extraction.ts";
+import { collectToolEvidence } from "../packages/compact/src/utils/extraction.ts";
 import { pruneRedundant } from "../packages/compact/src/utils/pruning.ts";
 import { parseSummary } from "../packages/compact/src/domain/summary-parse.ts";
-import {
-  buildKnownPathReferenceIndex,
-  buildPathNeedleOwnershipIndex,
-  buildUniquePathNeedles,
-} from "../packages/compact/src/utils/file-needles.ts";
 import { extractFileRefs } from "../packages/compact/src/utils/file-ref-detect.ts";
-import { chunkLlmMessages } from "../packages/compact/src/phases/synthesize.ts";
-import { verifySummary } from "../packages/compact/src/phases/verify.ts";
+import { packBatches, scanWindow } from "../packages/compact/src/engine/scan-window.ts";
+import { renderHandoff } from "../packages/compact/src/engine/render.ts";
+import { emptyBlock } from "../packages/compact/src/engine/block.ts";
+import { renderReducerInput } from "../packages/compact/src/engine/reduce.ts";
 import { resolveProviderWatchdogMs } from "../packages/compact/src/infra/llm-client.ts";
 import { makeTokenEstimator } from "../packages/shared/src/utils/tokens.ts";
-import type { LlmMessage, StructuredExtraction } from "../packages/shared/src/types.ts";
+import type { BlockEntry, LlmMessage } from "../packages/shared/src/types.ts";
 import { serializeConversationText } from "../packages/compact/src/infra/ai-messages.ts";
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { ANCHOR_CUSTOM_TYPE, lastAnchorBoundary } from "../packages/shared/src/app/navigation-data.ts";
@@ -59,46 +53,27 @@ const largeConversation: LlmMessage[] = Array.from({ length: 500 }, (_, i): LlmM
   { role: "toolResult", toolCallId: "large-" + i, toolName: "read", isError: i % 10 === 0,
     content: [{ type: "text", text: ("line " + i + ": ölçüm output value;\n").repeat(1600).slice(0, 40_000) + "END-EVIDENCE-" + i }] },
 ]).flat();
-const incrementalDelta = fullConversation.slice(-100);
 const oneMegabyteSummary = "## Goal\n" + "x".repeat(1_000_000);
 const longDotlessToken = "x".repeat(24_000);
 const longLeadingDotToken = ".a" + "x".repeat(24_000);
-const longUnicodePath = "é".repeat(16_000) + "/Auth.ts";
-const deepSlashPath = "a/".repeat(8_000) + "Auth.ts";
-const collidingPaths = Array.from(
-  { length: 500 },
-  (_, i) => "packages/p" + i + "/src/index.ts",
-);
 const estimator = makeTokenEstimator("openai", "benchmark");
-const verificationFiles = Array.from(
-  { length: 500 },
-  (_, index) => "packages/p" + index + "/src/index.ts",
-);
-const verificationExtraction: StructuredExtraction = {
-  modifiedFiles: verificationFiles.map((path, index) => ({
-    path,
-    toolCalls: 1,
-    lastModifiedIndex: index,
-  })),
-  readFiles: [],
-  deletedFiles: [],
-  errors: [],
-  decisions: [],
-  constraints: [],
-  topics: [],
-  timeline: [],
-  mainGoal: "Refactor package entry points",
-  lastUserMessages: [],
-  lastErrors: [],
-  messageCount: 1_000,
-};
-const verificationSummary = [
-  "## Goal\nRefactor package entry points",
-  "## Progress\n### Done\n- Updated 500 package entry points\n### In Progress\n- nothing\n### Blocked\n- nothing",
-  "## Files Modified\n" +
-    verificationFiles.map((path) => "- " + path).join("\n"),
-  "## Critical Context\n- none",
-].join("\n");
+const handoffPaths = Array.from({ length: 500 }, (_, index) => "packages/p" + index + "/src/index.ts");
+const handoffKnown = new Set(handoffPaths);
+// 500 open entries: the reducer input lists them one line each beyond its window, and the handoff renders them under the budget.
+const handoffBlock = (() => {
+  const block = emptyBlock();
+  block.gen = 3;
+  block.goal = "Refactor package entry points";
+  block.entries = Array.from({ length: 500 }, (_, index): BlockEntry => ({
+    id: "d" + index, kind: "decision", text: "Entry point " + handoffPaths[index] + " exports its public API", status: "open", origin: "model", ev: [], gen: 2, born: 1,
+  }));
+  block.seq = 501;
+  return block;
+})();
+const scanInput = (messages: LlmMessage[]) => ({
+  messages, entryIds: messages.map(() => null), branch: [], navigationEnabled: false,
+  batchMaxTokens: 20_000, maxMaps: 8, estimator, scrubText: (text: string) => text,
+});
 let sink = 0;
 
 // Automatic hygiene plans a trim at every enabled turn_end: 120 read results of ~20 KB,
@@ -195,20 +170,18 @@ interface Measurement {
 }
 
 const P95_LIMIT_MS: Record<string, number> = {
-  "incremental hit (legacy full index)": 5,
-  "incremental hit (optimized)": 3,
-  "prune 5k messages": 30,
+    "prune 5k messages": 30,
   "prune 20MB tool history": 1_000,
   "extract 20MB tool history": 1_000,
   "serialize 20MB backup text": 250,
-  "chunk + bound 5k messages": 40,
+  "scan 5k-message window": 30,
+  "scan 20MB tool-history window": 400,
+  "pack 5k messages into map batches": 15,
   "parse 1MB canonical summary": 5,
   "scan 24k dotless file-ref token": 5,
   "scan 24k leading-dot file-ref token": 5,
-  "index 16k unicode path": 20,
-  "index 8k-segment path ownership": 20,
-  "unique needles across 500 paths": 2,
-  "verify 500 grounded paths": 50,
+  "render 500-entry handoff with 500 grounded paths": 5,
+  "render reducer input over 500 open entries": 2,
   "resolve provider watchdog profile": 0.1,
   "plan trim over 120 archived reads": 25,
   "price a held trim over 120 archived reads": 25,
@@ -223,37 +196,12 @@ const P95_LIMIT_MS: Record<string, number> = {
 
 const benchmarks: Benchmark[] = [
   { name: "prune 20MB tool history", iterations: 1, run: () => { sink += pruneRedundant(largeConversation).messages.length; } },
-  { name: "extract 20MB tool history", iterations: 1, run: () => { sink += extractStructured(largeConversation, PROFILES.balanced).messageCount; } },
+  { name: "extract 20MB tool history", iterations: 1, run: () => { sink += collectToolEvidence(largeConversation).fileOps.read.length; } },
   { name: "serialize 20MB backup text", iterations: 1, run: () => {
     const transcript = serializeConversationText(largeConversation);
     if (!transcript.endsWith("END-EVIDENCE-499")) throw new Error("Backup tail lost");
     sink += transcript.length;
   } },
-  {
-    name: "incremental hit (legacy full index)",
-    iterations: 20,
-    run: () => {
-      sink += buildToolCallIndex(fullConversation).size;
-      const deltaIndex = buildToolCallIndex(incrementalDelta);
-      sink += extractStructured(
-        incrementalDelta,
-        PROFILES.balanced,
-        deltaIndex,
-      ).messageCount;
-    },
-  },
-  {
-    name: "incremental hit (optimized)",
-    iterations: 20,
-    run: () => {
-      const deltaIndex = buildToolCallIndex(incrementalDelta);
-      sink += extractStructured(
-        incrementalDelta,
-        PROFILES.balanced,
-        deltaIndex,
-      ).messageCount;
-    },
-  },
   {
     name: "prune 5k messages",
     iterations: 5,
@@ -261,17 +209,12 @@ const benchmarks: Benchmark[] = [
       sink += pruneRedundant(fullConversation).messages.length;
     },
   },
+  { name: "scan 5k-message window", iterations: 5, run: () => { sink += scanWindow(scanInput(fullConversation)).batches.length; } },
+  { name: "scan 20MB tool-history window", iterations: 1, run: () => { sink += scanWindow(scanInput(largeConversation)).facts.length; } },
   {
-    name: "chunk + bound 5k messages",
+    name: "pack 5k messages into map batches",
     iterations: 5,
-    run: () => {
-      sink += chunkLlmMessages(
-        fullConversation,
-        [],
-        PROFILES.balanced,
-        estimator,
-      ).length;
-    },
+    run: () => { sink += packBatches(fullConversation, estimator, 20_000, 8, () => false).length; },
   },
   {
     name: "parse 1MB canonical summary",
@@ -295,34 +238,24 @@ const benchmarks: Benchmark[] = [
     },
   },
   {
-    name: "index 16k unicode path",
-    iterations: 5,
-    run: () => {
-      sink += buildKnownPathReferenceIndex([longUnicodePath]).boundarySuffixes.size;
-    },
-  },
-  {
-    name: "index 8k-segment path ownership",
-    iterations: 5,
-    run: () => {
-      sink += buildPathNeedleOwnershipIndex([deepSlashPath]).counts.size;
-    },
-  },
-  {
-    name: "unique needles across 500 paths",
-    iterations: 20,
-    run: () => {
-      sink += buildUniquePathNeedles(
-        collidingPaths[250],
-        collidingPaths,
-      ).length;
-    },
-  },
-  {
-    name: "verify 500 grounded paths",
+    name: "render 500-entry handoff with 500 grounded paths",
     iterations: 1,
     run: () => {
-      sink += verifySummary(verificationSummary, verificationExtraction).score;
+      const { summary } = renderHandoff(handoffBlock, {
+        budgetTokens: 10_000, pinned: new Set(), knownPaths: handoffKnown, knownCommands: new Set(), backup: null, anchors: [],
+        files: { modified: handoffPaths, read: [], deleted: [] }, done: [{ t: "Updated 500 package entry points", s: "observed" }], inFlight: [], next: [], unreduced: null,
+      });
+      if (!summary.includes(handoffPaths[499]!)) throw new Error("Handoff lost a grounded path");
+      sink += summary.length;
+    },
+  },
+  {
+    name: "render reducer input over 500 open entries",
+    iterations: 5,
+    run: () => {
+      sink += renderReducerInput({
+        block: handoffBlock, notes: ["Batch note"], literals: new Map(), facts: [], lastUserMessage: null, focus: null, userNote: null, budgetTokens: 10_000, pinned: new Set(),
+      }).length;
     },
   },
   {
@@ -402,7 +335,7 @@ function measure(benchmark: Benchmark): Measurement {
 }
 
 console.log(
-  "pi-smart-compact hot-path benchmark (5,000 messages, 100-message delta, 20MB tool history)",
+  "pi-smart-compact hot-path benchmark (5,000 messages, 500-entry handoff, 20MB tool history)",
 );
 const measurements = benchmarks.map((benchmark) => ({
   name: benchmark.name,

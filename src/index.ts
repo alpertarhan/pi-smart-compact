@@ -1,5 +1,5 @@
 /**
- * Smart Compact Extension for Pi Coding Agent (EESV Architecture)
+ * Smart Compact Extension for Pi Coding Agent
  *
  * Root composition: registers the compact application, which composes the
  * session and memory packages in their original registration order. A surface

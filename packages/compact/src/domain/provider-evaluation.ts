@@ -3,9 +3,7 @@ import type {
 } from "../../../shared/src/types.ts";
 
 export function providerStage(phase: LLMCallMetric["phase"]): ProviderRouteStage {
-  if (phase === "patch") return "verify";
-  if (phase === "probe" || phase.startsWith("explore")) return "explore";
-  return "synthesize";
+  return phase === "batch" ? "map" : "reduce";
 }
 
 /** Collapse per-call telemetry into one route row per stage/provider/model. */

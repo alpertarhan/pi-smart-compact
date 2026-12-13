@@ -59,6 +59,8 @@ describe("loadConfig", () => {
     ["promptCacheRoutingEnabled", true, false],
     ["adaptiveDamageFeedback", true, false],
     ["onlineDamageMonitor", false, true],
+    ["verificationModel", "anthropic/claude-sonnet", null],
+    ["zeroCallEnabled", false, true],
   ];
 
   for (const [key, changed, original] of REMOVED_KEYS) {
@@ -129,14 +131,19 @@ describe("loadConfig", () => {
     expect(config.profiles.light).toEqual(PROFILES.light);
   });
 
-  it("discards an override whose merged chunk bounds are inconsistent", () => {
-    writeSettings({
-      smartCompact: {
-        profiles: { balanced: { maxChunkTokens: 30_000 } },
-      },
-    });
-    const config = loadConfig();
-    expect(config.profiles.balanced).toEqual(PROFILES.balanced);
+  it("drops removed per-profile chunk sizes, warning only for a non-default value", () => {
+    for (const [key, oldDefault] of [
+      ["minChunkTokens", 500],
+      ["maxChunkTokens", 8000],
+    ] as const) {
+      for (const [value, warns] of [[oldDefault, false], [30_000, true]] as const) {
+        resetIssuesForTests();
+        writeSettings({ smartCompact: { profiles: { balanced: { [key]: value } } } });
+        const config = loadConfig();
+        expect(config.profiles.balanced).toEqual(PROFILES.balanced);
+        expect(recentIssues().filter((i) => i.key === "config.profiles.balanced." + key)).toHaveLength(warns ? 1 : 0);
+      }
+    }
   });
 
   it("uses Fast for a legacy aggressive profile unless mode is explicit, preserving budgets and stored settings", () => {

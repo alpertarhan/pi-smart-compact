@@ -87,7 +87,6 @@ function makeRC(behaviour: "complete" | "error"): RunContext {
   phaseTimings: [],
   phaseStart: 0,
   pipelineStart: Date.now(),
-  extraction: undefined,
   compactionState: undefined,
   // applyCompaction records only native apply errors. Correlated
   // session_compact exclusively owns success metrics and feedback, while
@@ -100,8 +99,6 @@ function makeRC(behaviour: "complete" | "error"): RunContext {
   totalTokens: 1000,
   tokensSaved: 500,
   chunkCount: 1,
-  verificationScore: 100,
-  verificationGaps: [],
   method: "eesv",
   modelLabel: "test/model",
   summaryModel: { provider: "test", id: "model" } as any,

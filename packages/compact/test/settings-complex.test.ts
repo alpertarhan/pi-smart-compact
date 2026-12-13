@@ -86,7 +86,6 @@ describe("complex settings coverage", () => {
     expect(complexConfigPaths()).toEqual([
       "summaryModel",
       "segmentationModel",
-      "verificationModel",
       "minContextPercent",
       "maxContextTokens",
       "maxLlmCalls",
@@ -102,20 +101,14 @@ describe("complex settings coverage", () => {
       "hindsightTimeoutMs",
       "profiles.light.summaryBudgetTokens",
       "profiles.light.keepRecentTokens",
-      "profiles.light.minChunkTokens",
-      "profiles.light.maxChunkTokens",
       "profiles.light.singlePassMaxTokens",
       "profiles.light.batchMaxTokens",
       "profiles.balanced.summaryBudgetTokens",
       "profiles.balanced.keepRecentTokens",
-      "profiles.balanced.minChunkTokens",
-      "profiles.balanced.maxChunkTokens",
       "profiles.balanced.singlePassMaxTokens",
       "profiles.balanced.batchMaxTokens",
       "profiles.aggressive.summaryBudgetTokens",
       "profiles.aggressive.keepRecentTokens",
-      "profiles.aggressive.minChunkTokens",
-      "profiles.aggressive.maxChunkTokens",
       "profiles.aggressive.singlePassMaxTokens",
       "profiles.aggressive.batchMaxTokens",
     ]);
@@ -260,27 +253,22 @@ describe("validated input settings", () => {
     ]);
   });
 
-  it("surfaces cross-field profile invariants and persists a valid budget", async () => {
+  it("rejects an out-of-range profile budget and persists a valid one", async () => {
     const profileList = openList(["thorough"]);
     profileList?.handleInput?.("\r");
-    for (let index = 0; index < 3; index++) profileList?.handleInput?.("\x1b[B");
+    profileList?.handleInput?.("\x1b[B");
     profileList?.handleInput?.("\r");
+    profileList?.handleInput?.("500");
+    profileList?.handleInput?.("\r");
+    await settleActive(profileList);
+    expect(profileList?.render(100).join("\n")).toContain("1000–500000");
+    expect(readGlobalConfigValue("profiles.light.keepRecentTokens")).toBeUndefined();
+
+    profileList?.handleInput?.("\x15");
     profileList?.handleInput?.("40000");
     profileList?.handleInput?.("\r");
     await settleActive(profileList);
-    expect(profileList?.render(100).join("\n")).toContain(
-      "Invalid smartCompact setting",
-    );
-    expect(
-      readGlobalConfigValue("profiles.light.maxChunkTokens"),
-    ).toBeUndefined();
-
-    profileList?.handleInput?.("\x15");
-    profileList?.handleInput?.("20000");
-    profileList?.handleInput?.("\r");
-    await settleActive(profileList);
-    expect(readGlobalConfigValue("profiles.light.maxChunkTokens")).toBe(
-      20_000,
-    );
+    expect(readGlobalConfigValue("profiles.light.keepRecentTokens")).toBe(40_000);
   });
+
 });

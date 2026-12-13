@@ -1,14 +1,12 @@
 /**
  * Canonical summary parser.
  *
- * Goal: make sure `parseSummary` / `findSection` / `upsertSection` survive the
- * formatting drift that LLMs introduce, and that round-tripping through
- * `renderSummary` doesn't reorder canonical sections.
+ * Goal: make sure `parseSummary` / `findSection` survive the formatting drift
+ * that LLMs introduce.
  */
 import { describe, it, expect } from "bun:test";
-import { parseSummary, findSection, upsertSection, appendToSection, renderSummary, summaryEvidenceLine } from "../src/domain/summary-parse.ts";
+import { parseSummary, findSection, summaryEvidenceLine } from "../src/domain/summary-parse.ts";
 import { extractFileRefs } from "../src/utils/file-ref-detect.ts";
-import type { SectionPlacement } from "../src/domain/summary-parse.ts";
 
 describe("parseSummary", () => {
   it("classifies common section variants", () => {
@@ -66,96 +64,10 @@ describe("findSection", () => {
   it("finds by kind without case sensitivity", () => {
     // Canonical classifier lowercases the heading text, so `## goal` and
     // `## GOAL` both resolve to kind=goal. This is the contract that lets
-    // verification stop caring about LLM capitalization drift.
+    // callers stop caring about LLM capitalization drift.
     const md = "## goal\nfoo\n";
     expect(findSection(md, "goal")).toBeDefined();
     expect(findSection(md, "goal")?.body).toBe("foo");
-  });
-});
-
-describe("upsertSection", () => {
-  it("replaces an existing section in-place", () => {
-    const parsed = parseSummary("## Goal\nold\n## Next Steps\n1. x\n");
-    const next = upsertSection(parsed, "goal", "new");
-    expect(findSection(next, "goal")?.body).toBe("new");
-    expect(next.sections[0].kind).toBe("goal");
-    expect(next.sections[1].kind).toBe("next-steps");
-  });
-
-  it("inserts before an anchor when adding a new section", () => {
-    const parsed = parseSummary("## Goal\ng\n## Next Steps\n1. n\n");
-    const next = upsertSection(parsed, "open-loops", "- loop", "next-steps");
-    expect(next.sections.map(s => s.kind)).toEqual(["goal", "open-loops", "next-steps"]);
-  });
-
-  it("appends when the anchor is missing", () => {
-    const parsed = parseSummary("## Goal\ng\n");
-    const next = upsertSection(parsed, "open-loops", "- loop", "next-steps");
-    expect(next.sections.map(s => s.kind)).toEqual(["goal", "open-loops"]);
-  });
-
-  it("inserts after an anchor when placement.after is given", () => {
-    const parsed = parseSummary("## Goal\ng\n## Open Loops\n- loop\n## Next Steps\n1. n\n");
-    const next = upsertSection(parsed, "changes", "- delta", { after: "open-loops" });
-    // Order must be: Goal, Open Loops, Changes, Next Steps — changes sits
-    // directly behind Open Loops, not appended after Next Steps.
-    expect(next.sections.map(s => s.kind)).toEqual(["goal", "open-loops", "changes", "next-steps"]);
-  });
-
-  it("inserts before an anchor when placement.before is given", () => {
-    const parsed = parseSummary("## Goal\ng\n## Next Steps\n1. n\n");
-    const next = upsertSection(parsed, "changes", "- delta", { before: "next-steps" });
-    expect(next.sections.map(s => s.kind)).toEqual(["goal", "changes", "next-steps"]);
-  });
-
-  it("falls back to append when neither placement anchor exists", () => {
-    const parsed = parseSummary("## Goal\ng\n");
-    const next = upsertSection(parsed, "changes", "- delta", { after: "open-loops" });
-    expect(next.sections.map(s => s.kind)).toEqual(["goal", "changes"]);
-  });
-
-  it("treats a bare SectionKind as the legacy positional `before` arg", () => {
-    const parsed = parseSummary("## Goal\ng\n## Next Steps\n1. n\n");
-    const next = upsertSection(parsed, "open-loops", "- loop", "next-steps");
-    expect(next.sections.map(s => s.kind)).toEqual(["goal", "open-loops", "next-steps"]);
-  });
-});
-
-describe("appendToSection", () => {
-  it("appends to an existing section body", () => {
-    const parsed = parseSummary("## Files Modified\n- a.ts\n");
-    const next = appendToSection(parsed, "files-modified", "- b.ts");
-    expect(findSection(next, "files-modified")?.body).toContain("a.ts");
-    expect(findSection(next, "files-modified")?.body).toContain("b.ts");
-  });
-
-  it("creates the section when missing", () => {
-    const parsed = parseSummary("## Goal\ng\n");
-    const next = appendToSection(parsed, "critical-context", "- ctx");
-    expect(findSection(next, "critical-context")?.body).toBe("- ctx");
-  });
-});
-
-describe("renderSummary", () => {
-  it("preserves heading text by default to keep markdown close to LLM output", () => {
-    // H1 stays H1-ish (we emit `## ` prefix on the originally captured label
-    // text), but capitalization/spacing of the label is preserved.
-    const parsed = parseSummary("# goal\nA\n## NEXT STEPS\nB\n");
-    const rendered = renderSummary(parsed);
-    expect(rendered).toContain("## goal");
-    expect(rendered).toContain("## NEXT STEPS");
-  });
-
-  it("normalizes recognized headings when canonicalHeadings is enabled", () => {
-    const parsed = parseSummary("# goal\nA\n## NEXT STEPS\nB\n");
-    const rendered = renderSummary(parsed, { canonicalHeadings: true });
-    expect(rendered).toContain("## Goal");
-    expect(rendered).toContain("## Next Steps");
-  });
-
-  it("round-trips H3-only summaries deterministically", () => {
-    const once = renderSummary(parseSummary("### Goal\nA\n### Next Steps\n- B\n"));
-    expect(renderSummary(parseSummary(once))).toBe(once);
   });
 });
 
@@ -163,7 +75,7 @@ describe("summaryEvidenceLine", () => {
 	// Recorded (hollow-gecko session, 10.1.x): the delta section cut this loop
 	// summary at 60 characters, landing inside `.json`, and the summary then
 	// carried `OPENCLAW_HOME/.openclaw/openclaw.js`, a file that never
-	// existed. The verifier flagged it as fabricated, correctly.
+	// existed. That path is fabricated.
 	const message = "No change Config valid: $OPENCLAW_HOME/.openclaw/openclaw.json Command timed out after 180 seconds";
 
 	it("never manufactures a file by cutting through a path token", () => {

@@ -8,10 +8,10 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Model, Api, ProviderHeaders } from "@earendil-works/pi-ai";
 import type {
-  CompressionProfile, CompactionMode, EffectiveCompactionMode, LlmMessage, StructuredExtraction,
-  ExplorationReport, ChunkSummary, SessionMessageEntry, PipelinePhaseTiming,
+  CompressionProfile, CompactionMode, EffectiveCompactionMode, LlmMessage,
+  SessionMessageEntry, PipelinePhaseTiming,
   CompactConfig, ProfileConfig, ProviderCapabilities, SmartCompactDetails,
-  CompactionState, ContinuityOverride, ContinuityScope, OpenLoop, Cell, PreparedConversationBackup, GoalEvidence,
+  CompactionState, ContinuityScope, LoopOverride, Cell, PreparedConversationBackup,
   UsagePricing, TelemetryFailureKind,
 } from "../../../shared/src/types.ts";
 import type { EngineRunInfo } from "./steps/engine-metrics.ts";
@@ -85,7 +85,6 @@ export interface RcBase {
   phaseStart: number;
   summaryModel: Model<Api>;
   segModel: Model<Api>;
-  verifyModel: Model<Api>;
   modelLabel: string;
   requestedMode: CompactionMode;
   mode: EffectiveCompactionMode;
@@ -102,7 +101,7 @@ export interface RcBase {
 
 interface PreparedExt {
   /** Latest stage reached; set by advance(), which checks the order at runtime. */
-  readonly stage: "prepared" | "windowed" | "recovered" | "tiered" | "extracted" | "synthesized" | "verified" | "reduced" | "stated";
+  readonly stage: "prepared" | "windowed" | "recovered" | "tiered" | "extracted" | "reduced";
   config: CompactConfig;
   readerSignature?: string;
   profileCfg: ProfileConfig;
@@ -115,7 +114,6 @@ interface PreparedExt {
   summaryAuth?: ResolvedAuth;
   /** Optional routes resolve credentials only when the stage actually runs. */
   segAuth?: ResolvedAuth;
-  verifyAuth?: ResolvedAuth;
 }
 export type PreparedRc = RcBase & PreparedExt;
 
@@ -144,7 +142,7 @@ export interface CompactionWindowPlan {
   fixedContextTokens: number;
   retentionTargetTokens: number;
   summaryBudgetTokens: number;
-  /** Locally estimated upper bound for synthesis plus deterministic post-processing. */
+  /** Locally estimated upper bound for the rendered handoff. */
   finalSummaryAllowanceTokens?: number;
   targetAfterTokens: number;
   hardBoundaryAdjusted: boolean;
@@ -154,7 +152,7 @@ export interface CompactionWindowPlan {
 }
 
 interface WindowedExt extends PreparedExt {
-  readonly stage: "windowed" | "recovered" | "tiered" | "extracted" | "synthesized" | "verified" | "reduced" | "stated";
+  readonly stage: "windowed" | "recovered" | "tiered" | "extracted" | "reduced";
   sessionId: string;
   branch: unknown[];
   msgs: SessionMessageEntry[];
@@ -176,7 +174,7 @@ export type WindowedRc = RcBase & WindowedExt;
 // ── Stage 3: Recovered ───────────────────────────────────────────────────────
 
 interface RecoveredExt extends WindowedExt {
-  readonly stage: "recovered" | "tiered" | "extracted" | "synthesized" | "verified" | "reduced" | "stated";
+  readonly stage: "recovered" | "tiered" | "extracted" | "reduced";
   llmMessages: LlmMessage[];
   /** Entry id aligned 1:1 with `llmMessages` after convertToLlm filtering. */
   llmEntryIds: string[];
@@ -192,7 +190,7 @@ export type RecoveredRc = RcBase & RecoveredExt;
 export type ActiveTier = Exclude<CompactionTier, "none">;
 
 interface TieredExt extends RecoveredExt {
-  readonly stage: "tiered" | "extracted" | "synthesized" | "verified" | "reduced" | "stated";
+  readonly stage: "tiered" | "extracted" | "reduced";
   tier: ActiveTier;
 }
 export type TieredRc = RcBase & TieredExt;
@@ -200,106 +198,33 @@ export type TieredRc = RcBase & TieredExt;
 // ── Stage 5: Extracted ───────────────────────────────────────────────────────
 
 interface ExtractedExt extends TieredExt {
-  readonly stage: "extracted" | "synthesized" | "verified" | "reduced" | "stated";
+  readonly stage: "extracted" | "reduced";
   pruning: PruningResult;
-  currentEntryIds: string[];
   currentKeptEntryIds: string[];
-  extraction: StructuredExtraction;
   toolEvidence?: ToolEvidence;
-  extractionCacheMissReason?: string;
   prevContext: string;
-  projectCtx: string;
   projectId: string;
   continuityScope: ContinuityScope;
-  previousState: CompactionState | null;
-  /**
-   * Preview of the merged continuity the post-state gate verifies against
-   * (`previewMergedContinuity`). Synthesis, the deterministic floor and the
-   * post-synthesis gate use it as their continuity so every stage requires
-   * the same evidence; `previousState` stays the delta/loop baseline.
-   */
-  verificationContinuity: CompactionState;
-  /** Constraints retired this run (superseded by later user messages). */
-  factOverrides: ContinuityOverride[];
-  /** Raw resolved goal pair for the deterministic fallback policy, scrubbed.
-   * Additive optional: absent on runs produced before this field existed. */
-  goalEvidence?: GoalEvidence;
-  /**
-   * Serialized pruned conversation text. Computed once in `extractWithCache`
-   * and reused by `summarizeConversation` so we don't `serializeConversation`
-   * the same 5000-message array twice on the hot path. `convTokens` is the
-   * cached `estimateTokens(convText)` value.
-   */
-  convText: string;
-  convTokens: number;
+  loopOverrides: LoopOverride[];
   backupPath: string | null;
-  /** Scrubbed exact payload staged in memory and written only after apply confirmation. */
   preparedBackup?: PreparedConversationBackup;
 }
 export type ExtractedRc = RcBase & ExtractedExt;
 
-// ── Stage 6: Synthesized ─────────────────────────────────────────────────────
-
-interface SynthesizedExt extends ExtractedExt {
-  readonly stage: "synthesized" | "verified" | "reduced" | "stated";
+export interface ReducedRc extends ExtractedRc {
+  readonly stage: "reduced";
   finalSummary: string;
-  method: "eesv" | "single-pass" | "heuristic";
+  method: SmartCompactDetails["method"];
   methodForMetrics: string;
   generationFallbacks: string[];
   llmCalls: number;
-  summaries: ChunkSummary[];
-  explorationReport: ExplorationReport | null;
-  explorationRounds: number;
   chunkCount: number;
-}
-export type SynthesizedRc = RcBase & SynthesizedExt;
-
-// ── Stage 7: Verified ────────────────────────────────────────────────────────
-
-interface VerifiedExt extends SynthesizedExt {
-  readonly stage: "verified" | "reduced" | "stated";
-  verificationScore: number;
-  verificationGaps: string[];
-  verificationProvenance: import("../../../shared/src/types.ts").VerificationProvenance & { initialScore: number; finalScore: number };
-  verified: boolean;
-}
-export type VerifiedRc = RcBase & VerifiedExt;
-
-// ── Stage 8: Stated (final) ──────────────────────────────────────────────────
-//
-// After `buildState`: `applyCompaction`, `runDamageDetection` and
-// `recordSuccessMetrics` rely on these fields.
-
-interface StatedExt extends Omit<VerifiedExt, "verificationScore" | "verificationProvenance"> {
-  verificationScore: number | undefined;
-  verificationProvenance: import("../../../shared/src/types.ts").VerificationProvenance;
-  readonly stage: "reduced" | "stated";
-  openLoops: OpenLoop[];
   compactionState: CompactionState;
   details: SmartCompactDetails;
   tokensSaved: number;
 }
-/** The block engine's single stage after extract: the summary fields of synthesized and verified together. */
-interface ReducedExt extends Omit<ExtractedExt, "stage"> {
-  readonly stage: "reduced" | "stated";
-  finalSummary: string;
-  method: SynthesizedExt["method"];
-  methodForMetrics: string;
-  generationFallbacks: string[];
-  llmCalls: number;
-  summaries: ChunkSummary[];
-  explorationRounds: number;
-  chunkCount: number;
-  verificationScore: number | undefined;
-  verificationProvenance: import("../../../shared/src/types.ts").VerificationProvenance;
-  verified: boolean;
-}
-export type ReducedRc = RcBase & ReducedExt;
 
-export type StatedRc = RcBase & StatedExt;
-
-/** Alias for steps that only run after buildState (persist.ts, tests). */
-export type RunContext = StatedRc;
+export type RunContext = ReducedRc;
 
 /** Record an already-measured phase and advance the phase boundary. */
 export function markMeasuredPhase(
@@ -317,45 +242,29 @@ export function markPhase(rc: RcBase, phase: PipelinePhaseTiming["phase"]): void
   markMeasuredPhase(rc, phase, rc.phaseStart);
 }
 
-export const STAGE_ORDER = [
-  "prepared", "windowed", "recovered", "tiered",
-  "extracted", "synthesized", "verified", "reduced", "stated",
-] as const;
-/** The stage each one may follow; the block engine replaces synthesized and verified with one reduced stage. */
-const STAGE_AFTER: Record<StageName, readonly StageName[]> = {
-  prepared: [], windowed: ["prepared"], recovered: ["windowed"], tiered: ["recovered"], extracted: ["tiered"],
-  synthesized: ["extracted"], verified: ["synthesized"], reduced: ["extracted"], stated: ["verified", "reduced"],
-};
+export const STAGE_ORDER = ["prepared", "windowed", "recovered", "tiered", "extracted", "reduced"] as const;
 const STAGE_REQUIRED_FIELDS: Record<StageName, readonly string[]> = {
   prepared: ["config", "profileCfg", "providerCaps", "estimator"],
   windowed: ["sessionId", "branch", "msgs", "toCompact", "totalTokens", "contextPercent", "keepFrom", "firstKeptId"],
   recovered: ["llmMessages", "llmEntryIds"],
   tiered: ["tier"],
-  extracted: ["pruning", "currentEntryIds", "currentKeptEntryIds", "extraction", "convText", "convTokens"],
-  synthesized: ["finalSummary", "method", "methodForMetrics", "generationFallbacks", "llmCalls", "summaries", "explorationRounds", "chunkCount"],
-  verified: ["verificationScore", "verificationGaps", "verificationProvenance", "verified"],
-  reduced: ["finalSummary", "method", "methodForMetrics", "generationFallbacks", "llmCalls", "summaries", "explorationRounds", "chunkCount", "verificationScore", "verificationProvenance", "verified"],
-  stated: ["openLoops", "compactionState", "details", "tokensSaved"],
+  extracted: ["pruning", "currentKeptEntryIds", "continuityScope", "loopOverrides"],
+  reduced: ["finalSummary", "method", "methodForMetrics", "generationFallbacks", "llmCalls", "chunkCount", "compactionState", "details", "tokensSaved"],
 };
 
 /** Runtime-checked, in-place transition between adjacent pipeline stages. */
 export type StageName = (typeof STAGE_ORDER)[number];
 
 export function advance<TIn extends RcBase, TOut extends TIn>(rc: TIn, stage: StageName): TOut {
-	if (!STAGE_ORDER.includes(stage)) throw new Error("Unknown pipeline stage: " + String(stage));
-	const marker = stage;
-	const allowed = STAGE_AFTER[marker];
-	const current = rc.stage;
-	// A fresh run has no stage yet; only the first stage may follow that.
-	const inOrder = allowed.length ? current !== undefined && allowed.includes(current) : current === undefined;
-	if (!inOrder) {
-		throw new Error("Pipeline stage out of order: " + marker + " requires " + (allowed.join(" or ") || "an unstarted run") + ", not " + String(current));
-	}
-  for (const field of STAGE_REQUIRED_FIELDS[marker]) {
-    if (!(field in rc)) throw new Error("Pipeline stage " + marker + " missing field: " + field);
-	}
-	Object.assign(rc, { stage: marker });
-	// SAFETY: the order and every field required by this stage were checked
-	// above before setting the stage name.
-	return rc as unknown as TOut;
+  const index = STAGE_ORDER.indexOf(stage);
+  if (index < 0) throw new Error("Unknown pipeline stage: " + String(stage));
+  const previous = STAGE_ORDER[index - 1];
+  if (rc.stage !== previous) {
+    throw new Error("Pipeline stage out of order: " + stage + " requires " + (previous ?? "an unstarted run") + ", not " + String(rc.stage));
+  }
+  for (const field of STAGE_REQUIRED_FIELDS[stage]) {
+    if (!(field in rc)) throw new Error("Pipeline stage " + stage + " missing field: " + field);
+  }
+  Object.assign(rc, { stage });
+  return rc as TOut;
 }

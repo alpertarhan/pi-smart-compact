@@ -1,18 +1,6 @@
-/**
- * Per-run services container tests.
- *
- * The services bag is what lets two pi sessions run without their metrics,
- * extraction-cache stats leaking into each other while production-only
- * provider capability/calibration knowledge can be shared safely.
- * Locking down the contract here means a future refactor can swap default
- * services freely as long as these assertions hold.
- */
-
 import { describe, it, expect, beforeEach } from "bun:test";
 import {
-  ToolSupportCache,
   MetricsSink,
-  ExtractionCacheStats,
   BudgetGuard,
   BudgetExceededError,
   createServices,
@@ -26,37 +14,6 @@ import type { Model, Api } from "@earendil-works/pi-ai";
 
 beforeEach(() => {
   resetDefaultServices();
-});
-
-describe("ToolSupportCache", () => {
-  it("returns undefined for an unseen key so callers force a probe", () => {
-    const cache = new ToolSupportCache();
-    expect(cache.get("openai/gpt-x", 0)).toBeUndefined();
-  });
-
-  it("returns the cached value within TTL", () => {
-    const cache = new ToolSupportCache(1000);
-    cache.set("openai/gpt-x", true, 0);
-    expect(cache.get("openai/gpt-x", 500)).toBe(true);
-  });
-
-  it("expires entries past TTL so a recovering provider re-probes", () => {
-    const cache = new ToolSupportCache(1000);
-    cache.set("openai/gpt-x", false, 0);
-    // Past the window — the provider may have recovered, force re-probe.
-    expect(cache.get("openai/gpt-x", 2000)).toBeUndefined();
-    expect(cache.size()).toBe(0);
-  });
-
-  it("evicts least-recently-used entries at its bound", () => {
-    const cache = new ToolSupportCache(1000, 2);
-    cache.set("a", true, 0);
-    cache.set("b", true, 0);
-    expect(cache.get("a", 1)).toBe(true);
-    cache.set("c", true, 1);
-    expect(cache.get("b", 1)).toBeUndefined();
-    expect(cache.get("a", 1)).toBe(true);
-  });
 });
 
 describe("MetricsSink", () => {
@@ -158,41 +115,14 @@ describe("BudgetGuard", () => {
   });
 });
 
-describe("ExtractionCacheStats", () => {
-  it("returns hitRate=0 with no observations", () => {
-    const stats = new ExtractionCacheStats();
-    expect(stats.snapshot().hitRate).toBe(0);
-  });
-
-  it("computes hitRate as hits / (hits + misses)", () => {
-    const stats = new ExtractionCacheStats();
-    stats.recordHit();
-    stats.recordHit();
-    stats.recordMiss();
-    const s = stats.snapshot();
-    expect(s.hits).toBe(2);
-    expect(s.misses).toBe(1);
-    expect(s.hitRate).toBeCloseTo(2 / 3);
-  });
-
-  it("clear() resets both counters", () => {
-    const stats = new ExtractionCacheStats();
-    stats.recordHit();
-    stats.clear();
-    expect(stats.snapshot()).toEqual({ hits: 0, misses: 0, hitRate: 0 });
-  });
-});
-
 describe("run-scoped services", () => {
-  it("shares only bounded provider knowledge between production runs", () => {
+  it("shares only bounded token calibration between production runs", () => {
     const a = createProductionServices();
     const b = createProductionServices();
     const isolated = createServices();
-    expect(a.toolSupport).toBe(b.toolSupport);
     expect(a.tokenCalibration).toBe(b.tokenCalibration);
     expect(a.metrics).not.toBe(b.metrics);
     expect(a.budget).not.toBe(b.budget);
-    expect(isolated.toolSupport).not.toBe(a.toolSupport);
     expect(isolated.tokenCalibration).not.toBe(a.tokenCalibration);
   });
 

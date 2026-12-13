@@ -4,12 +4,11 @@ import type { LLMCallMetric } from "../../shared/src/types.ts";
 
 describe("provider evaluation", () => {
   it("maps call phases to stage routes and aggregates calls", () => {
-    expect(providerStage("explore-loop")).toBe("explore");
-    expect(providerStage("batch")).toBe("synthesize");
-    expect(providerStage("patch")).toBe("verify");
+    expect(providerStage("batch")).toBe("map");
+    expect(providerStage("assemble")).toBe("reduce");
     const metrics: LLMCallMetric[] = [
       {
-        phase: "explore",
+        phase: "batch",
         provider: "p",
         model: "m",
         inputTokens: 10,
@@ -20,7 +19,7 @@ describe("provider evaluation", () => {
         success: true,
       },
       {
-        phase: "explore-loop",
+        phase: "batch",
         provider: "p",
         model: "m",
         inputTokens: 20,
@@ -31,7 +30,7 @@ describe("provider evaluation", () => {
         success: false,
       },
       {
-        phase: "patch",
+        phase: "assemble",
         provider: "q",
         model: "v",
         inputTokens: 5,
@@ -44,7 +43,7 @@ describe("provider evaluation", () => {
     ];
     expect(aggregateProviderRoutes(metrics)).toEqual([
       {
-        stage: "explore",
+        stage: "map",
         provider: "p",
         model: "m",
         calls: 2,
@@ -54,7 +53,7 @@ describe("provider evaluation", () => {
         outputTokens: 5,
       },
       {
-        stage: "verify",
+        stage: "reduce",
         provider: "q",
         model: "v",
         calls: 1,

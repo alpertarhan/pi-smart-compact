@@ -191,7 +191,7 @@ console.log("installed extension smoke passed");
     const taskEval = JSON.parse(readFileSync(join(taskEvalOut, "task-eval-report.json"), "utf8")) as {
       mode: string; arms: Array<{ arm: string; ok: boolean }>;
     };
-    const pairedArms = ["no-compaction", "recoverable-hygiene", "eesv", "hybrid"];
+    const pairedArms = ["no-compaction", "recoverable-hygiene", "block", "hybrid"];
     if (taskEval.mode !== "offline-lifecycle" || taskEval.arms.length !== pairedArms.length
       || pairedArms.some(arm => !taskEval.arms.some(result => result.arm === arm && result.ok))) {
       throw new Error("Packaged paired task evaluation failed: " + JSON.stringify(taskEval.arms));

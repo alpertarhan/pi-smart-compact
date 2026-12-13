@@ -189,7 +189,7 @@ it("holds foreground EESV preparation through the real host apply callback", asy
   try {
     const running = f.delivery.runManual({ ctx: f.ctx, summaryModel: f.model, segModel: f.model, mode: "fast", force: true,
       pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false },
-      config: { ...DEFAULT_CONFIG, minContextPercent: 0, zeroCallEnabled: false, requireApproval: false,
+      config: { ...DEFAULT_CONFIG, minContextPercent: 0, requireApproval: false,
         backupEnabled: false } });
     await Promise.race([summaryStarted.promise, running.then(outcome => { throw new Error("Preparation skipped: " + outcome.kind); })]);
     expect(f.session.isIdle).toBe(true);

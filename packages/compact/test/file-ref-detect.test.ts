@@ -1,5 +1,5 @@
 /**
- * Coverage for the file-reference detector used by `verifySummary`.
+ * Coverage for the file-reference detector used by the handoff renderer.
  *
  * The classifier is the line of defense between "summary mentions a real
  * file but model also typed a version string" and the agent trying to

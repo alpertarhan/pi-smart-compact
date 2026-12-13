@@ -1,4 +1,4 @@
-/** Proactive auto-compaction request that delegates all EESV work to Pi's host lifecycle. */
+/** Proactive auto-compaction request that delegates compaction to Pi's host lifecycle. */
 
 import type { CompactOptions, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { CompactConfig } from "../../../shared/src/types.ts";
@@ -28,7 +28,7 @@ interface SettledAutoTriggerOptions {
 
 /**
  * Keep proactive triggering deliberately thin: it requests a normal host
- * compaction and never runs EESV, consumes a pending summary, or stages a
+ * compaction and never calls the engine, consumes a pending summary, or stages a
  * commit itself. The existing session_before_compact/session_compact pair
  * therefore remains the only correlated apply path.
  */

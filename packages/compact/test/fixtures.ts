@@ -17,17 +17,7 @@ export function makeExtraction(partial: Partial<StructuredExtraction> = {}): Str
 	return {
 		modifiedFiles: [],
 		readFiles: [],
-		deletedFiles: [],
-		mediaAttachments: [],
 		errors: [],
-		decisions: [],
-		constraints: [],
-		topics: [],
-		timeline: [],
-		mainGoal: null,
-		lastUserMessages: [],
-		lastErrors: [],
-		messageCount: 0,
 		...partial,
 	};
 }
@@ -49,73 +39,6 @@ export function makeState(partial: Partial<CompactionState> = {}): CompactionSta
 		sessionType: "implementation",
 		compactionVersion: "test",
 		...partial,
-	};
-}
-
-// Run context for buildState. `staged: false` omits ctx and the stage flags, as some callers never set them.
-// `compactionPlan` in overrides is merged over the default plan; every other override replaces its key.
-export function makeBuildStateRc(overrides: Record<string, any> = {}, staged = true): any {
-	const services = createServices();
-	return {
-		...(staged ? { ctx: { cwd: process.cwd() } } : {}),
-		extraction: makeExtraction({ messageCount: 2 }),
-		finalSummary: "",
-		projectId: "build-state-rc",
-		continuityScope: { schemaVersion: 2, projectId: "build-state-rc", sessionId: "s" },
-		previousState: null,
-		factOverrides: [],
-		llmMessages: [],
-		explorationReport: null,
-		config: { pinPaths: [] },
-		services,
-		estimator: makeTokenEstimator("openai", "test", services.tokenCalibration),
-		// buildState prices the final summary in the active reader's domain.
-		readerEstimator: makeReaderTokenEstimator({ provider: "openai", id: "test", api: "openai-responses" }, services.tokenCalibration),
-		profile: "balanced",
-		mode: "balanced",
-		method: "eesv",
-		chunkCount: 1,
-		summaries: [],
-		toCompact: [{}, {}],
-		convTokens: 1_000,
-		totalTokens: 50_000,
-		compactTokens: 20_000,
-		accTokens: 10_000,
-		backupPath: null,
-		verified: true,
-		verificationGaps: [],
-		verificationScore: 100,
-		verificationProvenance: {
-			initialScore: 100,
-			deterministicPatched: [],
-			llmPatched: false,
-			finalScore: 100,
-			remainingGaps: [],
-		},
-		explorationRounds: 0,
-		modelLabel: "openai/test",
-		notify: () => {},
-		...(staged
-			? { stage: "verified" }
-			: {}),
-		...overrides,
-		compactionPlan: {
-			keepFrom: 2,
-			compactTokens: 20_000,
-			retainedTokens: 10_000,
-			projectedAfterTokens: 40_000,
-			projectedSavedTokens: 10_000,
-			projectedYield: 0.2,
-			fixedContextTokens: 20_000,
-			retentionTargetTokens: 10_000,
-			summaryBudgetTokens: 10_000,
-			targetAfterTokens: 40_000,
-			hardBoundaryAdjusted: false,
-			viable: true,
-			reason: "viable",
-			relaxedSoftBoundaries: [],
-			...overrides.compactionPlan,
-		},
 	};
 }
 
@@ -213,7 +136,7 @@ export function makeBlockEngineOptions(
 		summaryModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
 		mapModel: { provider: "openai", id: "gpt-5", contextWindow: 200_000 } as Model<Api>,
 		maxMaps: 4, budgetTokens: 6_000, batchMaxTokens: 200, singlePassMaxTokens: 200, navigationEnabled: false,
-		pinned: new Set(), anchors: [], focus: null, userNote: null,
+		anchors: [], focus: null, userNote: null,
 		allowRung2: async () => true,
 		complete,
 		...over,
@@ -293,7 +216,7 @@ export function makeTieredRc(
 		profileCfg: {
 			singlePassMaxTokens: 50000, batchMaxTokens: 8000,
 			summaryBudgetTokens: 2000, keepRecentTokens: 10000,
-			minChunkTokens: 500, maxChunkTokens: 4000,
+
 		},
 		estimator: makeTokenEstimator(summary.provider, summary.id, services.tokenCalibration),
 		...(readerEstimator

@@ -49,7 +49,7 @@ export function registerSmartCompactTool(
     name: "smart_compact",
     label: "Smart Compact",
     description:
-      "Prepares and stages a verified summary for the next /compact (configured staging TTL; never applies mid-turn). Call only when context usage is actually high.",
+      "Prepares and stages a handoff for the next /compact (configured staging TTL; never applies mid-turn). Call only when context usage is actually high.",
     parameters: {
       type: "object",
       properties: {
@@ -148,7 +148,7 @@ export function registerSmartCompactTool(
       }
 
       const current = ctx.model as Model<Api> | undefined;
-      const { segModel, sumModel, verifyModel } = resolveModels(
+      const { segModel, sumModel } = resolveModels(
         ctx,
         current,
         config,
@@ -170,7 +170,6 @@ export function registerSmartCompactTool(
           ctx,
           summaryModel: sumModel,
           segModel: segModel ?? sumModel,
-          verifyModel: verifyModel ?? sumModel,
           mode: resolvedMode,
           verbose,
           dryRun,

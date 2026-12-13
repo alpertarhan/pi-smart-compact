@@ -56,11 +56,6 @@ export const MODEL_SETTINGS = [
     label: "Topic split model",
     description: "Splits long conversations into topics before summarizing. Default: the summary model.",
   },
-  {
-    id: "verificationModel",
-    label: "Check & repair model",
-    description: "Fixes gaps the checker finds in a summary. Default: the summary model.",
-  },
 ] as const satisfies ReadonlyArray<{
   id: GlobalConfigPath;
   label: string;
@@ -296,8 +291,6 @@ export const PIN_PATHS_SETTING: InputSetting = {
 const PROFILE_FIELDS = [
   ["summaryBudgetTokens", "Summary size"],
   ["keepRecentTokens", "Recent turns kept"],
-  ["minChunkTokens", "Min chunk size"],
-  ["maxChunkTokens", "Max chunk size"],
   ["singlePassMaxTokens", "One-pass limit"],
   ["batchMaxTokens", "Batch limit"],
 ] as const;
@@ -316,7 +309,7 @@ function profileSettings(profile: CompressionProfile): InputSetting[] {
     return {
       id: `profiles.${profile}.${key}` as GlobalConfigPath,
       label,
-      description: `Tokens used when a run is ${modeLabel}, including when Auto picks it. Related chunk sizes must stay consistent.`,
+      description: `Tokens used when a run is ${modeLabel}, including when Auto picks it.`,
       placeholder: `${min}–${max}; blank uses built-in`,
       parse: numberParser({ min, max }),
       format: scalarFormat,
@@ -444,7 +437,6 @@ export function countChangedPaths(ids: readonly GlobalConfigPath[]): string {
 const STAGE_BY_SETTING = {
   summaryModel: "summary",
   segmentationModel: "segmentation",
-  verificationModel: "verification",
 } as const;
 
 export function modelSettingsItems(

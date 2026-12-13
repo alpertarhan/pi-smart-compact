@@ -39,7 +39,7 @@ import {
 } from "../packages/compact/src/app/context-operations.ts";
 import { readJsonlTail } from "../packages/shared/src/infra/fs.ts";
 import { damageReportsFile } from "../packages/shared/src/infra/paths.ts";
-import { SETTLED_TRIGGER_COOLDOWN_MS, VERSION } from "../packages/shared/src/constants.ts";
+import { BLOCK_ENGINE_ID, SETTLED_TRIGGER_COOLDOWN_MS, VERSION } from "../packages/shared/src/constants.ts";
 import {
  ARMS,
  FACTS,
@@ -58,7 +58,9 @@ import {
  implementFrames,
  memorySaveFrames,
  reopenFrames,
- scriptedSummary,
+ scriptedMap,
+ scriptedReducer,
+ stageOf,
  smartCompactFrames,
  text,
  type ArmId,
@@ -302,7 +304,9 @@ function offlineStream(
       !input.includes(FACTS.archiveFact),
       "Compaction re-expanded an unrequested artifact body",
      );
-    content = answer(scriptedSummary(input, state.capture));
+    const stage = stageOf(input);
+    assert(stage, "Unrecognized block-engine request on the summary model");
+    content = answer(stage === "reduce" ? scriptedReducer(input) : scriptedMap(input));
    } else {
     assertPairedBatch(context);
     state.capture.mainRequests++;
@@ -515,7 +519,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
    });
    const model = runtime.getModel("task-eval-offline", "reader");
    assert(model, "Selected model unavailable in the runtime");
-   // The ONLY transport seam: EESV stages still resolve through the real registry.
+   // The ONLY transport seam: block-engine stages still resolve through the real registry.
    setLlmClient({
     complete: (target, body, options) => runtime.completeSimple(target, body, options),
    });
@@ -610,7 +614,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
   }
 
   session = await open();
-  const compacts = arm === "eesv" || arm === "hybrid";
+  const compacts = arm === "block" || arm === "hybrid";
 
   await prompt(
    "evidence",
@@ -655,7 +659,9 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
      " (context below the staging target); increase --round1-history/--history-per-round",
     );
     const applied: CompactionResult = await bounded(session.compact());
-    const appliedRun = (applied.details as { runId?: string } | undefined)?.runId;
+    const appliedDetails = applied.details as { runId?: string; engine?: string } | undefined;
+    assert.equal(appliedDetails?.engine, BLOCK_ENGINE_ID, "Applied compaction was not produced by the block engine");
+    const appliedRun = appliedDetails?.runId;
     assert.equal(
      appliedRun,
      capture.stagedRuns.at(-1),
@@ -664,6 +670,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
     capture.appliedRuns.push(appliedRun ?? "");
       const receipt = readMetricsLog(200).find((entry) => entry.runId === appliedRun);
     assert(receipt?.status === "success", "No success receipt for applied run " + appliedRun);
+    assert.equal(receipt.engine, BLOCK_ENGINE_ID, "Receipt for run " + appliedRun + " does not name the block engine");
     // Post-apply usage is not yet re-estimated until the next request;
     // probe deliveredChars carries the post-compaction size instead.
     usageAtCompactions.push({ round: k, tokensBefore: before?.tokens ?? null });

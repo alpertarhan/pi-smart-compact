@@ -1,5 +1,5 @@
 /**
- * Step 9: apply compaction and persist durable state.
+ * Apply compaction and persist durable state.
  *
  * Lifecycle invariants:
  *
@@ -7,12 +7,11 @@
  *    it. We MUST clear it on failure so no stale summary outlives a
  *    `ctx.compact()` error.
  *
- *  - Project fingerprint and compaction state are persisted **after** the
+ *  - Compaction state is persisted **after** the
  *    host emits the matching `session_compact` entry. `ctx.compact.onComplete`
  *    is UI feedback only and is not a durable-commit authority. If we wrote state
  *    eagerly and the compact failed, the next run would believe a successful
- *    compaction had happened — corrupting damage detection and the
- *    cross-compaction delta.
+ *    compaction had happened — corrupting damage detection and the next handoff.
  *
  *  - For manual / tool runs we run damage detection against the existing
  *    branch's previous compaction as a best-effort signal.
@@ -23,7 +22,7 @@ import type {
   MetricsSnapshot,
   PendingCompaction,
 } from "../../../../shared/src/types.ts";
-import { isSharedProjectId, saveProjectFingerprint } from "../../../../shared/src/utils/fingerprint.ts";
+import { isSharedProjectId } from "../../../../shared/src/utils/fingerprint.ts";
 import { carryNewerOverrides, saveCompactionState } from "../../utils/state.ts";
 import { appendMetricsSnapshot } from "../../utils/cache.ts";
 import { commitPreparedConversationBackup } from "../../utils/backups.ts";
@@ -34,7 +33,7 @@ import {
 } from "../../utils/damage.ts";
 import { sanitizeSmartCompactDetails } from "../../../../shared/src/utils/type-guards.ts";
 import { recordFailureMetrics } from "./metrics.ts";
-import type { StatedRc } from "../run-context.ts";
+import type { ReducedRc } from "../run-context.ts";
 import { convertToLlm } from "@earendil-works/pi-coding-agent";
 import { asBranchMessage } from "../../infra/ai-messages.ts";
 import { clearCompactProgress } from "../../ui/overlays.ts";
@@ -58,23 +57,12 @@ export async function persistAppliedState(
   pending: PendingCompaction,
 ): Promise<string[]> {
   if (!pending.projectId)
-    return pending.compactionState || pending.extraction
+    return pending.compactionState
       ? ["project state (project identity unavailable)"]
       : [];
   const failures: string[] = [];
   // "unknown" is shared by every HOME/root session: only session-scoped state may live under it.
   const shared = isSharedProjectId(pending.projectId);
-  if (
-    pending.extraction &&
-    !shared &&
-    !(await saveProjectFingerprint(
-      pending.projectId,
-      pending.sessionId,
-      pending.extraction,
-    ))
-  ) {
-    failures.push("project fingerprint");
-  }
   if (pending.compactionState && !(shared && !pending.compactionState.scope)) {
     if (!saveCompactionState(pending.projectId, carryNewerOverrides(pending.projectId, pending.compactionState))) {
       failures.push("continuity state");
@@ -187,7 +175,6 @@ export function stagePendingCompaction(
     // The block engine stages on its base; the slot re-checks that base at apply time.
     ...(rc.details.engine ? { blockBaseEntryId: rc.engineRun?.baseEntryId ?? null } : {}),
     projectId: rc.projectId,
-    extraction: rc.extraction,
     sessionId: rc.sessionId,
     preparedBackup: rc.preparedBackup,
     usagePricing: rc.usagePricing,
@@ -204,7 +191,7 @@ export function stagePendingCompaction(
  * the correlated staged candidate; direct/test callers retain a safe metrics
  * fallback when no lifecycle handler is installed.
  */
-export function applyCompaction(rc: StatedRc): void {
+export function applyCompaction(rc: ReducedRc): void {
   if (rc.flags.skipCompact || rc.flags.autoTriggered) return;
   rc.ctx.compact({
     onComplete: () => {

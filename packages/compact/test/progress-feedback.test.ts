@@ -25,14 +25,14 @@ function context() {
 }
 
 describe("semantic compact progress", () => {
-  it("renders completed/current/future phases and marks optional Explore skipped", () => {
+  it("renders completed/current/future phases while the handoff is being updated", () => {
     const { ctx, calls, widget } = context();
-    showProgressOverlay(ctx, { phase: 3, phaseName: "Synthesize", detail: "Compressing older history · batch 2/4" });
+    showProgressOverlay(ctx, { phase: 2, phaseName: "Summarize", detail: "Compressing older history · batch 2/4" });
     // Progress is a transient below-editor widget, never a footer status.
     expect(calls).toEqual(["widget:set"]);
     const component = widget()!({}, { fg: (_color: string, text: string) => text, bold: (text: string) => text });
     expect(component.render(120)).toEqual([
-      "✓ Extract  – Explore  ● Synthesize  ○ Verify  ○ Apply",
+      "✓ Prepare  ● Summarize  ○ Apply",
       "↳ Compressing older history · batch 2/4 · conversation unchanged",
     ]);
     clearCompactProgress(ctx);
@@ -40,13 +40,13 @@ describe("semantic compact progress", () => {
     expect(calls.some(call => call.startsWith("notify:"))).toBeFalse();
   });
 
-  it("renders Explore completed when the optional phase ran", () => {
+  it("shows the apply phase only after preparing the handoff", () => {
     const { ctx, widget } = context();
-    showProgressOverlay(ctx, { phase: 4, phaseName: "Verify", detail: "Checking facts and constraints", explorationRounds: 2 });
+    showProgressOverlay(ctx, { phase: 3, phaseName: "Apply", detail: "Awaiting confirmation" });
     const component = widget()!({}, { fg: (_color: string, text: string) => text, bold: (text: string) => text });
     expect(component.render(120)).toEqual([
-      "✓ Extract  ✓ Explore  ✓ Synthesize  ● Verify  ○ Apply",
-      "↳ Checking facts and constraints · conversation unchanged",
+      "✓ Prepare  ✓ Summarize  ● Apply",
+      "↳ Awaiting confirmation",
     ]);
   });
 
@@ -54,14 +54,11 @@ describe("semantic compact progress", () => {
     const { pi, ctx, calls } = context();
     showReceipt(pi, ctx, appliedReceipt({
       tokensBefore: 1_000, tokensSaved: 400, plannedAfterTokens: 550, estimatedAfterTokens: 600, estimatedYield: 0.4,
-      qualityScore: 100,
-      generationFallbacks: ["1 synthesis batch fallback"],
-      provenance: { initialScore: 11, deterministicPatched: [{ kind: "missing-goal", goal: "ship" }], llmPatched: false, qualityFloorUsed: true, finalScore: 100, remainingGaps: [] },
+      engineRung: 2, generationFallbacks: ["1 map fallback"],
     } as unknown as SmartCompactDetails));
     expect(calls.at(-1)).toContain("1,000t → planned ~550t / ~600t applied estimate");
-    expect(calls.at(-1)).toContain("verified 100/100 coverage (source 11/100, safety fallback)");
-    expect(calls.at(-1)).toContain("0 remaining gaps");
-    expect(calls.at(-1)).toContain("fallback: 1 synthesis batch fallback");
+    expect(calls.at(-1)).toContain("rung 2 · coverage not measured");
+    expect(calls.at(-1)).toContain("fallback: 1 map fallback");
     expect(calls.filter(call => call.startsWith("entry:"))).toHaveLength(1);
     expect(calls.filter(call => call.startsWith("notify:"))).toHaveLength(0);
     expect(calls.at(-1)).not.toContain("actual");
@@ -70,7 +67,7 @@ describe("semantic compact progress", () => {
   it("suppresses headless progress", () => {
     const { ctx, calls } = context();
     ctx.hasUI = false;
-    showProgressOverlay(ctx, { phase: 1, phaseName: "Extract", detail: "Preparing" });
+    showProgressOverlay(ctx, { phase: 1, phaseName: "Prepare", detail: "Preparing" });
     expect(calls).toEqual([]);
   });
 });

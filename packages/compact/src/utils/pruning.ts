@@ -120,8 +120,8 @@ export function pruneRedundant(msgs: LlmMessage[], precomputedTcIdx?: ToolCallIn
 
     // A single assistant message may carry multiple independent tool calls.
     // Remove only the redundant call, never the whole message: deleting the
-    // wrapper would also erase unrelated writes/edits and make verification
-    // blind to facts that disappeared before extraction.
+    // wrapper would also erase unrelated writes/edits and hide
+    // facts that disappeared before scanning.
     let keptMessage = m;
     if (m.role === "assistant" && removedToolCallIds.size > 0 && Array.isArray(m.content)) {
       let changed = false;
