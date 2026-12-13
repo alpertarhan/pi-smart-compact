@@ -3,7 +3,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
 import type { ObservedFact } from "../src/engine/scan-window.ts";
 import {
- MAP_PROMPT, REDUCER_PROMPT, emptyLiteralCounters, normalizeForMatch, parseLooseJson, renderReducerInput,
+ MAP_PROMPT, REDUCER_FACT_CAP, REDUCER_PROMPT, emptyLiteralCounters, normalizeForMatch, parseLooseJson, renderReducerInput,
  resolveLiterals, runLadder, runMap, validateReducerOutput, type MapNote,
 } from "../src/engine/reduce.ts";
 import { emptyBlock } from "../src/engine/block.ts";
@@ -293,6 +293,22 @@ describe("renderReducerInput", () => {
  }
  const render = (block: ContinuityBlock, budgetTokens: number) => renderReducerInput({ block, notes: [], literals: new Map(), facts: [], lastUserMessage: null, focus: null, userNote: null, budgetTokens, pinned: new Set() });
  const listedIds = (text: string) => [...text.matchAll(/^([cdi]\d+) \[/gm)].map((match) => match[1]);
+
+ it("bounds resolved previews and keeps previous closures out of current work", () => {
+  const block = longBlock(0, 0, REDUCER_FACT_CAP + 2);
+  block.gen = 2;
+  for (const entry of block.entries) {
+   entry.status = "closed";
+   entry.closedGen = entry.id === "i1" ? 1 : 2;
+  }
+  const prompt = render(block, 6_000);
+  expect(prompt).toContain("Closed last generation");
+  const resolved = prompt.split("Resolved this window")[1];
+  expect(resolved.match(/^i\d+:/gm)).toHaveLength(REDUCER_FACT_CAP);
+  expect(resolved).not.toMatch(/^i[12]:/m);
+  expect(resolved).toContain("i3: issue number 3");
+  expect(resolved).not.toContain("x".repeat(120));
+ });
 
  it.each([6_000, 3_000])("names every open entry at 56, 57 and 100 open, each once (budget %i)", (budgetTokens) => {
   for (const count of [56, 57, 100]) {

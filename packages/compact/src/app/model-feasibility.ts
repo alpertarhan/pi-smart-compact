@@ -22,7 +22,8 @@ import { mapBatchInput, scanWindow } from "../engine/scan-window.ts";
 import { branchAnchors } from "../../../shared/src/app/navigation-data.ts";
 import { mapContext, projectedReducerInput, promptContext, REDUCER_PROMPT, renderReducerInput } from "../engine/reduce.ts";
 import { emptyBlock, importLegacyState, MAP_NOTE_MAX_TOKENS } from "../engine/block.ts";
-import { findBase, tryDirectPair } from "../engine/run.ts";
+import { applyObserved, findBase, tryDirectPair } from "../engine/run.ts";
+import { loadPinnedIssueIds } from "../utils/state.ts";
 import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { buildDirectExplorationRequest, buildExplorerRequest, explorationToolSupportKey, shouldExplore } from "../phases/explore.ts";
 import { buildPatchRequest } from "../phases/verify.ts";
@@ -51,6 +52,7 @@ interface PreparedPrefix {
  prevContext: string;
  projectContext: string;
  previousState: CompactionState | null;
+ pinned: ReadonlySet<string>;
 }
 
 interface SummaryRequestPlan {
@@ -106,6 +108,7 @@ export async function createModelFeasibilityResolver(
    prevContext: [previousCompaction, continuity.continuity].filter(Boolean).join("\n\n"),
    projectContext: continuity.projectCtx,
    previousState: continuity.previousState,
+   pinned: blockEngineEnabled() ? loadPinnedIssueIds(continuity.continuityScope, continuity.previousState) : new Set(),
   };
   prefixes.set(key, prepared);
   return prepared;
@@ -167,11 +170,13 @@ export async function createModelFeasibilityResolver(
   const scan = scanWindow({ messages: data.messages, toolEvidence: data.toolEvidence, entryIds: data.entryIds, branch: shared.branch, navigationEnabled: config.contextNavigationEnabled, batchMaxTokens: profileCfg.batchMaxTokens, maxMaps: Math.max(1, callCap - 1), estimator: shared.readerEstimator, scrubText: (text) => text });
   const found = findBase(shared.branch);
   const base = found.base ?? emptyBlock();
-  const block = found.legacy ? importLegacyState({ ...base, entries: base.entries.map((entry) => ({ ...entry })), gen: base.gen + 1, notes: [] }, found.legacy) : base;
+  const next = { ...base, gen: base.gen + 1, notes: [], entries: base.entries.map(entry => ({ ...entry, ev: [...entry.ev] })) };
+  const block = found.legacy ? importLegacyState(next, found.legacy, profileCfg.summaryBudgetTokens) : next;
+  applyObserved(block, scan, data.pinned, data.entryIds);
   const fields = {
    block, literals: scan.literals, facts: scan.promptFacts, quotes: scan.quotes, prose: found.baseIsNewest ? "" : data.prevContext,
    lastUserMessage: scan.quotes.findLast((quote) => quote.origin === "user")?.text ?? null,
-   focus: steering.focus ?? null, userNote: steering.userNote ?? null, budgetTokens: profileCfg.summaryBudgetTokens, pinned: new Set<string>(),
+   focus: steering.focus ?? null, userNote: steering.userNote ?? null, budgetTokens: profileCfg.summaryBudgetTokens, pinned: data.pinned,
   };
   const direct = tryDirectPair(scan, fields, { summaryModel: model, mapModel, singlePassMaxTokens: blockSinglePassLimit(MODE_POLICIES[initialMode].profile, profileCfg) },
    { llmMessages: data.messages, readerEstimator: shared.readerEstimator, services }, effectiveBudget(config.maxLlmInputTokens, MODE_POLICIES[initialMode].maxInputTokens));
