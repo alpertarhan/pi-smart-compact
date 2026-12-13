@@ -365,7 +365,7 @@ export function renderReducerInput(input: ReducerInput): string {
   input.focus ? "COMPACTION FOCUS (a subject pointer, not a rule): " + input.focus : "",
   input.userNote ? "COMPACTION NOTE (the user's directive, quoted): " + JSON.stringify(input.userNote) : "",
   input.prose ? "PREVIOUS SUMMARY (a compaction after the base; prose only, not the block):" + NL + input.prose.slice(0, 12_000) : "",
-  resolved.length ? "Resolved this window by a later success (omit stale plans for these issues from inFlight, blocker and next):" + NL
+  resolved.length ? "Resolved this window by a later success. Omit stale plans from inFlight, blocker and next. If the previous goal still lists this work as pending, rewrite goal to keep the overall task:" + NL
    + resolved.slice(-REDUCER_FACT_CAP).map(entry => entry.id + ": " + clipText(oneLine(entry.text), SHORT_TEXT)).join(NL) : "",
   "BUDGET: the handoff is at most " + input.budgetTokens + " tokens.",
   userLiterals.size ? "Check ops before answering: preserve each user prohibition, approval condition and required output, even if also quoted. Keep the overall task in goal, the immediate action in next." : "",
