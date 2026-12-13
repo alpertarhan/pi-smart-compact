@@ -1412,24 +1412,23 @@ export function extractOpenLoops(
   return loops;
 }
 
-/**
- * Run all extractors over a (typically pruned) message list. Accepts an
- * optional pre-built `ToolCallIndex` so callers that have already walked the
- * messages (e.g. the orchestrator caching it on the RunContext) can skip the
- * O(n) rebuild.
- *
- * Important: `tcIdx` must be keyed by the **same** message offsets as `msgs`.
- * Pruning produces an index against the unpruned list; that index is not safe
- * to pass here — build a fresh one over the pruned messages instead.
- */
+/** The index and result offsets are valid only for the same pruned, scrubbed messages. */
+export function collectToolEvidence(messages: LlmMessage[], tcIdx = buildToolCallIndex(messages)) {
+  return { messages, tcIdx, fileOps: trackFileOps(messages, tcIdx), errors: catalogErrors(messages, tcIdx) };
+}
+export type ToolEvidence = ReturnType<typeof collectToolEvidence>;
+
 export function extractStructured(
   msgs: LlmMessage[],
   pc: ProfileConfig,
   precomputedTcIdx?: ToolCallIndex,
 ): StructuredExtraction {
-  const tcIdx = precomputedTcIdx ?? buildToolCallIndex(msgs);
-  const tracked = trackFileOps(msgs, tcIdx);
-  const allErrors = catalogErrors(msgs, tcIdx);
+  return extractWindow(msgs, pc, precomputedTcIdx).extraction;
+}
+
+export function extractWindow(msgs: LlmMessage[], pc: ProfileConfig, precomputedTcIdx?: ToolCallIndex) {
+  const toolEvidence = collectToolEvidence(msgs, precomputedTcIdx);
+  const { tcIdx, fileOps: tracked, errors: allErrors } = toolEvidence;
   const allDecisions = extractDecisions(msgs, tcIdx);
   const allConstraints = mineConstraints(msgs);
   const topics = segmentTopicsHeuristic(msgs, pc, 20, tcIdx);
@@ -1480,7 +1479,7 @@ export function extractStructured(
     .slice(-5)
     .map((item) => extractText(msgs[item.index].content));
   const lastErrors = errors.filter((e) => !e.resolved).slice(-3).map((e) => e.message);
-  return {
+  const extraction: StructuredExtraction = {
     modifiedFiles,
     readFiles,
     deletedFiles,
@@ -1497,4 +1496,5 @@ export function extractStructured(
     messageCount: msgs.length,
     ...(Object.keys(evidenceOverflow).length ? { evidenceOverflow } : {}),
   };
+  return { extraction, toolEvidence };
 }

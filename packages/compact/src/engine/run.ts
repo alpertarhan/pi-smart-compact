@@ -230,10 +230,11 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const scrub = (text: string) => rc.services.scrubber.scrubText(text).value;
  const entryIds = rc.currentKeptEntryIds as readonly (string | null)[];
  const scan = scanWindow({
-  messages: rc.llmMessages, entryIds, branch, navigationEnabled: options.navigationEnabled,
+  messages: rc.llmMessages, toolEvidence: rc.toolEvidence, entryIds, branch, navigationEnabled: options.navigationEnabled,
   batchMaxTokens: options.batchMaxTokens, maxMaps: options.maxMaps,
   estimator: rc.readerEstimator, scrubText: scrub,
  });
+ rc.toolEvidence = undefined;
  const observed = applyObserved(imported, scan, options.pinned, entryIds);
  const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
  const prose = found.baseIsNewest ? "" : rc.prevContext;

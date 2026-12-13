@@ -16,6 +16,7 @@ import type {
 } from "../../../shared/src/types.ts";
 import type { EngineRunInfo } from "./steps/engine-metrics.ts";
 import type { PendingSlot } from "./pending-slot.ts";
+import type { ToolEvidence } from "../utils/extraction.ts";
 import type { PruningResult } from "../utils/pruning.ts";
 import type { CompactionTier } from "../utils/helpers.ts";
 import type { TokenEstimator } from "../../../shared/src/utils/tokens.ts";
@@ -204,6 +205,7 @@ interface ExtractedExt extends TieredExt {
   currentEntryIds: string[];
   currentKeptEntryIds: string[];
   extraction: StructuredExtraction;
+  toolEvidence?: ToolEvidence;
   extractionCacheMissReason?: string;
   prevContext: string;
   projectCtx: string;

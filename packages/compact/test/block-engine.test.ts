@@ -5,7 +5,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { extractWithCache } from "../src/app/steps/extract.ts";
 import { applyObserved, findBase, runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
 import { emptyBlock, goalBound } from "../src/engine/block.ts";
-import { mapBatchInput, type ScanResult } from "../src/engine/scan-window.ts";
+import { mapBatchInput, scanWindow, type ScanResult } from "../src/engine/scan-window.ts";
 import { ModelCapacityError, YieldGateError } from "../src/domain/error-classes.ts";
 import { BudgetExceededError } from "../src/infra/services.ts";
 import { trackedComplete } from "../src/utils/llm-call.ts";
@@ -69,6 +69,21 @@ describe("runBlockEngine", () => {
   expect(details.provenance?.initialScore).toBeUndefined();
   expect(isValidSmartCompactDetails(details)).toBe(true);
   expect(appliedReceipt(details).text).toContain("coverage not measured");
+ });
+
+ it("shares full tool evidence only with the exact pruned window, never the durable extraction", () => {
+  const rc = extractWithCache(makeTieredRc(session()), "branch");
+  const input = { messages: rc.llmMessages, entryIds: rc.currentKeptEntryIds, branch: [], navigationEnabled: false,
+   estimator: rc.readerEstimator, batchMaxTokens: 24000, maxMaps: 4, scrubText: (text: string) => text };
+  const shared = scanWindow({ ...input, toolEvidence: rc.toolEvidence });
+  expect(rc.toolEvidence).toBeDefined();
+  expect(shared.errors).toBe(rc.toolEvidence!.errors);
+  expect(shared.fileOps).toBe(rc.toolEvidence!.fileOps);
+  expect(shared).toEqual(scanWindow(input));
+  expect(rc.extraction).not.toHaveProperty("toolEvidence");
+  const other = scanWindow({ ...input, messages: [], entryIds: [], toolEvidence: rc.toolEvidence });
+  expect(other.errors).toEqual([]);
+  expect(other.fileOps.modified).toEqual([]);
  });
 
  it("first compaction: empty base, gen 1, a block in details and the engine id (cases 1 and 23)", async () => {
