@@ -103,6 +103,17 @@ describe("renderForMap (map input rules, case 53)", () => {
     expect(renderForMap(makeUserMessage(text))).toBe("[user] " + text);
   });
 
+  it("keeps the order of interleaved assistant results and leaves evidence text verbatim", () => {
+    const result = "The generated report matched the signed reference.";
+    const text = "First. " + result + " Second. One row differs. Third. " + result + " Last. " + result;
+    const preview = renderForMap(makeAssistantMessage(text));
+    expect(preview).toBe("[assistant] First. [repeat: " + result + "] Second. One row differs. Third. [repeat] Last. [repeat]");
+    expect(preview.replace("[repeat: " + result + "]", result).replaceAll("[repeat]", result)).toBe("[assistant] " + text);
+    expect(renderForMap(makeUserMessage(text))).toBe("[user] " + text);
+    expect(renderForMap(makeToolResultMessage("t", "bash", text))).toContain(text);
+    expect(renderForMap(makeAssistantMessage("[repeat] " + text))).toBe("[assistant] [repeat] " + text);
+  });
+
   it("keeps the assistant preview and the omitted count without a per-message explanation", () => {
     const head = "a".repeat(500);
     expect(renderForMap(makeAssistantMessage(head))).toBe("[assistant] " + head);
