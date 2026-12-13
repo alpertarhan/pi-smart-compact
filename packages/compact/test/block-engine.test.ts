@@ -892,6 +892,25 @@ describe("runBlockEngine", () => {
   expect(cleared.rc.finalSummary).toContain("## Goal\nContinue the current task.");
  });
 
+ it("a reply acknowledges a peer request, not the issue it reported", async () => {
+  const id = "0123456789abcdef";
+  const report = makeUserMessage("agm message " + id + " from sam:\n  The totals test is failing.", { customType: "agent_mesh" });
+  const opened = await runOn([report, makeToolCallMessage("r", "agent_mesh", { action: "reply", reply_to: id }), makeToolResultMessage("r", "agent_mesh", "queued")], [],
+   JSON.stringify({ ops: [{ op: "add", kind: "issue", lit: "L0" }] }));
+  expect(opened.rc.details.block!.entries[0]).toMatchObject({ origin: "peer", status: "open", messageId: id });
+  const closed = await runOn([makeToolCallMessage("c", "bash", { command: "bun test totals" }), makeToolResultMessage("c", "bash", "12 pass, 0 fail")],
+   [{ id: "prev", type: "compaction", details: opened.rc.details }], JSON.stringify({ ops: [{ op: "close", id: "i1", ev: ["m1"] }] }));
+  expect(closed.rc.details.block!.entries[0].status).toBe("closed");
+ });
+
+ it("honours the sender of the second message on a peer card", async () => {
+  const card = (text: string) => makeUserMessage(text, { customType: "agent_mesh" });
+  const out = await runOn([card("agm message 1234 from sam:\n  Report the counts."),
+   card("agm message 5678 from lee:\n  Review the report.\nagm message abcd from sam:\n  Cancel my request.")], [],
+   JSON.stringify({ ops: [{ op: "add", kind: "constraint", lit: "L0", ev: ["m0"] }, { op: "close", id: "c1", ev: ["m1"] }] }));
+  expect(out.rc.details.block!.entries[0].status).toBe("closed");
+ });
+
  it("a peer request closes as answered when the agent's own reply succeeds, in the same window or a later one", async () => {
   const id = "92a0dec0aff638d7";
   const card = { role: "user", customType: "agent_mesh", content: "agm message " + id + " from sc-techlead:\n  Please report." } as LlmMessage;

@@ -113,7 +113,7 @@ function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: rea
  return {
   entryIds,
   isUser: (index) => scan.steering.some((candidate) => candidate.m === index && candidate.origin === "user"),
-  peerSender: (index) => scan.steering.find((candidate) => candidate.m === index && candidate.origin === "peer")?.from ?? null,
+  peerSender: (index, expected) => scan.steering.find(candidate => candidate.m === index && candidate.origin === "peer" && (!expected || candidate.from === expected))?.from ?? null,
   isErrorResult: (index) => messages[index]?.role === "toolResult" && Boolean(messages[index].isError),
   facts: scan.promptFacts,
   literals: scan.literals,
@@ -297,7 +297,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const replied = new Map(meshReplies(rc.llmMessages).filter((reply) => reply.ok).map((reply) => [reply.replyTo, reply.m]));
  let peerAnswered = 0;
  for (const entry of imported.entries) {
-  if (entry.status !== "open" || entry.origin !== "peer" || !entry.messageId || options.pinned.has(entry.id)) continue;
+  if (entry.kind !== "constraint" || entry.status !== "open" || entry.origin !== "peer" || !entry.messageId || options.pinned.has(entry.id)) continue;
   const at = replied.get(entry.messageId);
   if (at === undefined) continue;
   entry.status = "closed";

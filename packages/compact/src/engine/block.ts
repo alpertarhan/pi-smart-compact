@@ -62,7 +62,7 @@ export interface EvidenceContext {
  /** Whether the message at an index is a user-role, non-injected message. */
  isUser: (index: number) => boolean;
  /** Sender of the agent_mesh message at an index, or null when it is not one. */
- peerSender: (index: number) => null | string;
+ peerSender: (index: number, expected?: string) => null | string;
  /** True for a tool result at an index that carries isError. */
  isErrorResult: (index: number) => boolean;
  literals: ReadonlyMap<string, BlockLiteral>;
@@ -251,7 +251,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   return indexes.some((index) => {
    if (index <= last) return false;
    if (ctx.isUser(index)) return true;
-   const sender = ctx.peerSender(index);
+   const sender = ctx.peerSender(index, entry.from);
    return entry.origin === "peer" && sender !== null && sender === entry.from;
   });
  };
@@ -342,8 +342,11 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
     return null;
    }
   }
-  // Authority is needed over a constraint or a peer entry only: a decision or an issue ends on later evidence.
-  if (entry.kind === "constraint" || entry.origin === "peer") {
+  // A passing run can resolve a reported issue without releasing the peer's instructions.
+  const fixed = verb === "close" && entry.kind === "issue" && entry.origin === "peer" &&
+   ctx.facts.some(fact => (fact.ok || fact.kind === "closed") && (!entry.sig || fact.sig === entry.sig) &&
+    indexes.includes(fact.m) && fact.m > lastIndex(entry));
+  if (entry.kind === "constraint" || (entry.origin === "peer" && !fixed)) {
    if (!laterAuthority(entry, indexes)) {
     bump("supersedeOpsRejected");
     // H5: evidence from an agent_mesh message acted on an entry it has no authority over.
@@ -381,8 +384,8 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    ev: resolveEv(op, ctx, source),
    gen: block.gen,
    born: block.gen,
-   ...(source?.from ? { from: source.from } : {}),
-   ...(source?.messageId ? { messageId: source.messageId } : {}),
+   from: (source ?? entry).from,
+   messageId: (source ?? entry).messageId,
   };
   entry.status = "superseded";
   entry.closedGen = block.gen;

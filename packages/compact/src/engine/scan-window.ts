@@ -276,7 +276,7 @@ export interface MeshReply { replyTo: string; ok: boolean; m: number }
 
 const HEX16 = /^[0-9a-f]{16}$/;
 const REPLY_TO_IN_CODE = /\breply_to\s*:\s*["'\`]([0-9a-f]{16})["'\`]/g;
-const AGM_REPLY = /\bagm reply \S+ ([0-9a-f]{16})\b/g;
+const AGM_REPLY = /^\s*agm reply \S+ ([0-9a-f]{16})\b/;
 
 /**
  * Replies the agent itself made, in the three forms these sessions use: a direct agent_mesh call, a script
@@ -291,11 +291,25 @@ export function meshReplies(messages: LlmMessage[]): MeshReply[] {
   const tos = new Set<string>();
   if (name === "agent_mesh" && args.action === "reply" && typeof args.reply_to === "string" && HEX16.test(args.reply_to)) tos.add(args.reply_to);
   if (name === CODEMODE_TOOL && typeof args.code === "string") {
-   for (const match of args.code.matchAll(REPLY_TO_IN_CODE)) tos.add(match[1]!);
-   for (const match of args.code.matchAll(AGM_REPLY)) tos.add(match[1]!);
+   for (const [, tool, fields] of args.code.matchAll(/\btools\.(agent_mesh|bash)\s*\(\s*\{([^{}]*)\}/g)) {
+    if (tool === "agent_mesh" && /\baction\s*:\s*["'`]reply["'`]/.test(fields)) {
+     for (const match of fields.matchAll(REPLY_TO_IN_CODE)) tos.add(match[1]!);
+    } else if (tool === "bash") {
+     const command = /\bcommand\s*:\s*["'`]([^"'`]+)/.exec(fields)?.[1];
+     const id = command && AGM_REPLY.exec(command)?.[1];
+     if (id) tos.add(id);
+    }
+   }
   }
-  if (name === BASH_TOOL && typeof args.command === "string") for (const match of args.command.matchAll(AGM_REPLY)) tos.add(match[1]!);
-  for (const replyTo of tos) out.push({ replyTo, ok: result !== undefined && !messages[result].isError, m });
+  if (name === BASH_TOOL && typeof args.command === "string") {
+   const id = AGM_REPLY.exec(args.command)?.[1];
+   if (id) tos.add(id);
+  }
+  if (!tos.size) continue;
+  // Script completion alone says nothing about delivery of its nested call.
+  const ok = result !== undefined && !messages[result].isError &&
+   (name !== CODEMODE_TOOL || /^\s*queued\b/im.test(extractText(messages[result].content)));
+  for (const replyTo of tos) out.push({ replyTo, ok, m });
  }
  return out;
 }
