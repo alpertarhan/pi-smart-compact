@@ -12,6 +12,7 @@ import { normalizeFactKey } from "../../shared/src/utils/text.ts";
 import { makeTokenEstimator, TokenCalibrationStore } from "../../shared/src/utils/tokens.ts";
 import { runSmartCompact } from "../src/app/run-smart-compact.ts";
 import { createPendingSlot } from "../src/app/pending-slot.ts";
+import { commitAppliedCompaction } from "../src/app/steps/persist.ts";
 import { resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
 import { __resetProcessCalibrationForTests } from "../src/infra/services.ts";
 import { loadScopedCompactionState, loadScopedLoopOverrides, paddedOverrideState, saveCompactionState } from "../src/utils/state.ts";
@@ -130,6 +131,23 @@ describe("a pinned constraint survives into the next block generation", () => {
     expect(loadScopedCompactionState({ projectId: one.projectId, sessionId: one.sessionId }, [one.headId])).toMatchObject({ scope: { schemaVersion: 2 } });
     expect(statuses(await generationTwo(one.manager, one.usage))).toEqual({ i1: "open", i2: "closed" });
   });
+});
+
+it.each(["before", "after"])("keeps the newer pin choices when status saves %s staging", async when => {
+  const scope = { schemaVersion: 3 as const, projectId: "pin-commit", sessionId: "s1", branchHeadId: "H" };
+  const first = pin("bun test fails");
+  const edits = [{ ...first, pinned: false }, { ...pin("bun run build fails"), id: "i2" }];
+  const staged = paddedOverrideState(scope, [first]);
+  const saved = paddedOverrideState(scope, edits);
+  const older = when === "before" ? saved : staged;
+  older.updatedAt = Date.now() - 1_000;
+  expect(saveCompactionState(scope.projectId, saved)).toBe(true);
+  expect(await commitAppliedCompaction({
+    runId: "pin-commit", summary: "s", firstKeptEntryId: "H", originBranchHeadId: "H", tokensBefore: 1,
+    details: {} as never, sessionId: scope.sessionId, projectId: scope.projectId, compactionState: staged,
+  })).toEqual([]);
+  expect(loadScopedLoopOverrides(scope)).toEqual(when === "before" ? [first] : edits);
+  expect(loadScopedCompactionState(scope)).toBeNull();
 });
 
 describe("the pin reader takes the newest snapshot on the ancestry, of either schema", () => {
