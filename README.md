@@ -83,9 +83,12 @@ by default.
 
 Verification is a guard, not a promise of lossless memory. The experimental
 **block engine (V2)** carries rules, decisions and open issues between
-compactions. It does not measure EESV coverage. It remains opt-in:
-[how it works](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md#experimental-block-engine) ·
-[measurements and limits](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/evaluation.md#block-engine-comparison).
+compactions. It remains opt-in and does not measure EESV coverage. In a
+synthetic export task it used fewer calls than an earlier V2 build, but
+one summary described scattered samples as a single range.
+
+[How it works](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md#experimental-block-engine) ·
+[Measurements and limits](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/evaluation.md#block-engine-comparison)
 
 [Compact now](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#compact-now) ·
 [Automatic compaction](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#let-it-run-automatically) ·

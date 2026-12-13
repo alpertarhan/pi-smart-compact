@@ -116,12 +116,12 @@ text, not LLM quality.
 
 ## Block engine comparison
 
-**EESV remains the default.** In these synthetic sessions, the
-[experimental block engine](../ARCHITECTURE.md#experimental-block-engine)
-sent fewer total request bytes offline. The live samples did not establish a token
-saving or consistent agreement between the summary and the stored issues.
-These are dated observations from local probes, not the `task-eval` arms or
-a release check.
+**EESV remains the default.** In two live runs of one repetitive scenario,
+the [block engine](../ARCHITECTURE.md#experimental-block-engine) at
+`914ec0b` used fewer calls and tokens than the earlier block revision
+`a182bf4`. There was no live EESV control. These local probes
+are separate from `task-eval` and do not establish production savings or
+readiness to switch engines.
 
 ### Scripted requests — 2026-12-13
 
@@ -138,7 +138,7 @@ rendered text, not stored state.
 | --- | ---: | ---: | ---: |
 | EESV control, `27271fa` | 120 | 5,152,100 | 51,520 |
 | Earlier block, `a182bf4` | 92 | 5,838,180 | 116,766 |
-| Updated block, `82af062` | 48 | 2,905,262 | 118,926 |
+| Updated block, `82af062` and `914ec0b` (each) | 48 | 2,905,262 | 118,926 |
 
 Compared with the **earlier block engine**, calls fell 47.8% and request
 bytes fell 50.2%. Summaries grew 1.85% and were more than twice the size of
@@ -147,32 +147,46 @@ figures do not measure how much context a real conversation will save.
 
 ### Live model — 2026-12-12 to 2026-12-13
 
-Each row totals **two runs of the same two-step scenario**, using
-`anthropic/claude-haiku-5-5` via OAuth, minimal thinking, Pi 1.6.1 and
-`balanced` mode. Each run made one direct call, then two map calls and one
-reducer call. Each run carried its own first summary into the second step. The
-new messages and retained boundaries matched. No maps were skipped, and no
-parse failures, fallbacks or cache traffic were reported. These are quota tokens, not invoice amounts. No live EESV
-control was part of this comparison.
+Each row totals **two runs of the same two-step export task** on Pi 1.6.1,
+using `anthropic/claude-haiku-5-5` via OAuth, minimal thinking and
+`balanced` mode. Each run carried its own state into step two. The new
+messages and retained boundaries matched across runs. There were no skipped
+maps, parse failures, fallbacks or reported cache reads or writes. Tokens
+measure quota usage, not invoice amounts. Elapsed time includes local work
+through commit.
 
-| Block revision | Input tokens | Output tokens | Elapsed, both runs | Summary bytes |
-| --- | ---: | ---: | ---: | ---: |
-| `a182bf4` (recorded baseline) | 150,638 | 15,008 | 60.001 s | 9,182 |
-| `a78e003` | 150,383 | 12,686 | 53.642 s | 8,605 |
-| `3fe1fad` (closure evidence) | 150,784 | 15,283 | 64.398 s | 9,057 |
+| Block revision | Calls | Input tokens | Output tokens | Elapsed | Summary bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `a182bf4` (recorded baseline) | 8 | 150,638 | 15,008 | 60.001 s | 9,182 |
+| `a78e003` | 8 | 150,383 | 12,686 | 53.642 s | 8,605 |
+| `3fe1fad` (closure evidence) | 8 | 150,784 | 15,283 | 64.398 s | 9,057 |
+| `914ec0b` (shorter assistant previews) | 4 | 138,211 | 10,346 | 48.990 s | 8,732 |
 
-All six final records kept the source-file restriction, publication approval
-condition and output destinations, replaced the old format, closed the
-totals error and left the missing leap day at row 402 open. Reading the
-summaries exposed a problem that checking the records alone missed:
+At `914ec0b`, input fell 8.25% and output fell 31.06% against `a182bf4`.
+Step two fit in one direct call instead of two map calls and a reducer
+call. The earlier revisions had already used one direct call for step one.
+The assistant repeatedly reported the same result between different row
+descriptions. Abbreviating those repetitions helped this particular input
+cross a batch boundary. In a separate offline replay with the same prior
+state, expanding the abbreviations reproduced all 406 message previews
+byte for byte.
 
-- At `a78e003`, one summary still planned to investigate the passing totals
-  test under **In Progress**. The 15.5% drop in output tokens did not repeat.
-- At `3fe1fad`, neither run repeated that plan under **In Progress**, but
-  one **Goal** still asked for the investigation. In the other run the fix
-  commit appeared only in history, not under **Done**.
-- `82af062` asks the reducer to revise a stale goal too. The prompt was
-  checked by offline replay, **not** by another live run.
+**What the summaries got right and wrong.** All eight final records kept
+the source-file restriction, approval condition and output destinations,
+replaced the old format, closed the totals error and left the missing leap
+day at row 402 open. The prose did not always agree with the records:
+
+- At `a78e003`, one **In Progress** section still called for investigating
+  the passing totals test. At `3fe1fad`, neither did, but one **Goal**
+  still asked for the investigation. The other summary mentioned the fix
+  commit only in history, not under **Done**.
+- At `914ec0b`, both summaries put the totals fix under **Done** and row
+  402 under **Next Steps**. Neither left the investigation pending. This
+  revision also included the goal instruction from `82af062`; the runs
+  do not isolate its effect from the change in batching.
+- One of those two summaries described comparisons as covering rows
+  1000 through 2231. The samples were not consecutive. Check the source
+  before treating a summarized range as evidence of complete coverage.
 
 ### Reading block results
 
