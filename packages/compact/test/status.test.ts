@@ -67,6 +67,19 @@ const rowsOf = (data: Awaited<ReturnType<typeof buildStatus>>, title: string) =>
   [...data.before, ...data.after].find((section) => section.title === title)?.rows ?? [];
 
 describe("status data", () => {
+  it("edits the block on this branch without writing it as a legacy snapshot", async () => {
+    const ctx = context("block-status") as Parameters<typeof buildStatus>[0];
+    const block = { v: 1, gen: 1, seq: 2, goal: null, cover: { from: "", to: "" }, entries: [
+      { id: "i1", kind: "issue", origin: "model", text: "Totals mismatch", status: "open", ev: [], gen: 1, born: 1 },
+    ] };
+    Object.assign(ctx.sessionManager, { getBranch: () => [{ type: "compaction", id: "B", details: { engine: "block/1", block } }] });
+    const loops = (await buildStatus(ctx, deps())).loops;
+    expect(loops.rows()[0]?.label).toBe("Totals mismatch");
+    expect(loops.change("i1", "pin")).toBe(true);
+    expect((await buildStatus(ctx, deps())).loops.rows()[0]?.value).toContain("pinned");
+    expect(loadScopedCompactionState({ projectId, sessionId: "block-status" }, ["B"])).toBeNull();
+  });
+
   it("names the mode and the trigger, then the agent tool in its three states", async () => {
     const on = await buildStatus(context("s-state"), deps());
     expect(rowsOf(on, "State")[0]?.value).toBe("auto · automatic on pressure");

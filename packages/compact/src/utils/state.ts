@@ -314,13 +314,13 @@ export function saveCompactionState(
 export function paddedOverrideState(
  scope: ContinuityScope,
  loopOverrides: LoopOverride[],
- extraction: Parameters<typeof inferSessionType>[0],
+ extraction?: Parameters<typeof inferSessionType>[0],
 ): CompactionState {
 	return {
 		...Object.fromEntries(STATE_ARRAY_FIELDS.map((key) => [key, []])),
 		goal: null,
 		loopOverrides,
-		sessionType: inferSessionType(extraction, null),
+		sessionType: extraction ? inferSessionType(extraction, null) : "discussion",
 		compactionVersion: VERSION,
 		scope: { ...scope, schemaVersion: 3 },
 	} as CompactionState;

@@ -8,7 +8,8 @@ import { branchEntryIds, isUnresolvedSessionId, resolveSessionId } from "../../.
 import type { LoopOverride, OpenLoop } from "../../../shared/src/types.ts";
 import { listBackups } from "../utils/backups.ts";
 import { readMetricsLog } from "../utils/cache.ts";
-import { applyLoopOverrides, loadScopedCompactionState, saveLoopOverrides, upsertLoopOverride } from "../utils/state.ts";
+import { branchBlockState } from "../engine/run.ts";
+import { applyLoopOverrides, loadScopedCompactionState, loadScopedLoopOverrides, paddedOverrideState, saveCompactionState, saveLoopOverrides, upsertLoopOverride } from "../utils/state.ts";
 import { metricDuration } from "../ui/dashboard-insights.ts";
 import { buildMetricsReport, metricMs } from "../ui/metrics-report.ts";
 import { formatBytes, formatStorageReport } from "../ui/storage-report.ts";
@@ -61,11 +62,15 @@ const RECENT_LIMIT = 5;
 function createLoopEditor(ctx: ExtensionCommandContext): LoopEditor {
  const projectId = deriveProjectIdFromCwd(ctx.cwd);
  const sessionId = resolveSessionId(ctx);
- const ancestry = branchEntryIds(ctx.sessionManager.getBranch() as Array<{ id?: string }>);
+ const branch = ctx.sessionManager.getBranch();
+ const ancestry = branchEntryIds(branch);
+ const block = branchBlockState(branch);
  const state = projectId && !isUnresolvedSessionId(sessionId)
-  ? loadScopedCompactionState({ projectId, sessionId }, ancestry)
+  ? block ?? loadScopedCompactionState({ projectId, sessionId }, ancestry)
   : null;
- let overrides: LoopOverride[] = state?.loopOverrides ?? [];
+ let overrides: LoopOverride[] = block && state && projectId
+  ? loadScopedLoopOverrides({ projectId, sessionId }, ancestry) ?? []
+  : state?.loopOverrides ?? [];
  const source = state?.openLoops ?? [];
  const pinned = (loop: OpenLoop) =>
   overrides.find((item) => item.summaryKey === normalizeFactKey(loop.summary))?.pinned === true;
@@ -89,7 +94,10 @@ function createLoopEditor(ctx: ExtensionCommandContext): LoopEditor {
     : change === "dismiss" ? { status: loop.status === "resolved" ? "open" as const : "resolved" as const }
     : { priority: PRIORITIES[(PRIORITIES.indexOf(loop.priority) + 1) % PRIORITIES.length] };
    const next = upsertLoopOverride(overrides, loop, patch);
-   if (!saveLoopOverrides({ projectId, sessionId }, ancestry, state, next)) return false;
+   if (block) {
+    const branchHeadId = ancestry.at(-1);
+    if (!branchHeadId || !saveCompactionState(projectId, paddedOverrideState({ projectId, sessionId, branchHeadId, schemaVersion: 3 }, next))) return false;
+   } else if (!saveLoopOverrides({ projectId, sessionId }, ancestry, state, next)) return false;
    overrides = next;
    return true;
   },

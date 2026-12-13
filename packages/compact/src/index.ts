@@ -53,6 +53,7 @@ import {
  loadScopedCompactionState,
  renderContinuityCapsule,
 } from "./utils/state.ts";
+import { branchBlockState } from "./engine/run.ts";
 import { createNativeContinuityBridge } from "./app/native-continuity-bridge.ts";
 import { createSettledAutoTrigger } from "./app/settled-auto-trigger.ts";
 import { contextPressure, createBackgroundPreparation } from "./app/background-preparation.ts";
@@ -350,7 +351,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   requestManualTrim: ctx => smartContext.requestManualTrim(ctx),
   navigation,
   recall: deps.handoffRecall,
-  compactState: { loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord },
+  compactState: { branchBlockState, loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord },
   getRuntimeState: ctx => ({
    running: isRunning.isSessionActive(resolveSessionId(ctx)),
    preparation: background.status(resolveSessionId(ctx)),
@@ -625,18 +626,14 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   if (isUnresolvedSessionId(sessionId)) return;
   const projectId = deriveProjectIdFromCwd(ctx.cwd);
   if (!projectId) return;
-  const branchIds = branchEntryIds(
-   ctx.sessionManager.getBranch() as Array<{ id?: string }>,
-  );
+  const branch = ctx.sessionManager.getBranch();
+  const branchIds = branchEntryIds(branch);
   const branchHeadId =
    typeof event.compactionEntry.id === "string"
     ? event.compactionEntry.id
     : branchIds.at(-1);
   if (!branchHeadId) return;
-  const state = loadScopedCompactionState(
-   { projectId, sessionId },
-   branchIds,
-  );
+  const state = branchBlockState(branch) ?? loadScopedCompactionState({ projectId, sessionId }, branchIds);
   if (state)
    nativeContinuity.stage(
     { projectId, sessionId, branchHeadId },
