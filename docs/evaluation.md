@@ -123,6 +123,10 @@ the [block engine](../ARCHITECTURE.md#experimental-block-engine) at
 are separate from `task-eval` and do not establish production savings or
 readiness to switch engines.
 
+The revision IDs below identify the local builds tested before the block
+commits were rebased onto `main`. The runs predate the fix for pin changes
+made after staging a summary.
+
 ### Scripted requests — 2026-12-13
 
 Six synthetic export sessions, eight chained compactions each, in
