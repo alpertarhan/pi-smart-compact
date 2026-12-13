@@ -1,6 +1,6 @@
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { CONFIG_NUMERIC_LIMITS, DEFAULT_CONFIG, MODE_FOR_PROFILE, PROFILE_NUMERIC_BOUNDS, PROFILES } from "../constants.ts";
+import { CONFIG_NUMERIC_LIMITS, DEFAULT_CONFIG, MODE_FOR_PROFILE, PROFILE_NUMERIC_BOUNDS } from "../constants.ts";
 import { home, settingsFile } from "../infra/paths.ts";
 import { COMPRESSION_PROFILES, EFFECTIVE_COMPACTION_MODES, type CompressionProfile, type ProfileConfig } from "../types.ts";
 import { reportIssue } from "./issues.ts";
@@ -26,7 +26,6 @@ const BOOLEAN_KEYS = [
  "requireApproval",
  "scrubSecrets",
  "scrubPii",
- "zeroCallEnabled",
  "artifactOffloadEnabled",
  "contextHygieneEnabled",
  "contextNavigationEnabled",
@@ -36,7 +35,6 @@ const BOOLEAN_KEYS = [
 const NULLABLE_MODEL_KEYS = [
  "summaryModel",
  "segmentationModel",
- "verificationModel",
 ] as const satisfies readonly GlobalConfigPath[];
 const THINKING_KEYS = [
  "summaryThinkingLevel",
@@ -45,8 +43,6 @@ const THINKING_KEYS = [
 export const PROFILE_NUMERIC_KEYS = [
  "summaryBudgetTokens",
  "keepRecentTokens",
- "minChunkTokens",
- "maxChunkTokens",
  "singlePassMaxTokens",
  "batchMaxTokens",
 ] as const satisfies readonly (keyof ProfileConfig)[];
@@ -177,6 +173,12 @@ function validateBasicFields(sc: Record<string, unknown>): void {
  }
 }
 
+/** Per-profile chunk sizes were removed with the chunked pipeline; the value is each profile's last default. */
+const REMOVED_PROFILE_KEYS: Readonly<Record<string, Readonly<Record<CompressionProfile, number>>>> = {
+ minChunkTokens: { light: 800, balanced: 500, aggressive: 300 },
+ maxChunkTokens: { light: 12000, balanced: 8000, aggressive: 6000 },
+};
+
 function validateProfiles(sc: Record<string, unknown>): void {
  if (!("profiles" in sc)) return;
  if (
@@ -214,6 +216,14 @@ function validateProfiles(sc: Record<string, unknown>): void {
   }
   const profileCfg = value;
   for (const [key, raw] of Object.entries(profileCfg)) {
+   const removed = REMOVED_PROFILE_KEYS[key];
+   if (removed) {
+    if (raw !== removed[profileName as CompressionProfile]) {
+     configIssue("profiles." + profileName + "." + key, "profiles." + profileName + "." + key + " was removed and is ignored.");
+    }
+    delete profileCfg[key];
+    continue;
+   }
    if (!isOneOf(PROFILE_NUMERIC_KEYS, key)) {
     discard(
      profileCfg,
@@ -248,22 +258,6 @@ function validateProfiles(sc: Record<string, unknown>): void {
      ".",
     );
    }
-  }
-  const merged = {
-   ...PROFILES[profileName as CompressionProfile],
-   ...profileCfg,
-  };
-  if (
-   merged.minChunkTokens > merged.maxChunkTokens ||
-   merged.maxChunkTokens > merged.batchMaxTokens
-  ) {
-   discard(
-    profiles,
-    profileName,
-    "smart-compact config: profile '" +
-    profileName +
-    "' requires minChunkTokens <= maxChunkTokens <= batchMaxTokens; ignoring the override.",
-   );
   }
  }
 }
@@ -552,6 +546,8 @@ const REMOVED_KEYS: ReadonlyArray<readonly [key: string, lastDefault: unknown, h
  ["promptCacheRoutingEnabled", false],
  ["adaptiveDamageFeedback", false],
  ["onlineDamageMonitor", true],
+ ["verificationModel", null, "The summary model now runs every reduce step."],
+ ["zeroCallEnabled", true],
 ];
 
 /** Silent for the old default; a different value is user intent that is now lost, so say so. */

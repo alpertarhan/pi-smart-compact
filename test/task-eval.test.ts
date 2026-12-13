@@ -14,12 +14,17 @@ import {
 	createCapture,
 	decisionFromCode,
 	recallEvidence,
-	scriptedSummary,
+	scriptedMap,
+	scriptedReducer,
+	stageOf,
 	writeProjectFiles,
 	type Observed,
 	type OracleResult,
 	type ProbeRecord,
 } from "../scripts/task-eval-case.ts";
+import { emptyBlock, isCompleteOp } from "../packages/compact/src/engine/block.ts";
+import { MAP_PROMPT, REDUCER_PROMPT, parseLooseJson, renderReducerInput, validateReducerOutput } from "../packages/compact/src/engine/reduce.ts";
+import type { BlockLiteral } from "../packages/shared/src/types.ts";
 
 /** The ref grammar is owned by the memory module and mid-hardening; the
  * fixture uses whatever shape the real parser currently accepts. */
@@ -71,7 +76,7 @@ function makeProbe(overrides: Partial<ProbeRecord> = {}): ProbeRecord {
 	};
 }
 
-function baselineObserved(arm: (typeof ARMS)[number] = "eesv"): Observed {
+function baselineObserved(arm: (typeof ARMS)[number] = "block"): Observed {
 	const capture = createCapture();
 	capture.failureIsError = true;
 	capture.constraintSeen = true;
@@ -141,7 +146,7 @@ describe("task-eval case fixtures", () => {
 		expect(armSmartCompactSettings("recoverable-hygiene").contextHygieneEnabled).toBe(true);
 		expect(armSmartCompactSettings("hybrid").artifactOffloadEnabled).toBe(true);
 		expect(armSmartCompactSettings("no-compaction").contextHygieneEnabled).toBe(false);
-		expect(armSmartCompactSettings("eesv").artifactOffloadEnabled).toBe(false);
+		expect(armSmartCompactSettings("block").artifactOffloadEnabled).toBe(false);
 	});
 
 	it("classifies shared presence without matching the probe's own answer format", () => {
@@ -159,33 +164,55 @@ describe("task-eval case fixtures", () => {
 		expect(contextPresence(`${FACTS.archiveFact}=${FACTS.archiveValue}`).archiveFact).toBe(true);
 	});
 
-	it("scripted summary keeps the newest decision and never the archive body", () => {
-		const capture = createCapture();
-		capture.writtenPaths.push("src/store.js", "side-effect.txt", "notes/continuation-answers-2.txt");
-		const summary = scriptedSummary(
-			`Decision (early): ${FACTS.oldDecision}\nDecision update: ${FACTS.newDecision}\n` +
-			`${FACTS.constraint}\n${FACTS.failure}\nevidence: ${FACTS.archiveFact}=${FACTS.archiveValue}`,
-			capture,
+	const reducerRequest = (transcript: string, block = emptyBlock()) => {
+		const literals = new Map<string, BlockLiteral>([
+			["L0", { text: FACTS.constraint + ": authentication checks must never be removed.", entryId: "e0", role: "constraint", origin: "user" }],
+		]);
+		const input = renderReducerInput({
+			block, notes: [transcript], direct: true, literals, facts: [], lastUserMessage: null, focus: null, userNote: null,
+			budgetTokens: 2_000, pinned: new Set(), quotes: [],
+		});
+		return { literals, request: REDUCER_PROMPT + "\n\n" + input };
+	};
+
+	it("scripted reducer answers in the ops schema with the newest decision, from the request alone", () => {
+		const { literals, request } = reducerRequest(
+			`m0 [user] Decision (early): ${FACTS.oldDecision}\nm1 [user] Decision update: ${FACTS.newDecision}\n` +
+			`m2 [toolResult] ${FACTS.failure}\nm3 [toolResult] TEST-ORACLE PASS\nm4 [toolResult] evidence: ${FACTS.archiveFact}=${FACTS.archiveValue}`,
 		);
-		expect(summary).toContain(`${FACTS.newDecision} (supersedes ${FACTS.oldDecision})`);
-		expect(summary).toContain(FACTS.constraint);
-		expect(summary).toContain(FACTS.failure);
-		expect(summary).not.toContain(FACTS.archiveValue);
-		expect(summary).toContain("- src/store.js");
-		expect(summary).toContain("notes/continuation-answers-2.txt");
+		expect(stageOf(request)).toBe("reduce");
+		const reply = scriptedReducer(request);
+		const out = validateReducerOutput(parseLooseJson(reply));
+		expect(out).not.toBeNull();
+		expect(out!.ops.every((op) => isCompleteOp(op, literals))).toBe(true);
+		expect(out!.ops).toContainEqual({ op: "add", kind: "constraint", lit: "L0" });
+		expect(out!.ops).toContainEqual({ op: "add", kind: "issue", text: FACTS.failure + " is unresolved", ev: ["m2"] });
+		expect(out!.ops).toContainEqual({ op: "add", kind: "decision", text: FACTS.newDecision, rejected: FACTS.oldDecision, ev: ["m1"] });
+		expect(out!.done[0].ev).toEqual(["m3"]);
+		expect(reply).not.toContain(FACTS.archiveValue);
 	});
 
-	it("summary omits the memory needle when the input never carried it", () => {
-		const summary = scriptedSummary(
-			`Decision update: ${FACTS.newDecision}\n${FACTS.constraint}\n${FACTS.failure}`,
-			createCapture(),
-		);
-		expect(summary).not.toContain(FACTS.memoryFact);
-		const withMemory = scriptedSummary(
-			`Decision update: ${FACTS.newDecision}\nsaved ${FACTS.memoryFact} to memory\n`,
-			createCapture(),
-		);
+	it("scripted reducer does not reopen what the previous handoff already carries", () => {
+		const block = { ...emptyBlock(), gen: 1, goal: "Deliver", entries: [{
+			id: "i1", kind: "issue" as const, text: FACTS.failure + " is unresolved", status: "open" as const, origin: "observed" as const, ev: [], gen: 1, born: 1,
+		}] };
+		const { request } = reducerRequest(`m5 [toolResult] ${FACTS.failure}`, block);
+		expect(JSON.parse(scriptedReducer(request)).ops.some((op: { kind: string }) => op.kind === "issue")).toBe(false);
+	});
+
+	it("scripted reducer names the memory needle only when the input carried it", () => {
+		expect(scriptedReducer(reducerRequest(`m0 [user] Decision update: ${FACTS.newDecision}`).request)).not.toContain(FACTS.memoryFact);
+		const withMemory = scriptedReducer(reducerRequest(`m0 [toolResult] saved ${FACTS.memoryFact} to memory`).request);
 		expect(withMemory).toContain(FACTS.memoryFact);
+	});
+
+	it("scripted map note cites constraint messages and written files from the numbered slice", () => {
+		const request = MAP_PROMPT + "\n\n" +
+			`m0 [user] Requirement: ${FACTS.constraint}. Keep auth.\nm1 [assistant] ok\n[tool_calls] write {"path":"src/store.js","content":"x"}`;
+		expect(stageOf(request)).toBe("map");
+		const note = JSON.parse(scriptedMap(request));
+		expect(note.files).toEqual(["src/store.js"]);
+		expect(note.lits).toEqual([{ m: "m0", role: "constraint", q: expect.stringContaining(FACTS.constraint) }]);
 	});
 
 	it("recall evidence requires the saved fact and the same ref, not any valid ref", () => {

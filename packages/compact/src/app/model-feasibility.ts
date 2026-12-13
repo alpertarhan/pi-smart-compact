@@ -1,32 +1,25 @@
-import type { Api, Model } from "@earendil-works/pi-ai";
+import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { CompactConfig, CompactionMode, CompactionState, LlmMessage, ProfileConfig, StructuredExtraction } from "../../../shared/src/types.ts";
+import type { CompactConfig, CompactionMode, LlmMessage, LoopOverride } from "../../../shared/src/types.ts";
 import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
 import { createProductionServices } from "../infra/services.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
-import { scrubLlmMessages, serializeConversationText } from "../infra/ai-messages.ts";
-import { loadCachedExtraction } from "../utils/cache.ts";
-import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
-import type { ToolEvidence } from "../utils/extraction.ts";
+import { scrubLlmMessages } from "../infra/ai-messages.ts";
+import { estimateTokens, outputCeiling } from "../../../shared/src/utils/tokens.ts";
+import { collectToolEvidence, type ToolEvidence } from "../utils/extraction.ts";
 import { pruneRedundant } from "../utils/pruning.ts";
-import { createBatches, getPreviousCompactionContext } from "../utils/helpers.ts";
+import { getPreviousCompactionContext } from "../utils/helpers.ts";
 import { findModelById, resolveModels } from "./model-routing.ts";
 import { planManualPreflight, prepareManualPreflightContext, preparePreflightProfile } from "./preflight.ts";
-import { batchOutputLimit, blockSinglePassLimit, continuityRisk, deterministicExtractionConfidence, effectiveBudget, MODE_POLICIES, resolveCallBudget, resolveMode } from "./mode-policy.ts";
+import { blockSinglePassLimit, effectiveBudget, MODE_POLICIES, resolveCallBudget, resolveMode } from "./mode-policy.ts";
 import { recoverSourceMessages } from "./steps/recover.ts";
-import { loadExtractionContinuity, selectCachedExtraction } from "./steps/extract.ts";
-import { buildBatchRequest, buildSinglePassRequest, chunkLlmMessages, heuristicTopicBoundaries, type SynthesisRequest } from "../phases/synthesize.ts";
-import { blockEngineEnabled } from "./engine-flag.ts";
+import { loadInputContinuity } from "./steps/extract.ts";
 import { mapBatchInput, scanWindow } from "../engine/scan-window.ts";
 import { branchAnchors } from "../../../shared/src/app/navigation-data.ts";
 import { mapContext, projectedReducerInput, promptContext, REDUCER_PROMPT, renderReducerInput } from "../engine/reduce.ts";
 import { emptyBlock, importLegacyState, MAP_NOTE_MAX_TOKENS } from "../engine/block.ts";
-import { applyObserved, findBase, tryDirectPair } from "../engine/run.ts";
-import { loadPinnedIssueIds } from "../utils/state.ts";
-import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
-import { buildDirectExplorationRequest, buildExplorerRequest, explorationToolSupportKey, shouldExplore } from "../phases/explore.ts";
-import { buildPatchRequest } from "../phases/verify.ts";
+import { applyIssueOverrides, applyObserved, findBase, tryDirectPair } from "../engine/run.ts";
 
 export interface ModelEligibility {
  selectable: boolean;
@@ -37,33 +30,22 @@ export interface ModelEligibility {
  largestRequestTokens?: number;
 }
 
-type EngineRequests = Array<{ phase: string; request: SynthesisRequest }>;
+type PlannedRequest = { context: Context; maxTokens: number };
+type EngineRequests = Array<{ phase: string; request: PlannedRequest }>;
 
 export type ModelFeasibility = (
- model: Model<Api>, stage: "summary" | "segmentation" | "verification", mode?: CompactionMode,
+ model: Model<Api>, stage: "summary" | "segmentation", mode?: CompactionMode,
 ) => ModelEligibility;
 
 interface PreparedPrefix {
  entryIds: string[];
  messages: LlmMessage[];
- extraction: StructuredExtraction;
- toolEvidence?: ToolEvidence;
- convText: string;
- prevContext: string;
- projectContext: string;
- previousState: CompactionState | null;
- pinned: ReadonlySet<string>;
-}
-
-interface SummaryRequestPlan {
- data: PreparedPrefix;
- requests: Array<{ phase: string; request: SynthesisRequest }>;
- explore: boolean;
+ toolEvidence: ToolEvidence;
+ loopOverrides: LoopOverride[];
 }
 
 /**
  * Read the branch/source log once, then lazily inspect the real planned requests.
- * This is not a whole-conversation window test: hierarchical EESV sends batches.
  * No auth resolution, metrics, cache writes, migrations, or memory-backend calls.
  * Recreate after a branch/config/mode change. Generated follow-ups are unknowable
  * here; trackedComplete revalidates every concrete request before dispatch.
@@ -82,13 +64,11 @@ export async function createModelFeasibilityResolver(
  const services = createProductionServices({ scrubber: new SecretScrubber(config.scrubSecrets, config.scrubPii) });
  const shared = prepareManualPreflightContext(ctx, selectedSummary, services.tokenCalibration);
  const recovered = recoverSourceMessages(shared.msgs);
- const cachedExt = loadCachedExtraction(sessionId, { readOnly: true });
- const previousCompaction = getPreviousCompactionContext(shared.branch);
- const prefixes = new Map<string, PreparedPrefix>();
+ const previousCompaction = services.scrubber.scrubText(getPreviousCompactionContext(shared.branch)).value;
+ const prefixes = new Map<number, PreparedPrefix>();
 
- function prefix(keepFrom: number, profileCfg: ProfileConfig, profileName: string): PreparedPrefix {
-  const key = profileName + ":" + keepFrom;
-  const existing = prefixes.get(key);
+ function prefix(keepFrom: number): PreparedPrefix {
+  const existing = prefixes.get(keepFrom);
   if (existing) return existing;
   const currentEntryIds = shared.msgs.slice(0, keepFrom).map(entry => entry.id);
   const ids = new Set(currentEntryIds);
@@ -96,21 +76,12 @@ export async function createModelFeasibilityResolver(
   const pruning = pruneRedundant(source.map(item => item.message));
   const currentKeptEntryIds = pruning.keptIndices.map(index => source[index].entryId);
   const messages = scrubLlmMessages(pruning.messages, services.scrubber);
-  const selection = selectCachedExtraction({ llmMessages: messages, profileCfg, currentEntryIds, currentKeptEntryIds, cachedExt });
-  const extraction = services.scrubber.scrubValue(selection.extraction).value;
-  const continuity = loadExtractionContinuity({
-   cwd: ctx.cwd, branch: shared.branch, sessionId, llmMessages: messages,
-  }, extraction, { readOnly: true });
-  const prepared: PreparedPrefix = {
-   messages, extraction, entryIds: currentKeptEntryIds,
-   toolEvidence: blockEngineEnabled() ? selection.toolEvidence : undefined,
-   convText: services.scrubber.scrubText(serializeConversationText(messages)).value,
-   prevContext: [previousCompaction, continuity.continuity].filter(Boolean).join("\n\n"),
-   projectContext: continuity.projectCtx,
-   previousState: continuity.previousState,
-   pinned: blockEngineEnabled() ? loadPinnedIssueIds(continuity.continuityScope, continuity.previousState) : new Set(),
-  };
-  prefixes.set(key, prepared);
+  const toolEvidence = collectToolEvidence(messages);
+  const { loopOverrides } = loadInputContinuity({
+   cwd: ctx.cwd, branch: shared.branch, sessionId,
+  }, toolEvidence.fileOps);
+  const prepared = { messages, entryIds: currentKeptEntryIds, toolEvidence, loopOverrides };
+  prefixes.set(keepFrom, prepared);
   return prepared;
  }
 
@@ -118,42 +89,10 @@ export async function createModelFeasibilityResolver(
   const initialMode = resolveMode(modePreference, shared.contextPercent);
   const prepared = preparePreflightProfile({ summaryModel: model, mode: initialMode, tokenCalibration: services.tokenCalibration, config });
   const window = planManualPreflight(shared, initialMode, prepared);
-  const data = prefix(window?.keepFrom ?? 0, prepared.profileCfg, MODE_POLICIES[initialMode].profile);
+  const data = prefix(window?.keepFrom ?? 0);
   return { initialMode, prepared, data };
  }
 
- function plan(model: Model<Api>, modePreference: CompactionMode): SummaryRequestPlan {
-  const { prepared, data } = preparePlan(model, modePreference);
-  const mode = resolveMode(modePreference, shared.contextPercent, data.extraction, continuityRisk(data.previousState));
-  const convTokens = prepared.estimator.text(data.convText);
-  const zeroCall = config.zeroCallEnabled !== false && mode === "fast" && !steering.focus && !steering.userNote &&
-   deterministicExtractionConfidence(data.extraction, { conversationTokens: convTokens, toolPercent: shared.toolPercent }) >= 0.85;
-  const singlePassLimit = Math.round(prepared.profileCfg.singlePassMaxTokens * prepared.providerCaps.singlePassTokenMultiplier * MODE_POLICIES[mode].singlePassMultiplier);
-  const single = convTokens < singlePassLimit;
-  const requests: Array<{ phase: string; request: SynthesisRequest }> = [];
-  if (!zeroCall) {
-   if (single) {
-    requests.push({ phase: "Single-pass summary", request: buildSinglePassRequest(data.convText, data.extraction, null, data.prevContext + data.projectContext, model, prepared.profileCfg.summaryBudgetTokens, steering.focus, steering.userNote) });
-   } else {
-    const chunks = chunkLlmMessages(data.messages, heuristicTopicBoundaries(data.extraction), prepared.profileCfg, prepared.estimator, steering.focus);
-    const batches = createBatches(chunks, prepared.profileCfg.batchMaxTokens);
-    for (let index = 0; index < batches.length; index++) {
-     const batch = batches[index];
-     requests.push({ phase: `Summary batch ${index + 1}/${batches.length}`, request: buildBatchRequest(batch, data.extraction, model, batchOutputLimit(mode, batch.length, prepared.providerCaps.maxOutputTokens)) });
-    }
-   }
-  }
-  return { data, requests, explore: !zeroCall && !single && MODE_POLICIES[mode].explore && shouldExplore(data.extraction) };
- }
-
- const plans = new Map<CompactionMode, Map<Model<Api>, SummaryRequestPlan>>();
- function summaryPlan(model: Model<Api>, modePreference: CompactionMode) {
-  let models = plans.get(modePreference);
-  if (!models) { models = new Map(); plans.set(modePreference, models); }
-  let current = models.get(model);
-  if (!current) { current = plan(model, modePreference); models.set(model, current); }
-  return current;
- }
  /** The block engine's requests: one map call per batch (none for a single batch) and the reducer on the base block. */
  const configuredMap = config.segmentationModel ? findModelById(ctx, config.segmentationModel) : undefined;
  const enginePlans = new Map<string, { maps: EngineRequests; reducer?: EngineRequests[number] }>();
@@ -174,11 +113,12 @@ export async function createModelFeasibilityResolver(
   const base = found.base ?? emptyBlock();
   const next = { ...base, gen: base.gen + 1, notes: [], entries: base.entries.map(entry => ({ ...entry, ev: [...entry.ev] })) };
   const block = found.legacy ? importLegacyState(next, found.legacy, profileCfg.summaryBudgetTokens) : next;
-  applyObserved(block, scan, data.pinned, data.entryIds);
+  const { pinned } = applyIssueOverrides(block, data.loopOverrides);
+  applyObserved(block, scan, pinned, data.entryIds);
   const fields = {
-   block, literals: scan.literals, facts: scan.promptFacts, quotes: scan.quotes, prose: found.baseIsNewest ? "" : data.prevContext,
+   block, literals: scan.literals, facts: scan.promptFacts, quotes: scan.quotes, prose: found.baseIsNewest ? "" : previousCompaction,
    lastUserMessage: scan.quotes.findLast((quote) => quote.origin === "user")?.text ?? null,
-   focus: steering.focus ?? null, userNote: steering.userNote ?? null, budgetTokens: profileCfg.summaryBudgetTokens, pinned: data.pinned,
+   focus: steering.focus ?? null, userNote: steering.userNote ?? null, budgetTokens: profileCfg.summaryBudgetTokens, pinned,
   };
   const direct = tryDirectPair(scan, fields, { summaryModel: model, mapModel, singlePassMaxTokens: blockSinglePassLimit(MODE_POLICIES[initialMode].profile, profileCfg) },
    { llmMessages: data.messages, readerEstimator: shared.readerEstimator, services }, effectiveBudget(config.maxLlmInputTokens, MODE_POLICIES[initialMode].maxInputTokens));
@@ -204,58 +144,26 @@ export async function createModelFeasibilityResolver(
   return { selectable: true as const, ...facts };
  }
 
- function capacity(model: Model<Api>, phase: string, request: SynthesisRequest): ModelEligibility & { input: number } {
+ function capacity(model: Model<Api>, phase: string, request: PlannedRequest): ModelEligibility & { input: number } {
   const safeRequest = services.scrubber.scrubValue(request.context).value;
   const input = estimateTokens(JSON.stringify(safeRequest), model.provider, model.id, services.tokenCalibration);
   const reason = modelRequestCapacityReason(model, input, request.maxTokens);
   return reason ? { selectable: false, reason: `${phase}: ${reason}`, input } : { selectable: true, input };
  }
- function explorationCapacity(model: Model<Api>, data: PreparedPrefix): ModelEligibility {
-  const direct = services.toolSupport.get(explorationToolSupportKey(model), services.clock.now()) === false;
-  const request = direct
-   ? buildDirectExplorationRequest(data.messages, data.extraction, model, data.prevContext, steering.userNote)
-   : buildExplorerRequest(data.extraction, model, data.prevContext, steering.userNote);
-  return capacity(model, direct ? "Direct exploration" : "First exploration request", request);
- }
 
  return (model, stage, modePreference = requestedMode) => {
   const invalid = modelRequestCapacityReason(model, 0, 0);
   if (invalid) return { selectable: false, reason: invalid };
-  if (blockEngineEnabled()) {
-   // The block engine sends its map calls on the segmentation model and one reducer call on the summary model.
-   if (stage === "verification") return { selectable: true, reason: "The block engine makes no verification call." };
-   const summary = stage === "summary" ? model : selectedSummary;
-   const map = stage === "segmentation" ? model : configuredMap ?? summary;
-   const current = enginePlan(summary, map, modePreference);
-   if (stage === "segmentation") return checkRequests(model, current.maps);
-   const reducer = checkRequests(model, current.reducer ? [current.reducer] : []);
-   // Inherited maps must also fit, but do not count as summary calls.
-   if (reducer.selectable && !configuredMap && current.maps.length) {
-    const maps = checkRequests(model, current.maps);
-    if (!maps.selectable) return { ...reducer, selectable: false, reason: maps.reason };
-   }
-   return reducer;
+  const summary = stage === "summary" ? model : selectedSummary;
+  const map = stage === "segmentation" ? model : configuredMap ?? summary;
+  const current = enginePlan(summary, map, modePreference);
+  if (stage === "segmentation") return checkRequests(model, current.maps);
+  const reducer = checkRequests(model, current.reducer ? [current.reducer] : []);
+  // Inherited maps must also fit, but do not count as summary calls.
+  if (reducer.selectable && !configuredMap && current.maps.length) {
+   const maps = checkRequests(model, current.maps);
+   if (!maps.selectable) return { ...reducer, selectable: false, reason: maps.reason };
   }
-  if (stage === "summary") {
-   const current = summaryPlan(model, modePreference);
-   const checked = checkRequests(model, current.requests);
-   if (!checked.selectable) return checked;
-   if (current.explore) {
-    const explorationModel = resolveModels(ctx, model, config, true).segModel ?? model;
-    return { ...explorationCapacity(explorationModel, current.data), requests: checked.requests, largestRequestTokens: checked.largestRequestTokens };
-   }
-   return checked;
-  }
-  if (stage === "segmentation") {
-   const current = summaryPlan(selectedSummary, modePreference);
-   if (!current.explore) return { selectable: true, reason: "Exploration is not used by the current plan; a future plan is checked again." };
-   return explorationCapacity(model, current.data);
-  }
-  // Findings and the new summary do not exist yet. Check the fixed request
-  // floor, never pretend a guessed future repair payload is the real one.
-  const checked = capacity(model, "Repair request minimum", buildPatchRequest("", [], model));
-  return checked.selectable
-   ? { selectable: true, reason: "Repair input depends on the generated summary and findings; it is checked before dispatch." }
-   : checked;
+  return reducer;
  };
 }

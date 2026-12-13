@@ -37,7 +37,7 @@ function letterKey(data: string, letter: string): boolean {
 }
 
 const PROGRESS_KEY = "smart-compact-progress";
-const PROGRESS_PHASES = ["Extract", "Explore", "Synthesize", "Verify", "Apply"];
+const PROGRESS_PHASES = ["Prepare", "Summarize", "Apply"];
 
 export function showProgressOverlay(
  ctx: ExtensionContext,
@@ -51,15 +51,13 @@ export function showProgressOverlay(
    (_tui, theme) => ({
     render: (width: number) => {
      const story = PROGRESS_PHASES.map((phase, index) => {
-      if (index === 1 && state.phase > 2 && !state.explorationRounds)
-       return theme.fg("dim", "– Explore");
       if (index < state.phase - 1)
        return theme.fg("success", "✓ " + phase);
       if (index === state.phase - 1)
        return theme.fg("accent", theme.bold("● " + phase));
       return theme.fg("dim", "○ " + phase);
      }).join(theme.fg("dim", "  "));
-     const safety = state.phase < 5 ? " · conversation unchanged" : "";
+     const safety = state.phase < PROGRESS_PHASES.length ? " · conversation unchanged" : "";
      return [
       truncateToWidth(story, width),
       truncateToWidth(
@@ -99,28 +97,6 @@ export function appliedReceipt(details: SmartCompactDetails): Omit<Receipt, "ver
   (details.estimatedYield ?? (before ? details.tokensSaved / before : 0)) *
   100,
  );
- const quality = details.qualityScore;
- const initial = details.provenance?.initialScore ?? quality;
- const repaired =
-  details.provenance &&
-  (details.provenance.deterministicPatched.length > 0 ||
-   details.provenance.llmPatched ||
-   details.provenance.qualityFloorUsed);
- const remainingGapCount = details.gaps?.length ?? 0;
- const verification = quality === undefined ? "coverage not measured" :
-  "verified " +
-  quality +
-  "/100 coverage" +
-  (repaired
-   ? " (source " +
-   initial +
-   "/100" +
-   (details.provenance?.qualityFloorUsed ? ", safety fallback" : "") +
-   ")"
-   : "") +
-  " · " +
-  remainingGapCount +
-  (remainingGapCount === 1 ? " remaining gap" : " remaining gaps");
  const fallback = generationNote(details);
  const planned = details.plannedAfterTokens ?? after;
  return {
@@ -135,8 +111,8 @@ export function appliedReceipt(details: SmartCompactDetails): Omit<Receipt, "ver
    after.toLocaleString() +
    "t applied estimate · saved " +
    saving +
-   "% · " +
-   verification +
+   "%" +
+   (details.engineRung ? " · rung " + details.engineRung + " · coverage not measured" : "") +
    fallback,
  };
 }
@@ -148,14 +124,14 @@ const fallbackStreaks = new Map<string, number>();
 /** Why a committed summary is deterministic text; one wording for notices and the result screen. */
 function summaryFallbackCause(details: SmartCompactDetails): string {
  if (details.generationFallbacks?.length) return details.generationFallbacks.join(", ");
- if (details.provenance?.qualityFloorUsed) return "quality floor replaced the model summary";
  return "unknown";
 }
 
 function generationNote(details: SmartCompactDetails): string {
  if (details.summarySource === "fallback") return " · deterministic fallback summary, not LLM (" + summaryFallbackCause(details) + ")";
  if (details.generationFallbacks?.length) return " · fallback: " + details.generationFallbacks.join(", ");
- return details.method ? " · generation: " + details.method : "";
+ const source = details.summarySource ?? details.engine ?? details.method;
+ return source ? " · generation: " + source : "";
 }
 
 /**
@@ -181,7 +157,7 @@ export function notifySummaryFallback(
  if (previous === undefined && fallbackStreaks.size >= 500) fallbackStreaks.delete(fallbackStreaks.keys().next().value!);
  fallbackStreaks.set(sessionId, streak);
  const repeated = streak >= 2;
- const route = details.providerRoutes?.synthesize ?? details.model;
+ const route = details.model;
  const key = sessionId + "\u0000" + route;
  if (!repeated && notedSummaryFallbacks.has(key)) return;
  if (notedSummaryFallbacks.size >= 500) notedSummaryFallbacks.delete(notedSummaryFallbacks.values().next().value!);
@@ -204,8 +180,7 @@ export function resetSummaryFallbackNoticesForTests(): void {
 
 /**
  * Review (approval) or completion screen: outcome, warnings and the full summary.
- * The run's engine and pipeline diagnostics are not shown here; the receipt follows
- * in the transcript once the compaction is applied.
+ * The transcript receives a receipt only after apply.
  */
 export async function showResultScreen(
  ctx: ExtensionContext,
@@ -217,8 +192,6 @@ export async function showResultScreen(
   details.estimatedAfterTokens ??
   Math.max(0, before - (details.tokensSaved ?? 0));
  const savedPercent = before > 0 ? Math.round((1 - after / before) * 100) : 0;
- const gaps = details.gaps;
- const provenance = details.provenance;
  return ctx.ui.custom<"apply" | "cancel" | "closed">(
   (tui, theme, keybindings, done) => {
    const body = new Container();
@@ -244,31 +217,8 @@ export async function showResultScreen(
      "% (estimate)",
      savedPercent >= 50 ? "success" : savedPercent >= 25 ? "warning" : "error",
     );
-    if (details.qualityScore === undefined) line("Checks   coverage not measured");
-    else line(
-     "Checks   " +
-     (details.verified
-      ? "✓ passed"
-      : gaps.length > 0
-       ? "⚠ " + gaps.length + (gaps.length === 1 ? " gap remains" : " gaps remain")
-       : "not verified") +
-     " · " +
-     details.qualityScore +
-     "/100 coverage",
-     !details.verified
-      ? "warning"
-      : details.qualityScore >= 80
-       ? "success"
-       : details.qualityScore >= 50
-        ? "warning"
-        : "error",
-    );
-    for (const gap of gaps) line("  • " + gap);
-    if (provenance?.qualityFloorUsed)
-     line("⚠ Safety fallback used · coverage is not raw synthesis quality", "warning");
-    // The quality-floor case already has its safety-fallback warning above.
-    if (details.summarySource === "fallback" && !provenance?.qualityFloorUsed)
-     line("⚠ Deterministic fallback summary, not an LLM summary: " + summaryFallbackCause(details) + (details.qualityScore === undefined ? "" : " · coverage is of the fallback text"), "warning");
+    if (details.summarySource === "fallback")
+     line("⚠ Deterministic fallback summary, not an LLM summary: " + summaryFallbackCause(details), "warning");
     else if (details.generationFallbacks?.length)
      line("⚠ Generation fallback: " + details.generationFallbacks.join(", "), "warning");
     if ((details.redactions ?? 0) > 0)
@@ -278,11 +228,13 @@ export async function showResultScreen(
      [
       details.model,
       (details.mode ? MODE_LABELS[details.mode] : details.profile) + " mode",
-      details.method,
+      details.engine ?? details.method,
+      details.engineRung && "rung " + details.engineRung,
      ]
       .filter(Boolean)
       .join(" · "),
     );
+    if (details.block) line("Open issues: " + (details.openLoops?.length ?? 0) + " · coverage not measured");
     if (details.backupPath) line("Backup after apply: " + details.backupPath);
     if (opts.summary) {
      blank();

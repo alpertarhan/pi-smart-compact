@@ -56,7 +56,7 @@ describe("smart_compact tool cancellation", () => {
         runLock: fakeRunLock(),
         onNativeApplyError: () => false, policy: fakePolicy({ isAgentToolEnabled: () => true }),
       });
-      recordIssue({ key: "verify.gate", message: "Verification gate rejected summary (60/100, 2 unresolved gaps): Inconsistency: rule A" });
+      recordIssue({ key: "reduce.coverage", message: "Reduce check rejected summary (60/100, 2 open gaps): Inconsistency: rule A" });
       const result = await tool.execute("report", { report: true }, undefined, () => {}, {});
       expect(result.content[0].text).toContain("Recent issues (1)");
       expect(result.content[0].text).toContain("Inconsistency: rule A");

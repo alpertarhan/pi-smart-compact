@@ -57,6 +57,7 @@ const WROTE_PER_GEN = 3;
 
 /** What the model may cite: m<i> is an index into the window, L<n> a literal of the scan. */
 export interface EvidenceContext {
+ pinned?: ReadonlySet<string>;
  /** Parallel to the window messages: the branch entry id of each, or null when it is not on the branch. */
  entryIds: readonly (string | null)[];
  /** Whether the message at an index is a user-role, non-injected message. */
@@ -371,7 +372,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  /** H3, H4, H5 for a close or a supersede; returns the entry or null after rejecting. */
  const authorisedEnd = (op: { id: string; ev: string[] }, verb: "close" | "supersede"): BlockEntry | null => {
   const entry = byId.get(op.id);
-  if (!entry) {
+  if (!entry || ctx.pinned?.has(entry.id)) {
    bump("opsRejected");
    return null;
   }

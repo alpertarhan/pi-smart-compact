@@ -14,7 +14,7 @@ function run(patch: Partial<CompactMetricsEntry>): CompactMetricsEntry {
   return {
     ts: new Date().toISOString(), runId: "run-" + Math.random(), sessionId: "s1", metricsSchemaVersion: 2,
     version: "1.0.0", totalCalls: 2, totalInput: 1_000, totalOutput: 100,
-    totalCacheHit: 0, avgLatency: 100, cacheHitRate: 0, status: "success", verificationScore: 100,
+    totalCacheHit: 0, avgLatency: 100, cacheHitRate: 0, status: "success",
     provider: "p", model: "p/m", ...patch,
   };
 }
@@ -33,9 +33,9 @@ function ui() {
 
 const fallbackDetails = {
   method: "heuristic", summarySource: "fallback", model: "minimax/M3",
-  providerRoutes: { explore: "minimax/M3", synthesize: "minimax/M3", verify: "minimax/M3" },
+  providerRoutes: { map: "minimax/M3", reduce: "minimax/M3" },
   generationFallbacks: ["1 synthesis batch budget fallback(s)", "assembly generation failed"],
-  tokensBefore: 1_000, tokensSaved: 500, qualityScore: 100, gaps: [],
+  tokensBefore: 1_000, tokensSaved: 500,
 } as any;
 
 describe("summary source classification", () => {
@@ -43,8 +43,6 @@ describe("summary source classification", () => {
     expect(summarySourceOf({ method: "eesv" })).toBe("llm");
     expect(summarySourceOf({ method: "single-pass-cache" })).toBe("llm");
     expect(summarySourceOf({ method: "heuristic" })).toBe("fallback");
-    // The quality floor replaced model text with the deterministic summary.
-    expect(summarySourceOf({ method: "eesv", qualityFloorUsed: true })).toBe("fallback");
     expect(summarySourceOf({ method: "zero-call" })).toBe("zero-call");
     expect(summarySourceOf({ method: "heuristic-cache" })).toBe("zero-call");
     expect(summarySourceOf({ method: "native" })).toBeUndefined();
@@ -63,17 +61,16 @@ describe("summary source classification", () => {
 });
 
 describe("summary fallback in metrics and telemetry", () => {
-  it("records an explicit source and fallback labels without changing the verifier score", () => {
+  it("records an explicit source and fallback labels", () => {
     const rc = {
       runId: "run-fallback-metrics", services: createServices(), flags: { skipCompact: false, autoTriggered: true },
-      verificationProvenance: { initialScore: 100, deterministicPatched: [], llmPatched: false, qualityFloorUsed: false, finalScore: 100, remainingGaps: [] },
-      verificationScore: 100, verificationGaps: [], phaseTimings: [], pipelineStart: Date.now(),
+      phaseTimings: [], pipelineStart: Date.now(),
       summaryModel: { provider: "minimax", id: "M3" }, modelLabel: "minimax/M3", profile: "balanced", mode: "thorough",
       tier: "full", contextPercent: 80, toolPercent: 60, totalTokens: 1_000, tokensSaved: 500, chunkCount: 2,
       methodForMetrics: "heuristic", generationFallbacks: ["assembly generation failed"], details: {},
     } as any;
     expect(buildSuccessMetrics(rc, "success")).toMatchObject({
-      method: "heuristic", summarySource: "fallback", generationFallbacks: ["assembly generation failed"], verificationScore: 100,
+      method: "heuristic", summarySource: "fallback", generationFallbacks: ["assembly generation failed"],
     });
     expect(buildSuccessMetrics({ ...rc, methodForMetrics: "zero-call", generationFallbacks: [] }, "success")).toMatchObject({
       summarySource: "zero-call", generationFallbacks: undefined,
@@ -83,7 +80,7 @@ describe("summary fallback in metrics and telemetry", () => {
   it("keeps the summary source the block engine states instead of deriving it from the method", () => {
     const rc = {
       runId: "run-block-metrics", services: createServices(), flags: { skipCompact: false, autoTriggered: true },
-      verificationGaps: [], phaseTimings: [], pipelineStart: Date.now(),
+      phaseTimings: [], pipelineStart: Date.now(),
       summaryModel: { provider: "minimax", id: "M3" }, modelLabel: "minimax/M3", profile: "balanced", mode: "fast",
       tier: "full", contextPercent: 80, toolPercent: 60, totalTokens: 1_000, tokensSaved: 500, chunkCount: 1,
       methodForMetrics: "eesv", generationFallbacks: ["notes only"],

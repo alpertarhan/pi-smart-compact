@@ -19,7 +19,7 @@ import { shortReason, type RunOutcome } from "./footer-status.ts";
 import { safeContextPercent } from "../../../shared/src/utils/tokens.ts";
 
 import type {
- Notifier, RcBase, StatedRc, WindowedRc,
+ Notifier, RcBase, ReducedRc, WindowedRc,
 } from "./run-context.ts";
 import { markPhase, type ExtractedRc } from "./run-context.ts";
 import type { PendingSlot } from "./pending-slot.ts";
@@ -29,18 +29,13 @@ import { prepareRun } from "./steps/prepare.ts";
 import { resolveCompactionWindow } from "./steps/window.ts";
 import { recoverSessionLog } from "./steps/recover.ts";
 import { selectTier } from "./steps/tier.ts";
-import { extractWithCache } from "./steps/extract.ts";
-import { summarizeConversation } from "./steps/synthesize.ts";
-import { blockEngineEnabled } from "./engine-flag.ts";
+import { prepareInput } from "./steps/extract.ts";
 import { runBlockEngine } from "../engine/run.ts";
 import { trackedComplete } from "../utils/cache.ts";
 import { branchAnchors } from "../../../shared/src/app/navigation-data.ts";
-import { loadConfig } from "../../../shared/src/utils/config.ts";
 import type { CacheAwareOptions, TelemetryFailureKind } from "../../../shared/src/types.ts";
-import { verifyAndPatch } from "./steps/verify.ts";
 import { resolveStageAuth } from "./stage-auth.ts";
-import { loadPinnedIssueIds } from "../utils/state.ts";
-import { buildState } from "./steps/state.ts";
+import { readRemediationHints } from "../utils/damage.ts";
 import { runDamageDetection, stagePendingCompaction, applyCompaction } from "./steps/persist.ts";
 import { buildSuccessMetrics, recordSuccessMetrics, recordFailureMetrics } from "./steps/metrics.ts";
 import { errorDetail, notifyUser, recordIssue, reportIssue } from "../../../shared/src/utils/issues.ts";
@@ -75,8 +70,6 @@ export interface SmartCompactOptions {
  config?: import("../../../shared/src/types.ts").CompactConfig;
  summaryModel: Model<Api>;
  segModel: Model<Api>;
- /** Optional explicit verification/repair route; defaults to the summary model. */
- verifyModel?: Model<Api>;
  /** Execution preset. Omit for the default (balanced) mapping. */
  mode?: CompactionMode;
  verbose?: boolean;
@@ -93,7 +86,7 @@ export interface SmartCompactOptions {
  skipCompact?: boolean;
  /** Explicit user command may bypass adaptive context-pressure tier gate. */
  force?: boolean;
- /** Native hook reason is overflow; EESV must not resend the rejected window to native summarization. */
+ /** Native hook reason is overflow; the engine must not resend the rejected window to native summarization. */
  overflowRecovery?: boolean;
  /** Optional hard budget for native auto-trigger only. Manual/tool runs do not time out by default. */
  timeoutMs?: number;
@@ -167,7 +160,6 @@ function makeBase(opts: SmartCompactOptions): RcBase {
   phaseStart: pipelineStart,
   summaryModel: opts.summaryModel,
   segModel: opts.segModel,
-  verifyModel: opts.verifyModel ?? opts.summaryModel,
   modelLabel: opts.summaryModel ? opts.summaryModel.provider + "/" + opts.summaryModel.id : "unknown",
   requestedMode,
   mode,
@@ -256,7 +248,7 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
   if (opts.abortSignal.aborted) abortFromHost();
   else opts.abortSignal.addEventListener("abort", abortFromHost, { once: true });
  }
- let finalRc: StatedRc | null = null;
+ let finalRc: ReducedRc | null = null;
  let keepApplyProgress = false;
  let runFailed = false;
  let runError: unknown;
@@ -282,7 +274,7 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
   base.cancellation.signal.throwIfAborted();
 
   base.notify(
-   "EESV Compact (" + base.modelLabel +
+   "Smart Compact (" + base.modelLabel +
    ", " + base.mode + ") — " +
    ((readerUsage(base.ctx, base.services.tokenCalibration)?.tokens ?? 0)).toLocaleString() + "t",
    "info",
@@ -298,7 +290,7 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
   };
   markPhase(windowed, "prepare");
 
-  return await runEesvEngine(windowed);
+  return await compactWindow(windowed);
  } catch (err) {
   if (base.cancellation.signal.aborted) err = base.cancellation.signal.reason;
   runFailed = true;
@@ -345,24 +337,11 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
   }
  }
 
-/** The current engine's summarize, verify and state steps, as they ran inline before the block engine. */
- async function runOldEngine(extracted: ExtractedRc): Promise<StatedRc> {
-  const synthesized = await summarizeConversation(extracted);
-  synthesized.cancellation.signal.throwIfAborted();
-  const verified = await verifyAndPatch(synthesized);
-  verified.cancellation.signal.throwIfAborted();
-  markPhase(verified, "verify");
-  const stated = buildState(verified);
-  stated.cancellation.signal.throwIfAborted();
-  return stated;
- }
-
- /** The block engine behind the internal flag: the stated context the rest of this run consumes. */
- async function runBlockStep(extracted: ExtractedRc): Promise<StatedRc> {
+ async function runBlockStep(extracted: ExtractedRc): Promise<ReducedRc> {
   // Both stages are resolved before the first call. A stage without credentials makes no call and the
-  // handoff says so, as the previous engine degraded, instead of spending calls that cannot succeed.
+  // handoff records the degradation without spending calls that cannot succeed.
   let failureKind: TelemetryFailureKind | undefined;
-  const resolves = async (stage: "summary" | "explore") => {
+  const resolves = async (stage: "summary" | "map") => {
    try {
     await resolveStageAuth(extracted, stage);
     return true;
@@ -373,12 +352,14 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
    }
   };
   const summaryCredentials = await resolves("summary");
-  const mapCredentials = summaryCredentials && (!extracted.segModel || await resolves("explore"));
-  const navigation = loadConfig().contextNavigationEnabled;
+  const mapCredentials = summaryCredentials && (!extracted.segModel || await resolves("map"));
+  const navigation = extracted.config.contextNavigationEnabled;
   // Anchors come from the branch snapshot like every other engine input, never from the live session.
   const anchors = navigation ? branchAnchors(extracted.branch) : [];
   // The engine calls maps for batches and one reducer; the prompt tells them apart.
-  const stated = await runBlockEngine(extracted, {
+  const hints = readRemediationHints(extracted.projectId);
+  const pinnedPaths = [...extracted.config.pinPaths, ...hints].map(path => extracted.services.scrubber.scrubText(path).value);
+  const reduced = await runBlockEngine(extracted, {
    summaryModel: extracted.summaryModel,
    mapModel: extracted.segModel ?? extracted.summaryModel,
    maxMaps: Math.max(1, extracted.services.budget.remainingCalls() - 1),
@@ -386,7 +367,7 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
    batchMaxTokens: extracted.profileCfg.batchMaxTokens,
    singlePassMaxTokens: blockSinglePassLimit(extracted.profile, extracted.profileCfg),
    navigationEnabled: navigation,
-   pinned: loadPinnedIssueIds(extracted.continuityScope, extracted.previousState),
+   pinnedPaths,
    anchors,
    focus: extracted.focus ?? null,
    userNote: extracted.userNote ?? null,
@@ -397,18 +378,17 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
    mapThinkingLevel: extracted.services.thinkingLevels.segmentationThinkingLevel ?? undefined,
    complete: (model, body, opts) => trackedComplete(opts.phase ?? "assemble", model, body, opts as CacheAwareOptions, extracted.services),
   });
-  stated.rc.failureKind = failureKind;
-  markPhase(stated.rc, "verify");
-  markPhase(stated.rc, "state");
-  return stated.rc;
+  reduced.rc.failureKind = failureKind;
+  markPhase(reduced.rc, "engine");
+  return reduced.rc;
  }
 
- async function runEesvEngine(
+ async function compactWindow(
   windowed: WindowedRc,
  ): Promise<CompactOutcome> {
   showProgressOverlay(windowed.ctx, {
-   phase: 1, phaseName: "Extract",
-   detail: "Indexing goals, files, decisions, errors, and open loops",
+   phase: 1, phaseName: "Prepare",
+   detail: "Collecting messages and file changes",
    model: windowed.modelLabel, profile: windowed.profile,
   });
 
@@ -420,35 +400,34 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
   if (!tiered) return { kind: "skipped", reason: "tier-selection-failed" };
   failureSummaryFields = { ...failureSummaryFields, tier: tiered.tier, toolPercent: tiered.toolPercent };
 
-  // Internal switch for the block engine (11.0.0-rc.2): not a setting, read in one place.
-  // From the stated context on, the run is the same (dry run, approval, staging).
-  const blockEngine = blockEngineEnabled();
-  // It reads the previous entry in branch order, the order its base selection uses.
-  const extracted = extractWithCache(tiered, blockEngine ? "branch" : "timestamp");
-  const stated = blockEngine ? await runBlockStep(extracted) : await runOldEngine(extracted);
+  const extracted = prepareInput(tiered);
+  extracted.cancellation.signal.throwIfAborted();
+  showProgressOverlay(extracted.ctx, {
+   phase: 2, phaseName: "Summarize", detail: "Updating the handoff",
+  });
+  const reduced = await runBlockStep(extracted);
   failureSummaryFields = {
    ...failureSummaryFields,
-   methodForMetrics: stated.methodForMetrics,
-   mode: stated.mode,
-   profile: stated.profile,
+   methodForMetrics: reduced.methodForMetrics,
+   mode: reduced.mode,
+   profile: reduced.profile,
   };
-  finalRc = stated;
-  stated.cancellation.signal.throwIfAborted();
+  finalRc = reduced;
+  reduced.cancellation.signal.throwIfAborted();
 
-  stated.vlog(
-   "Pipeline complete — method=" + stated.method + " calls=" + stated.llmCalls +
-   " chunks=" + stated.chunkCount + " tokensSaved=" + stated.tokensSaved,
+  reduced.vlog(
+   "Pipeline complete — engine=" + reduced.details.engine + " calls=" + reduced.llmCalls +
+   " chunks=" + reduced.chunkCount + " tokensSaved=" + reduced.tokensSaved,
   );
-  markPhase(stated, "state");
 
-  if (stated.flags.dryRun) {
-   await recordSuccessMetrics(stated, "dry-run");
+  if (reduced.flags.dryRun) {
+   await recordSuccessMetrics(reduced, "dry-run");
    say(
-    "DRY RUN (" + stated.method + ", " + stated.mode + ") — " +
-    stated.toCompact.length + " msgs, " + stated.llmCalls + " calls",
+    "DRY RUN (" + reduced.details.engine + ", " + reduced.mode + ") — " +
+    reduced.toCompact.length + " msgs, " + reduced.llmCalls + " calls",
     "info",
    );
-   return { kind: "dry-run", details: stated.details };
+   return { kind: "dry-run", details: reduced.details };
   }
 
   // The configured deadline bounds provider/pipeline work, not the user's
@@ -458,45 +437,45 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
    base.cancellation.timeoutId = null;
   }
 
-  runDamageDetection(stated);
-  markPhase(stated, "damage");
+  runDamageDetection(reduced);
+  markPhase(reduced, "damage");
 
-  const willApply = !stated.flags.skipCompact && !stated.flags.autoTriggered;
-  if (!stated.flags.autoTriggered && willApply && stated.config.requireApproval) {
+  const willApply = !reduced.flags.skipCompact && !reduced.flags.autoTriggered;
+  if (!reduced.flags.autoTriggered && willApply && reduced.config.requireApproval) {
    let decision: "apply" | "cancel" | "closed" = "cancel";
    try {
-    decision = stated.ctx.hasUI
-     ? await showResultScreen(stated.ctx, stated.details, { approval: true, summary: stated.finalSummary })
+    decision = reduced.ctx.hasUI
+     ? await showResultScreen(reduced.ctx, reduced.details, { approval: true, summary: reduced.finalSummary })
      : "cancel";
    } catch (err) {
     log.debugError("Approval UI stopped", err);
-    stated.notify("Approval UI failed — compaction cancelled", "warning");
+    reduced.notify("Approval UI failed — compaction cancelled", "warning");
    }
-   stated.cancellation.signal.throwIfAborted();
+   reduced.cancellation.signal.throwIfAborted();
    if (decision !== "apply") {
-    stated.pendingRef.clear(stated.sessionId);
-    await recordSuccessMetrics(stated, "cancelled");
+    reduced.pendingRef.clear(reduced.sessionId);
+    await recordSuccessMetrics(reduced, "cancelled");
     say("Compaction cancelled — current conversation unchanged", "info");
     return { kind: "cancelled", source: "user" };
    }
   }
 
-  stated.cancellation.signal.throwIfAborted();
+  reduced.cancellation.signal.throwIfAborted();
 
   // Snapshot telemetry now, but append it only after session_compact proves
   // Pi applied this exact runId. This prevents failed native compactions
   // from being reported or persisted as successful.
   if (willApply) {
-   showProgressOverlay(stated.ctx, {
-    phase: 5, phaseName: "Apply",
-    detail: (stated.verificationScore === undefined ? "Coverage not measured" : "Verified " + stated.verificationScore + "/100") + " · staging this run · awaiting Pi confirmation",
+   showProgressOverlay(reduced.ctx, {
+    phase: 3, phaseName: "Apply",
+    detail: "Handoff ready · rung " + reduced.details.engineRung + " · awaiting Pi confirmation",
    });
   }
-  const pending = stagePendingCompaction(stated, buildSuccessMetrics(stated, "success"));
-  stated.cancellation.signal.throwIfAborted();
+  const pending = stagePendingCompaction(reduced, buildSuccessMetrics(reduced, "success"));
+  reduced.cancellation.signal.throwIfAborted();
 
   if (willApply) {
-   applyCompaction(stated);
+   applyCompaction(reduced);
    keepApplyProgress = true;
   }
   return willApply ? { kind: "apply-requested", pending } : { kind: "staged", pending };

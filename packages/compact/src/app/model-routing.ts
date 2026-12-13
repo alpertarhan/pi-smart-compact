@@ -20,7 +20,6 @@ export function resolveModels(
 ): {
   segModel: Model<Api> | undefined;
   sumModel: Model<Api> | undefined;
-  verifyModel: Model<Api> | undefined;
 } {
   const fallback = primary ?? ctx.model;
   const available = ctx.modelRegistry.getAvailable();
@@ -34,9 +33,6 @@ export function resolveModels(
   const segModel = config.segmentationModel
     ? (findModelById(ctx, config.segmentationModel) ?? sumModel)
     : sumModel;
-  const verifyModel = config.verificationModel
-    ? (findModelById(ctx, config.verificationModel) ?? sumModel)
-    : sumModel;
 
-  return { segModel, sumModel, verifyModel };
+  return { segModel, sumModel };
 }

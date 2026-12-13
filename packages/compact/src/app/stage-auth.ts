@@ -35,23 +35,21 @@ function abortableAuth<T>(
 
 export async function resolveStageAuth(
   rc: PreparedRc,
-  stage: "summary" | "explore" | "verify",
+  stage: "summary" | "map",
 ): Promise<ResolvedAuth> {
-  const model = stage === "summary" ? rc.summaryModel : stage === "explore" ? rc.segModel : rc.verifyModel;
-  const existing = stage === "summary" ? rc.summaryAuth : stage === "explore" ? rc.segAuth : rc.verifyAuth;
+  const model = stage === "summary" ? rc.summaryModel : rc.segModel;
+  const existing = stage === "summary" ? rc.summaryAuth : rc.segAuth;
   if (existing) return existing;
 
   const routes = [
     { model: rc.summaryModel, auth: rc.summaryAuth },
     { model: rc.segModel, auth: rc.segAuth },
-    { model: rc.verifyModel, auth: rc.verifyAuth },
   ];
   const shared = routes.find(route => route.auth
     && route.model.provider === model.provider && route.model.id === model.id)?.auth;
   if (shared) {
     if (stage === "summary") rc.summaryAuth = shared;
-    else if (stage === "explore") rc.segAuth = shared;
-    else rc.verifyAuth = shared;
+    else rc.segAuth = shared;
     return shared;
   }
 
@@ -72,7 +70,6 @@ export async function resolveStageAuth(
   // cancelled: do not cache it into the stage for a later resurrection.
   rc.cancellation.signal.throwIfAborted();
   if (stage === "summary") rc.summaryAuth = resolved;
-  else if (stage === "explore") rc.segAuth = resolved;
-  else rc.verifyAuth = resolved;
+  else rc.segAuth = resolved;
   return resolved;
 }

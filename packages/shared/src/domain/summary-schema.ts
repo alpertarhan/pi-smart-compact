@@ -1,29 +1,4 @@
-/**
- * Canonical summary schema.
- *
- * The summary that smart-compact produces is consumed by humans (in the result
- * screen and `Pending Compaction` banner) but also re-parsed downstream by the
- * verification phase and by the delta extractor.
- *
- * It is a tiny canonical representation: a discriminated `Section` array with
- * a `kind` tag. Markdown stays the human/LLM interface, but every check runs
- * on the parsed `CanonicalSummary` ("does a section with kind=goal exist?"),
- * not on lowercased markdown, so heading variants and reordering cannot cause
- * phantom gaps.
- *
- * We do not try to parse the body of every section into structured fields
- * here. Body text remains free-form so the LLM can express nuance. Specific
- * sections (`progress`, `files-modified`, etc.) have their bodies inspected
- * by helpers in `summary-parse.ts` when the verification logic needs to look
- * deeper.
- */
-
-import {
-  SECTION_GOAL, SECTION_CONSTRAINTS, SECTION_PROGRESS, SECTION_DECISIONS,
-  SECTION_FILES_MODIFIED, SECTION_FILES_READ, SECTION_FILES_DELETED, SECTION_NEXT_STEPS,
-  SECTION_CRITICAL_CONTEXT, SECTION_TOPICS, SECTION_OPEN_LOOPS, SECTION_CHANGES,
-} from "../constants.ts";
-
+/** Section names used by readers of current and older Markdown handoffs. */
 export type SectionKind =
   | "goal"
   | "constraints"
@@ -37,7 +12,6 @@ export type SectionKind =
   | "topics"
   | "open-loops"
   | "changes"
-  | "verification-note"
   | "unknown";
 
 export interface Section {
@@ -72,28 +46,5 @@ export function classifyHeading(raw: string): SectionKind {
   if (text === "topics" || text.includes("topics covered")) return "topics";
   if (text.includes("open loop") || text.includes("unresolved")) return "open-loops";
   if (text.includes("changes since") || text === "changes") return "changes";
-  if (text.includes("verification")) return "verification-note";
   return "unknown";
 }
-
-/** Canonical heading text used when synthesizing a missing section. */
-export function canonicalHeading(kind: SectionKind): string {
-  return CANONICAL_HEADINGS[kind] ?? "## Section";
-}
-
-const CANONICAL_HEADINGS: Record<SectionKind, string> = {
-  goal: SECTION_GOAL,
-  constraints: SECTION_CONSTRAINTS,
-  progress: SECTION_PROGRESS,
-  decisions: SECTION_DECISIONS,
-  "files-modified": SECTION_FILES_MODIFIED,
-  "files-read": SECTION_FILES_READ,
-  "files-deleted": SECTION_FILES_DELETED,
-  "next-steps": SECTION_NEXT_STEPS,
-  "critical-context": SECTION_CRITICAL_CONTEXT,
-  topics: SECTION_TOPICS,
-  "open-loops": SECTION_OPEN_LOOPS,
-  changes: SECTION_CHANGES,
-  "verification-note": "## Verification Note",
-  unknown: "## Section",
-};

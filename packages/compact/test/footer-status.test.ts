@@ -218,8 +218,8 @@ describe("a run's end", () => {
   });
 
   it("shortens a message to its first clause", () => {
-    expect(shortReason("Smart compact failed: verification gate: 3 gaps remain. Choose another model."))
-      .toBe("verification gate: 3 gaps remain");
+    expect(shortReason("Smart compact failed: summary too large: 3 sections remain. Choose another model."))
+      .toBe("summary too large: 3 sections remain");
     expect(shortReason("x".repeat(90))).toBe("x".repeat(59) + "…");
   });
 });

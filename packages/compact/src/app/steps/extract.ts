@@ -1,231 +1,52 @@
 /**
- * Step 5: deterministic extraction with incremental cache.
+ * Step 5: input preparation.
  *
  * Stage: `TieredRc` → `ExtractedRc`.
  *
- * Pruning + extraction are paired here because:
- *
- *  1. The extraction indexes (topic ranges, error message offsets, decisions)
- *     live in the pruned message domain. Caching the extraction is only safe
- *     when the pruned *prefix* of the next run matches the previous one.
- *  2. Without the prefix guard, an incremental delta could be merged on top
- *     of a base whose pruning result drifted (e.g. a new duplicate read
- *     evicted an old cached read), producing index offsets that point at the
- *     wrong messages.
- *
- * `extractionCacheMissReason` captures *why* the cache could not be used so
- * the metrics dashboard can show the hit-rate alongside the failure mode.
+ * Prunes redundant messages, scrubs them, collects tool evidence once for the
+ * block scan, stages the deferred conversation backup and loads the saved
+ * continuity (project, branch scope, pins).
  */
 
 import type { TieredRc, ExtractedRc, WindowedRc } from "../run-context.ts";
 import { advance, markMeasuredPhase } from "../run-context.ts";
-import type {
- PreparedConversationBackup,
- StructuredExtraction,
- CachedExtraction,
- LlmMessage,
- ProfileConfig,
-} from "../../../../shared/src/types.ts";
+import type { PreparedConversationBackup, LlmMessage } from "../../../../shared/src/types.ts";
 import { pruneRedundant } from "../../utils/pruning.ts";
-import { classifyToolOperation, extractShellFileOperations, isShellTool } from "../../domain/tool-semantics.ts";
-import {
- extractStructured,
- extractWindow,
- type ToolEvidence,
- buildToolCallIndex,
- toolCallForResult,
- flattenToolCallBlock,
- injectedCarriedFacts,
- extractGoalEvidence,
-} from "../../utils/extraction.ts";
-import {
- loadCachedExtraction,
- saveCachedExtraction,
- mergeExtractions,
-} from "../../utils/cache.ts";
-import {
- deriveProjectId,
- loadProjectFingerprint,
- buildProjectContext,
-} from "../../../../shared/src/utils/fingerprint.ts";
+import { collectToolEvidence } from "../../utils/extraction.ts";
+import { deriveProjectId } from "../../../../shared/src/utils/fingerprint.ts";
 import { getPreviousCompactionContext } from "../../utils/helpers.ts";
-import { hashMessages, isPrefixOf } from "../../utils/id-fingerprint.ts";
-import {
- serializeConversationText,
- scrubLlmMessages,
-} from "../../infra/ai-messages.ts";
+import { serializeConversationText, scrubLlmMessages } from "../../infra/ai-messages.ts";
 import { prepareConversationBackup } from "../../utils/backups.ts";
-import { readVerificationGapHints } from "../../utils/damage.ts";
-import {
- loadScopedCompactionState,
- previewMergedContinuity,
- resolveGoalEvidence,
- activeCarrierCompactionState,
- renderContinuityCapsule,
- retireSupersededConstraints,
-} from "../../utils/state.ts";
-import {
- boundedBranchLineageIds,
- branchEntryIds,
-} from "../../../../shared/src/infra/session-identity.ts";
-import { EXTRACTION_LIMITS, VERSION } from "../../../../shared/src/constants.ts";
+import { loadScopedLoopOverrides } from "../../utils/state.ts";
+import { boundedBranchLineageIds, branchEntryIds } from "../../../../shared/src/infra/session-identity.ts";
 
-/** Shared continuity input; previews must request a read-only state load. */
-export function loadExtractionContinuity(
- rc: { cwd: string; branch: unknown[]; sessionId: string; llmMessages: LlmMessage[] },
- extraction: StructuredExtraction,
- options: { readOnly?: boolean } = {},
+/** Preview and execution both use the same read-only branch snapshot. */
+export function loadInputContinuity(
+ rc: { cwd: string; branch: unknown[]; sessionId: string },
+ fileOps: { modified: ReadonlyArray<{ path: string }>; read: readonly string[] },
 ) {
- const projectId = deriveProjectId(rc.cwd, extraction, rc.sessionId);
- const fingerprint = loadProjectFingerprint(projectId);
- const projectCtx = buildProjectContext(fingerprint);
- // Content earlier summaries left out rides in the continuity block, which
- // single-pass and chunked synthesis both receive.
- const missed = readVerificationGapHints(projectId);
- const gapHint = missed.length
-  ? "Previous summaries for this project initially left out " + missed.join(", ") + ". Take extra care to include them."
-  : "";
+ const projectId = deriveProjectId(rc.cwd, { modifiedFiles: fileOps.modified, readFiles: fileOps.read }, rc.sessionId);
  const ancestryIds = boundedBranchLineageIds(rc.branch as Array<{ id?: string; parentId?: string | null; type?: string }>);
  const continuityScope = {
   schemaVersion: 2 as const, projectId, sessionId: rc.sessionId,
   ...(ancestryIds.length ? { branchHeadId: ancestryIds[ancestryIds.length - 1], branchAncestryIds: ancestryIds } : {}),
  };
- const saved = loadScopedCompactionState(continuityScope, ancestryIds, options);
- // Saved facts may predate provenance; drop those that repeat injected text.
- // A constraint already known to be human-typed keeps its origin even when a
- // custom message now duplicates it: the filter cannot unmine the raw turn.
- const isInjectedCarried = injectedCarriedFacts(rc.llmMessages);
- const previousState = saved && {
-  ...saved,
-  constraints: saved.constraints.filter(item => item.origin === "human" || !isInjectedCarried(item.text)),
-  // Dialog answers and tool-error loops never come from a custom message.
-  decisions: saved.decisions.filter(item => item.type === "explicit" || !isInjectedCarried(item.summary)),
-  openLoops: saved.openLoops.filter(loop => loop.type === "bugfix" || !isInjectedCarried(loop.summary)),
- };
- // A released user constraint must not return through an older snapshot.
- const factOverrides = retireSupersededConstraints([
-  ...extraction.constraints.map(item => ({ text: item.text, index: item.index, confidence: item.confidence })),
-  ...(previousState?.constraints ?? []).map(item => ({ text: item.text, confidence: item.confidence })),
- ], rc.llmMessages, previousState?.factOverrides ?? []);
- // The run's override result replaces the snapshot's list: an override the
- // window cleared (fresh raw reassertion) must not return through the
- // previous-state fallbacks in the preview and the state merge.
- if (previousState) previousState.factOverrides = factOverrides;
- // Synthesis and both verification gates must agree on the required evidence;
- // the state step's merge is the authority, so preview it here.
- const verificationContinuity = previewMergedContinuity(extraction, previousState, factOverrides);
- // Raw goal pair for the deterministic fallback policy: message-pure
- // evidence resolved against the two owned metadata sources (scoped state
- // file and the active native compaction-entry carrier). The caller scrubs
- // it before it reaches render/persist/verify.
- const goalEvidence = resolveGoalEvidence(
-  extractGoalEvidence(rc.llmMessages),
-  previousState,
-  activeCarrierCompactionState(rc.branch),
- );
- return {
-  projectId, fingerprint, projectCtx, continuityScope, previousState, factOverrides, verificationContinuity, goalEvidence,
-  continuity: [previousState ? renderContinuityCapsule(previousState) : "", gapHint].filter(Boolean).join("\n\n"),
- };
-}
-
-/** A merge cannot tell which cached reads an unknown write (branch switch, reset --hard) invalidated. */
-function hasUnknownShellWrite(messages: LlmMessage[]): boolean {
- return messages.some(message => message.role === "assistant" && Array.isArray(message.content)
-  && message.content.some(block => flattenToolCallBlock(block).some(call => isShellTool(call.name) && extractShellFileOperations(call.arguments).unknownWrite)));
-}
-
-/** A delete followed by a read leaves no trace in the delta's own result, so the merge would keep the cached write. */
-function hasDelete(messages: LlmMessage[]): boolean {
- return messages.some(message => message.role === "assistant" && Array.isArray(message.content)
-  && message.content.some(block => flattenToolCallBlock(block).some(call => isShellTool(call.name)
-   ? extractShellFileOperations(call.arguments).deleted.length > 0
-   : classifyToolOperation(call.arguments, call.name) === "delete")));
-}
-
-/** Pure cache selection, including branch/content validation and delta extraction. */
-export function selectCachedExtraction(input: {
- llmMessages: LlmMessage[]; profileCfg: ProfileConfig;
- currentEntryIds: string[]; currentKeptEntryIds: string[]; cachedExt: CachedExtraction | null;
-}): { extraction: StructuredExtraction; toolEvidence?: ToolEvidence; cache: "exact" | "incremental" | "miss"; missReason?: string } {
- const { llmMessages, profileCfg, currentEntryIds, currentKeptEntryIds, cachedExt } = input;
- let missReason: string | undefined = cachedExt ? "not-incremental" : "no-cache";
- let cacheUsable = false;
- let cacheExact = false;
- if (cachedExt) {
-  if (cachedExt.generation !== VERSION) {
-   // A cache written by another extractor build is not proof about this
-   // algorithm's facts, even when every fingerprint matches: repaired
-   // mining defects must not resurrect through old caches. Fail closed for
-   // missing, old and malformed stamps; re-extract from current messages.
-   missReason = "stale-extractor-generation";
-  } else {
-   const branchPrefixMatch = isPrefixOf(cachedExt.entryIdsFp, currentEntryIds);
-   const prunedPrefixMatch = isPrefixOf(cachedExt.keptEntryIdsFp, currentKeptEntryIds);
-   const keptCount = cachedExt.keptEntryIdsFp?.count ?? 0;
-   const boundedCacheShape =
-    cachedExt.extraction.modifiedFiles.length <= EXTRACTION_LIMITS.MODIFIED_FILES &&
-    (cachedExt.extraction.referencedFiles?.length ?? 0) <= EXTRACTION_LIMITS.REFERENCED_FILES &&
-    cachedExt.extraction.readFiles.length <= EXTRACTION_LIMITS.READ_FILES &&
-    cachedExt.extraction.deletedFiles.length <= EXTRACTION_LIMITS.DELETED_FILES &&
-    cachedExt.extraction.errors.length <= EXTRACTION_LIMITS.ERRORS &&
-    cachedExt.extraction.decisions.length <= EXTRACTION_LIMITS.DECISIONS &&
-    cachedExt.extraction.constraints.length <= EXTRACTION_LIMITS.CONSTRAINTS &&
-    cachedExt.extraction.topics.length <= EXTRACTION_LIMITS.TOPICS &&
-    cachedExt.extraction.timeline.length <= EXTRACTION_LIMITS.TIMELINE &&
-    (cachedExt.extraction.mediaAttachments?.length ?? 0) <= EXTRACTION_LIMITS.MEDIA_ATTACHMENTS;
-   cacheUsable = branchPrefixMatch && prunedPrefixMatch && boundedCacheShape &&
-    cachedExt.messageCount === keptCount && cachedExt.messageCount <= llmMessages.length;
-   cacheExact = cacheUsable && cachedExt.messageCount === llmMessages.length;
-   if (!cacheUsable) {
-    missReason = branchPrefixMatch ? prunedPrefixMatch ? boundedCacheShape
-     ? cachedExt.messageCount === keptCount ? "cache-domain-ahead" : "cache-shape-mismatch"
-     : "cache-evidence-unbounded" : "pruned-prefix-changed" : "entry-prefix-mismatch";
-   }
-   if (cacheUsable && (!cachedExt.messagePrefixHash || cachedExt.messagePrefixHash !== hashMessages(llmMessages, cachedExt.messageCount))) {
-    cacheUsable = false; cacheExact = false; missReason = "content-prefix-changed";
-   }
-  }
- }
- // A cache hit has only bounded or delta data, never the full window's tool evidence.
- const miss = (missReason?: string) => ({ ...extractWindow(llmMessages, profileCfg), cache: "miss" as const, missReason });
- if (!cacheUsable || !cachedExt) return miss(missReason);
- if (cacheExact) return { extraction: dropInjectedConstraints(cachedExt.extraction, llmMessages), cache: "exact" };
- const newMsgs = llmMessages.slice(cachedExt.messageCount);
- if (hasUnknownShellWrite(newMsgs)) return miss("unknown-write-in-delta");
- if (hasDelete(newMsgs)) return miss("delete-in-delta");
- const deltaTcIdx = buildToolCallIndex(newMsgs);
- // A split tool exchange needs the original arguments to interpret the result.
- if (newMsgs.some((msg, i) => msg.role === "toolResult" && msg.toolCallId && !toolCallForResult(deltaTcIdx, msg.toolCallId, i))) {
-  return miss("split-tool-result");
- }
- const delta = extractStructured(newMsgs, profileCfg, deltaTcIdx);
- const merged = mergeExtractions(cachedExt.extraction, delta, cachedExt.messageCount, newMsgs, deltaTcIdx);
- return { extraction: dropInjectedConstraints(merged, llmMessages), cache: "incremental" };
-}
-
-/** Cached and delta mining each saw part of the window (or predate this filter): re-check against all of it. */
-function dropInjectedConstraints(extraction: StructuredExtraction, llmMessages: LlmMessage[]): StructuredExtraction {
- const isInjectedCarried = injectedCarriedFacts(llmMessages);
- const constraints = extraction.constraints.filter(item => item.origin === "human" || !isInjectedCarried(item.text));
- return constraints.length === extraction.constraints.length ? extraction : { ...extraction, constraints };
+ const loopOverrides = loadScopedLoopOverrides(continuityScope, ancestryIds) ?? [];
+ return { projectId, continuityScope, loopOverrides };
 }
 
 /**
- * Deferred conversation backup of the compacted messages, shared by the EESV
- * and native engines. Nothing is serialized until Pi confirms compaction;
- * structured redaction and the text scrubber run before serialization, and
- * redactions are surfaced because a restore brings back the redacted text.
- * `scrubbedText` reuses an already scrubbed serialization of `messages`.
+ * Deferred conversation backup of the compacted messages. Nothing is
+ * serialized until Pi confirms compaction; structured redaction and the text
+ * scrubber run before serialization, and redactions are surfaced because a
+ * restore brings back the redacted text.
  */
 function prepareScrubbedBackup(
  rc: Pick<WindowedRc, "config" | "services" | "notify" | "sessionId" | "branch" | "totalTokens">,
  messages: LlmMessage[],
- scrubbedText?: string,
 ): PreparedConversationBackup | undefined {
  if (!rc.config.backupEnabled) return undefined;
  const materializeBackup = () => {
-  if (scrubbedText !== undefined) return scrubbedText;
   const safeMessages = scrubLlmMessages(
    messages,
    rc.services.scrubber,
@@ -248,17 +69,11 @@ function prepareScrubbedBackup(
  }) ?? undefined;
 }
 
-export function extractWithCache(rc: TieredRc, previousOrder: "timestamp" | "branch" = "timestamp"): ExtractedRc {
- const extractStepStart = Date.now();
- const currentEntryIds = rc.toCompact.map((e) => e.id);
+export function prepareInput(rc: TieredRc): ExtractedRc {
+ const stepStart = Date.now();
 
  const selectedMessages = rc.llmMessages;
  const pruning = pruneRedundant(selectedMessages);
- const pruningUnchanged =
-  pruning.messages.length === selectedMessages.length &&
-  pruning.messages.every(
-   (message, index) => message === selectedMessages[index],
-  );
  const currentKeptEntryIds = pruning.keptIndices
   .map((i) => rc.llmEntryIds[i])
   .filter((id): id is string => typeof id === "string");
@@ -280,94 +95,29 @@ export function extractWithCache(rc: TieredRc, previousOrder: "timestamp" | "bra
  pruning.messages = scrubbedMessages;
  rc.llmMessages = scrubbedMessages;
  const pruneEnd = Date.now();
- markMeasuredPhase(rc, "prune", extractStepStart, pruneEnd);
+ markMeasuredPhase(rc, "prune", stepStart, pruneEnd);
 
- const extractionStart = pruneEnd;
- const convText = rc.services.scrubber.scrubText(
-  serializeConversationText(rc.llmMessages),
- ).value;
- const convTokens = rc.estimator.text(convText);
- const preparedBackup = prepareScrubbedBackup(
-  rc,
-  selectedMessages,
-  pruningUnchanged ? convText : undefined,
- );
+ const preparedBackup = prepareScrubbedBackup(rc, selectedMessages);
  const backupPath = preparedBackup?.path ?? null;
- const prevContext = getPreviousCompactionContext(rc.branch, previousOrder);
+ const prevContext = rc.services.scrubber.scrubText(getPreviousCompactionContext(rc.branch)).value;
 
- const cachedExt = loadCachedExtraction(rc.sessionId);
- const currentFirstId = currentEntryIds[0];
- const currentLastId = currentEntryIds[currentEntryIds.length - 1];
- const selection = selectCachedExtraction({ llmMessages: rc.llmMessages, profileCfg: rc.profileCfg, currentEntryIds, currentKeptEntryIds, cachedExt });
- let extraction = selection.extraction;
- const missReason = selection.missReason;
- if (selection.cache === "miss") {
-  rc.services.extractionCacheStats.recordMiss();
-  rc.notify("Phase 1 Full: " + extraction.modifiedFiles.length + " files, " + extraction.errors.length + " errors", "info");
- } else {
-  rc.services.extractionCacheStats.recordHit();
-  rc.notify(selection.cache === "exact" ? "Phase 1 Cached: exact pruned conversation reused"
-   : "Phase 1 Incremental: " + cachedExt!.messageCount + " cached + " + (rc.llmMessages.length - cachedExt!.messageCount) + " new pruned messages", "info");
- }
- rc.vlog("Extraction cache: " + selection.cache + (missReason ? "; " + missReason : ""));
-
- // Extraction caches are durable artifacts too: redact sensitive text before
- // it crosses the disk/prompt/state boundary. Paths and indexes are preserved.
- extraction = rc.services.scrubber.scrubValue(extraction).value;
-
- // messageCount is the pruned domain; entryIds is unpruned; keptEntryIds is
- // the pruning-prefix used for safe incremental extraction next time.
- saveCachedExtraction(
-  rc.sessionId,
-  extraction,
-  rc.llmMessages.length,
-  currentFirstId,
-  currentLastId,
-  currentEntryIds,
-  currentKeptEntryIds,
-  rc.llmMessages,
- );
-
- const { projectId, fingerprint, projectCtx, continuityScope, previousState, factOverrides, verificationContinuity, goalEvidence, continuity } = loadExtractionContinuity({
-  cwd: rc.ctx.cwd, sessionId: rc.sessionId, llmMessages: rc.llmMessages,
-  branch: rc.ctx.sessionManager?.getBranch?.() ?? rc.branch,
- }, extraction);
- // Scrub once here so render, persist and both verify gates see the same
- // scrubbed raw values (the summary and state scrubbers stay the final
- // write boundaries; scrubbing is idempotent on already-clean text).
- const scrubbedGoalEvidence = rc.services.scrubber.scrubValue(goalEvidence).value;
- if (fingerprint) {
-  rc.notify(
-   "Project: " +
-   fingerprint.language +
-   (fingerprint.framework ? "/" + fingerprint.framework : "") +
-   " (" +
-   fingerprint.sessionCount +
-   " sessions)",
-   "info",
-  );
- }
+ // One walk over the pruned, scrubbed messages serves the block scan and the project id.
+ const toolEvidence = collectToolEvidence(rc.llmMessages);
+ const { projectId, continuityScope, loopOverrides } = loadInputContinuity({
+  cwd: rc.ctx.cwd, sessionId: rc.sessionId, branch: rc.branch,
+ }, toolEvidence.fileOps);
 
  Object.assign(rc, {
   pruning,
-  currentEntryIds,
   currentKeptEntryIds,
-  extraction,
-  toolEvidence: previousOrder === "branch" ? selection.toolEvidence : undefined,
-  extractionCacheMissReason: missReason,
-  prevContext: [prevContext, continuity].filter(Boolean).join("\n\n"),
-  projectCtx,
+  toolEvidence,
+  prevContext,
   projectId,
   continuityScope,
-  previousState,
-  verificationContinuity,
-  factOverrides,
-  goalEvidence: scrubbedGoalEvidence,
-  convText,
-  convTokens,
+  loopOverrides,
   backupPath,
   preparedBackup,
  });
- markMeasuredPhase(rc, "extract", extractionStart);
+ markMeasuredPhase(rc, "extract", pruneEnd);
  return advance<TieredRc, ExtractedRc>(rc, "extracted");
 }

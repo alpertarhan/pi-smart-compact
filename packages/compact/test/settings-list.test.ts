@@ -18,11 +18,11 @@ const ESC = "\x1b";
 
 const TOP_LEVEL_KEYS = [
   "autoTrigger", "autoTriggerStrategy", "minContextPercent", "maxContextTokens", "prepareContextPercent", "mode",
-  "requireApproval", "agentToolAccess", "summaryModel", "segmentationModel", "verificationModel",
+  "requireApproval", "agentToolAccess", "summaryModel", "segmentationModel",
   "summaryThinkingLevel", "segmentationThinkingLevel", "memoryBackend", "hindsightBaseUrl", "hindsightBankId",
   "hindsightApiKeyEnv", "hindsightTimeoutMs", "mnemopiDataDir", "toolLoading", "contextNavigationEnabled",
   "contextRecallEnabled", "contextPivotEnabled", "contextHygieneEnabled", "artifactOffloadEnabled", "pinPaths",
-  "scrubSecrets", "scrubPii", "backupEnabled", "backupDir", "showStatus", "zeroCallEnabled", "maxLlmCalls",
+  "scrubSecrets", "scrubPii", "backupEnabled", "backupDir", "showStatus", "maxLlmCalls",
   "maxLlmInputTokens", "maxLatencyMs", "autoTriggerTimeoutMs", "pendingTtlMs",
 ];
 

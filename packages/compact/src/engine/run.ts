@@ -2,13 +2,12 @@
  * The block engine step: after extract (prune, scrub, backup), it finds the
  * base block, imports a legacy state, scans, maps, applies the code ops and
  * the reducer's ops, renders within the budget, scrubs and passes the yield
- * gate. It fills the same run-context fields as the old chain, so everything
- * after it (dry run, approval, staging, metrics) is unchanged.
+ * gate before staging.
  */
 
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
-import type { ChunkSummary, CompactionState, ContinuityBlock, LlmMessage, OpenLoop, ReducerOutput, SmartCompactDetails } from "../../../shared/src/types.ts";
-import type { ExtractedRc, ReducedRc, StatedRc } from "../app/run-context.ts";
+import type { CompactionState, ContinuityBlock, LlmMessage, LoopOverride, OpenLoop, ReducerOutput, SmartCompactDetails } from "../../../shared/src/types.ts";
+import type { ExtractedRc, ReducedRc } from "../app/run-context.ts";
 import { advance } from "../app/run-context.ts";
 import { ModelCapacityError } from "../domain/error-classes.ts";
 import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
@@ -37,7 +36,7 @@ export interface EngineOptions {
  batchMaxTokens: number;
  singlePassMaxTokens: number;
  navigationEnabled: boolean;
- pinned: ReadonlySet<string>;
+ pinnedPaths?: readonly string[];
  anchors: Array<{ id: string; name: string }>;
  focus: string | null;
  userNote: string | null;
@@ -109,9 +108,32 @@ export function findBase(branch: readonly unknown[] | unknown[]): { base: Contin
  return { base, baseEntryId, legacy, baseIsNewest: baseAt === newest, basesSkipped };
 }
 
-function blockIssues(block: ContinuityBlock): OpenLoop[] {
+export function applyIssueOverrides(block: ContinuityBlock, overrides: readonly LoopOverride[]) {
+ const pinned = new Set<string>();
+ const priorities = new Map<string, OpenLoop["priority"]>();
+ if (!overrides.length) return { pinned, priorities };
+ // rc.1 used positional ids. Remap those choices by summary, never by position.
+ const byKey = new Map(overrides.filter(item => item?.summaryKey).map(item => [item.summaryKey, item]));
+ for (const entry of block.entries) {
+  if (entry.status !== "open") continue;
+  const override = byKey.get(normalizeFactKey(entry.text));
+  if (!override || (entry.kind !== "issue" && override.id !== entry.id)) continue;
+  if (entry.kind === "issue" && override.status === "resolved") {
+   entry.status = "closed";
+   entry.closedGen = block.gen;
+   entry.gen = block.gen;
+   (block.notes ??= []).push("user dismissed " + entry.id);
+   continue;
+  }
+  if (override.pinned === true) pinned.add(entry.id);
+  if (override.priority) priorities.set(entry.id, override.priority);
+ }
+ return { pinned, priorities };
+}
+
+function blockIssues(block: ContinuityBlock, priorities?: ReadonlyMap<string, OpenLoop["priority"]>): OpenLoop[] {
  return block.entries.filter(entry => entry.kind === "issue" && entry.status === "open")
-  .map(entry => ({ id: entry.id, type: "follow-up", priority: "normal", status: "open", summary: entry.text, files: [] }));
+  .map(entry => ({ id: entry.id, type: "follow-up", priority: priorities?.get(entry.id) ?? "normal", status: "open", summary: entry.text, files: [] }));
 }
 
 /** Read-only projection for legacy consumers. A newer legacy boundary wins even after a downgrade. */
@@ -130,9 +152,9 @@ export function branchBlockState(branch: readonly unknown[]): CompactionState | 
  };
 }
 
-function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: readonly (string | null)[], scrub: (text: string) => string): EvidenceContext {
+function evidenceContext(pinned: ReadonlySet<string>, scan: ScanResult, messages: LlmMessage[], entryIds: readonly (string | null)[], scrub: (text: string) => string): EvidenceContext {
  return {
-  entryIds,
+  entryIds, pinned,
   isUser: (index) => scan.steering.some((candidate) => candidate.m === index && candidate.origin === "user"),
   peerSender: (index, expected) => scan.steering.find(candidate => candidate.m === index && candidate.origin === "peer" && (!expected || candidate.from === expected))?.from ?? null,
   isErrorResult: (index) => messages[index]?.role === "toolResult" && Boolean(messages[index].isError),
@@ -177,8 +199,6 @@ export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: 
 }
 
 const textOf = (message: LlmMessage) => extractText(message.content);
-const route = (model: Model<Api>) => model.provider + "/" + model.id;
-
 /** Only bypass a pair of maps on the same route. The one-pass limit covers the transcript;
  * the model and the run budget must also fit the block, steering, facts and prompt. */
 export function tryDirectPair(
@@ -205,8 +225,8 @@ export function tryDirectPair(
  return { notes, input };
 }
 
-/** Run the engine on an extracted context and return the stated context. */
-export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): Promise<{ rc: StatedRc; counters: EngineCounters }> {
+/** Run the engine on an extracted context and return the reduced context. */
+export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): Promise<{ rc: ReducedRc; counters: EngineCounters }> {
  const branch = rc.branch as readonly unknown[];
  const found = findBase(branch);
  rc.engineRun = { baseEntryId: found.baseEntryId };
@@ -235,13 +255,14 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   estimator: rc.readerEstimator, scrubText: scrub,
  });
  rc.toolEvidence = undefined;
- const observed = applyObserved(imported, scan, options.pinned, entryIds);
+ const { pinned, priorities } = applyIssueOverrides(imported, rc.loopOverrides);
+ const observed = applyObserved(imported, scan, pinned, entryIds);
  const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
  const prose = found.baseIsNewest ? "" : rc.prevContext;
  const fields = {
   block: imported, literals: scan.literals, facts: scan.promptFacts, prose, quotes: scan.quotes,
   lastUserMessage: lastUserIndex === undefined ? null : textOf(rc.llmMessages[lastUserIndex]),
-  focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned: options.pinned,
+  focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned,
  };
 
  // Without summary credentials nothing is called: the carried block and the unreduced notes are the handoff.
@@ -320,7 +341,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
    scan.literals.set("L" + scan.literals.size, literal);
   }
  }
- const ctx = evidenceContext(scan, rc.llmMessages, entryIds, scrub);
+ const ctx = evidenceContext(pinned, scan, rc.llmMessages, entryIds, scrub);
 
  const input = direct?.input ?? renderReducerInput({ ...fields, notes, direct: !mapped });
  // Rung 2 retries on the map model: without its credentials that call cannot succeed.
@@ -341,7 +362,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const replied = new Map(meshReplies(rc.llmMessages).filter((reply) => reply.ok).map((reply) => [reply.replyTo, reply.m]));
  let peerAnswered = 0;
  for (const entry of imported.entries) {
-  if (entry.kind !== "constraint" || entry.status !== "open" || entry.origin !== "peer" || !entry.messageId || options.pinned.has(entry.id)) continue;
+  if (entry.kind !== "constraint" || entry.status !== "open" || entry.origin !== "peer" || !entry.messageId || pinned.has(entry.id)) continue;
   const at = replied.get(entry.messageId);
   if (at === undefined) continue;
   entry.status = "closed";
@@ -372,7 +393,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const unreduced = notesOnly ? { lines: [...noteLines, ...userLines].flatMap((line) => line.split(NL)), prose } : null;
  const banner = notesOnly ? "⚠ Handoff not updated by the model; previous state carried, notes below." + NL + NL : "";
  const rendered = renderHandoff(imported, {
-  budgetTokens: options.budgetTokens, pinned: options.pinned, knownPaths: scan.paths, knownCommands: scan.commands,
+  budgetTokens: options.budgetTokens, pinned, pinnedPaths: options.pinnedPaths, knownPaths: scan.paths, knownCommands: scan.commands,
   backup: rc.backupPath, anchors: options.anchors.filter((anchor) => branchIds.has(anchor.id)),
   files: { modified: scan.fileOps.modified.map((file) => file.path), read: scan.fileOps.read, deleted: scan.fileOps.deleted },
   done: narrative.done, inFlight: narrative.inFlight, next: narrative.next, blocker: narrative.blocker,
@@ -380,13 +401,12 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  }, text => rc.readerEstimator.text(banner + text));
  const summary = scrub(banner + rendered.summary);
  const yieldEstimate = verifyCompactionYield(rc.totalTokens, rc.readerEstimator.text(summary), rc.compactionPlan);
- const provenance = { deterministicPatched: [], llmPatched: false, qualityFloorUsed: false, remainingGaps: [] };
  const generationFallbacks = noSummary ? ["summary credentials unavailable"] : [
   ...(mapFallbacks ? [mapFallbacks + " map fallbacks"] : []),
   // The label names the cause of the last attempt (4.4).
   ...(notesOnly ? [ladder.failure?.startsWith("reducer failed") ? "reducer failed" : ladder.failure ? "reducer output invalid" : "notes only"] : []),
  ];
- const openLoops = blockIssues(imported);
+ const openLoops = blockIssues(imported, priorities);
  // Identifiers named in user, peer and assistant text (tool results excluded), with the live filter the quote index
  // uses: a previous handoff or an injected message in the window is not conversation and is not counted.
  const identifiers = [...new Set([...scan.quotes.map((quote) => quote.text), ...rc.llmMessages.filter((message) => message.role === "assistant").map(textOf)].flatMap(quotableLiterals))];
@@ -396,32 +416,30 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   // Topics are the goal and the open entries (5.2): they feed the damage signal, not the batch layout.
   topics: [imported.goal ?? "", ...imported.entries.filter((entry) => entry.status === "open").map((entry) => entry.text.slice(0, 60))].filter(Boolean).slice(0, 10),
   readFiles: scan.fileOps.read, modifiedFiles: scan.fileOps.modified.map((file) => file.path),
-  totalMessages: rc.toCompact.length, totalTokensSummarized: rc.convTokens,
+  totalMessages: rc.toCompact.length, totalTokensSummarized: scan.mapInputTokens,
   llmCalls: calls.batch + calls.assemble,
   profile: rc.profile, mode: rc.mode, backupPath: rc.backupPath, tokensSaved: yieldEstimate.estimatedSavedTokens,
-  verified: false, gaps: [], explorationRounds: 0, explorationBoundaries: 0, model: rc.modelLabel,
-  providerRoutes: { explore: route(options.mapModel), synthesize: route(options.summaryModel), verify: route(options.summaryModel) },
+  model: rc.modelLabel,
   version: VERSION, tokensBefore: rc.totalTokens, ...yieldEstimate,
-  provenance, openLoops, redactions: rc.services.scrubber.count(),
+  openLoops, redactions: rc.services.scrubber.count(),
   engine: BLOCK_ENGINE_ID, block: imported, engineRung: ladder.rung, basesSkipped: found.basesSkipped, mapsSkipped,
    identifiersSeen: identifiers.length, identifiersKept: identifiers.filter((text) => summary.includes(text)).length,
  };
  // Last gate before the session file (E4): the block and its details are scrubbed as one value.
  const safe = rc.services.scrubber.scrubValue({ block: imported, details }).value as { block: ContinuityBlock; details: SmartCompactDetails };
  safe.details.redactions = rc.services.scrubber.count();
- // The sidecar carries only the pins of entries that still exist, padded (5.3).
- const pins = safe.block.entries.filter((entry) => options.pinned.has(entry.id)).map((entry) => ({ id: entry.id, summaryKey: normalizeFactKey(entry.text), pinned: true }));
- const compactionState = paddedOverrideState(rc.continuityScope, pins, rc.extraction);
+ const overrides: LoopOverride[] = [];
+ for (const { id, text, status } of safe.block.entries) {
+  if (status !== "open" || (!pinned.has(id) && !priorities.has(id))) continue;
+  overrides.push({ id, summaryKey: normalizeFactKey(text), ...(pinned.has(id) && { pinned: true }), priority: priorities.get(id) });
+ }
+ const compactionState = paddedOverrideState(rc.continuityScope, overrides);
  Object.assign(rc, {
   finalSummary: summary, method: "eesv", methodForMetrics: "eesv", generationFallbacks, llmCalls: details.llmCalls,
-  summaries: scan.batches.map((batch, index): ChunkSummary => ({ topic: "batch-" + (index + 1), startIndex: batch.startIndex, endIndex: batch.endIndex, summary: mapped ? scrub(notes[index] ?? "") : summary, keyDecisions: [], filesModified: [], filesRead: [], filesDeleted: [], priority: batch.priority })),
-  explorationReport: null, explorationRounds: 0, chunkCount: scan.batches.length,
-  verificationScore: undefined, verificationGaps: [], verificationProvenance: provenance, verified: false,
-  openLoops, compactionState, details: safe.details, tokensSaved: yieldEstimate.estimatedSavedTokens,
+  chunkCount: scan.batches.length, compactionState, details: safe.details, tokensSaved: yieldEstimate.estimatedSavedTokens,
  });
- advance<ExtractedRc, ReducedRc>(rc, "reduced");
  const counters = { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls: calls.batch, mapFallbacks, mapsSkipped, basesSkipped: found.basesSkipped, rung: ladder.rung, parseFailures: ladder.parseFailures,
    mapInputTokens: scan.mapInputTokens, customOmitted: scan.counters.customOmitted, neverClosedIssues: carried(3, false), freeFormIssuesCarried2: carried(2, true), proseUnverified: rendered.proseUnverified, peerAnswered, peerOpenOver2: imported.entries.filter((entry) => entry.origin === "peer" && entry.status === "open" && entry.born <= imported.gen - 2).length };
  rc.engineRun.counters = counters;
- return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters };
+ return { rc: advance<ExtractedRc, ReducedRc>(rc, "reduced"), counters };
 }

@@ -1,7 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import { pruneRedundant } from "../src/utils/pruning.ts";
-import { extractStructured } from "../src/utils/extraction.ts";
-import { PROFILES } from "../../shared/src/constants.ts";
+import { collectToolEvidence } from "../src/utils/extraction.ts";
 import type { LlmMessage } from "../../shared/src/types.ts";
 
 function makeMsg(role: LlmMessage["role"], content: string, extra?: Partial<LlmMessage>): LlmMessage {
@@ -124,51 +123,36 @@ describe("pruneRedundant", () => {
     expect(result.messages.some(message => message.toolCallId === "r2")).toBe(true);
   });
 
-  it("preserves an unrelated edit beside a duplicate read", () => {
-    const msgs: LlmMessage[] = [
-      makeMsg("user", "read a.ts and edit c.ts"),
-      {
-        role: "assistant",
-        content: [
-          { type: "toolCall", id: "r1", name: "read", arguments: { path: "a.ts" } },
-          { type: "toolCall", id: "e1", name: "edit", arguments: { path: "c.ts", oldText: "x", newText: "y" } },
-        ],
-      },
+  function pruneReadAndEdit(request: string, content: LlmMessage["content"]) {
+    const result = pruneRedundant([
+      makeMsg("user", request),
+      { role: "assistant", content },
       makeToolResult("r1", "a"),
       makeToolResult("e1", "done"),
       makeAssistantWithToolCall("r2", "read", { path: "a.ts" }),
       makeToolResult("r2", "a again"),
-    ];
+    ]);
+    expect(collectToolEvidence(result.messages).fileOps.modified.map(file => file.path)).toContain("c.ts");
+    return result.messages;
+  }
 
-    const result = pruneRedundant(msgs);
-    const extraction = extractStructured(result.messages, PROFILES.balanced);
-    expect(extraction.modifiedFiles.map(file => file.path)).toContain("c.ts");
-    expect(result.messages.some(message => message.toolCallId === "e1")).toBe(true);
+  it("preserves an unrelated edit beside a duplicate read", () => {
+    const messages = pruneReadAndEdit("read a.ts and edit c.ts", [
+      { type: "toolCall", id: "r1", name: "read", arguments: { path: "a.ts" } },
+      { type: "toolCall", id: "e1", name: "edit", arguments: { path: "c.ts", oldText: "x", newText: "y" } },
+    ]);
+    expect(messages.some(message => message.toolCallId === "e1")).toBe(true);
   });
 
   it("preserves unrelated calls inside multi_tool_use.parallel", () => {
-    const msgs: LlmMessage[] = [
-      makeMsg("user", "parallel work"),
-      {
-        role: "assistant",
-        content: [{
-          type: "toolCall", id: "parallel-1", name: "multi_tool_use.parallel",
-          arguments: { tool_uses: [
-            { id: "r1", recipient_name: "functions.read", parameters: { path: "a.ts" } },
-            { id: "e1", recipient_name: "functions.edit", parameters: { path: "c.ts", oldText: "x", newText: "y" } },
-          ] },
-        }],
-      },
-      makeToolResult("r1", "a"),
-      makeToolResult("e1", "done"),
-      makeAssistantWithToolCall("r2", "read", { path: "a.ts" }),
-      makeToolResult("r2", "a again"),
-    ];
-
-    const result = pruneRedundant(msgs);
-    const extraction = extractStructured(result.messages, PROFILES.balanced);
-    expect(extraction.modifiedFiles.map(file => file.path)).toContain("c.ts");
-    const wrapper = result.messages.find(message => message.role === "assistant" && Array.isArray(message.content))?.content as Array<{ name?: string; arguments?: { tool_uses?: Array<{ id?: string }> } }>;
+    const messages = pruneReadAndEdit("parallel work", [{
+      type: "toolCall", id: "parallel-1", name: "multi_tool_use.parallel",
+      arguments: { tool_uses: [
+        { id: "r1", recipient_name: "functions.read", parameters: { path: "a.ts" } },
+        { id: "e1", recipient_name: "functions.edit", parameters: { path: "c.ts", oldText: "x", newText: "y" } },
+      ] },
+    }]);
+    const wrapper = messages.find(message => message.role === "assistant" && Array.isArray(message.content))?.content as Array<{ name?: string; arguments?: { tool_uses?: Array<{ id?: string }> } }>;
     expect(wrapper.flatMap(block => block.arguments?.tool_uses ?? []).map(tool => tool.id)).toEqual(["r1", "e1"]);
   });
 
@@ -240,7 +224,7 @@ describe("pruneRedundant", () => {
     expect(retainedText).toContain(cause);
     expect(retainedText.length).toBeLessThan(longOutput.length);
 
-    const extraction = extractStructured(pruned.messages, PROFILES.balanced);
+    const extraction = collectToolEvidence(pruned.messages);
     expect(extraction.errors).toHaveLength(1);
     expect(extraction.errors[0].message).toContain(cause);
   });

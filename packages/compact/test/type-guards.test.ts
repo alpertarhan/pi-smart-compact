@@ -25,12 +25,7 @@ function validDetails(
     profile: "balanced",
     backupPath: null,
     tokensSaved: 2000,
-    verified: true,
-    gaps: [],
-    explorationRounds: 2,
-    explorationBoundaries: 3,
     model: "anthropic/claude-sonnet-4",
-    qualityScore: 90,
     tokensBefore: 7000,
     ...overrides,
   };
@@ -125,7 +120,6 @@ describe("isValidSmartCompactDetails", () => {
       isValidSmartCompactDetails({
         method: "heuristic",
         profile: "aggressive",
-        qualityScore: 50,
         totalMessages: 10,
         modifiedFiles: [],
         readFiles: [],
@@ -206,19 +200,12 @@ describe("isValidSmartCompactDetails", () => {
   });
 
   // Numeric fields
-  it("rejects missing / NaN / Infinity qualityScore", () => {
-    expect(
-      isValidSmartCompactDetails(validDetails({ qualityScore: undefined })),
-    ).toBe(false);
-    expect(
-      isValidSmartCompactDetails(validDetails({ qualityScore: NaN })),
-    ).toBe(false);
-    expect(
-      isValidSmartCompactDetails(validDetails({ qualityScore: Infinity })),
-    ).toBe(false);
-    expect(
-      isValidSmartCompactDetails(validDetails({ qualityScore: "90" })),
-    ).toBe(false);
+  it("accepts block handoffs without a score, including after a downgrade", () => {
+    const details = validDetails({ engine: "block/1", method: "eesv" });
+    expect(isValidSmartCompactDetails(details)).toBe(true);
+    // rc.1 sanitizes an unscored entry from the file lists, topics and message count.
+    expect(Array.isArray(details.modifiedFiles) && Array.isArray(details.readFiles)
+      && Array.isArray(details.topics) && Number.isFinite(details.totalMessages)).toBe(true);
   });
   it("rejects missing, non-finite, or negative token/count fields", () => {
     expect(
@@ -233,8 +220,6 @@ describe("isValidSmartCompactDetails", () => {
       "totalTokensSummarized",
       "llmCalls",
       "tokensSaved",
-      "explorationRounds",
-      "explorationBoundaries",
       "tokensBefore",
       "plannedAfterTokens",
       "plannedSavedTokens",
@@ -265,28 +250,6 @@ describe("isValidSmartCompactDetails", () => {
   });
 
   // Optional-but-typed fields: present-and-wrong-type must reject
-  it("rejects present-but-wrong-type gaps", () => {
-    expect(
-      isValidSmartCompactDetails(validDetails({ gaps: "not-array" })),
-    ).toBe(false);
-    expect(isValidSmartCompactDetails(validDetails({ gaps: [1, 2] }))).toBe(
-      false,
-    );
-    // missing gaps is fine
-    const { gaps: _drop, ...withoutGaps } = validDetails() as Record<
-      string,
-      unknown
-    >;
-    expect(isValidSmartCompactDetails(withoutGaps)).toBe(true);
-  });
-  it("rejects present-but-non-boolean verified", () => {
-    expect(isValidSmartCompactDetails(validDetails({ verified: "yes" }))).toBe(
-      false,
-    );
-    expect(isValidSmartCompactDetails(validDetails({ verified: 1 }))).toBe(
-      false,
-    );
-  });
   it("rejects present-but-non-string non-null backupPath", () => {
     expect(isValidSmartCompactDetails(validDetails({ backupPath: 42 }))).toBe(
       false,
@@ -306,7 +269,7 @@ describe("isValidSmartCompactDetails", () => {
       false,
     );
   });
-  it("validates optional stage provider routes", () => {
+  it("accepts older rows with a release channel", () => {
     // Rows written before the release channel was dropped still carry the key.
     expect(
       isValidSmartCompactDetails(
@@ -315,20 +278,6 @@ describe("isValidSmartCompactDetails", () => {
     ).toBe(true);
     expect(
       isValidSmartCompactDetails(validDetails({ releaseChannel: "preview" })),
-    ).toBe(true);
-    expect(
-      isValidSmartCompactDetails(
-        validDetails({
-          providerRoutes: { explore: "a", synthesize: "b", verify: 42 },
-        }),
-      ),
-    ).toBe(false);
-    expect(
-      isValidSmartCompactDetails(
-        validDetails({
-          providerRoutes: { explore: "a", synthesize: "b", verify: "c" },
-        }),
-      ),
     ).toBe(true);
   });
 });
@@ -370,7 +319,7 @@ describe("sanitizeSmartCompactDetails", () => {
       modifiedFiles: ["src/a.ts"],
       readFiles: ["lib/b.ts"],
       topics: ["auth"],
-      // method/profile/qualityScore/totalMessages all missing
+      // method/profile/totalMessages all missing
     };
     const repaired = sanitizeSmartCompactDetails(
       legacy,
@@ -378,12 +327,9 @@ describe("sanitizeSmartCompactDetails", () => {
     expect(repaired).not.toBeNull();
     expect(repaired!.method).toBe("heuristic");
     expect(repaired!.profile).toBe("balanced");
-    expect(repaired!.qualityScore).toBe(0);
     expect(repaired!.totalMessages).toBe(0);
     expect(repaired!.model).toBe("unknown");
     expect(repaired!.backupPath).toBeNull();
-    expect(repaired!.verified).toBe(false);
-    expect(repaired!.gaps).toEqual([]);
     // preserved arrays
     expect(repaired!.modifiedFiles).toEqual(["src/a.ts"]);
     expect(repaired!.readFiles).toEqual(["lib/b.ts"]);
@@ -410,23 +356,19 @@ describe("sanitizeSmartCompactDetails", () => {
       topics: [],
       method: "single-pass",
       profile: "light",
-      qualityScore: 77,
       totalMessages: 42,
       tokensSaved: 100,
       llmCalls: 3,
       model: "openai/gpt-x",
-      verified: true,
       backupPath: "/x.md",
     }) as SmartCompactDetails | null;
     expect(repaired).not.toBeNull();
     expect(repaired!.method).toBe("single-pass");
     expect(repaired!.profile).toBe("light");
-    expect(repaired!.qualityScore).toBe(77);
     expect(repaired!.totalMessages).toBe(42);
     expect(repaired!.tokensSaved).toBe(100);
     expect(repaired!.llmCalls).toBe(3);
     expect(repaired!.model).toBe("openai/gpt-x");
-    expect(repaired!.verified).toBe(true);
     expect(repaired!.backupPath).toBe("/x.md");
   });
 

@@ -65,10 +65,10 @@ describe("llm-client seam", () => {
         }
       }
     });
-    await expect(trackedComplete("patch", { ...model, contextWindow: 8192, maxTokens: 8192 },
+    await expect(trackedComplete("assemble", { ...model, contextWindow: 8192, maxTokens: 8192 },
       { systemPrompt: "short request", messages: [] },
       { apiKey: "synthetic", maxTokens: 100_000 }, services,
-    )).rejects.toMatchObject({ name: "ModelCapacityError", phase: "patch" });
+    )).rejects.toMatchObject({ name: "ModelCapacityError", phase: "assemble" });
     expect(dispatches).toBe(0);
     expect(services.budget.callCount()).toBe(0);
   });
@@ -136,10 +136,10 @@ describe("llm-client seam", () => {
     });
     const body = { systemPrompt: "x", messages: [] } as any;
 
-    await trackedComplete("explore", model, body, { apiKey: "k" }, services);
     await trackedComplete("batch", model, body, { apiKey: "k" }, services);
+    await trackedComplete("assemble", model, body, { apiKey: "k" }, services);
     await trackedComplete(
-      "patch",
+      "assemble",
       model,
       body,
       { apiKey: "k", reasoning: "minimal" },
@@ -198,8 +198,8 @@ describe("llm-client seam", () => {
       const servicesB = createServices({ modelRuntime: b.runtime });
       const caller = { apiKey: "stage-key", maxTokens: 50, onPayload: (payload: unknown) => ({ ...(payload as object), caller: true }) };
 
-      await trackedComplete("single-pass", a.model, body, caller, servicesA);
-      await trackedComplete("single-pass", b.model, body, { ...caller, reasoning: "low" }, servicesB);
+      await trackedComplete("assemble", a.model, body, caller, servicesA);
+      await trackedComplete("assemble", b.model, body, { ...caller, reasoning: "low" }, servicesB);
 
       expect(wire.map(({ headers }) => [headers.get("x-session"), headers.get("authorization")])).toEqual([
         ["a", "Bearer key-a"],
@@ -211,7 +211,7 @@ describe("llm-client seam", () => {
 
       // A test override still wins over every run's runtime, even when installed late.
       setLlmClient({ complete: async () => ({ role: "assistant", content: [], usage: { input: 1, output: 1 } }) as unknown as AssistantMessage });
-      await trackedComplete("single-pass", a.model, body, caller, servicesA);
+      await trackedComplete("assemble", a.model, body, caller, servicesA);
       expect(wire).toHaveLength(2);
     } finally {
       server.stop(true);
@@ -219,7 +219,7 @@ describe("llm-client seam", () => {
     }
   });
 
-  it("does not retry provider requests and caches the growing exploration loop", async () => {
+  it("never retries and isolates probe caching from map requests", async () => {
     const captured: any[] = [];
     const services = createServices({
       llm: {
@@ -235,7 +235,7 @@ describe("llm-client seam", () => {
     const body = { systemPrompt: "x", messages: [] } as any;
 
     await trackedComplete(
-      "explore-loop",
+      "probe",
       model,
       body,
       { apiKey: "k" },

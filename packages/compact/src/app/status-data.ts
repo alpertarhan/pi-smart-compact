@@ -163,7 +163,7 @@ export async function buildStatus(
     title: "Storage",
     rows: [
      { label: "Backups", value: backups + " · keeps up to " + retention.backupMaxFiles + " files for " + retention.backupMaxAgeDays + " days" },
-     { label: "Cache", value: "pruned after " + retention.extractionCachePruneDays + " days" },
+     { label: "Cache", value: "pruned after " + retention.legacyCachePruneDays + " days" },
      { label: "Session files", value: storage.sessionFilesScanned + " scanned · saved output " + totals.files + " files, " + formatBytes(totals.bytes) },
     ],
    },

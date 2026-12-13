@@ -1,6 +1,6 @@
 import {
-  buildPreparationStats, buildQualityProvenanceStats, countFailures, median,
-  type PreparationPolicyStats, type QualityProvenanceStats,
+  buildPreparationStats, countFailures,
+  type PreparationPolicyStats,
 } from "../domain/telemetry.ts";
 import type { CompactMetricsEntry, ProviderRouteMetric, ProviderRouteStage, TelemetryFailureKind } from "../../../shared/src/types.ts";
 
@@ -10,31 +10,10 @@ interface DashboardDataConfidence {
   targetMet: boolean;
   sampleScore: number;
   schemaScore: number;
-  qualityScore: number;
+  outcomeScore: number;
   completenessScore: number;
   freshnessScore: number;
   guidance: string[];
-}
-
-interface DashboardQualityInsight {
-  /** Actual outcome health; separate from telemetry completeness confidence. */
-  healthScore: number;
-  healthLabel: "healthy" | "degraded" | "critical";
-  targetMet: boolean;
-  measuredRuns: number;
-  missingRuns: number;
-  average: number | null;
-  median: number | null;
-  minimum: number | null;
-  excellent: number;
-  passing: number;
-  low: number;
-  averageInitial: number | null;
-  averageRepairGain: number | null;
-  deterministicPatchedRuns: number;
-  llmPatchedRuns: number;
-  qualityFloorRuns: number;
-  remainingGaps: number;
 }
 
 interface DashboardProviderInsight {
@@ -44,8 +23,6 @@ interface DashboardProviderInsight {
   runs: number;
   calls: number;
   reliability: number;
-  avgQuality: number | null;
-  qualityCoverage: number;
   avgLatencyMs: number;
   /** Quota-inclusive: input + cache read + cache write + output per call. */
   avgTokensPerCall: number;
@@ -57,11 +34,9 @@ interface DashboardProviderInsight {
 
 export interface DashboardInsights {
   confidence: DashboardDataConfidence;
-  quality: DashboardQualityInsight;
   providers: DashboardProviderInsight[];
   failures: Partial<Record<TelemetryFailureKind, number>>;
   preparation: PreparationPolicyStats;
-  qualityProvenance: QualityProvenanceStats;
 }
 
 export function metricDuration(entry: CompactMetricsEntry): number {
@@ -84,12 +59,11 @@ export function calculateDashboardDataConfidence(
   if (!recent.length) {
     return {
       score: 0, label: "low", targetMet: false,
-      sampleScore: 0, schemaScore: 0, qualityScore: 0, completenessScore: 0, freshnessScore: 0,
+      sampleScore: 0, schemaScore: 0, outcomeScore: 0, completenessScore: 0, freshnessScore: 0,
       guidance: ["Record at least 20 schema-v2 runs."],
     };
   }
   const v2 = recent.filter(entry => entry.metricsSchemaVersion === 2);
-  const measured = v2.filter(entry => finite(entry.verificationScore));
   const complete = recent.filter(entry =>
     typeof entry.ts === "string" && Boolean(entry.status) && metricDuration(entry) > 0
     && Boolean(entry.provider ?? entry.model) && Boolean(entry.method),
@@ -99,15 +73,16 @@ export function calculateDashboardDataConfidence(
   const sampleRatio = Math.min(1, recent.length / 20);
   const sampleScore = sampleRatio ** 3 * 25;
   const schemaScore = v2.length / recent.length * 25;
-  const qualityScore = measured.length / recent.length * 20;
+  const outcomes = v2.filter(row => row.engineRung === 1 || row.engineRung === 2 || row.engineRung === 3);
+  const outcomeScore = outcomes.length / recent.length * 20;
   const completenessScore = complete.length / recent.length * 20;
   const freshnessScore = latestAge <= 7 * 24 * 60 * 60 * 1_000 ? 10
     : latestAge <= 30 * 24 * 60 * 60 * 1_000 ? 5 : 0;
-  const score = Math.round(sampleScore + schemaScore + qualityScore + completenessScore + freshnessScore);
+  const score = Math.round(sampleScore + schemaScore + outcomeScore + completenessScore + freshnessScore);
   const guidance: string[] = [];
   if (recent.length < 20) guidance.push("Record " + (20 - recent.length) + " more run(s).");
-  if (v2.length / recent.length < 0.8) guidance.push("Collect more schema-v2 telemetry; legacy verifier scores are excluded.");
-  if (measured.length / recent.length < 0.85) guidance.push("Raise schema-v2 verifier quality coverage to at least 85% of recent runs.");
+  if (v2.length / recent.length < 0.8) guidance.push("Collect more schema-v2 telemetry.");
+  if (outcomes.length / recent.length < 0.85) guidance.push("Fewer than 85% of recent runs record a block engine outcome.");
   if (complete.length / recent.length < 0.9) guidance.push("Some runs lack duration, provider, method, or status fields.");
   if (freshnessScore < 10) guidance.push("No complete run was recorded in the last 7 days.");
   return {
@@ -116,45 +91,10 @@ export function calculateDashboardDataConfidence(
     targetMet: score >= 85,
     sampleScore: Math.round(sampleScore),
     schemaScore: Math.round(schemaScore),
-    qualityScore: Math.round(qualityScore),
+    outcomeScore: Math.round(outcomeScore),
     completenessScore: Math.round(completenessScore),
     freshnessScore,
     guidance,
-  };
-}
-
-function qualityInsights(entries: readonly CompactMetricsEntry[]): DashboardQualityInsight {
-  const v2 = entries.filter(entry => entry.metricsSchemaVersion === 2);
-  const scores = v2.map(entry => entry.verificationScore).filter(finite);
-  const initial = v2.map(entry => entry.initialVerificationScore).filter(finite);
-  const gains = v2.flatMap(entry => finite(entry.verificationScore) && finite(entry.initialVerificationScore)
-    ? [entry.verificationScore - entry.initialVerificationScore] : []);
-  const average = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-  const averageScore = average(scores);
-  const passingRate = scores.length ? scores.filter(score => score >= 85).length / scores.length : 0;
-  const gapFreeRate = v2.length ? v2.filter(entry => (entry.remainingVerificationGaps ?? entry.verificationGaps ?? 0) === 0).length / v2.length : 0;
-  const successRate = v2.length ? v2.filter(entry => entry.status === "success" || entry.status === "dry-run").length / v2.length : 0;
-  const healthScore = scores.length
-    ? Math.round((averageScore! / 100) * 60 + passingRate * 20 + gapFreeRate * 10 + successRate * 10)
-    : 0;
-  return {
-    healthScore,
-    healthLabel: healthScore >= 85 ? "healthy" : healthScore >= 60 ? "degraded" : "critical",
-    targetMet: healthScore >= 85,
-    measuredRuns: scores.length,
-    missingRuns: v2.length - scores.length,
-    average: averageScore,
-    median: median(scores),
-    minimum: scores.length ? Math.min(...scores) : null,
-    excellent: scores.filter(score => score >= 90).length,
-    passing: scores.filter(score => score >= 75 && score < 90).length,
-    low: scores.filter(score => score < 75).length,
-    averageInitial: average(initial),
-    averageRepairGain: average(gains),
-    deterministicPatchedRuns: v2.filter(entry => (entry.deterministicPatchCount ?? 0) > 0).length,
-    llmPatchedRuns: v2.filter(entry => entry.llmPatched).length,
-    qualityFloorRuns: v2.filter(entry => entry.qualityFloorUsed).length,
-    remainingGaps: v2.reduce((sum, entry) => sum + (entry.remainingVerificationGaps ?? entry.verificationGaps ?? 0), 0),
   };
 }
 
@@ -162,7 +102,7 @@ function legacyRoute(entry: CompactMetricsEntry): ProviderRouteMetric[] {
   if (!entry.provider || !entry.model || !entry.totalCalls) return [];
   const model = entry.model.startsWith(entry.provider + "/") ? entry.model.slice(entry.provider.length + 1) : entry.model;
   return [{
-    stage: "synthesize", provider: entry.provider, model,
+    stage: "reduce", provider: entry.provider, model,
     calls: entry.totalCalls, successes: entry.status === "success" || entry.status === "dry-run" ? entry.totalCalls : 0,
     avgLatencyMs: entry.avgLatency, inputTokens: entry.totalInput, outputTokens: entry.totalOutput,
     ...(entry.totalCacheHit > 0 ? { cacheReadTokens: entry.totalCacheHit } : {}),
@@ -173,20 +113,20 @@ function legacyRoute(entry: CompactMetricsEntry): ProviderRouteMetric[] {
 function providerInsights(entries: readonly CompactMetricsEntry[]): DashboardProviderInsight[] {
   const groups = new Map<string, {
     stage: ProviderRouteStage; provider: string; model: string; runs: number; calls: number;
-    successes: number; latency: number; tokens: number; quality: number; qualityRuns: number;
+    successes: number; latency: number; tokens: number;
     cacheRead: number; cacheWrite: number; estimatedRuns: number; subscriptionRuns: number;
   }>();
   for (const entry of entries) {
     const routes = Array.isArray(entry.providerRoutes) && entry.providerRoutes.length ? entry.providerRoutes : legacyRoute(entry);
     for (const route of routes) {
-      if (!route || (route.stage !== "explore" && route.stage !== "synthesize" && route.stage !== "verify")
+      if (!route || (route.stage !== "map" && route.stage !== "reduce")
         || !safeLabel(route.provider) || !safeLabel(route.model)
         || !finite(route.calls) || route.calls <= 0 || !finite(route.successes)
         || !finite(route.avgLatencyMs) || !finite(route.inputTokens) || !finite(route.outputTokens)) continue;
       const key = route.stage + "\u0000" + route.provider + "\u0000" + route.model;
       const group = groups.get(key) ?? {
         stage: route.stage, provider: route.provider, model: route.model,
-        runs: 0, calls: 0, successes: 0, latency: 0, tokens: 0, quality: 0, qualityRuns: 0,
+        runs: 0, calls: 0, successes: 0, latency: 0, tokens: 0,
         cacheRead: 0, cacheWrite: 0, estimatedRuns: 0, subscriptionRuns: 0,
       };
       group.runs++;
@@ -201,12 +141,6 @@ function providerInsights(entries: readonly CompactMetricsEntry[]): DashboardPro
       group.cacheWrite += Math.max(0, route.cacheWriteTokens ?? 0);
       if (route.usageBasis === "estimated") group.estimatedRuns++;
       if (route.billing === "subscription") group.subscriptionRuns++;
-      if (entry.metricsSchemaVersion === 2
-        && route.qualityBasis === "pre-repair-verification" && finite(route.qualityScore)
-        && route.qualityScore >= 0 && route.qualityScore <= 100) {
-        group.quality += route.qualityScore;
-        group.qualityRuns++;
-      }
       groups.set(key, group);
     }
   }
@@ -217,8 +151,6 @@ function providerInsights(entries: readonly CompactMetricsEntry[]): DashboardPro
     runs: group.runs,
     calls: group.calls,
     reliability: group.calls ? group.successes / group.calls : 0,
-    avgQuality: group.qualityRuns ? group.quality / group.qualityRuns : null,
-    qualityCoverage: group.runs ? group.qualityRuns / group.runs : 0,
     avgLatencyMs: group.calls ? Math.round(group.latency / group.calls) : 0,
     avgTokensPerCall: group.calls ? Math.round(group.tokens / group.calls) : 0,
     avgCacheReadTokensPerCall: group.calls ? Math.round(group.cacheRead / group.calls) : 0,
@@ -234,10 +166,8 @@ export function buildDashboardInsights(
 ): DashboardInsights {
   return {
     confidence: calculateDashboardDataConfidence(entries, options.now),
-    quality: qualityInsights(entries),
     providers: providerInsights(entries),
     failures: countFailures(entries),
     preparation: buildPreparationStats(entries),
-    qualityProvenance: buildQualityProvenanceStats(entries),
   };
 }

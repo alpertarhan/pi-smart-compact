@@ -1,7 +1,7 @@
 import { classifyTelemetryFailure } from "../domain/telemetry.ts";
 import type { TelemetryFailureKind } from "../../../shared/src/types.ts";
 import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
-import { ModelCapacityError, VerificationGateError, YieldGateError } from "../domain/error-classes.ts";
+import { ModelCapacityError, YieldGateError } from "../domain/error-classes.ts";
 
 const DETAIL_MAX_CHARS = 160;
 const detailScrubber = new SecretScrubber(true, false);
@@ -55,12 +55,6 @@ export function formatGenerationFailureForUi(error: unknown): string {
 /** One UI line: kind, scrubbed literal first error line, effect, action. */
 export function formatCompactErrorForUi(error: unknown): string {
  if (error instanceof ModelCapacityError) return formatGenerationFailureForUi(error) + " Conversation unchanged.";
- if (error instanceof VerificationGateError) {
-  const kinds = error.gapKinds.slice(0, 4).join(", ") || "unknown";
-  return "Verification stopped apply at the " + error.stage + " gate: " + error.score + "/100, " + error.gapCount +
-   (error.gapCount === 1 ? " unresolved gap [" : " unresolved gaps [") + kinds + "]. Conversation unchanged. " +
-   "Review /smart-compact status; do not bypass verification.";
- }
  if (error instanceof YieldGateError) {
   const reason = error.reason === "target-miss" ? "target missed" : "saving below 10%";
   return "Yield check stopped apply: estimated " + error.estimatedAfterTokens.toLocaleString() +

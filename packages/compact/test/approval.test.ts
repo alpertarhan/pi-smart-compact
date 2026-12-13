@@ -5,9 +5,8 @@ import type { SmartCompactDetails } from "../../shared/src/types.ts";
 const details: SmartCompactDetails = {
   method: "eesv", chunkCount: 1, topics: ["auth"], readFiles: [], modifiedFiles: ["src/auth.ts"],
   totalMessages: 10, totalTokensSummarized: 1000, llmCalls: 2, profile: "balanced", backupPath: null,
-  tokensSaved: 500, verified: true, gaps: [], explorationRounds: 1, explorationBoundaries: 1,
-  model: "openai/test", qualityScore: 100, tokensBefore: 1500,
-  provenance: { initialScore: 95, deterministicPatched: [{ kind: "missing-file", path: "src/auth.ts" }], llmPatched: false, finalScore: 100, remainingGaps: [] },
+  tokensSaved: 500, engine: "block/1", engineRung: 1,
+  model: "openai/test", tokensBefore: 1500,
 };
 function context(action: "a" | "c", calls: { custom: number }) {
   const theme = {

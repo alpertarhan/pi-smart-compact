@@ -48,12 +48,7 @@ function makeDetails(over: Partial<SmartCompactDetails> = {}): SmartCompactDetai
     profile: "balanced",
     backupPath: null,
     tokensSaved: 8000,
-    verified: true,
-    gaps: [],
-    explorationRounds: 2,
-    explorationBoundaries: 4,
     model: "openai/gpt-5",
-    qualityScore: 90,
     tokensBefore: 20000,
     ...over,
   };

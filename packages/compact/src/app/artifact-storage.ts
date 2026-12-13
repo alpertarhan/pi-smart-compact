@@ -72,7 +72,7 @@ export interface ArtifactStorageReport {
   foreign: Array<{ name: string; kind: string }>;
   totals: { owners: number; files: number; bytes: number; liveBytes: number; unreferencedBytes: number; unknownBytes: number };
   /** Self-managing retention neighbors, for one coherent status surface. */
-  retention: { backupMaxFiles: number; backupMaxAgeDays: number; extractionCachePruneDays: number; artifacts: "no automatic deletion" };
+  retention: { backupMaxFiles: number; backupMaxAgeDays: number; legacyCachePruneDays: number; artifacts: "no automatic deletion" };
   /** Coverage boundary, stated by the report itself so no consumer can misread it. */
   coverage: "native sessions root only; unreferenced-in-scan is not safe-to-delete";
 }
@@ -183,7 +183,7 @@ export function storageRetention(): ArtifactStorageReport["retention"] {
   return {
     backupMaxFiles: BACKUP_MAX_FILES,
     backupMaxAgeDays: BACKUP_MAX_AGE_MS / (24 * 60 * 60 * 1000),
-    extractionCachePruneDays: SEVEN_DAYS_MS / (24 * 60 * 60 * 1000),
+    legacyCachePruneDays: SEVEN_DAYS_MS / (24 * 60 * 60 * 1000),
     artifacts: "no automatic deletion",
   };
 }

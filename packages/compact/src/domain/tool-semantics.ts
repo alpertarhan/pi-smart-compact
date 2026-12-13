@@ -428,7 +428,7 @@ function nameHas(name: string, hints: readonly string[]): boolean {
 }
 
 /**
- * Fine-grained EESV operation taxonomy. Argument shape is authoritative;
+ * Tool operation taxonomy. Argument shape is authoritative;
  * normalized names only disambiguate otherwise-safe path/text and access calls.
  */
 export function classifyToolOperation(args: unknown, toolName?: string): ToolOperation {

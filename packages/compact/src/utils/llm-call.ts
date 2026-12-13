@@ -12,21 +12,7 @@ import { ModelCapacityError } from "../domain/error-classes.ts";
 // Prompt-cache namespace id comes from the services bag's `compactSessionId`
 // (set once per run by `createServices`).
 /** One-shot phases that should not pay a provider prompt-cache write cost. */
-const INTERNAL_PHASES: ReadonlySet<LLMCallMetric["phase"]> = new Set([
- "explore-retry",
- "explore-direct",
- "single-pass",
- "batch",
- "assemble",
- "patch",
-]);
-const SEGMENTATION_PHASES: ReadonlySet<LLMCallMetric["phase"]> = new Set([
- "probe",
- "explore",
- "explore-loop",
- "explore-retry",
- "explore-direct",
-]);
+const INTERNAL_PHASES: ReadonlySet<LLMCallMetric["phase"]> = new Set(["batch", "assemble"]);
 
 function cacheOpts(
  opts: CacheAwareOptions,
@@ -144,9 +130,9 @@ export async function trackedComplete(
  try {
   const boundedOpts =
    maxTokens === opts.maxTokens ? opts : { ...opts, maxTokens };
-  const configuredReasoning = SEGMENTATION_PHASES.has(phase)
-   ? svc.thinkingLevels.segmentationThinkingLevel
-   : svc.thinkingLevels.summaryThinkingLevel;
+  const configuredReasoning = phase === "batch"
+    ? svc.thinkingLevels.segmentationThinkingLevel
+    : svc.thinkingLevels.summaryThinkingLevel;
   const callOpts =
    boundedOpts.reasoning !== undefined || configuredReasoning === null
     ? boundedOpts

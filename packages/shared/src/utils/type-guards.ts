@@ -3,7 +3,6 @@
  * Extracted from types.ts to keep type definitions pure.
  */
 
-import { BLOCK_ENGINE_ID } from "../constants.ts";
 import { COMPRESSION_PROFILES, EFFECTIVE_COMPACTION_MODES, type SmartCompactDetails } from "../types.ts";
 
 /** Any non-null object, arrays included. Take isPlainObject where an array must not pass. */
@@ -61,7 +60,7 @@ const KNOWN_PROFILES = new Set<string>(COMPRESSION_PROFILES);
 const KNOWN_MODES = new Set<string>([...EFFECTIVE_COMPACTION_MODES, "aggressive"]);
 const NON_NEGATIVE_DETAIL_FIELDS = [
   "chunkCount", "totalMessages", "totalTokensSummarized", "llmCalls", "tokensSaved",
-  "explorationRounds", "explorationBoundaries", "tokensBefore", "plannedAfterTokens",
+  "tokensBefore", "plannedAfterTokens",
   "plannedSavedTokens", "estimatedAfterTokens", "estimatedSavedTokens", "retainedTailTokens",
   "summaryTokens", "summaryBudgetTokens", "targetAfterTokens",
 ] as const;
@@ -106,14 +105,10 @@ export function isValidSmartCompactDetails(d: unknown): d is SmartCompactDetails
 
   // Required numeric fields with a sane lower bound. We coerce silently if
   // they're missing on legacy entries (handled in `sanitizeSmartCompactDetails`).
-  const unscored = r.engine === BLOCK_ENGINE_ID && r.verified === false && r.qualityScore === undefined;
-  if (!unscored && !Number.isFinite(r.qualityScore)) return false;
   if (!isNonNegativeFinite(r.totalMessages)) return false;
 
   // Optional but commonly accessed fields. We don't reject when missing
   // (legacy entries omit them) but we do reject if present-and-wrong-type.
-  if (r.gaps !== undefined && !isStringArray(r.gaps)) return false;
-  if (r.verified !== undefined && typeof r.verified !== "boolean") return false;
   if (r.backupPath !== undefined && r.backupPath !== null && typeof r.backupPath !== "string") return false;
   if (r.mode !== undefined && (typeof r.mode !== "string" || !KNOWN_MODES.has(r.mode))) return false;
   if (r.runId !== undefined && (typeof r.runId !== "string" || r.runId.length < 8 || r.runId.length > 100)) return false;
@@ -124,11 +119,6 @@ export function isValidSmartCompactDetails(d: unknown): d is SmartCompactDetails
   if (r.hardBoundaryAdjusted !== undefined && typeof r.hardBoundaryAdjusted !== "boolean") return false;
   if (r.relaxedSoftBoundaries !== undefined && (!Array.isArray(r.relaxedSoftBoundaries)
     || r.relaxedSoftBoundaries.some(kind => !["recent-user-turn", "anchor", "topical"].includes(kind)))) return false;
-  if (r.providerRoutes !== undefined) {
-    if (!r.providerRoutes || typeof r.providerRoutes !== "object") return false;
-    const routes = r.providerRoutes as Record<string, unknown>;
-    if (["explore", "synthesize", "verify"].some(key => typeof routes[key] !== "string")) return false;
-  }
 
   return true;
 }
@@ -163,15 +153,10 @@ export function sanitizeSmartCompactDetails(d: unknown): SmartCompactDetails | n
     ...(KNOWN_MODES.has(r.mode as string) ? { mode: r.mode as SmartCompactDetails["mode"] } : {}),
     backupPath: typeof r.backupPath === "string" ? r.backupPath : null,
     tokensSaved: isNonNegativeFinite(r.tokensSaved) ? r.tokensSaved : 0,
-    verified: typeof r.verified === "boolean" ? r.verified : false,
-    gaps: isStringArray(r.gaps) ? r.gaps : [],
-    explorationRounds: isNonNegativeFinite(r.explorationRounds) ? r.explorationRounds : 0,
-    explorationBoundaries: isNonNegativeFinite(r.explorationBoundaries) ? r.explorationBoundaries : 0,
     model: typeof r.model === "string" ? r.model : "unknown",
-    qualityScore: typeof r.qualityScore === "number" ? r.qualityScore : 0,
     tokensBefore: isNonNegativeFinite(r.tokensBefore) ? r.tokensBefore : 0,
     ...Object.fromEntries(NON_NEGATIVE_DETAIL_FIELDS
-      .filter(key => !["chunkCount", "totalMessages", "totalTokensSummarized", "llmCalls", "tokensSaved", "explorationRounds", "explorationBoundaries", "tokensBefore"].includes(key)
+      .filter(key => !["chunkCount", "totalMessages", "totalTokensSummarized", "llmCalls", "tokensSaved", "tokensBefore"].includes(key)
         && isNonNegativeFinite(r[key]))
       .map(key => [key, r[key]])),
     ...Object.fromEntries(YIELD_DETAIL_FIELDS

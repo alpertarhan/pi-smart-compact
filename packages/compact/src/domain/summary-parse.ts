@@ -1,25 +1,21 @@
 /**
  * Markdown ↔ CanonicalSummary parser.
  *
- * The synthesis phase produces markdown. This module performs one structural
- * parse up front: H1/H2 headings and recognized canonical H3 headings start
- * sections. Unknown H3 headings remain in their parent body so Progress
- * subsections retain their structure. The rest of the code asks
- * `findSection(summary, "goal")` and lets the classifier handle aliases.
+ * One structural parse: H1/H2 headings and recognized canonical H3 headings
+ * start sections. Unknown H3 headings remain in their parent body so Progress
+ * subsections retain their structure. `findSection(summary, "goal")` lets the
+ * classifier handle aliases.
  *
  * Duplicate recognized kinds are merged at their first position with exact
  * duplicate body lines removed. Unknown sections remain independent.
  */
 
-import { createHash } from "node:crypto";
-import { PROFILES, TRUNC } from "../../../shared/src/constants.ts";
-import { classifyHeading, canonicalHeading } from "../../../shared/src/domain/summary-schema.ts";
+import { classifyHeading } from "../../../shared/src/domain/summary-schema.ts";
 import type {
 	CanonicalSummary,
 	Section,
 	SectionKind,
 } from "../../../shared/src/domain/summary-schema.ts";
-import type { GoalEvidence } from "../../../shared/src/types.ts";
 
 /** H1/H2 always start sections; H3 starts one only when its kind is recognized. */
 const HEADING_RE = /^(#{1,3})\s+(.+?)\s*$/;
@@ -35,42 +31,13 @@ export function summaryEvidenceLine(value: string, maxLength: number): string {
 	return cutBeforeSplitPath(line, maxLength).trim();
 }
 
-/** Honest goal labels for the user-approved deterministic fallback pair
- * policy: the previously tracked goal and the latest user direction stay
- * separate, and a single surviving value says which evidence it is. */
-export const PRIOR_GOAL_LABEL = "Previously tracked goal: ";
-export const LATEST_DIRECTION_LABEL = "Latest user direction: ";
-export const CARRIED_GOAL_LABEL = "Carried goal evidence: ";
-
-/** Deterministic Goal body for the approved fallback pair: raw bounded values,
- * once each. Rendered label text never feeds back into state or evidence. */
-export function goalPairLines(prior: string, direction: string): string {
-	return (
-		PRIOR_GOAL_LABEL + summaryEvidenceLine(prior, TRUNC.MESSAGE) + "\n" +
-		LATEST_DIRECTION_LABEL + summaryEvidenceLine(direction, TRUNC.MESSAGE)
-	);
-}
-
-/** Owned honest-label rendering. Null when there is no raw value to label
- * (opaque carried text): callers then render today's plain goal line, so
- * already-labeled host text is never re-labeled and cannot nest. */
-export function renderGoalEvidence(ge: GoalEvidence): string | null {
-	if (!ge.direction) return null;
-	if (ge.pair && ge.prior) return goalPairLines(ge.prior, ge.direction);
-	if (ge.directionSource === "user-turn")
-		return LATEST_DIRECTION_LABEL + summaryEvidenceLine(ge.direction, TRUNC.MESSAGE);
-	if (ge.directionSource === "carried-raw")
-		return CARRIED_GOAL_LABEL + summaryEvidenceLine(ge.direction, TRUNC.MESSAGE);
-	return null;
-}
-
 /** Same character class the file-reference scanner treats as one token. */
 const PATH_TOKEN_CHAR_RE = /[\w./-]/;
 
 /**
  * Cut at `max` without splitting a path-like token. A cut through
- * `openclaw.json` yields `openclaw.js`: a file that never existed, which the
- * verifier rightly flags as fabricated and a later reader would look for. The
+ * `openclaw.json` yields `openclaw.js`: a file that never existed, which a
+ * later reader would look for. The
  * kept text ends at the last separator inside the split token (a true
  * directory prefix, which the scanner does not read as a file) or before the
  * token. The result stays a prefix of every longer rendering of the same
@@ -88,80 +55,6 @@ function cutBeforeSplitPath(line: string, max: number): string {
 	const lastSlash = kept.lastIndexOf("/");
 	const cut = lastSlash >= tokenStart ? lastSlash + 1 : tokenStart;
 	return cut > 0 ? kept.slice(0, cut) : kept;
-}
-
-function compactPathLine(
-	value: string,
-	maxLength: number,
-	digest: string,
-): string {
-	const minimal = JSON.stringify("#" + digest);
-	if (minimal.length >= maxLength) return minimal;
-	const chars = Array.from(value.replace(/\\/g, "/"));
-	let low = 0;
-	let high = chars.length;
-	let best = minimal;
-	while (low <= high) {
-		const length = Math.floor((low + high) / 2);
-		const candidate = JSON.stringify(
-			"…/" + chars.slice(-length).join("") + "#" + digest,
-		);
-		if (candidate.length <= maxLength) {
-			best = candidate;
-			low = length + 1;
-		} else {
-			high = length - 1;
-		}
-	}
-	return best;
-}
-
-/**
- * Build stable, collision-resistant path evidence within one aggregate budget.
- * Small sets remain lossless; large sets retain a readable tail plus a digest.
- */
-export function buildSummaryPathEvidence(
-	paths: readonly string[],
-	budgetTokens: number = PROFILES.balanced.summaryBudgetTokens,
-): Map<string, string> {
-	const unique = Array.from(new Set(paths.filter(Boolean)));
-	if (!unique.length) return new Map();
-	const full = unique.map((path) => [path, JSON.stringify(path)] as const);
-	const minimumPerLine = JSON.stringify("#" + "x".repeat(12)).length + 3;
-	const budgetChars = Math.max(
-		unique.length * minimumPerLine,
-		Math.min(20_000, Math.max(4_000, Math.floor(budgetTokens * 2))),
-	);
-	if (
-		full.reduce((total, [, line]) => total + line.length + 3, 0) <= budgetChars
-	) {
-		return new Map(full);
-	}
-
-	const digests = new Map<string, string>();
-	const owners = new Map<string, string>();
-	for (const path of unique) {
-		const fullDigest = createHash("sha256").update(path).digest("base64url");
-		let digest = fullDigest.slice(0, 12);
-		const owner = owners.get(digest);
-		if (owner && owner !== path) {
-			digest = fullDigest;
-			digests.set(owner, createHash("sha256").update(owner).digest("base64url"));
-		}
-		owners.set(digest, path);
-		digests.set(path, digest);
-	}
-
-	const perPath = Math.max(
-		JSON.stringify("#" + "x".repeat(12)).length,
-		Math.floor((budgetChars - unique.length * 3) / unique.length),
-	);
-	return new Map(
-		unique.map((path) => [
-			path,
-			compactPathLine(path, perPath, digests.get(path) ?? ""),
-		]),
-	);
 }
 
 function mergeBodies(first: string, second: string): string {
@@ -245,130 +138,4 @@ export function findSection(
 ): Section | undefined {
 	const parsed = typeof summary === "string" ? parseSummary(summary) : summary;
 	return parsed.sections.find((s) => s.kind === kind);
-}
-
-/** Stringify the canonical form back to markdown.
- *
- * `opts.canonicalHeadings` rewrites recognized headings to their canonical
- * form. Patch routines turn this on so downstream verification cannot miss a
- * section because the LLM emitted `### Goal` instead of `## Goal`.
- */
-export function renderSummary(
-	summary: CanonicalSummary,
-	opts: { canonicalHeadings?: boolean } = {},
-): string {
-	return (
-		summary.sections
-			.map((s) => {
-				const heading =
-					opts.canonicalHeadings && s.kind !== "unknown"
-						? canonicalHeading(s.kind)
-						: s.heading;
-				return heading + "\n" + s.body;
-			})
-			.join("\n\n")
-			.replace(/\n{3,}/g, "\n\n")
-			.trim() + "\n"
-	);
-}
-
-/**
- * Placement hint for `upsertSection` when inserting a *new* section.
- *
- * `before`/`after` name the *kind* of an existing section that the new entry
- * should anchor against. `before` inserts immediately ahead of the anchor;
- * `after` inserts immediately behind it. When both are given, `before` wins
- * (kept for back-compat with positional callers). When neither anchor is found
- * the section falls back to append-at-end.
- *
- * This is how the synthesis pipeline keeps `Open Loops` ahead of `Next Steps`
- * deterministically, and the delta injector places `Changes Since Last
- * Compaction` directly after `Open Loops` when present.
- */
-export interface SectionPlacement {
-	before?: SectionKind;
-	after?: SectionKind;
-}
-
-/**
- * Insert or replace a section. If a section with the same `kind` exists, its
- * heading is replaced with the canonical one and the body is overwritten. If
- * not, the section is inserted according to `placement` (or appended).
- */
-export function upsertSection(
-	summary: CanonicalSummary,
-	kind: SectionKind,
-	body: string,
-	placement?: SectionKind | SectionPlacement,
-): CanonicalSummary {
-	const heading = canonicalHeading(kind);
-	const existing = summary.sections.findIndex((s) => s.kind === kind);
-	if (existing >= 0) {
-		const sections = summary.sections.slice();
-		sections[existing] = { kind, heading, body: body.trim() };
-		return { sections };
-	}
-	// Back-compat: positional callers pass a bare SectionKind as `before`.
-	const hint: SectionPlacement =
-		placement == null
-			? {}
-			: typeof placement === "string"
-				? { before: placement }
-				: placement;
-	const section: Section = { kind, heading, body: body.trim() };
-	if (hint.before) {
-		const idx = summary.sections.findIndex((s) => s.kind === hint.before);
-		if (idx >= 0) {
-			const sections = summary.sections.slice();
-			sections.splice(idx, 0, section);
-			return { sections };
-		}
-	}
-	if (hint.after) {
-		// findLastIndex so duplicate-kind sections insert after the final one.
-		let idx = -1;
-		for (let i = summary.sections.length - 1; i >= 0; i--) {
-			if (summary.sections[i].kind === hint.after) {
-				idx = i;
-				break;
-			}
-		}
-		if (idx >= 0) {
-			const sections = summary.sections.slice();
-			sections.splice(idx + 1, 0, section);
-			return { sections };
-		}
-	}
-	return { sections: [...summary.sections, section] };
-}
-
-/**
- * Append text to an existing section body. If the section is missing, it is
- * created with the provided body.
- */
-export function appendToSection(
-	summary: CanonicalSummary,
-	kind: SectionKind,
-	text: string,
-	fallbackBody = "",
-): CanonicalSummary {
-	const heading = canonicalHeading(kind);
-	const idx = summary.sections.findIndex((s) => s.kind === kind);
-	if (idx >= 0) {
-		const sections = summary.sections.slice();
-		const existing = sections[idx];
-		const body = /^-\s*(?:none|none recorded|no blockers?|yok)[.!]?$/i.test(
-			existing.body.trim(),
-		)
-			? ""
-			: existing.body.trim();
-		const combined = body ? body + "\n" + text.trim() : text.trim();
-		sections[idx] = { kind, heading, body: combined };
-		return { sections };
-	}
-	return upsertSection(
-		summary,
-		kind,
-		(fallbackBody.trim() ? fallbackBody.trim() + "\n" : "") + text.trim(),
-	);
 }

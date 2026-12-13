@@ -21,12 +21,10 @@ import { MAP_PROMPT, REDUCER_PROMPT } from "../src/engine/reduce.ts";
 const NL = "\n";
 const model = { id: "runtime-shape", provider: "openai", api: "openai-responses", contextWindow: 100_000, maxTokens: 8_192 } as Model<Api>;
 const originalHome = process.env.HOME;
-const originalFlag = process.env.SMART_COMPACT_ENGINE;
 let home: string;
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "psc-runtime-shape-"));
   process.env.HOME = home;
-  process.env.SMART_COMPACT_ENGINE = "block";
   // Earlier tests train the process-wide token estimate; the pre-run feasibility check reads it.
   __resetProcessCalibrationForTests();
   resetConfigCache();
@@ -34,8 +32,6 @@ beforeEach(() => {
 afterEach(() => {
   resetLlmClient();
   process.env.HOME = originalHome;
-  if (originalFlag === undefined) delete process.env.SMART_COMPACT_ENGINE;
-  else process.env.SMART_COMPACT_ENGINE = originalFlag;
   resetConfigCache();
   fs.rmSync(home, { recursive: true, force: true });
 });
@@ -86,11 +82,11 @@ const ctxFor = (sessionManager: SessionManager): ExtensionContext => ({
 } as unknown as ExtensionContext);
 
 /** Small batches: more than one, so the window needs its maps. */
-const smallBatches: Partial<CompactConfig> = { profiles: { ...DEFAULT_CONFIG.profiles, aggressive: { ...DEFAULT_CONFIG.profiles.aggressive, minChunkTokens: 500, maxChunkTokens: 3_000, batchMaxTokens: 4_000 } } };
+const smallBatches: Partial<CompactConfig> = { profiles: { ...DEFAULT_CONFIG.profiles, aggressive: { ...DEFAULT_CONFIG.profiles.aggressive, batchMaxTokens: 4_000 } } };
 
 const compact = (ctx: ExtensionContext) => runSmartCompact({
   ctx, summaryModel: model, segModel: model, mode: "fast", autoTriggered: true,
-  config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, zeroCallEnabled: false, requireApproval: false, backupEnabled: false, ...smallBatches },
+  config: { ...DEFAULT_CONFIG, mode: "fast", minContextPercent: 0, requireApproval: false, backupEnabled: false, ...smallBatches },
   pendingRef: createPendingSlot({ ttlMs: 60_000 }), isRunning: { value: false }, cancellationOut: { value: null }, abortSignal: new AbortController().signal,
 });
 

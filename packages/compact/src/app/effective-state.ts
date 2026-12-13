@@ -48,14 +48,14 @@ export async function describeReadiness(
   if (runtime?.paused) blockers.push("A context pivot is pending. Finish or cancel it before compacting.");
   if (runtime?.running) blockers.push("A compaction is already running. Wait for it to finish.");
   const { sumModel } = resolveModels(ctx, ctx.model, config);
-  const eesvCapacity = sumModel && feasibility?.(sumModel, "summary");
-  const eesvReady = hasCredentials(available, sumModel) && eesvCapacity?.selectable !== false;
-  if (!eesvReady) {
+  const capacity = sumModel && feasibility?.(sumModel, "summary");
+  const ready = hasCredentials(available, sumModel) && capacity?.selectable !== false;
+  if (!ready) {
     if (!available.length) blockers.push("No model credentials are available. Use /login or configure a provider API key.");
-    else if (eesvCapacity?.selectable === false) blockers.push("Summary model: " + (eesvCapacity.reason ?? "the planned request does not fit").replace(/[.\s]+$/, "") + ". Choose another model in Models.");
+    else if (capacity?.selectable === false) blockers.push("Summary model: " + (capacity.reason ?? "the planned request does not fit").replace(/[.\s]+$/, "") + ". Choose another model in Models.");
     else blockers.push("The summary model has no credentials. Choose an available model in /smart-compact settings.");
   }
-  if (eesvReady) warnings.push("Request sizes are locally estimated; generated follow-up requests are checked again before dispatch.");
+  if (ready) warnings.push("Request sizes are locally estimated; generated follow-up requests are checked again before dispatch.");
   if (config.autoTrigger && config.autoTriggerStrategy === "native-hook") {
     warnings.push("Automatic compaction runs only when Pi starts it; PSC cannot check whether Pi automatic compaction is on. In Settings, choose Start when \"When idle\" to run independently.");
   }
@@ -89,7 +89,7 @@ export async function describeEffectiveState(
   runtime?: EffectiveRuntimeState,
 ): Promise<string> {
   const available = ctx.modelRegistry.getAvailable();
-  const { sumModel, segModel, verifyModel } = resolveModels(ctx, ctx.model, config);
+  const { sumModel, segModel } = resolveModels(ctx, ctx.model, config);
   const route = (name: string, model: Model<Api> | undefined, configured: string | null = null): string => {
     if (!model) return name + ": unavailable";
     const effective = model.provider + "/" + model.id;
@@ -99,9 +99,8 @@ export async function describeEffectiveState(
   const sessionId = resolveSessionId(ctx);
   const projectId = deriveProjectIdFromCwd(ctx.cwd);
   const lines = ["Effective state — local evidence only", route("Reader", ctx.model)];
-  lines.push(route("Summary", sumModel, config.summaryModel), route("Segmentation", segModel, config.segmentationModel),
-    route("Verification", verifyModel, config.verificationModel));
-  const codex = [sumModel, segModel, verifyModel].some(model => model && isChatGptCodex(model));
+  lines.push(route("Summary", sumModel, config.summaryModel), route("Segmentation", segModel, config.segmentationModel));
+  const codex = [sumModel, segModel].some(model => model && isChatGptCodex(model));
   lines.push(codex
     ? "Summary output: ChatGPT/Codex has no provider hard cap; watchdog auto (15–90 s) is client-side only"
     : "Summary output: maxTokens requested; wire/provider enforcement is not verified here");
@@ -165,7 +164,7 @@ export async function describeEffectiveState(
   }
   const sessionRuns = isUnresolvedSessionId(sessionId) ? [] : readMetricsLog(200).filter(entry => entry?.sessionId === sessionId);
   const last = sessionRuns.at(-1);
-  lines.push(last ? "Last session record: " + label(last.ts) + " · " + label(last.status) + " · " + label(last.method)
+  lines.push(last ? "Last session record: " + label(last.ts) + " · " + label(last.status) + " · " + label(last.engine ?? last.method)
     : "Last session record: none in the recent local log");
   const split = formatSummarySplit(summarySourceSplit(sessionRuns));
   if (split) lines.push(split + " this session (applied runs)");

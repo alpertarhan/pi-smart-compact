@@ -6,18 +6,17 @@ const SUMMARY_SOURCES: ReadonlySet<string> = new Set<SummarySource>(["llm", "fal
  * Who wrote the committed summary. A persisted `summarySource` wins; older
  * records derive it from the metrics method: "heuristic" is only ever the
  * deterministic fallback, a zero-call plan records "zero-call" (replayed as
- * "heuristic-cache"), and a quality floor replaced model text with the
- * deterministic summary. Native and unknown engines have no summary source.
+ * "heuristic-cache"). Native and unknown engines have no summary source.
  */
 export function summarySourceOf(
- run: Pick<CompactMetricsEntry, "method" | "qualityFloorUsed" | "summarySource">,
+ run: Pick<CompactMetricsEntry, "method" | "summarySource">,
 ): SummarySource | undefined {
  if (typeof run.summarySource === "string" && SUMMARY_SOURCES.has(run.summarySource)) return run.summarySource;
  switch (run.method) {
   case "zero-call": case "heuristic-cache": return "zero-call";
   case "heuristic": return "fallback";
   case "eesv": case "single-pass": case "eesv-cache": case "single-pass-cache":
-   return run.qualityFloorUsed ? "fallback" : "llm";
+   return "llm";
   default: return undefined;
  }
 }
@@ -32,7 +31,7 @@ interface SummarySourceSplit {
 
 /** Host-applied runs by summary source, oldest to newest. */
 export function summarySourceSplit(
- entries: readonly Pick<CompactMetricsEntry, "status" | "method" | "qualityFloorUsed" | "summarySource">[],
+ entries: readonly Pick<CompactMetricsEntry, "status" | "method" | "summarySource">[],
 ): SummarySourceSplit {
  const split: SummarySourceSplit = { llm: 0, fallback: 0, zeroCall: 0, consecutiveFallbacks: 0 };
  for (const entry of entries) {
@@ -82,16 +81,6 @@ export interface PreparationPolicyStats {
  };
 }
 
-/** Aggregate visibility for existing verifier-provenance fields. */
-export interface QualityProvenanceStats {
- measuredRuns: number;
- avgInitialQuality: number | null;
- avgRepairGain: number | null;
- deterministicPatchRuns: number;
- llmPatchRuns: number;
- qualityFloorRuns: number;
-}
-
 function errorFields(error: unknown, seen = new Set<object>()): { name: string; message: string; status: number | null; code: string } {
  if (!error || typeof error !== "object") {
   return { name: "", message: String(error ?? ""), status: null, code: "" };
@@ -116,14 +105,12 @@ export function classifyTelemetryFailure(error: unknown, timedOut = false): Tele
  if (timedOut) return "timeout";
  if (/max(?:imum)? output|output.?limit|visible[ -]output|length limit|stop reason length/.test(text)) return "output-limit";
  if (/timeout|timed out|watchdog|deadline/.test(text)) return "timeout";
- if (fields.name.toLowerCase() === "verificationgateerror") return "verification";
  if (fields.name.toLowerCase() === "yieldgateerror") return "yield";
  if (/budgetexceeded|modelcapacityerror|token budget|call budget|latency budget/.test(text)) return "budget";
  if (fields.status === 429 || /rate.?limit|too many requests|quota/.test(text)) return "rate-limit";
  if (fields.status === 401 || fields.status === 403 || /unauthori[sz]ed|authentication|api.?key|credential/.test(text)) return "authentication";
  if (/abort|cancel/.test(text)) return "cancelled";
  if (/native compaction|persist|write|rename|filesystem|sqlite|database/.test(text)) return "persistence";
- if (/verificationgateerror|verification gate|verification.*(?:gap|summary)/.test(text)) return "verification";
  if (/invalid|validation|schema|malformed|required/.test(text)) return "validation";
  if ((fields.status != null && fields.status >= 500) || /provider|api error|stream|network|fetch failed|socket/.test(text)) return "provider";
  return "internal";
@@ -150,7 +137,7 @@ function neutralRun(entry: CompactMetricsEntry): boolean {
 
 const TELEMETRY_FAILURE_KINDS: ReadonlySet<TelemetryFailureKind> = new Set([
  "cancelled", "timeout", "rate-limit", "authentication", "budget",
- "output-limit", "provider", "persistence", "validation", "verification", "yield", "internal",
+ "output-limit", "provider", "persistence", "validation", "yield", "internal",
 ]);
 
 export function countFailures(entries: readonly CompactMetricsEntry[]): Partial<Record<TelemetryFailureKind, number>> {
@@ -206,24 +193,3 @@ export function buildPreparationStats(
   discardedCost: cost,
  };
 }
-
-export function buildQualityProvenanceStats(
- entries: readonly CompactMetricsEntry[],
-): QualityProvenanceStats {
- const v2 = entries.filter(entry => entry.metricsSchemaVersion === 2);
- const final = v2.map(entry => entry.verificationScore).filter(finiteNumber);
- const initial = v2.map(entry => entry.initialVerificationScore).filter(finiteNumber);
- const gains = v2.flatMap(entry => finiteNumber(entry.verificationScore) && finiteNumber(entry.initialVerificationScore)
-  ? [entry.verificationScore - entry.initialVerificationScore] : []);
- const mean = (values: number[]) =>
-  values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
- return {
-  measuredRuns: final.length,
-  avgInitialQuality: mean(initial),
-  avgRepairGain: mean(gains),
-  deterministicPatchRuns: v2.filter(entry => (entry.deterministicPatchCount ?? 0) > 0).length,
-  llmPatchRuns: v2.filter(entry => entry.llmPatched).length,
-  qualityFloorRuns: v2.filter(entry => entry.qualityFloorUsed).length,
- };
-}
-

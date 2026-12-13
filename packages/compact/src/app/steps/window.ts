@@ -74,8 +74,7 @@ export function estimateFinalSummaryAllowance(
  const maxModelOutputChars = Math.ceil(
   profileCfg.summaryBudgetTokens * (providerCaps?.tokenRatioEstimate ?? 3.8),
  );
- // Deterministic repair, delta, open-loop, and continuity rendering happens
- // after the provider output cap. Bound it from the same named storage caps.
+ // Hold back space for carried context and open work in addition to model output.
  const deterministicChars =
   TRUNC.PREVIOUS_SUMMARY +
   TRUNC.CONTINUITY_CAPSULE +
@@ -364,7 +363,7 @@ export function resolveCompactionWindow(rc: PreparedRc): WindowedRc | null {
    rc.readerEstimator,
    rc.providerCaps,
   ),
- });;
+ });
 
  if (!plan.viable) {
   if (rc.flags.force) {
@@ -385,7 +384,7 @@ export function resolveCompactionWindow(rc: PreparedRc): WindowedRc | null {
 
  if (overflowedContext && plan.relaxedSoftBoundaries.length) {
   rc.notify(
-   "Context exceeds the active model window. EESV will summarize through soft recent-turn/checkpoint protections while preserving complete tool-call pairs.",
+   "Context exceeds the active model window. Smart Compact will summarize through soft recent-turn/checkpoint protections while preserving complete tool-call pairs.",
    "warning",
   );
  }
@@ -406,7 +405,7 @@ export function resolveCompactionWindow(rc: PreparedRc): WindowedRc | null {
    "t while preserving " +
    plan.retainedTokens.toLocaleString() +
    "t of recent context" +
-   ". Early compaction is lossy; verification remains fail-closed.",
+   ". Early compaction is lossy; the minimum saving still applies.",
    "warning",
   );
  }

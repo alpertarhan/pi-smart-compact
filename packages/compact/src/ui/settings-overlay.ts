@@ -286,7 +286,7 @@ function modelPicker(
       label: model.provider + "/" + model.id,
       currentValue: check.selectable ? "" : "unavailable",
       description: check.selectable
-        ? model.name + ". Segmentation and verification use it too."
+        ? model.name + ". Segmentation uses it too."
         : "Cannot be used for the summary: " + (check.reason ?? "not eligible.").replace(/([^.])$/, "$1."),
     };
   });
@@ -330,8 +330,8 @@ function retentionRow(id: "backup" | "cache"): Pick<SettingItem, "currentValue" 
       description: "Older conversation backups are deleted automatically. This cannot be changed here.",
     }
     : {
-      currentValue: "pruned after " + dayWord(retention.extractionCachePruneDays),
-      description: "Saved extraction results are pruned automatically. This cannot be changed here.",
+      currentValue: "pruned after " + dayWord(retention.legacyCachePruneDays),
+      description: "Previous versions’ extraction caches are pruned automatically. This cannot be changed here.",
     };
 }
 
@@ -578,7 +578,7 @@ function routingList(
       id: "summary",
       label: "Choose summary model",
       currentValue: now.id === "summary" ? String(loadConfig().summaryModel) : "",
-      description: "One model writes the summary; segmentation and verification inherit it.",
+      description: "One model writes the summary; segmentation inherits it.",
       // Picking closes both lists; Esc goes back one level without writing.
       submenu: (_current, back) =>
         modelPicker(ctx, feasibility, apply, (label) => (label === undefined ? back() : close()), onError),

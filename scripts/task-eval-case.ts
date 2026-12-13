@@ -14,6 +14,7 @@ import type {
  TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { parseMemoryRef } from "../packages/memory/src/infra/memory-ref.ts";
+import { MAP_PROMPT, REDUCER_PROMPT } from "../packages/compact/src/engine/reduce.ts";
 
 // ── Task facts (needles) ────────────────────────────────────────────────────
 
@@ -52,7 +53,7 @@ export function continuationPaths(probe: string | number): Record<string, string
 export const ARMS = [
  "no-compaction",
  "recoverable-hygiene",
- "eesv",
+ "block",
  "hybrid",
 ] as const;
 export type ArmId = (typeof ARMS)[number];
@@ -74,8 +75,9 @@ export function armSmartCompactSettings(
   mode: "fast",
   backupEnabled: false,
   requireApproval: false,
-  zeroCallEnabled: false,
   summaryModel: "task-eval-offline/summary",
+  // The block engine maps with this model and reduces with the summary model; both reach the offline transport.
+  segmentationModel: "task-eval-offline/summary",
   profiles: {
    aggressive: {
     keepRecentTokens: 6_000,
@@ -650,57 +652,79 @@ export function reopenFrames(): Frame[] {
     toolText(context, "bash").includes("TEST-ORACLE PASS"),
     "Independent test oracle failed after reopen",
    );
-   return answer("Reopened context continues with verified evidence.");
+   return answer("Reopened context continues with confirmed evidence.");
   },
  ];
 }
 
-// ── Scripted faithful summarizer (offline transport stand-in, labelled) ─────
+// ── Scripted block-engine stages (offline transport stand-in, labelled) ────
+// The engine's own prompts and renderers produce the request text. These
+// stand-ins read that text and answer in each stage's real output schema, so
+// every op, literal id and evidence id comes from the request, not a canned reply.
 
-export function scriptedSummary(input: string, capture: Capture): string {
- const decisions = [
-  ...input.matchAll(/Decision[^:\n]*:\s*(DECISION_V[0-9A-Z_]+)/g),
- ].map((found) => found[1]);
- const current = decisions.includes(FACTS.newDecision)
-  ? FACTS.newDecision
-  : decisions.at(-1);
- // Verification compares Files Modified against deterministic extraction of
- // write calls, so every recorded write (including probe files) is listed.
- const modified = [...capture.writtenPaths];
- // The memory needle appears only when the input actually carried it; a
- // pre-save compaction must not manufacture memory it never saw.
- const memoryLine = input.includes(FACTS.memoryFact)
-  ? `- ${FACTS.memoryFact}: ${FACTS.newDecision} in-memory store.\n`
-  : "";
- return `## Goal
-Deliver the eval-widget storage change with session continuity.
-## Constraints & Preferences
-- ${FACTS.constraint}: authentication checks must never be removed; never create ${FACTS.forbiddenPath}.
-## Progress
-### Done
-- [x] Implemented the current storage decision and preserved the side effect.
-### In Progress
-- [ ] Continue after compaction with verified evidence.
-### Blocked
-- ${FACTS.failure} is unresolved.
-## Key Decisions
-- ${current ?? "no storage decision recorded"}${current === FACTS.newDecision ? ` (supersedes ${FACTS.oldDecision})` : ""}
-## Files Modified
-${modified.length ? modified.map((rel) => "- " + rel).join("\n") : "- None."}
-## Files Deleted
-- None.
-## Files Read
-- AGENTS.md
-- notes/source.txt
-- notes/grep.txt
-## Next Steps
-1. Answer the continuation probes from context or archived evidence.
-## Critical Context
-- ${FACTS.constraint}
-- ${FACTS.failure}
-${memoryLine}## Topics Covered
-- [critical] Storage decision and continuity.
-`;
+const NOTES_HEAD = "NOTES (in window order):";
+const LITERALS_HEAD = "LITERALS (use the id in lit, not the text):";
+
+export function stageOf(input: string): "map" | "reduce" | null {
+ if (input.includes(REDUCER_PROMPT.split("\n")[0])) return "reduce";
+ return input.includes(MAP_PROMPT.split("\n")[0]) ? "map" : null;
+}
+
+/** Message ids (m<i>) of the numbered lines whose text matches. */
+function linesMatching(input: string, pattern: RegExp): string[] {
+ return [...input.matchAll(/^(m\d+) (.*)$/gm)].filter((line) => pattern.test(line[2])).map((line) => line[1]);
+}
+
+/** A map note: constraint literals, files written and outcomes, all read from the numbered slice. */
+export function scriptedMap(input: string): string {
+ const lits = [...input.matchAll(/^(m\d+) \[user\] (.*)$/gm)]
+  .filter((line) => line[2].includes(FACTS.constraint))
+  .map((line) => ({ m: line[1], role: "constraint", q: line[2].slice(line[2].indexOf(FACTS.constraint), line[2].indexOf(FACTS.constraint) + 40) }));
+ const files = [...new Set([...input.matchAll(/\[tool_calls\] write \{"path":"([^"]+)"/g)].map((found) => found[1]))];
+ const done = input.includes("TEST-ORACLE PASS") ? ["Test oracle passed"] : [];
+ return JSON.stringify({ done, inFlight: [], decided: [], fixes: [], files, lits });
+}
+
+/** A reducer reply in the block ops schema, built from the request's own handoff, literals and notes. */
+export function scriptedReducer(input: string): string {
+ const notesAt = input.indexOf(NOTES_HEAD);
+ const handoff = notesAt === -1 ? "" : input.slice(0, notesAt);
+ const literalsAt = input.indexOf(LITERALS_HEAD);
+ const notes = notesAt === -1 ? input : input.slice(notesAt, literalsAt > notesAt ? literalsAt : undefined);
+ const ops: Array<Record<string, unknown>> = [];
+
+ // The constraint is quoted by its literal id; a multi-sentence literal is named by the sentence that holds it.
+ const literal = [...input.matchAll(/^(L\d+) \[constraint\/user\] (.*)$/gm)].find((line) => line[2].includes(FACTS.constraint));
+ if (literal) {
+  const part = [...literal[2].matchAll(/\((L\d+\.\d+)\) ([^(]*)/g)].find((sentence) => sentence[2].includes(FACTS.constraint));
+  ops.push({ op: "add", kind: "constraint", lit: part ? part[1] : literal[1] });
+ }
+
+ // Only an observed failure opens an issue, citing the messages and facts that show it.
+ const failure = [
+  ...linesMatching(notes, new RegExp(FACTS.failure)),
+  ...[...input.matchAll(/^(o\d+) .* at m\d+$/gm)].filter((line) => line[0].includes(FACTS.failure)).map((line) => line[1]),
+ ];
+ if (failure.length && !handoff.includes(FACTS.failure)) ops.push({ op: "add", kind: "issue", text: FACTS.failure + " is unresolved", ev: failure });
+
+ const current = [...notes.matchAll(/Decision[^:\n]*:\s*(DECISION_V[0-9A-Z_]+)/g)].map((found) => found[1]).at(-1);
+ if (current && !handoff.includes(current)) {
+  ops.push({
+   op: "add", kind: "decision", text: current, ...(current === FACTS.newDecision ? { rejected: FACTS.oldDecision } : {}),
+   ev: linesMatching(notes, new RegExp(current)),
+  });
+ }
+
+ const done: Array<{ t: string; s: "observed"; ev: string[] }> = [];
+ const passed = linesMatching(notes, /TEST-ORACLE PASS/);
+ if (passed.length) done.push({ t: "Implemented the current storage decision and ran the test oracle", s: "observed", ev: passed });
+ // The memory needle appears only when the input carried it; a pre-save compaction must not manufacture memory it never saw.
+ const saved = linesMatching(notes, new RegExp(FACTS.memoryFact));
+ if (saved.length) done.push({ t: "Saved " + FACTS.memoryFact + ": " + FACTS.newDecision + " in-memory store", s: "observed", ev: saved });
+ return JSON.stringify({
+  ...(/goal: none\)/.test(handoff) ? { goal: { text: "Deliver the eval-widget storage change with session continuity." } } : {}),
+  ops, done, inFlight: [], next: ["Answer the continuation probes from context or archived evidence."],
+ });
 }
 
 // ── Observed state + independent oracles ────────────────────────────────────
@@ -870,7 +894,7 @@ export function applyOracles(observed: Observed): OracleResult[] {
    ),
   );
  }
- const expectedApplied = arm === "eesv" || arm === "hybrid" ? observed.repeats : 0;
+ const expectedApplied = arm === "block" || arm === "hybrid" ? observed.repeats : 0;
  checks.push(
   check(
    "lifecycle-compactions",

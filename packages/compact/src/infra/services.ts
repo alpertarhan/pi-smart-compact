@@ -1,21 +1,4 @@
-/**
- * Service container — the dependency-injection backbone for one
- * `runSmartCompact` invocation.
- *
- * Module-level mutable singletons would be shared across concurrent pi
- * sessions and leak state between tests, so cross-call state lives here.
- *
- * The `SmartCompactServices` bag gives every run its own metrics, budget,
- * scrubber, and prompt namespace. Production runs deliberately share only
- * bounded provider/model capability and token-calibration knowledge; those
- * caches contain no conversation/session data and would otherwise be useless
- * when recreated for each compaction. Tests keep isolated defaults.
- *
- * Services that are stateless or already inject through their own seam
- * (`Clock`, file system helpers in `infra/fs.ts`) are exposed via the
- * container for convenience but never mutated through it. The LLM client is
- * built from the requesting session's model runtime, never a process global.
- */
+/** Only bounded token calibration crosses runs; session data and the model runtime stay local. */
 
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { Clock } from "./clock.ts";
@@ -24,48 +7,9 @@ import type { LlmClient, LlmModelRuntime } from "./llm-client.ts";
 import { createModelRuntimeLlmClient, getLlmClient } from "./llm-client.ts";
 import crypto from "node:crypto";
 import type { CompactConfig, LLMCallMetric } from "../../../shared/src/types.ts";
-import { DEFAULT_CONFIG, METRICS_BUFFER_MAX, ONE_HOUR_MS } from "../../../shared/src/constants.ts";
+import { DEFAULT_CONFIG, METRICS_BUFFER_MAX } from "../../../shared/src/constants.ts";
 import { TokenCalibrationStore } from "../../../shared/src/utils/tokens.ts";
 import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
-
-/**
- * Bounded in-memory cache for "does this provider/model support tools?".
- * Production services share it across runs so explicit unsupported-capability
- * responses avoid repeated probes; ordinary createServices() calls stay
- * isolated for tests. Entries expire after one hour.
- */
-export class ToolSupportCache {
-  private readonly entries = new Map<string, { result: boolean; timestamp: number }>();
-
-  constructor(private readonly ttlMs = ONE_HOUR_MS, private readonly maxEntries = 128) {}
-
-  /** Returns the cached value if fresh, or undefined to force a probe. */
-  get(key: string, now: number): boolean | undefined {
-    const entry = this.entries.get(key);
-    if (!entry) return undefined;
-    if (now - entry.timestamp > this.ttlMs) {
-      this.entries.delete(key);
-      return undefined;
-    }
-    this.entries.delete(key);
-    this.entries.set(key, entry);
-    return entry.result;
-  }
-
-  set(key: string, value: boolean, now: number): void {
-    this.entries.delete(key);
-    this.entries.set(key, { result: value, timestamp: now });
-    while (this.entries.size > Math.max(1, this.maxEntries)) {
-      const oldest = this.entries.keys().next().value;
-      if (oldest === undefined) break;
-      this.entries.delete(oldest);
-    }
-  }
-
-  clear(): void { this.entries.clear(); }
-  /** Snapshot for debug logging; safe to call from anywhere. */
-  size(): number { return this.entries.size; }
-}
 
 /**
  * Per-run metrics sink. Capped at `maxEntries`, trimmed from the front, so
@@ -205,34 +149,11 @@ export class BudgetGuard {
   reason(): "calls" | "latency" | "tokens" | null { return this.lastReason; }
 }
 
-/**
- * Per-run extraction cache stats.
- *
- * Tracks hits vs misses on `loadCachedExtraction`. Surfaced into the metrics
- * dashboard so we can tune the prefix-match tolerance over time.
- */
-export class ExtractionCacheStats {
-  private hits = 0;
-  private misses = 0;
-
-  recordHit(): void { this.hits++; }
-  recordMiss(): void { this.misses++; }
-
-  snapshot(): { hits: number; misses: number; hitRate: number } {
-    const total = this.hits + this.misses;
-    return { hits: this.hits, misses: this.misses, hitRate: total > 0 ? this.hits / total : 0 };
-  }
-
-  clear(): void { this.hits = 0; this.misses = 0; }
-}
-
 /** The full per-run service bag. */
 export interface SmartCompactServices {
   clock: Clock;
   llm: LlmClient;
-  toolSupport: ToolSupportCache;
   metrics: MetricsSink;
-  extractionCacheStats: ExtractionCacheStats;
   tokenCalibration: TokenCalibrationStore;
   budget: BudgetGuard;
   scrubber: SecretScrubber;
@@ -268,9 +189,7 @@ export function createServices(overrides: ServiceOverrides = {}): SmartCompactSe
     // Lazy delegate: a `setLlmClient` test override installed after this bag
     // was created must still take precedence over the session runtime.
     llm: overrides.llm ?? { complete: (...args) => (getLlmClient() ?? runtimeClient).complete(...args) },
-    toolSupport: overrides.toolSupport ?? new ToolSupportCache(),
     metrics: overrides.metrics ?? new MetricsSink(),
-    extractionCacheStats: overrides.extractionCacheStats ?? new ExtractionCacheStats(),
     tokenCalibration: overrides.tokenCalibration ?? new TokenCalibrationStore(),
     budget: overrides.budget ?? new BudgetGuard(),
     scrubber: overrides.scrubber ?? new SecretScrubber(),
@@ -284,14 +203,10 @@ export function createServices(overrides: ServiceOverrides = {}): SmartCompactSe
   };
 }
 
-const processToolSupport = new ToolSupportCache();
 const processTokenCalibration = new TokenCalibrationStore();
-
-/** Production run services: per-run metrics/budgets, shared bounded provider knowledge. */
 
 export function createProductionServices(overrides: ServiceOverrides = {}): SmartCompactServices {
   return createServices({
-    toolSupport: processToolSupport,
     tokenCalibration: processTokenCalibration,
     ...overrides,
   });

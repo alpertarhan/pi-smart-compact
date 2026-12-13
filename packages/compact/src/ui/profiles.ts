@@ -113,16 +113,16 @@ export function deriveBehaviorProfile(config: BehaviorFlags): DerivedProfile<Beh
 
 type ModelProfileId = "chat" | "summary";
 
-type ModelFlags = Pick<CompactConfig, "summaryModel" | "segmentationModel" | "verificationModel">;
+type ModelFlags = Pick<CompactConfig, "summaryModel" | "segmentationModel">;
 
 /**
  * chat: every stage uses the chat model. summary: one chosen model for the
- * summary; segmentation and verification inherit it. Anything else is a
+ * summary; segmentation inherits it. Anything else is a
  * per-stage override.
  */
 export function deriveModelProfile(config: ModelFlags): DerivedProfile<ModelProfileId> {
-  if (config.segmentationModel !== null || config.verificationModel !== null) {
-    return { id: "custom", label: "Custom per step", detail: "Topic split or check & repair uses its own model." };
+  if (config.segmentationModel !== null) {
+    return { id: "custom", label: "Custom per step", detail: "Topic split uses its own model." };
   }
   return config.summaryModel === null
     ? { id: "chat", label: "Chat model" }
@@ -134,6 +134,5 @@ export function modelProfilePatch(id: ModelProfileId, summaryModel?: string): Co
   return {
     summaryModel: id === "summary" ? summaryModel : undefined,
     segmentationModel: undefined,
-    verificationModel: undefined,
   };
 }

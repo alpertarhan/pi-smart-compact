@@ -77,16 +77,11 @@ describe("the applied receipt", () => {
   it("reports estimates, never the measured context", () => {
     const text = appliedReceipt({
       tokensBefore: 1_000, tokensSaved: 400, plannedAfterTokens: 550, estimatedAfterTokens: 600, estimatedYield: 0.4,
-      qualityScore: 100,
       generationFallbacks: ["1 synthesis batch fallback"],
-      provenance: {
-        initialScore: 11, deterministicPatched: [{ kind: "missing-goal", goal: "ship" }],
-        llmPatched: false, qualityFloorUsed: true, finalScore: 100,
-      },
     } as unknown as SmartCompactDetails).text;
     expect(text).toContain("1,000t → planned ~550t / ~600t applied estimate");
-    expect(text).toContain("verified 100/100 coverage (source 11/100, safety fallback)");
-    expect(text).toContain("0 remaining gaps");
+    expect(text).toContain("saved 40%");
+    expect(text).not.toContain("coverage");
     expect(text).toContain("fallback: 1 synthesis batch fallback");
     expect(text).not.toContain("actual");
   });

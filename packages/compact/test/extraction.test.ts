@@ -1,34 +1,16 @@
 import { describe, it, expect } from "bun:test";
-import { makeAssistantMessage, makeLlmExec, makeLlmResult, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
+import { makeLlmExec, makeLlmResult, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 import {
   extractText,
   buildToolCallIndex,
   trackFileOps,
   catalogErrors,
-  extractDecisions,
-  mineConstraints,
-  segmentTopicsHeuristic,
-  extractMainGoal,
-  extractMediaAttachments,
-  extractStructured,
+  collectToolEvidence,
   nestedToolCallId,
-  collapseDecisionsByQuestion,
   isHarnessInjectedText,
-  textBlocks,
+  isInjectedMessage,
 } from "../src/utils/extraction.ts";
-import type { LlmMessage, ProfileConfig } from "../../shared/src/types.ts";
-import { EXTRACTION_LIMITS, PROFILES, VERSION } from "../../shared/src/constants.ts";
-import { selectCachedExtraction } from "../src/app/steps/extract.ts";
-import { buildEntryIdFingerprint, hashMessages } from "../src/utils/id-fingerprint.ts";
-
-const PC: ProfileConfig = {
-  summaryBudgetTokens: 6000,
-  keepRecentTokens: 20000,
-  minChunkTokens: 500,
-  maxChunkTokens: 8000,
-  singlePassMaxTokens: 30000,
-  batchMaxTokens: 24000,
-};
+import type { LlmMessage } from "../../shared/src/types.ts";
 
 function msg(
   role: LlmMessage["role"],
@@ -55,61 +37,7 @@ describe("extractText", () => {
   });
 });
 
-describe("extractMediaAttachments", () => {
-  it("captures image/file metadata without text payload", () => {
-    const msgs: LlmMessage[] = [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: "inspect this" },
-          {
-            type: "image",
-            mimeType: "image/png",
-            name: "screen.png",
-            sizeBytes: 1234,
-            data: "base64...",
-          },
-        ],
-      },
-      {
-        role: "user",
-        content: [
-          {
-            type: "file",
-            mime_type: "application/pdf",
-            filename: "spec.pdf",
-            url: "https://example.test/spec.pdf",
-          },
-        ],
-      },
-    ];
-    const media = extractMediaAttachments(msgs);
-    expect(media).toHaveLength(2);
-    expect(media[0]).toMatchObject({
-      index: 0,
-      kind: "image",
-      mimeType: "image/png",
-      name: "screen.png",
-      sizeBytes: 1234,
-      source: "inline",
-    });
-    expect(media[1]).toMatchObject({
-      index: 1,
-      kind: "file",
-      mimeType: "application/pdf",
-      name: "spec.pdf",
-      source: "url",
-    });
-  });
-});
-
 describe("malformed tool arguments", () => {
-
-  it("does not throw on a non-string ask_user question", () => {
-    const msgs = [makeToolCallMessage("a", "ask_user", { question: { text: "x" } }), makeToolResultMessage("a", "ask_user", "answer")];
-    expect(() => extractDecisions(msgs)).not.toThrow();
-    expect(extractDecisions(msgs)).toEqual([]);
-  });
 
   it("does not throw on a non-string nested recipient or id", () => {
     const msgs = [
@@ -715,123 +643,6 @@ describe("catalogErrors", () => {
   });
 });
 
-describe("extractDecisions", () => {
-  it("extracts explicit ask_user decisions", () => {
-    const msgs: LlmMessage[] = [
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "toolCall",
-            id: "1",
-            name: "ask_user",
-            arguments: { question: "Which approach?" },
-          },
-        ],
-      },
-      { role: "toolResult", toolCallId: "1", content: "Option A" },
-    ];
-    const dec = extractDecisions(msgs);
-    expect(dec.length).toBe(1);
-    expect(dec[0].type).toBe("explicit");
-    expect(dec[0].summary).toContain("Which approach?");
-  });
-
-  it("keeps a text-only batch together when the tool supplied no structured answers or heading", () => {
-    const questions = [{ question: "Storage?" }, { question: "Format?" }];
-    const answer = "User answered 2 of 2 questions:\n1. Storage? → Disk\n2. Format? → JSON";
-    expect(extractDecisions([
-      makeToolCallMessage("a", "ask_user", { questions }),
-      makeToolResultMessage("a", "ask_user", answer),
-    ])).toEqual([{ index: 0, type: "explicit", summary: "Storage? / Format?", userResponse: answer }]);
-  });
-
-  it("does not replace a complete decision with a partial text-only batch", () => {
-    const questions = [{ question: "Storage?" }, { question: "Format?" }];
-    const first = "User answered 2 of 2 questions:\n1. Storage? → Disk\n2. Format? → JSON";
-    const replay = "User answered 1 of 2 questions:\n1. Storage? → Disk\n2. Format? → (skipped)";
-    const decisions = extractDecisions([
-      makeToolCallMessage("a", "ask_user", { questions }),
-      makeToolResultMessage("a", "ask_user", first),
-      makeToolCallMessage("b", "ask_user", { questions }),
-      makeToolResultMessage("b", "ask_user", replay),
-    ]);
-    expect(collapseDecisionsByQuestion(decisions)[0]?.userResponse).toBe(first);
-  });
-
-  it("does not turn errors, cancellations, skipped batches or mismatched results into decisions", () => {
-    const ask = makeToolCallMessage("a", "ask_user", { question: "Storage?" });
-    const questions = [{ question: "Storage?" }, { question: "Format?" }];
-    for (const result of [
-      makeToolResultMessage("a", "ask_user", "Invalid arguments", true),
-      makeToolResultMessage("a", "ask_user", "User cancelled the question"),
-      makeToolResultMessage("a", "read", "file contents"),
-    ]) expect(extractDecisions([ask, result])).toEqual([]);
-    const batch = makeToolCallMessage("b", "ask_user", { question: "Settings", questions });
-    const result = makeToolResultMessage("b", "ask_user", "Settings\nUser answered 0 of 2 questions:\n1. Storage? → (skipped)\n2. Format? → (skipped)");
-    expect(extractDecisions([batch, result])).toEqual([]);
-  });
-
-  it("extracts implicit decisions from user messages", () => {
-    const msgs: LlmMessage[] = [
-      { role: "user", content: "Let's go with React instead of Vue" },
-    ];
-    const dec = extractDecisions(msgs);
-    expect(dec.length).toBe(1);
-    expect(dec[0].type).toBe("implicit");
-  });
-
-  it("binds the ask_user result by tool-call id past interleaved parallel results (A06)", () => {
-    const assistant = makeAssistantMessage([
-      { type: "toolCall", id: "decision", name: "ask_user", arguments: { question: "Which database should we use?" } },
-      ...Array.from({ length: 3 }, (_, i) => ({
-        type: "toolCall",
-        id: "other-" + i,
-        name: "read",
-        arguments: { path: "file-" + i + ".ts" },
-      })),
-    ]);
-    const msgs = [
-      assistant,
-      ...Array.from({ length: 3 }, (_, i) => makeToolResultMessage("other-" + i, undefined, "Read completed")),
-      makeToolResultMessage("decision", undefined, "User answered: PostgreSQL"),
-    ];
-    const decisions = extractDecisions(msgs);
-    expect(decisions).toHaveLength(1);
-    expect(decisions[0].type).toBe("explicit");
-    expect(decisions[0].summary).toContain("Which database should we use?");
-    expect(decisions[0].userResponse).toContain("PostgreSQL");
-  });
-
-  it("keeps each ask_user answer bound to its own call id (A06)", () => {
-    const msgs = [
-      makeAssistantMessage([
-        { type: "toolCall", id: "a", name: "ask_user", arguments: { question: "First question?" } },
-        { type: "toolCall", id: "b", name: "ask_user", arguments: { question: "Second question?" } },
-      ]),
-      makeToolResultMessage("b", undefined, "Answer two"),
-      makeToolResultMessage("a", undefined, "Answer one"),
-    ];
-    const decisions = extractDecisions(msgs);
-    expect(decisions).toHaveLength(2);
-    const first = decisions.find((d) => d.summary.includes("First"));
-    const second = decisions.find((d) => d.summary.includes("Second"));
-    expect(first?.userResponse).toContain("Answer one");
-    expect(second?.userResponse).toContain("Answer two");
-  });
-
-  it("leaves the decision open when no matching result ever arrives (A06)", () => {
-    const msgs = [
-      makeAssistantMessage([
-        { type: "toolCall", id: "decision", name: "ask_user", arguments: { question: "Which database?" } },
-        { type: "toolCall", id: "other", name: "read", arguments: { path: "x.ts" } },
-      ]),
-      makeToolResultMessage("other", undefined, "Read completed"),
-    ];
-    expect(extractDecisions(msgs)).toEqual([]);
-  });
-});
-
 describe("catalogErrors retry resolution (A07)", () => {
 
   it("does not resolve an error when the retry result text still fails (A07)", () => {
@@ -914,281 +725,6 @@ describe("catalogErrors retry resolution (A07)", () => {
   });
 });
 
-describe("mineConstraints", () => {
-  it("mines requirement constraints", () => {
-    const msgs: LlmMessage[] = [
-      { role: "user", content: "You must use TypeScript" },
-    ];
-    const cons = mineConstraints(msgs);
-    expect(cons.length).toBe(1);
-    expect(cons[0].category).toBe("requirement");
-  });
-
-  it("mines multiline recap bullets without absorbing later command errors", () => {
-    const msgs: LlmMessage[] = [
-      {
-        role: "user",
-        content:
-          "## Constraints\n- Do not publish stable before approval\n\nnpm audit This command requires an existing lockfile\nnpm error The package could not be found or you do not have permission\nnpm notice Publishing with public access",
-      },
-    ];
-    const cons = mineConstraints(msgs);
-    expect(cons.map((item) => item.text)).toEqual([
-      "Do not publish stable before approval",
-    ]);
-  });
-
-  it("prioritizes Turkish prohibition semantics over embedded requirement words", () => {
-    const constraints = mineConstraints([
-      {
-        role: "user",
-        content: "Bunu yapma; onay olmadan release kesinlikle yapılmamalı",
-      },
-    ]);
-    expect(constraints).toHaveLength(1);
-    expect(constraints[0].category).toBe("prohibition");
-  });
-
-  it("ignores short messages and commands", () => {
-    const msgs: LlmMessage[] = [
-      { role: "user", content: "/help" },
-      { role: "user", content: "ok" },
-    ];
-    const cons = mineConstraints(msgs);
-    expect(cons.length).toBe(0);
-  });
-});
-
-describe("collapseDecisionsByQuestion (A08 edges)", () => {
-  it("treats whitespace-only responses as absent, not new answers", () => {
-    const collapsed = collapseDecisionsByQuestion([
-      { summary: "Which database should we use?", userResponse: "PostgreSQL" },
-      { summary: "Which database should we use?", userResponse: "   " },
-    ]);
-    expect(collapsed).toHaveLength(1);
-    expect(collapsed[0].userResponse).toBe("PostgreSQL");
-  });
-
-  it("keeps the latest ANSWERED record's provenance, not the earliest entry's", () => {
-    const collapsed = collapseDecisionsByQuestion([
-      { summary: "Which database should we use?", type: "implicit" as const, index: 0 },
-      { summary: "Which database should we use?", type: "explicit" as const, index: 2, userResponse: "SQLite" },
-    ]);
-    expect(collapsed).toHaveLength(1);
-    expect(collapsed[0].userResponse).toBe("SQLite");
-    expect(collapsed[0].type).toBe("explicit");
-    expect(collapsed[0].index).toBe(2);
-  });
-});
-
-describe("extractMainGoal", () => {
-  it("uses the latest substantive request while ignoring commands and acknowledgements", () => {
-    const msgs: LlmMessage[] = [
-      { role: "user", content: "/compact" },
-      { role: "user", content: "Build a todo app" },
-      { role: "user", content: "Now fix the authentication regression" },
-      { role: "user", content: "tamam devam et" },
-    ];
-    expect(extractMainGoal(msgs)).toBe("Now fix the authentication regression");
-  });
-
-  it("recovers the canonical goal from a host compaction summary", () => {
-    const compacted =
-      "The conversation history before this point was compacted into the following summary:\n\n<summary>\n## Goal\nShip the stable release\n\n## Progress\n- working\n</summary>";
-    expect(
-      extractMainGoal([
-        { role: "user", content: compacted },
-        { role: "user", content: "okay" },
-      ]),
-    ).toBe("Ship the stable release");
-  });
-
-  it("keeps a host summary's goal and constraints without inventing a new user decision or request", () => {
-    const history = "The conversation history before this point was compacted into the following summary:\n<summary>\n"
-      + "## Goal\nFinish the migration\n## Constraints & Preferences\n- Avoid replacing the database.\n</summary>";
-    const extraction = extractStructured([makeUserMessage(history)], PC);
-    expect(extraction.mainGoal).toBe("Finish the migration");
-    expect(extraction.constraints.map(c => c.text)).toContain("Avoid replacing the database.");
-    expect(extraction.decisions).toEqual([]);
-    expect(extraction.lastUserMessages).toEqual([]);
-  });
-
-  it("treats a goal-less host summary as a boundary to older raw goals", () => {
-    const compacted =
-      "The conversation history before this point was compacted into the following summary:\n\n<summary>\n## Progress\n- working\n</summary>";
-    expect(
-      extractMainGoal([
-        { role: "user", content: "Old raw goal that predates compaction" },
-        { role: "user", content: compacted },
-      ]),
-    ).toBeNull();
-  });
-
-  it("does not revive a compaction status banner as the active goal", () => {
-    const compacted =
-      "The conversation history before this point was compacted into the following summary:\n\n<summary>\n## Goal\nEESV Compact (model, balanced) — 259,782t Warning: Smart compact skipped\n</summary>";
-    expect(extractMainGoal([{ role: "user", content: compacted }])).toBeNull();
-  });
-
-  // The semantic steering-skip guard was removed: noun+directive
-  // co-occurrence (even clause-anchored) misclassified the subject matter of
-  // real software tasks. These preservation tests pin main's selection
-  // semantics — the latest substantive request is the goal — until safe goal
-  // continuity lands as a separate bounded task.
-  it.each([
-    ["desire form without a task verb (EN)", "I want OAuth instead; never keep password login"],
-    ["desire form without a task verb (TR)", "Bana OAuth girişi lazım, asla şifre saklama"],
-    ["agent noun in subject matter", "Fix the agent-mesh retry bug; do not change the public API."],
-    ["worker noun in subject matter", "I want worker retries; never retry non-idempotent work"],
-    ["stop + worker subject", "Stop worker crashes by implementing cancellation"],
-    ["parallel + never, no agents", "Implement parallel uploads but never store secrets"],
-    ["stop processes as behavior under test", "Write tests for stop processes behavior"],
-    ["constraint-first mixed message", "Don't spawn so many agents; fix the login bug"],
-    ["comma-joined task and constraint", "Fix the agent-mesh retry bug, do not change the public API"],
-    ["agent subject with never", "Fix the agent retry bug and never log secrets"],
-    ["never + agents clause", "Never crash the agents when their network fails"],
-    ["comma-joined admonition and task", "Don't spawn so many agents, fix the login bug"],
-  ])("a task request stays the goal even when it mentions agents or prohibitions (%s)", (_label, request) => {
-    const msgs: LlmMessage[] = [
-      { role: "user", content: "keep the password login working" },
-      { role: "user", content: request },
-    ];
-    expect(extractMainGoal(msgs)).toBe(request);
-  });
-
-  it.each([
-    ["Turkish", "tamam bulduğun sorunları çözelim"],
-    ["English", "now add the retry budget test"],
-  ])("a new %s task request still becomes the goal", (_label, request) => {
-    const msgs: LlmMessage[] = [
-      { role: "user", content: "gather the earlier findings" },
-      { role: "user", content: request },
-    ];
-    expect(extractMainGoal(msgs)).toBe(request);
-  });
-
-  it.each([
-    ["task + constraint (EN)", "now add the retry budget test, but don't change the public API"],
-    ["task + prohibition (EN)", "fix the login bug and never commit secrets"],
-    ["task + prohibition (TR)", "bulduğun sorunları çöz ama main'e dokunma"],
-    ["verbal noun açma", "PR açma adımını da otomatikleştir"],
-    ["verbal noun dokunma", "dokunma olaylarını düzelt"],
-  ])("a message that also asks for work stays the goal (%s)", (_label, request) => {
-    const msgs: LlmMessage[] = [
-      { role: "user", content: "gather the earlier findings" },
-      { role: "user", content: request },
-    ];
-    expect(extractMainGoal(msgs)).toBe(request);
-  });
-
-  it("strips the host summary's closing tag from a carried goal", () => {
-    const compacted =
-      "The conversation history before this point was compacted into the following summary:\n\n<summary>\n## Goal\nVerify the planner windows\n</summary>";
-    expect(extractMainGoal([{ role: "user", content: compacted }])).toBe("Verify the planner windows");
-  });
-});
-
-describe("extractStructured", () => {
-  it("returns empty extraction for empty messages", () => {
-    const ext = extractStructured([], PC);
-    expect(ext.messageCount).toBe(0);
-    expect(ext.modifiedFiles.length).toBe(0);
-    expect(ext.errors.length).toBe(0);
-  });
-
-  it("does not record a host compaction summary as a user request in the timeline", () => {
-    const compacted =
-      "The conversation history before this point was compacted into the following summary:\n\n<summary>\n## Goal\nShip it\n</summary>";
-    const ext = extractStructured(
-      [
-        { role: "user", content: compacted },
-        { role: "user", content: "verify the planner windows" },
-      ],
-      PC,
-    );
-    expect(ext.timeline).toEqual([
-      { index: 1, event: "user_request", summary: "verify the planner windows" },
-    ]);
-  });
-
-  it("extracts all facets from a realistic conversation", () => {
-    const msgs: LlmMessage[] = [
-      { role: "user", content: "Create a login page" },
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "toolCall",
-            id: "1",
-            name: "write",
-            arguments: {
-              path: "/src/Login.tsx",
-              content: "export default function Login() {}",
-            },
-          },
-        ],
-      },
-      { role: "toolResult", toolCallId: "1", content: "file written" },
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "toolCall",
-            id: "2",
-            name: "bash",
-            arguments: { cmd: "npm test" },
-          },
-        ],
-      },
-      { role: "toolResult", toolCallId: "2", content: "test failed" },
-    ];
-    const ext = extractStructured(msgs, PC);
-    expect(ext.messageCount).toBe(5);
-    expect(ext.mediaAttachments).toEqual([]);
-    expect(ext.modifiedFiles.length).toBe(1);
-    expect(ext.modifiedFiles[0].path).toBe("/src/Login.tsx");
-    expect(ext.errors.length).toBe(1);
-    expect(ext.mainGoal).toBe("Create a login page");
-  });
-
-  it("grounds file paths mentioned in compacted prose", () => {
-    const ext = extractStructured(
-      [
-        {
-          role: "user",
-          content: "The removed test/llm-retry.test.ts remains relevant.",
-        },
-      ],
-      PC,
-    );
-    expect(ext.referencedFiles).toContain("test/llm-retry.test.ts");
-  });
-
-  it("bounds high-cardinality evidence and records omitted counts", () => {
-    const messages: LlmMessage[] = [];
-    for (let index = 0; index < EXTRACTION_LIMITS.READ_FILES + 50; index++) {
-      const id = "read-" + index;
-      messages.push(
-        {
-          role: "assistant",
-          content: [
-            {
-              type: "toolCall",
-              id,
-              name: "read",
-              arguments: { path: "src/file-" + index + ".ts" },
-            },
-          ],
-        },
-        { role: "toolResult", toolCallId: id, content: "ok" },
-      );
-    }
-    const extraction = extractStructured(messages, PC);
-    expect(extraction.readFiles).toHaveLength(EXTRACTION_LIMITS.READ_FILES);
-    expect(extraction.evidenceOverflow?.readFiles).toBe(50);
-  });
-});
-
 // ── multi_tool_use.parallel wrapper shape ──
 
 const parallel = (id: string, ...uses: [string | undefined, string, object][]): LlmMessage => ({
@@ -1254,50 +790,6 @@ describe("buildToolCallIndex — multi_tool_use.parallel", () => {
     expect(errs[0].tool).toBe("bash");
   });
 
-  it("segmentTopicsHeuristic sees flattened multi-tool file ops", () => {
-    const msgs: LlmMessage[] = [
-      { role: "user", content: "Do parallel work" },
-      parallel("call_mtu", ["w1", "write", { path: "/src/a.ts", content: "x" }], ["r1", "read", { path: "/src/b.ts" }]),
-      { role: "toolResult", toolCallId: "w1", content: "written" },
-      { role: "toolResult", toolCallId: "r1", content: "content" },
-    ];
-    const topics = segmentTopicsHeuristic(msgs, PC);
-    // Should have at least one topic classified as implementation (write)
-    expect(topics.some((t) => t.type === "implementation")).toBe(true);
-  });
-
-  it("does not split segments on generic basename churn across packages", () => {
-    const pc = { ...PC, minChunkTokens: 10 };
-    const write = (path: string, id: string): LlmMessage => ({
-      role: "assistant",
-      content: [
-        {
-          type: "toolCall",
-          id,
-          name: "write",
-          arguments: { path, content: "x" },
-        },
-      ],
-    });
-    const genericChurn: LlmMessage[] = [
-      { role: "user", content: "start working on the packages now" },
-      write("/packages/a/index.ts", "w1"),
-      { role: "toolResult", toolCallId: "w1", content: "ok" },
-      write("/packages/b/index.ts", "w2"),
-      { role: "toolResult", toolCallId: "w2", content: "ok" },
-    ];
-    expect(segmentTopicsHeuristic(genericChurn, pc)).toHaveLength(1);
-
-    const realShift: LlmMessage[] = [
-      { role: "user", content: "start working on the packages now" },
-      write("/packages/a/auth.ts", "w1"),
-      { role: "toolResult", toolCallId: "w1", content: "ok" },
-      write("/packages/b/settings.ts", "w2"),
-      { role: "toolResult", toolCallId: "w2", content: "ok" },
-    ];
-    expect(segmentTopicsHeuristic(realShift, pc)).toHaveLength(2);
-  });
-
   it("detects retry and resolution inside multi_tool_use.parallel", () => {
     const msgs: LlmMessage[] = [
       parallel("call_mtu1", ["b1", "bash", { cmd: "npm test" }]),
@@ -1310,95 +802,6 @@ describe("buildToolCallIndex — multi_tool_use.parallel", () => {
     expect(errs[0].tool).toBe("bash");
     expect(errs[0].retryAttempted).toBe(true);
     expect(errs[0].resolved).toBe(true);
-  });
-});
-
-describe("harness-injected user messages", () => {
-  const goal = "Fix the flaky login test in auth.spec.ts";
-
-  it("ignores pi-processes notifications for goal and lastUserMessages", () => {
-    const event =
-      '<process_event type="lifecycle" kind="success" process_id="proc_8d36">\nexited 0\n</process_event>';
-    const ex = extractStructured(
-      [msg("user", goal), msg("assistant", "ok"), msg("user", event)],
-      PROFILES.balanced,
-    );
-    expect(ex.mainGoal).toBe(goal);
-    expect(ex.lastUserMessages).not.toContain(event);
-  });
-
-  it.each(["completed", "summary"])("ignores background memory %s status for goals, constraints and recent user requests", state => {
-    const notice = `<memory_status backend="hindsight" state="${state}">\nSmart Compact: Hindsight completed. Always keep this status.\n</memory_status>`;
-    const ex = extractStructured([msg("user", goal), msg("assistant", "ok"), msg("user", notice)], PROFILES.balanced);
-    expect(ex.mainGoal).toBe(goal);
-    expect(ex.lastUserMessages).not.toContain(notice);
-    expect(ex.constraints.some(c => /keep this status/.test(c.text))).toBe(false);
-  });
-
-  it("does not re-mine the native continuity bridge ledger", () => {
-    const bridge =
-      "Native compaction continuity bridge (preserve these unresolved facts):\n\n## Continuity Ledger\n- Constraint: Do not restart the daemon.\n- Goal: old goal";
-    const ex = extractStructured(
-      [msg("user", goal), msg("assistant", "ok"), msg("user", bridge)],
-      PROFILES.balanced,
-    );
-    expect(ex.mainGoal).toBe(goal);
-    expect(ex.constraints.some((c) => c.text.startsWith("Constraint:"))).toBe(
-      false,
-    );
-  });
-
-  it("does not mine agent-mesh envelopes as constraints", () => {
-    const mesh =
-      "[agent-mesh] question from peer: Always run make before commit and never skip lint.";
-    const ex = extractStructured(
-      [msg("user", goal), msg("assistant", "ok"), msg("user", mesh)],
-      PROFILES.balanced,
-    );
-    expect(ex.mainGoal).toBe(goal);
-    expect(ex.constraints.some((c) => /make before commit/.test(c.text))).toBe(
-      false,
-    );
-  });
-});
-
-describe("harness-injected follow-ups", () => {
-  const goal = "Fix the flaky login test in auth.spec.ts";
-
-  it("ignores real agent-mesh envelope shape", () => {
-    const mesh =
-      "**agent-mesh message from tidal-dragon (01a0f215-aaaa)** [58b57d71cc8cbd20] Always run make before commit and never skip lint.";
-    const ex = extractStructured(
-      [msg("user", goal), msg("assistant", "ok"), msg("user", mesh)],
-      PROFILES.balanced,
-    );
-    expect(ex.mainGoal).toBe(goal);
-    expect(ex.constraints.some((c) => /make before commit/.test(c.text))).toBe(
-      false,
-    );
-  });
-
-  it("ignores agent-mesh questions without provenance", () => {
-    const mesh =
-      "**agent-mesh question from torro-console-developer (01a19264-b386)** [f6a8efcd9c00f536]\n\nShould we avoid the cache and always run make before commit?";
-    expect(isHarnessInjectedText(mesh)).toBe(true);
-    const ex = extractStructured(
-      [msg("user", goal), msg("assistant", "ok"), msg("user", mesh)],
-      PROFILES.balanced,
-    );
-    expect(ex.mainGoal).toBe(goal);
-    expect(ex.constraints).toEqual([]);
-    expect(ex.decisions).toEqual([]);
-    expect(ex.lastUserMessages).toEqual([goal]);
-  });
-
-  it("strips stacked continuity labels and dedupes", () => {
-    const summary =
-      "The conversation history before this point was compacted into the following summary:\n\n<summary>\n## Goal\nShip it\n\n## Constraints\n- Constraint: Constraint: Do not restart the daemon.\n- Do not restart the daemon.\n</summary>";
-    const constraints = mineConstraints([msg("user", summary)]);
-    expect(constraints.map((c) => c.text)).toEqual([
-      "Do not restart the daemon.",
-    ]);
   });
 });
 
@@ -1440,50 +843,6 @@ describe("trackFileOps unknown writes", () => {
 
   it("keeps reads across commands that name no write", () => {
     expect(trackFileOps(reads("git status")).read).toEqual(["src/a.ts"]);
-  });
-});
-
-describe("incremental extraction after an unknown write", () => {
-  const prefix = [makeToolCallMessage("r1", "read", { path: "src/a.ts" }), makeToolResultMessage("r1", "read", "old")];
-  const select = (command: string) => {
-    const messages = [...prefix, makeToolCallMessage("s1", "bash", { command }), makeToolResultMessage("s1", "bash", "ok")];
-    const ids = messages.map((_, i) => "m-" + i);
-    const prefixIds = ids.slice(0, prefix.length);
-    return selectCachedExtraction({
-      llmMessages: messages, profileCfg: PROFILES.balanced, currentEntryIds: ids, currentKeptEntryIds: ids,
-      cachedExt: { lastMessageIndex: prefix.length - 1, extraction: extractStructured(prefix, PROFILES.balanced), messageCount: prefix.length,
-        timestamp: 1, generation: VERSION, entryIdsFp: buildEntryIdFingerprint(prefixIds), keptEntryIdsFp: buildEntryIdFingerprint(prefixIds), messagePrefixHash: hashMessages(prefix) },
-    });
-  };
-
-  it("re-extracts instead of merging cached reads that a new unknown write may have changed", () => {
-    const selection = select("git checkout feature");
-    expect(selection.cache).toBe("miss");
-    expect(selection.extraction.readFiles).toEqual([]);
-  });
-
-  it("still merges incrementally when the new commands write nothing unknown", () => {
-    const selection = select("git status");
-    expect(selection.cache).toBe("incremental");
-    expect(selection.extraction.readFiles).toEqual(["src/a.ts"]);
-  });
-});
-
-describe("textBlocks", () => {
-  const content = [
-    { type: "text", text: "one" },
-    { type: "thinking", text: "skipped" },
-    { type: "text" },
-    { type: "text", text: "two" },
-  ];
-
-  it("joins text blocks with a single newline by default, skipping other blocks", () => {
-    expect(textBlocks(content)).toBe("one\n\ntwo");
-  });
-
-  it("joins with the given separator", () => {
-    expect(textBlocks(content, "")).toBe("onetwo");
-    expect(textBlocks(content, "|")).toBe("one||two");
   });
 });
 
@@ -1563,5 +922,49 @@ describe("catalogErrors retry resolution for free-form tools", () => {
       makeToolResultMessage("2", undefined, "1 pass", false),
     ]);
     expect(errors.map((error) => error.resolved)).toEqual([false]);
+  });
+});
+
+describe("collectToolEvidence", () => {
+  it("is empty for empty messages", () => {
+    const evidence = collectToolEvidence([]);
+    expect(evidence.fileOps.modified).toEqual([]);
+    expect(evidence.fileOps.read).toEqual([]);
+    expect(evidence.errors).toEqual([]);
+  });
+
+  it("collects file operations and errors of a realistic conversation", () => {
+    const msgs: LlmMessage[] = [
+      { role: "user", content: "Create a login page" },
+      { role: "assistant", content: [{ type: "toolCall", id: "1", name: "write", arguments: { path: "/src/Login.tsx", content: "export default function Login() {}" } }] },
+      { role: "toolResult", toolCallId: "1", content: "file written" },
+      { role: "assistant", content: [{ type: "toolCall", id: "2", name: "bash", arguments: { cmd: "npm test" } }] },
+      { role: "toolResult", toolCallId: "2", content: "test failed" },
+    ];
+    const evidence = collectToolEvidence(msgs);
+    expect(evidence.messages).toBe(msgs);
+    expect(evidence.fileOps.modified.map((file) => file.path)).toEqual(["/src/Login.tsx"]);
+    expect(evidence.errors.length).toBe(1);
+  });
+});
+
+describe("isInjectedMessage", () => {
+  const injected = [
+    '<process_event type="lifecycle" kind="success" process_id="proc_8d36">\nexited 0\n</process_event>',
+    '<memory_status backend="hindsight" state="completed">\nSmart Compact: Hindsight completed.\n</memory_status>',
+    "Native compaction continuity bridge (preserve these unresolved facts):\n\n## Continuity Ledger\n- Goal: old goal",
+    "[agent-mesh] question from peer: Always run make before commit and never skip lint.",
+    "**agent-mesh message from tidal-dragon (01a0f215-aaaa)** [58b57d71cc8cbd20] Always run make before commit.",
+    "**agent-mesh question from torro-console-developer (01a19264-b386)** [f6a8efcd9c00f536]\n\nShould we avoid the cache?",
+  ];
+
+  it.each(injected)("treats harness text as injected: %s", (text) => {
+    expect(isHarnessInjectedText(text)).toBe(true);
+    expect(isInjectedMessage(msg("user", text))).toBe(true);
+  });
+
+  it("keeps a plain user turn and marks any custom message injected", () => {
+    expect(isInjectedMessage(msg("user", "Fix the flaky login test in auth.spec.ts"))).toBe(false);
+    expect(isInjectedMessage(msg("user", "Fix the flaky login test", { customType: "rules" }))).toBe(true);
   });
 });

@@ -63,13 +63,12 @@ describe("terminal escape handling for session text", () => {
     expect(component.render(100).join("\n")).not.toContain("\x1b]0;pwned");
   });
 
-  it("review screen does not emit the raw escape sequence from the summary or a gap", () => {
+  it("review screen does not emit the raw escape sequence from the summary or a fallback reason", () => {
     const details: SmartCompactDetails = {
       method: "eesv", chunkCount: 1, topics: [], readFiles: [], modifiedFiles: [],
       totalMessages: 10, totalTokensSummarized: 1000, llmCalls: 2, profile: "balanced", backupPath: null,
-      tokensSaved: 500, verified: false, gaps: ["gap\x1b[2Jtext"], explorationRounds: 1, explorationBoundaries: 1,
-      model: "openai/test", qualityScore: 60, tokensBefore: 1500,
-      provenance: { initialScore: 95, deterministicPatched: [], llmPatched: false, finalScore: 100, remainingGaps: [] },
+      tokensSaved: 500, generationFallbacks: ["map\x1b[2Jtext"],
+      model: "openai/test", tokensBefore: 1500,
     };
     let component: { render(width: number): string[] } | undefined;
     const ctx = {

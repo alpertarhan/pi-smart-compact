@@ -76,7 +76,7 @@ export function formatStorageReport(report: ArtifactStorageReport, now = Date.no
   lines.push(
     "",
     "Retention: backups keep up to " + retention.backupMaxFiles + " files for " + retention.backupMaxAgeDays +
-      " days; the extraction cache is pruned after " + retention.extractionCachePruneDays +
+      " days; the legacy extraction cache is pruned after " + retention.legacyCachePruneDays +
       " days; saved tool output is never deleted automatically.",
   );
   return lines.join("\n");

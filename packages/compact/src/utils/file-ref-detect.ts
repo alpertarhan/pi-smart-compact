@@ -1,5 +1,5 @@
 /**
- * Heuristic file-reference extraction for `verifySummary`.
+ * Heuristic file-reference extraction for the handoff renderer.
  *
  * Given a free-form summary paragraph, return every token that *looks like*
  * a file reference the model could have hallucinated. Used to detect

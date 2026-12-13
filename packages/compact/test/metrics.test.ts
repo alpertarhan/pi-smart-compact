@@ -6,10 +6,10 @@ import {
   buildSuccessMetrics,
   recordFailureMetrics,
 } from "../src/app/steps/metrics.ts";
+import * as metricsReport from "../src/ui/metrics-report.ts";
 import { VERSION } from "../../shared/src/constants.ts";
 
 let cache: typeof import("../src/utils/cache.ts");
-let metricsReport: typeof import("../src/ui/metrics-report.ts");
 let services: typeof import("../src/infra/services.ts");
 let home: string;
 
@@ -18,12 +18,6 @@ async function loadWithHome() {
   process.env.HOME = home;
   cache = await import(
     "../src/utils/cache.ts?home=" + encodeURIComponent(home) + "-" + Date.now()
-  );
-  metricsReport = await import(
-    "../src/ui/metrics-report.ts?home=" +
-      encodeURIComponent(home) +
-      "-" +
-      Date.now()
   );
   services = await import("../src/infra/services.ts");
   return home;
@@ -35,10 +29,11 @@ describe("metrics reporting", () => {
   });
 
   it("writes and summarizes profile/provider comparisons", async () => {
-    const svc = services.createServices();
-    await cache.appendMetricsLog(
+    const totals = cache.getMetricsSummary(services.createServices());
+    await cache.appendMetricsSnapshot(
       "s1",
       {
+        ...totals,
         profile: "balanced",
         provider: "openai",
         model: "openai/gpt",
@@ -46,13 +41,12 @@ describe("metrics reporting", () => {
         status: "success",
         durationMs: 1000,
         tokensSaved: 5000,
-        verificationScore: 95,
       },
-      svc,
     );
-    await cache.appendMetricsLog(
+    await cache.appendMetricsSnapshot(
       "s2",
       {
+        ...totals,
         profile: "aggressive",
         provider: "anthropic",
         model: "anthropic/claude",
@@ -60,16 +54,14 @@ describe("metrics reporting", () => {
         status: "timeout",
         durationMs: 2000,
         tokensSaved: 9000,
-        verificationScore: 90,
       },
-      svc,
     );
     const report = metricsReport.buildMetricsReport(cache.readMetricsLog());
     expect(report).toContain("Profile comparison");
     expect(report).toContain("balanced: n=1");
     expect(report).toContain("anthropic: n=1");
     expect(report).toContain("Data Confidence:");
-    expect(report).toContain("Quality drilldown");
+    expect(report).not.toContain("Quality");
     expect(report).not.toContain("Canary");
     expect(report).toContain("Stage provider/model comparison");
   });
@@ -77,7 +69,7 @@ describe("metrics reporting", () => {
   it("lists the last 30 runs across sessions and the phase timings of the latest run", () => {
     const run = (index: number, sessionId: string) => ({
       ts: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(), sessionId, status: "success", method: "llm", mode: "balanced",
-      provider: "prov" + index, tokensSaved: 1000 + index, verificationScore: 90, durationMs: 4000,
+      provider: "prov" + index, tokensSaved: 1000 + index, durationMs: 4000,
       phaseTimings: [{ phase: "prune", durationMs: 1000 }, { phase: "prepare", durationMs: 3000 }],
     });
     const entries = Array.from({ length: 35 }, (_, index) => run(index, index % 2 ? "a" : "b")) as never[];
@@ -94,29 +86,29 @@ describe("metrics reporting", () => {
   it("keeps every run row on one line at eighty columns", () => {
     const entry = {
       ts: new Date(0).toISOString(), sessionId: "a", status: "cancelled", method: "heuristic", mode: "balanced",
-      provider: "anthropic", tokensSaved: 33490, verificationScore: 100, durationMs: 4000,
+      provider: "anthropic", tokensSaved: 33490, durationMs: 4000,
     };
     const report = metricsReport.buildMetricsReport([entry] as never[]);
     const rows = report.split("\n").filter((line) => /^\s*\d+\. \d\d\/\d\d /.test(line));
     expect(rows.length).toBe(1);
     expect(rows[0].length).toBeLessThanOrEqual(76);
-    expect(rows[0]).toContain("balanced · heuristic · cancelled · 100/100 · saved 33,490t");
+    expect(rows[0]).toContain("balanced · heuristic · cancelled · saved 33,490t");
   });
 
   it("separates failed provider calls from successful deterministic compaction", () => {
     const report = metricsReport.buildMetricsReport([{
       ts: new Date().toISOString(), sessionId: "synthetic", status: "success", method: "heuristic",
       totalCalls: 2, totalInput: 0, totalOutput: 0, totalCacheHit: 0, avgLatency: 5, cacheHitRate: 0,
-      providerRoutes: [{ stage: "synthesize", provider: "openai", model: "test", calls: 2, successes: 0, avgLatencyMs: 5, inputTokens: 0, outputTokens: 0, failures: { authentication: 2 } }],
+      providerRoutes: [{ stage: "reduce", provider: "openai", model: "test", calls: 2, successes: 0, avgLatencyMs: 5, inputTokens: 0, outputTokens: 0, failures: { authentication: 2 } }],
     }]);
     expect(report).toContain("success 1");
     expect(report).toContain("2/2 calls failed");
     expect(report).toContain('"authentication":2');
   });
 
-  it("attributes pre-repair quality only to one successful synthesis route", () => {
+  it("maps tracked call phases to map and reduce routes", () => {
     const svc = services.createServices();
-    for (const phase of ["explore", "batch", "patch"] as const) {
+    for (const phase of ["batch", "assemble"] as const) {
       svc.metrics.record({
         phase,
         provider: "openai",
@@ -130,22 +122,13 @@ describe("metrics reporting", () => {
       });
     }
     const rc = {
-        runId: "run-stage-quality",
+        runId: "run-stage-routes",
         services: svc,
         flags: { skipCompact: false, autoTriggered: false },
-        verificationProvenance: {
-          initialScore: 73,
-          deterministicPatched: [],
-          llmPatched: true,
-          finalScore: 95,
-          remainingGaps: [],
-        },
-        verificationScore: 95,
-        verificationGaps: [],
         phaseTimings: [],
         pipelineStart: Date.now(),
-        summaryModel: { provider: "openai", id: "batch" },
-        modelLabel: "openai/batch",
+        summaryModel: { provider: "openai", id: "assemble" },
+        modelLabel: "openai/assemble",
         profile: "balanced",
         mode: "balanced",
         tier: "full",
@@ -171,7 +154,7 @@ describe("metrics reporting", () => {
         },
       } as any;
     const snapshot = buildSuccessMetrics(rc, "success");
-    expect(snapshot.runId).toBe("run-stage-quality");
+    expect(snapshot.runId).toBe("run-stage-routes");
     expect(snapshot).toMatchObject({
       tokensSaved: 500,
       estimatedSavedTokens: 500,
@@ -181,23 +164,8 @@ describe("metrics reporting", () => {
       relaxedSoftBoundaries: ["anchor"],
       hardBoundaryAdjusted: true,
     });
-    expect(
-      snapshot.providerRoutes?.find((route) => route.stage === "synthesize"),
-    ).toMatchObject({
-      qualityScore: 73,
-      qualityBasis: "pre-repair-verification",
-    });
-    expect(
-      snapshot.providerRoutes?.find((route) => route.stage === "explore")
-        ?.qualityScore,
-    ).toBeUndefined();
-    expect(
-      snapshot.providerRoutes?.find((route) => route.stage === "verify")
-        ?.qualityScore,
-    ).toBeUndefined();
-    // A run with deterministic fallback must not credit the route with the summary's coverage.
-    const degraded = buildSuccessMetrics({ ...rc, generationFallbacks: ["1 synthesis batch fallback"] }, "success");
-    expect(degraded.providerRoutes?.find((route) => route.stage === "synthesize")?.qualityScore).toBeUndefined();
+    expect(snapshot.providerRoutes?.map((route) => [route.stage, route.model])).toEqual([["map", "batch"], ["reduce", "assemble"]]);
+    expect(JSON.stringify(snapshot.providerRoutes)).not.toContain("quality");
   });
 
   it("persists schema-v2 failure taxonomy without error text", async () => {
@@ -225,60 +193,6 @@ describe("metrics reporting", () => {
     expect(entry?.metricsSchemaVersion).toBe(2);
     expect(entry?.failureKind).toBe("rate-limit");
     expect(JSON.stringify(entry)).not.toContain("secret provider body");
-  });
-
-  it("persists content-free verification diagnostics for pre-state failures", async () => {
-    const svc = services.createServices();
-    const error = Object.assign(
-      new Error("Verification gate rejected summary: secret evidence"),
-      {
-        name: "VerificationGateError",
-        score: 92,
-        initialScore: 64,
-        gapCount: 3,
-        stage: "post-synthesis",
-        gapKinds: [
-          "missing-read-file",
-          "missing-deleted-file",
-          "inconsistency",
-          "not-a-real-gap",
-          "toString",
-        ],
-      },
-    );
-    await recordFailureMetrics(
-      {
-        services: svc,
-        cancellation: { timedOut: false },
-        flags: { autoTriggered: false },
-        summaryModel: { provider: "openai", id: "gpt" },
-        profile: "balanced",
-        mode: "balanced",
-        modelLabel: "openai/gpt",
-        pipelineStart: Date.now(),
-      } as any,
-      error,
-      {
-        sessionId: "verify-failure",
-        contextPercent: 40,
-        profile: "balanced",
-      },
-    );
-    const entry = cache.readMetricsLog().at(-1);
-    expect(entry).toMatchObject({
-      failureKind: "verification",
-      verificationScore: 92,
-      initialVerificationScore: 64,
-      verificationGaps: 3,
-      remainingVerificationGaps: 3,
-      verificationGapKinds: [
-        "missing-read-file",
-        "missing-deleted-file",
-        "inconsistency",
-      ],
-      verificationStage: "post-synthesis",
-    });
-    expect(JSON.stringify(entry)).not.toContain("secret evidence");
   });
 
   it("persists content-free yield-gate diagnostics without summary text", async () => {
@@ -378,11 +292,10 @@ describe("metrics reporting", () => {
   });
 
   it("skips corrupt jsonl rows instead of dropping all metrics", async () => {
-    const svc = services.createServices();
-    await cache.appendMetricsLog(
+    const totals = cache.getMetricsSummary(services.createServices());
+    await cache.appendMetricsSnapshot(
       "s1",
-      { profile: "balanced", provider: "openai", status: "success" },
-      svc,
+      { ...totals, profile: "balanced", provider: "openai", status: "success" },
     );
     const logPath = path.join(
       home,
@@ -392,10 +305,9 @@ describe("metrics reporting", () => {
       "compact-metrics.jsonl",
     );
     fs.appendFileSync(logPath, "{not-json}\n");
-    await cache.appendMetricsLog(
+    await cache.appendMetricsSnapshot(
       "s2",
-      { profile: "aggressive", provider: "anthropic", status: "error" },
-      svc,
+      { ...totals, profile: "aggressive", provider: "anthropic", status: "error" },
     );
     const entries = cache.readMetricsLog();
     expect(entries.map((e) => e.sessionId)).toEqual(["s1", "s2"]);
@@ -460,7 +372,7 @@ describe("metrics reporting", () => {
         services: svc, runId: "run-engine", cancellation: { timedOut: false }, flags: { autoTriggered: false },
         ctx: { modelRegistry: { find: () => priced } }, summaryModel: { provider: "openai", id: "gpt" },
         profile: "balanced", mode: "balanced", modelLabel: "openai/gpt", pipelineStart: Date.now(),
-        verificationGaps: [], phaseTimings: [], engineRun,
+        phaseTimings: [], engineRun,
       } as any;
     };
 
@@ -482,7 +394,7 @@ describe("metrics reporting", () => {
       expect(buildSuccessMetrics(run({ billing: "subscription" }, { counters }), "success").costUsd).toBeUndefined();
     });
 
-    it("writes no engine field for a run of the old engine", () => {
+    it("writes no engine field for a run without engine info", () => {
       const row = buildSuccessMetrics(run({}), "success");
       expect(row.engine).toBeUndefined();
       expect(row.costUsd).toBeUndefined();
@@ -501,10 +413,10 @@ describe("metrics reporting", () => {
 
     it("loads old and engine rows from one log", async () => {
       const base = { totalCalls: 1, totalInput: 0, totalOutput: 0, totalCacheHit: 0, avgLatency: 0, cacheHitRate: 0 };
-      await cache.appendMetricsSnapshot("s-old", { ...base, runId: "old", verificationScore: 90, method: "eesv" });
+      await cache.appendMetricsSnapshot("s-old", { ...base, runId: "old", method: "eesv" });
       await cache.appendMetricsSnapshot("s-new", { ...base, runId: "new", engine: "block/1", engineRung: 1, harm: { opsInvalid: 1 } });
       const [old, fresh] = cache.readMetricsLog().slice(-2);
-      expect(old).toMatchObject({ runId: "old", verificationScore: 90 });
+      expect(old).toMatchObject({ runId: "old", method: "eesv" });
       expect(old.engine).toBeUndefined();
       expect(fresh).toMatchObject({ runId: "new", engine: "block/1", harm: { opsInvalid: 1 } });
     });
@@ -515,7 +427,7 @@ describe("metrics reporting", () => {
       ts: new Date().toISOString(), sessionId: "s", status: "success" as const, totalCalls: 0, totalInput: 0, totalOutput: 0,
       totalCacheHit: 0, avgLatency: 0, cacheHitRate: 0, ...patch,
     });
-    const old = row({ runId: "old", durationMs: 9000, verificationScore: 80 });
+    const old = row({ runId: "old", durationMs: 9000 });
     const engine = [
       row({ runId: "a", engine: "block/1", engineRung: 1, totalCalls: 4, durationMs: 100, costUsd: 0.5, totalInput: 1000, totalOutput: 200, parseFailures: 0, mapFallbacks: 1, harm: { opsInvalid: 1, validOpsDiscarded: 0 } }),
       row({ runId: "b", engine: "block/1", engineRung: 2, totalCalls: 4, durationMs: 300, costUsd: 1.5, totalInput: 2000, totalOutput: 400, parseFailures: 1, mapFallbacks: 1, harm: { opsInvalid: 3, validOpsDiscarded: 0 } }),

@@ -8,12 +8,11 @@ import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
 import { branchEntryIds } from "../packages/shared/src/infra/session-identity.ts";
 import { resetLlmClient, setLlmClient } from "../packages/compact/src/infra/llm-client.ts";
-import { blockEngineEnabled } from "../packages/compact/src/app/engine-flag.ts";
 import { REDUCER_PROMPT } from "../packages/compact/src/engine/reduce.ts";
 import { makeAssistantMessage, promptOf } from "../packages/compact/test/fixtures.ts";
 import { buildMetricsReport } from "../packages/compact/src/ui/metrics-report.ts";
 import { __resetProcessCalibrationForTests } from "../packages/compact/src/infra/services.ts";
-import { deriveProjectIdFromCwd, loadProjectFingerprint } from "../packages/shared/src/utils/fingerprint.ts";
+import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 import { loadScopedCompactionState, loadScopedLoopOverrides, saveCompactionState } from "../packages/compact/src/utils/state.ts";
 import { readMetricsLog } from "../packages/compact/src/utils/cache.ts";
@@ -49,8 +48,6 @@ beforeEach(() => {
           aggressive: {
             summaryBudgetTokens: 3_000,
             keepRecentTokens: 10_000,
-            minChunkTokens: 300,
-            maxChunkTokens: 6_000,
             singlePassMaxTokens: 100_000,
             batchMaxTokens: 18_000,
           },
@@ -78,7 +75,7 @@ afterEach(() => {
 
 function activeBranch() {
   return Array.from({ length: 52 }, (_, index) => {
-    const role = index % 2 === 0 ? "user" : "assistant";
+    const role: "user" | "assistant" = index % 2 === 0 ? "user" : "assistant";
     const evidence =
       index === 0
         ? "Preserve lifecycle continuity. We decided to use SQLite. "
@@ -100,6 +97,23 @@ function activeBranch() {
   });
 }
 
+function fallbackContext(sessionId: string, hasCredentials: boolean) {
+  const branch = activeBranch();
+  const model = { provider: "openai", id: "lifecycle", api: "openai-responses", input: ["text"], contextWindow: 300_000, maxTokens: 16_384 };
+  const estimator = makeTokenEstimator(model.provider, model.id, new TokenCalibrationStore());
+  const tokens = branch.reduce((sum, entry) => sum + estimator.message(entry.message), 0);
+  return {
+    hasUI: true, cwd, model, isIdle: () => true,
+    modelRegistry: {
+      getAvailable: () => [model], find: () => model,
+      getApiKeyAndHeaders: async () => hasCredentials ? { ok: true, apiKey: "k", headers: {} } : { ok: false },
+    },
+    sessionManager: { getBranch: () => branch, buildContextEntries: () => branch, getSessionId: () => sessionId },
+    getContextUsage: () => ({ tokens, contextWindow: model.contextWindow, percent: tokens / model.contextWindow * 100 }),
+    ui: { notify() {}, setWidget() {}, setStatus() {}, custom: async () => null },
+  };
+}
+
 function installLifecycleModel() {
   const inputs: number[] = [];
   setLlmClient({
@@ -107,14 +121,8 @@ function installLifecycleModel() {
       // Realistic input keeps token calibration honest; one batch goes straight to the reducer.
       const input = Math.ceil(JSON.stringify(body).length / 4);
       inputs.push(input);
-      const block = blockEngineEnabled();
-      if (block && !promptOf(body).startsWith(REDUCER_PROMPT)) throw new Error("Expected a reducer request");
-      const text = block
-        ? JSON.stringify({ goal: { text: "Preserve lifecycle continuity" }, ops: [], done: [], inFlight: [], next: [] })
-        : "## Goal\nPreserve lifecycle continuity\n\n" +
-          "## Progress\n### Done\n- No completion claimed\n### In Progress\n- Preserve lifecycle continuity\n### Blocked\n- None\n\n" +
-          "## Key Decisions\n- Use SQLite\n\n" +
-          "## Critical Context\n- Lifecycle evidence remains active";
+      if (!promptOf(body).startsWith(REDUCER_PROMPT)) throw new Error("Expected a reducer request");
+      const text = JSON.stringify({ goal: { text: "Preserve lifecycle continuity" }, ops: [], done: [], inFlight: [], next: [] });
       return makeAssistantMessage(text, {
         stopReason: "stop",
         usage: { input, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: input + 100, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
@@ -234,15 +242,11 @@ describe("extension lifecycle end to end", () => {
     const projectId = deriveProjectIdFromCwd(cwd)!;
     const scope = { projectId, sessionId: "lifecycle-session" };
     const ancestry = branchEntryIds(branch);
-    if (blockEngineEnabled()) {
-      expect(response.compaction.details).toMatchObject({
-        summarySource: "llm", engineRung: 1, block: { goal: "Preserve lifecycle continuity" },
-      });
-      expect(loadScopedLoopOverrides(scope, ancestry)).toBeNull();
-    } else {
-      expect(response.compaction.details.compactionState.scope.projectId).toBe(projectId);
-    }
-    expect(loadProjectFingerprint(projectId)).toBeNull();
+    expect(response.compaction.details).toMatchObject({
+      summarySource: "llm", engineRung: 1, block: { goal: "Preserve lifecycle continuity" },
+    });
+    expect(loadScopedLoopOverrides(scope, ancestry)).toBeNull();
+    expect(response.compaction.details).not.toHaveProperty("compactionState");
     const applied = (event: unknown, ctx: unknown) => dispatch(handlers, "session_compact", event, ctx);
     const event = {
       type: "session_compact",
@@ -254,25 +258,9 @@ describe("extension lifecycle end to end", () => {
     };
     await applied(event, ctx);
 
-    const fingerprint = loadProjectFingerprint(projectId);
-    if (!fingerprint) {
-      throw new Error(
-        "confirmed apply did not persist: " +
-          JSON.stringify({
-            notifications,
-            runId: response.compaction.details.runId,
-            metrics: readMetricsLog(),
-          }),
-      );
-    }
-    expect(fingerprint.sessionCount).toBe(1);
     const state = loadScopedCompactionState(scope, ancestry);
-    if (blockEngineEnabled()) {
-      expect(state).toBeNull();
-      expect(loadScopedLoopOverrides(scope, ancestry)).toEqual([]);
-    } else {
-      expect(state?.goal).toContain("Lifecycle evidence segment");
-    }
+    expect(state).toBeNull();
+    expect(loadScopedLoopOverrides(scope, ancestry)).toEqual([]);
     expect(
       readMetricsLog().filter(
         (entry) =>
@@ -281,7 +269,7 @@ describe("extension lifecycle end to end", () => {
     ).toHaveLength(1);
 
     await applied(event, ctx);
-    expect(loadProjectFingerprint(projectId)?.sessionCount).toBe(1);
+    expect(loadScopedLoopOverrides(scope, ancestry)).toEqual([]);
     expect(
       readMetricsLog().filter(
         (entry) =>
@@ -323,7 +311,7 @@ describe("extension lifecycle end to end", () => {
       },
       ctx,
     );
-    expect(loadProjectFingerprint(projectId)?.sessionCount).toBe(1);
+    expect(loadScopedLoopOverrides(scope, ancestry)).toEqual([]);
     expect(
       readMetricsLog().filter((entry) => entry.runId === failedRunId),
     ).toHaveLength(1);
@@ -388,7 +376,7 @@ describe("extension lifecycle end to end", () => {
       { fromExtension: true, compactionEntry: { id: "late-entry", details: displacedResponse.compaction.details } },
       ctx,
     );
-    expect(loadProjectFingerprint(projectId)?.sessionCount).toBe(1);
+    expect(loadScopedLoopOverrides(scope, ancestry)).toEqual([]);
     expect(readMetricsLog().filter((entry) => entry.runId === displacedRunId)).toHaveLength(1);
 
     // Pi's built-in compaction with nothing staged while automatic compaction
@@ -433,22 +421,12 @@ describe("extension lifecycle end to end", () => {
     resetSummaryFallbackNoticesForTests();
     const { pi, handlers, appended } = fakePi();
     smartCompactExtension(pi);
-    const branch: any[] = activeBranch();
-    const model = { provider: "openai", id: "lifecycle", api: "openai-responses", input: ["text"], contextWindow: 300_000, maxTokens: 16_384 };
-    const tokens = branch.reduce((sum, entry) => sum + makeTokenEstimator("openai", "lifecycle", new TokenCalibrationStore()).message(entry.message), 0);
+    const ctx = fallbackContext("fallback-session", true);
     // Receipts are transcript entries: the level and the text are what this test reads.
     const receipts = (): Array<[string, string]> => appended
       .filter(entry => entry.customType === "smart-compact-receipt")
       .map(entry => entry.data as { level: string; text: string })
       .map(data => [data.level, data.text]);
-    const ctx = {
-      hasUI: true, cwd, model,
-      isIdle: () => true,
-      modelRegistry: { getAvailable: () => [model], find: () => model, getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "k", headers: {} }) },
-      sessionManager: { getBranch: () => branch, buildContextEntries: () => branch, getSessionId: () => "fallback-session" },
-      getContextUsage: () => ({ tokens, contextWindow: model.contextWindow, percent: tokens / model.contextWindow * 100 }),
-      ui: { notify: () => {}, setWidget: () => {}, setStatus: () => {}, custom: async () => null },
-    };
     setLlmClient({ complete: async () => { throw new Error("simulated provider outage"); } });
     const compactOnce = async () => {
       const response = await dispatch(handlers, "session_before_compact", { reason: "threshold", signal: new AbortController().signal }, ctx);
@@ -457,9 +435,8 @@ describe("extension lifecycle end to end", () => {
       return response.compaction.details.runId as string;
     };
     const first = await compactOnce();
-    // The block engine writes no verifier score.
     expect(readMetricsLog().find(entry => entry.runId === first)).toMatchObject({
-      summarySource: "fallback", ...(blockEngineEnabled() ? {} : { verificationScore: expect.any(Number) }),
+      summarySource: "fallback",
     });
     const firstNotice = receipts().find(([, message]) => message.includes("fell back to deterministic text"));
     expect(firstNotice?.[0]).toBe("info");
@@ -475,38 +452,20 @@ describe("extension lifecycle end to end", () => {
   }, 20_000);
 
   it("applies the carried handoff with no model call when the block engine has no credentials", async () => {
-    // The internal switch is read from the environment at run time; restored on exit.
-    const previousFlag = process.env.SMART_COMPACT_ENGINE;
-    process.env.SMART_COMPACT_ENGINE = "block";
-    try {
-      const { pi, handlers } = fakePi();
-      smartCompactExtension(pi);
-      const branch: any[] = activeBranch();
-      const model = { provider: "openai", id: "lifecycle", api: "openai-responses", input: ["text"], contextWindow: 300_000, maxTokens: 16_384 };
-      const tokens = branch.reduce((sum, entry) => sum + makeTokenEstimator("openai", "lifecycle", new TokenCalibrationStore()).message(entry.message), 0);
-      let providerCalls = 0;
-      setLlmClient({ complete: async () => { providerCalls++; throw new Error("Provider must not be reached"); } });
-      const ctx = {
-        hasUI: true, cwd, model,
-        isIdle: () => true,
-        modelRegistry: { getAvailable: () => [model], find: () => model, getApiKeyAndHeaders: async () => ({ ok: false }) },
-        sessionManager: { getBranch: () => branch, buildContextEntries: () => branch, getSessionId: () => "no-credentials-session" },
-        getContextUsage: () => ({ tokens, contextWindow: model.contextWindow, percent: tokens / model.contextWindow * 100 }),
-        ui: { notify() {}, setWidget() {}, setStatus() {}, custom: async () => null },
-      };
-      const response = await dispatch(handlers, "session_before_compact", { reason: "threshold", signal: new AbortController().signal }, ctx);
-      expect(response?.compaction?.details).toMatchObject({ summarySource: "fallback", generationFallbacks: ["summary credentials unavailable"], llmCalls: 0 });
-      await dispatch(handlers, "session_compact", { type: "session_compact", fromExtension: true, compactionEntry: { id: "c-no-credentials", details: response.compaction.details } }, ctx);
-      expect(providerCalls).toBe(0);
-      // A degraded run is a success that names its cause: listed with the failures, never among the blocked ones.
-      const row = readMetricsLog().find(entry => entry.runId === response.compaction.details.runId)!;
-      expect(row).toMatchObject({ status: "success", failureKind: "authentication", summarySource: "fallback", totalCalls: 0 });
-      expect(buildMetricsReport([row])).toContain("- Blocked: none");
-      await dispatch(handlers, "session_shutdown", {}, ctx);
-    } finally {
-      if (previousFlag === undefined) delete process.env.SMART_COMPACT_ENGINE;
-      else process.env.SMART_COMPACT_ENGINE = previousFlag;
-    }
+    const { pi, handlers } = fakePi();
+    smartCompactExtension(pi);
+    const ctx = fallbackContext("no-credentials-session", false);
+    let providerCalls = 0;
+    setLlmClient({ complete: async () => { providerCalls++; throw new Error("Provider must not be reached"); } });
+    const response = await dispatch(handlers, "session_before_compact", { reason: "threshold", signal: new AbortController().signal }, ctx);
+    expect(response?.compaction?.details).toMatchObject({ summarySource: "fallback", generationFallbacks: ["summary credentials unavailable"], llmCalls: 0 });
+    await dispatch(handlers, "session_compact", { type: "session_compact", fromExtension: true, compactionEntry: { id: "c-no-credentials", details: response.compaction.details } }, ctx);
+    expect(providerCalls).toBe(0);
+    // A degraded run is a success that names its cause: listed with the failures, never among the blocked ones.
+    const row = readMetricsLog().find(entry => entry.runId === response.compaction.details.runId)!;
+    expect(row).toMatchObject({ status: "success", failureKind: "authentication", summarySource: "fallback", totalCalls: 0 });
+    expect(buildMetricsReport([row])).toContain("- Blocked: none");
+    await dispatch(handlers, "session_shutdown", {}, ctx);
   }, 20_000);
 
   it("lets Pi's compaction request supersede this session's unfinished background preparation", async () => {
@@ -667,7 +626,6 @@ describe("extension lifecycle end to end", () => {
     };
     const appliedRuns: Array<{ runId: string; usage?: Usage }> = [];
     let compactRequests = 0;
-    const block = blockEngineEnabled();
     const inputs = installLifecycleModel();
     let usageTokens = totalTokens;
     const statusWrites: Array<string | undefined> = [];
@@ -785,13 +743,13 @@ describe("extension lifecycle end to end", () => {
       session.appendMessage({ role: "user", content: [{ type: "text", text: "TAIL_AFTER_BACKGROUND_SNAPSHOT" }], timestamp: Date.now() });
       // Growth that crosses the 80% apply gate but stays inside the mode
       // target's headroom keeps the prepared candidate valid at apply; growth
-      // past the headroom requires a fresh run. Only the legacy engine reuses synthesis.
+      // past the headroom requires a fresh run.
       usageTokens = change === "stale-tail" ? model.contextWindow * 0.85 : totalTokens + Math.ceil(model.contextWindow * 0.05) + 1;
     }
     const settled = () => dispatch(handlers, "agent_settled", { type: "agent_settled" }, ctx);
     await settled();
 
-    const callsAtApply = change === "stale-tail" && block ? 2 : 1;
+    const callsAtApply = change === "stale-tail" ? 2 : 1;
     expect(compactRequests).toBe(1);
     expect(inputs).toHaveLength(callsAtApply);
     expect(appliedRuns).toHaveLength(1);
@@ -815,9 +773,7 @@ describe("extension lifecycle end to end", () => {
         expect(discarded).toEqual([expect.objectContaining({
           preparationDiscardReason: "stale", totalCalls: 1, totalInput: inputs[0], totalOutput: 100, summarySource: "llm",
         })]);
-        expect(applied).toMatchObject(block
-          ? { totalCalls: 1, totalInput: inputs[1], totalOutput: 100, summarySource: "llm" }
-          : { totalCalls: 0, totalInput: 0, totalOutput: 0 });
+        expect(applied).toMatchObject({ totalCalls: 1, totalInput: inputs[1], totalOutput: 100, summarySource: "llm" });
       } else {
         expect(applied.preparation).toBe("background");
         expect(discarded).toHaveLength(0);
@@ -851,8 +807,7 @@ describe("extension lifecycle end to end", () => {
     );
     const stagedRunId = toolResult.details?.runId;
     expect(stagedRunId).toBeString();
-    if (block) expect(inputs).toHaveLength(callsBeforeTool + 1);
-    else expect([callsBeforeTool, callsBeforeTool + 1]).toContain(inputs.length);
+    expect(inputs).toHaveLength(callsBeforeTool + 1);
     const callsAfterTool = inputs.length;
 
     if (change !== "unchanged" && change !== "stale-tail") {

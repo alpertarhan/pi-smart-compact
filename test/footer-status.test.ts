@@ -8,7 +8,7 @@ import {
 } from "../packages/shared/src/ui/footer-status.ts";
 
 const DUE: FooterSegment = { role: "warning", head: "• 88%", notes: ["compaction due", "trigger off"] };
-const FAILED: FooterSegment = { role: "error", head: "• compaction failed", notes: ["verification gate: 3 gaps remain"] };
+const FAILED: FooterSegment = { role: "error", head: "• compaction failed", notes: ["summary too large: 3 sections remain"] };
 
 describe("the footer segment", () => {
   it("reads the head, then each note that fits", () => {
@@ -18,7 +18,7 @@ describe("the footer segment", () => {
   });
 
   it("keeps the dot and the key words when the width runs out", () => {
-    expect(footerSegmentText(FAILED, 30)).toBe("• compaction failed · verific…");
+    expect(footerSegmentText(FAILED, 30)).toBe("• compaction failed · summary…");
     expect(footerSegmentText(FAILED, 22)).toBe("• compaction failed");
     expect(footerSegmentText({ role: "dim", head: "› anchor", notes: ["ship PR C"] }, 6)).toBe("› anc…");
   });
