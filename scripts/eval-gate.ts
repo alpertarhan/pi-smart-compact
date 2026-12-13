@@ -1,5 +1,6 @@
 const suites = [
   "test/block-regressions.test.ts",
+  "test/removed-names.test.ts",
   "test/damage.test.ts",
   "test/dashboard-insights.test.ts",
   "test/pipeline-cancellation.test.ts",

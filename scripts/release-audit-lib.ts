@@ -94,6 +94,28 @@ export function packProblems(spec: PackageSpec, files: string[]): string[] {
   return problems;
 }
 
+/**
+ * Text of the removed engine, taken from its shipped sources: the switch, the goal label and the first line of
+ * each of its two prompts (analyst and merge). The two names are written in two pieces so the repository-wide
+ * removed-names test, which scans scripts for them, needs no exception for this file.
+ */
+const REMOVED_ENGINE_TEXT: ReadonlyArray<readonly [string, string]> = [
+  ["the engine switch", "SMART_COMPACT_" + "ENGINE"],
+  ["the previous-goal label", "Previously tracked " + "goal: "],
+  ["the analyst prompt", "You are a conversation analyst. You have deterministic extraction data and can query the raw conversation using tools."],
+  ["the merge prompt", "Merge these topic summaries into ONE coherent summary."],
+];
+
+/** Problems in the packed root bundle: it must carry the block engine id and none of the removed engine's text. */
+export function engineProblems(distJs: string): string[] {
+  const problems: string[] = [];
+  if (!/["'`]block\/1["'`]/.test(distJs)) problems.push('packed dist/index.js lacks the "block/1" engine id');
+  for (const [what, text] of REMOVED_ENGINE_TEXT) {
+    if (distJs.includes(text)) problems.push("packed dist/index.js still contains " + what + ": " + JSON.stringify(text));
+  }
+  return problems;
+}
+
 const callName = (kind: string, call: string): string | null => call.match(new RegExp("^pi\\." + kind + "\\(([^,)]+)"))?.[1] ?? null;
 
 /**

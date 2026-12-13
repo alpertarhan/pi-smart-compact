@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { PACKAGE_SPECS, coInstallProblems, packProblems } from "../scripts/release-audit-lib.ts";
+import { PACKAGE_SPECS, coInstallProblems, engineProblems, packProblems } from "../scripts/release-audit-lib.ts";
 
 const sessionFiles = [
   "package/package.json", "package/dist/extension.js", "package/README.md", "package/LICENSE", "package/CHANGELOG.md",
@@ -27,6 +27,26 @@ describe("release audit pack contents", () => {
   it("requires the worker beside the memory entry", () => {
     const files = ["package/package.json", "package/dist/extension.js", "package/README.md", "package/LICENSE", "package/CHANGELOG.md"];
     expect(packProblems(PACKAGE_SPECS.memory, files).join("\n")).toContain("missing package/dist/mnemopi-worker.js");
+  });
+});
+
+describe("release audit engine marker", () => {
+  const bundle = 'x={engine:"block/1"};';
+  it("accepts a bundle that names the block engine and nothing of the removed one", () => {
+    expect(engineProblems(bundle)).toEqual([]);
+  });
+
+  it("flags a missing engine id", () => {
+    expect(engineProblems("x={};").join("\n")).toContain("block/1");
+  });
+
+  it.each([
+    "SMART_COMPACT_" + "ENGINE",
+    "Previously tracked " + "goal: ",
+    "You are a conversation analyst. You have deterministic extraction data and can query the raw conversation using tools.",
+    "Merge these topic summaries into ONE coherent summary.",
+  ])("flags removed engine text %#", text => {
+    expect(engineProblems(bundle + JSON.stringify(text + " rest")).join("\n")).toContain("still contains");
   });
 });
 
