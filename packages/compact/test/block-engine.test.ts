@@ -904,6 +904,36 @@ describe("runBlockEngine", () => {
   expect((await run({ goal: { lit: "L701" }, next: ["Review the report."] })).rc.details.summarySource).toBe("llm");
  });
 
+ it("tells the reducer which earlier plan a later batch resolved, without marking pinned work done", async () => {
+  const issue = "Investigate the tax difference";
+  const block: ContinuityBlock = { ...emptyBlock(), gen: 1, seq: 2, entries: [
+   { id: "i1", kind: "issue", text: issue, status: "open", origin: "model", sig: "execute\0bash\0bun test totals", ev: [], gen: 1, born: 1 },
+  ] };
+  for (const pinned of [false, true]) {
+   const rc = extractWithCache(makeTieredRc([
+    makeUserMessage("The conversation history before this point was compacted. <summary>" + issue + "</summary>"),
+    makeAssistantMessage("x".repeat(500)), makeUserMessage("Rerun totals."),
+    makeToolCallMessage("t", "bash", { command: "bun test totals" }), makeToolResultMessage("t", "bash", "12 pass, 0 fail"),
+   ]));
+   rc.branch = [{ id: "base", type: "compaction", details: { engine: "block/1", block } }, ...rc.branch];
+   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+   let prompt = "";
+   const out = await runBlockEngine(rc, options({ batchMaxTokens: 60, singlePassMaxTokens: 0, pinned: new Set(pinned ? ["i1"] : []),
+    complete: async (_, body, { phase }) => {
+     if (phase === "assemble") prompt = promptOf(body);
+     const note = { inFlight: [{ t: issue, m: "m0" }] };
+     return makeAssistantMessage(JSON.stringify(phase === "batch" ? note : { next: ["Check dates"] }), { stopReason: "stop" });
+    },
+   }));
+   expect(out.counters.mapCalls).toBeGreaterThan(1);
+   expect(prompt).toContain('"inFlight":[');
+   expect(prompt.includes("Resolved this window")).toBe(!pinned);
+   if (pinned) expect(prompt).toContain("i1 [issue/model");
+   else expect(prompt.split("Resolved this window")[1]).toContain("i1: " + issue);
+   expect(block.entries[0].status).toBe("open");
+  }
+ });
+
  it("an issue opened from a failing run closes by code when the same command passes, and reopens when it fails again (cases 17 and 35, end to end)", async () => {
   const session = (outcome: string, failed: boolean) => [makeUserMessage("Fix the build."), makeToolCallMessage("c1", "bash", { command: "bun test" }), makeToolResultMessage("c1", "bash", outcome, failed)];
   const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });

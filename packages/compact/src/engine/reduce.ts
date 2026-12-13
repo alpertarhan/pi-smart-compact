@@ -296,6 +296,8 @@ export function renderReducerInput(input: ReducerInput): string {
   entry.id + " [" + entry.kind + "/" + entry.origin + (entry.from ? "/" + entry.from : "") + (entry.sig ? " sig " + entry.sig.split(NUL).join(" ") : "") + "] " + oneLine(entry.text).slice(0, 300) + (entry.rejected ? " — rejected: " + oneLine(entry.rejected) : "") + " ev " + entry.ev.join(",");
  const shortLine = (entry: ContinuityBlock["entries"][number]) => entry.id + " [" + entry.kind + "/" + entry.origin + "] " + clipText(oneLine(entry.text), SHORT_TEXT);
  const tombstones = input.block.entries.filter((entry) => entry.status !== "open" && entry.closedGen === input.block.gen - 1);
+ // The earlier batch may still plan work that a later batch already resolved.
+ const resolved = input.block.entries.filter(entry => entry.kind === "issue" && entry.status === "closed" && entry.closedGen === input.block.gen);
  // The lines are bounded, never the entries: past the cap one count line names the rest and the stored total.
  let listed = older;
  if (older.length > SHORT_LINES_CAP) {
@@ -363,6 +365,8 @@ export function renderReducerInput(input: ReducerInput): string {
   input.focus ? "COMPACTION FOCUS (a subject pointer, not a rule): " + input.focus : "",
   input.userNote ? "COMPACTION NOTE (the user's directive, quoted): " + JSON.stringify(input.userNote) : "",
   input.prose ? "PREVIOUS SUMMARY (a compaction after the base; prose only, not the block):" + NL + input.prose.slice(0, 12_000) : "",
+  resolved.length ? "Resolved this window by a later success (omit stale plans for these issues from inFlight, blocker and next):" + NL
+   + resolved.slice(-REDUCER_FACT_CAP).map(entry => entry.id + ": " + clipText(oneLine(entry.text), SHORT_TEXT)).join(NL) : "",
   "BUDGET: the handoff is at most " + input.budgetTokens + " tokens.",
   userLiterals.size ? "Check ops before answering: preserve each user prohibition, approval condition and required output, even if also quoted. Keep the overall task in goal, the immediate action in next." : "",
  ];

@@ -39,7 +39,7 @@ import { loadConfig } from "../../../shared/src/utils/config.ts";
 import type { CacheAwareOptions, TelemetryFailureKind } from "../../../shared/src/types.ts";
 import { verifyAndPatch } from "./steps/verify.ts";
 import { resolveStageAuth } from "./stage-auth.ts";
-import { loadScopedLoopOverrides } from "../utils/state.ts";
+import { loadPinnedIssueIds } from "../utils/state.ts";
 import { buildState } from "./steps/state.ts";
 import { runDamageDetection, stagePendingCompaction, applyCompaction } from "./steps/persist.ts";
 import { buildSuccessMetrics, recordSuccessMetrics, recordFailureMetrics } from "./steps/metrics.ts";
@@ -386,10 +386,7 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
    batchMaxTokens: extracted.profileCfg.batchMaxTokens,
    singlePassMaxTokens: blockSinglePassLimit(extracted.profile, extracted.profileCfg),
    navigationEnabled: navigation,
-   // The newest snapshot on the ancestry holds the pins: the engine's own sidecar, else an older state.
-   // shortcut: a run of the previous engine between two block runs writes a newer schema-2 state whose pins win, until the state reader takes schema 3.
-   pinned: new Set((loadScopedLoopOverrides(extracted.continuityScope, extracted.continuityScope.branchAncestryIds ?? []) ?? extracted.previousState?.loopOverrides ?? [])
-    .filter((override) => override.pinned).map((override) => override.id)),
+   pinned: loadPinnedIssueIds(extracted.continuityScope, extracted.previousState),
    anchors,
    focus: extracted.focus ?? null,
    userNote: extracted.userNote ?? null,

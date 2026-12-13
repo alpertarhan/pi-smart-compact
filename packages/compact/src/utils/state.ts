@@ -473,6 +473,12 @@ function loadOverrideSnapshot(scope: SnapshotScope, branchEntryIds: readonly str
  return null;
 }
 
+export function loadPinnedIssueIds(scope: ContinuityScope, previousState: CompactionState | null): Set<string> {
+ // shortcut: newer schema-2 pins win across engine switches until the state reader handles schema 3.
+ const overrides = loadScopedLoopOverrides(scope, scope.branchAncestryIds) ?? previousState?.loopOverrides ?? [];
+ return new Set(overrides.filter(override => override.pinned).map(override => override.id));
+}
+
 export function applyLoopOverrides(
  loops: OpenLoop[],
  overrides: LoopOverride[],
