@@ -54,10 +54,9 @@ package installation.
 
 ## 2. Run the deterministic release gate
 
-Run the default checks with the experimental engine switch unset.
+Run the default checks. The block engine is the only engine, so there is no engine switch to set or unset.
 
 ```bash
-unset SMART_COMPACT_ENGINE
 bun install --frozen-lockfile
 bun run release:check
 ```
@@ -122,12 +121,18 @@ follows from a passing offline report.
 
 ## 4. Roll out the RC
 
+For [11.0.0-rc.2](https://github.com/alpertarhan/pi-smart-compact/issues/313),
+pass the frozen offline replay before merging the engine removal. Before
+tagging, check at least 50 live compactions on two machines over three days
+against the agreed thresholds, including live downgrade checks with rc.1 and
+10.9.0. Tag the exact commit that passed.
+
 After explicit approval to publish an RC, use the npm `next` tag rather than
-`latest`. Keep all stage model routes null unless a separate routing decision
+`latest`. Keep `summaryModel` and `segmentationModel` null unless a separate routing decision
 is approved. The release owner decides whether to promote based on the metrics
-report (`m` in `/smart-compact status`). The [experimental engine
+report (`m` in `/smart-compact status`). The [block-engine
 comparison](./evaluation.md#block-engine-comparison) does not replace this
-evidence. Runs without measured coverage alone cannot meet the current
+evidence. Runs without a recorded engine outcome alone cannot meet the current
 [Data Confidence threshold](./evaluation.md#data-confidence).
 
 - [ ] Data Confidence is ≥85;

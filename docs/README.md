@@ -24,7 +24,7 @@ candidates and unpublished work.
 | What changes when context is cleaned or compacted? | [Architecture](../ARCHITECTURE.md) |
 | Where does data live, and what leaves the machine? | [Storage and privacy](./guide.md#storage-and-privacy) · [Security](../SECURITY.md) |
 | What happens to incoming notifications during compaction? | [Message delivery](./message-delivery.md) |
-| How does the experimental block engine differ from the default? | [Design](../ARCHITECTURE.md#experimental-block-engine) · [Measurements](./evaluation.md#block-engine-comparison) |
+| How does the block engine work, and what are its limits? | [Design](../ARCHITECTURE.md#block-engine) · [Measurements](./evaluation.md#block-engine-comparison) |
 | What do tests, scores and cost estimates actually prove? | [Evaluation and evidence](./evaluation.md) |
 | Something did not work—what should I inspect? | [Troubleshooting](./guide.md#troubleshooting) · [Support](../SUPPORT.md) |
 
@@ -42,7 +42,7 @@ candidates and unpublished work.
 
 **Cleanup** replaces eligible old output with retrievable references. It makes
 no summary-model call. **Compaction** replaces older conversation with a lossy
-summary. The default engine checks it against extracted facts. **Recovery**
+summary. Its changes are checked against their sources. **Recovery**
 reads recorded evidence or navigates recorded session state—it does not undo
 file or process changes.
 

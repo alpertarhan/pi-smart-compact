@@ -18,8 +18,8 @@ checks. Good contributions keep all three in balance.
 2. **Deterministic facts before LLM inference.** If something can be
    extracted, validated or repaired without an LLM call, prefer that path.
 3. **Preserve the agent's working state.** Goals, files, decisions, errors,
-   constraints and open loops must survive; verification is a guard, not a
-   guarantee that every detail survives.
+   constraints and open loops must survive. Check both the stored state and
+   what the next model actually reads.
 4. **Memory stays confined and confirmed.** Cross-session memory uses one
    selected backend; explicit saves follow `requireApproval`, and no backend
    receives facts derived from compactions.
@@ -72,7 +72,7 @@ To try a checkout in Pi, run `bun run build` and install the checkout path
 ## Repository map
 
 See [`ARCHITECTURE.md`](./ARCHITECTURE.md) for the full design, organized as
-context hygiene, recoverable continuity, verified compaction and optional
+context hygiene, recoverable continuity, block compaction and optional
 cross-session memory.
 
 ```text
@@ -82,11 +82,10 @@ src/
 packages/compact/src/ compaction: commands, hooks, tools, pipeline
   index.ts            host lifecycle wiring (registerCompact)
   app/                orchestration: pipeline, context control, policy
-    steps/            ten typed pipeline stages (prepare … metrics)
+    steps/            eight typed pipeline stages (prepare … metrics)
   domain/             pure semantics, no I/O
-  phases/             default engine (explore / synthesize / verify)
-  engine/             experimental block engine (scan / reduce / render)
-  infra/              external-world adapters (llm, services, synthesis cache)
+  engine/             block engine, the only engine (scan / reduce / render)
+  infra/              external-world adapters (llm, services)
   ui/                 TUI status, undo and settings lists, overlays
   utils/              focused helpers (extraction, state, cache, …)
 packages/session/src/ anchors, navigation and cache marker (pi-smart-session)
@@ -174,16 +173,12 @@ bun audit
 Keep nearby tests telling a coherent story:
 
 - extraction logic → `packages/compact/test/extraction.test.ts`
-- exploration heuristics / parsing → `packages/compact/test/exploration.test.ts`
-- synthesis / end-to-end evaluation → `packages/compact/test/eval.test.ts`
-- verification / repair → `packages/compact/test/verify.test.ts`
-- block engine → `packages/compact/test/block-*.test.ts`. For shared lifecycle
-  changes run `bun test` with `SMART_COMPACT_ENGINE` unset and again with
-  `SMART_COMPACT_ENGINE=block`. Check both the stored state and the visible
-  summary; see the [comparison](./docs/evaluation.md#block-engine-comparison).
-- state / delta / open loops → `packages/compact/test/state.test.ts`
+- block engine → `packages/compact/test/block-*.test.ts`. Check both the
+  stored state and the visible summary; see the
+  [comparison](./docs/evaluation.md#block-engine-comparison).
+- state / open loops → `packages/compact/test/state.test.ts`
 - token logic / provider caps → `packages/compact/test/tokens.test.ts`
-- incremental cache merge → `packages/compact/test/cache.test.ts`
+- legacy cache cleanup → `packages/compact/test/extraction-cache-ttl.test.ts`
 - typed stage chain / lifecycle → `packages/compact/test/stage-machine.test.ts`
 - pending slot / cross-session guard → `packages/compact/test/pending-slot.test.ts`
 - checkpoint, rewind, trimming → `test/context-control.test.ts`
@@ -191,7 +186,7 @@ Keep nearby tests telling a coherent story:
 - standalone packages and co-install → `test/standalone-*.test.ts`, `test/co-install.test.ts`
 - memory backends → `packages/memory/test/memory-backend.test.ts` and the Hindsight/Mnemopi tests
 
-Change summary structure, verification rules or state persistence only with
+Change summary structure, evidence rules or state persistence only with
 tests that would catch a consumer-visible regression. Evaluation
 tooling, and what their results can claim, are described in
 [`docs/evaluation.md`](./docs/evaluation.md). Never run live provider or memory
@@ -209,8 +204,8 @@ server evaluations without explicit approval of their cost and data exposure.
 - Prefer relative links between shipped pages. Use absolute GitHub URLs for
   repository-only content; never leave an installed-package link pointing at
   an excluded file. Keep linked headings stable.
-- Do not claim that all details survive losslessly, that the verifier proves
-  semantic truth, or that offline results prove live quality or cost.
+- Do not claim that all details survive losslessly, or that offline results
+  prove live quality or cost.
 
 ## Release hygiene
 
@@ -240,5 +235,5 @@ Advisories for vulnerabilities; see [`SECURITY.md`](./SECURITY.md).
 
 - The legacy `semanticCompact` configuration key is still read for backward
   compatibility.
-- Deterministic extraction, verification and repair are core features, not
-  optional polish.
+- Deterministic extraction and source checks on proposed changes are core
+  features, not optional polish.
