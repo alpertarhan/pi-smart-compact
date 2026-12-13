@@ -388,6 +388,16 @@ describe("runBlockEngine", () => {
    expect(out.rc.details.llmCalls).toBe(0);
   });
 
+  it("prices the serialized request on the map model, not the reader", async () => {
+   const messages = Array.from({ length: 44 }, (_, i) => makeUserMessage(("Section " + i + " " + "Check the monthly ledger totals and pending items. ".repeat(46)).slice(0, 1900)));
+   const rc = extractWithCache(makeTieredRc(messages));
+   rc.compactionPlan = plan(); rc.totalTokens = 80_000;
+   rc.readerEstimator = makeReaderTokenEstimator({ provider: "anthropic", id: "reader" });
+   const mapModel = { provider: "openai", id: "map", contextWindow: 16_384, maxTokens: 1024 } as Model<Api>;
+   const out = await runBlockEngine(rc, budgeted([], [], { mapModel, batchMaxTokens: 12_500 }));
+   expect(out.counters).toMatchObject({ mapCalls: 2, mapsSkipped: 0 });
+  });
+
   it("a batch the map model cannot hold is not sent: the batch is marked with the reason and the run stays on rung 1", async () => {
    const calls: string[] = [];
    const prompts: string[] = [];

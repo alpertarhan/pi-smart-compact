@@ -169,8 +169,8 @@ export const MAP_PROMPT = [
 export interface MapCall {
  model: Model<Api>;
  maxTokens: number;
- /** Token estimate of the request text; with it, an input the model cannot hold is not sent. */
- estimate?: (text: string) => number;
+ /** Estimate the same scrubbed body that dispatch checks. */
+ estimate?: (body: Context) => number;
 }
 
 /** A parsed note, or null with the reason when the call failed or its output did not parse; the caller marks the batch by its range. */
@@ -185,6 +185,12 @@ function factsInRange(facts: ObservedFact[], from: number, to: number): string {
  return facts.filter((fact) => fact.m >= from && fact.m < to).map((fact) => fact.id + " " + fact.text + " (" + fact.tool + (fact.ok === undefined ? "" : fact.ok ? ", ok" : ", failed") + ")").join(NL);
 }
 
+export function mapContext(batch: LlmChunk, facts: ObservedFact[], anchors: string[]): Context {
+ const input = [mapBatchInput(batch), factsInRange(facts, batch.startIndex, batch.endIndex),
+  anchors.length ? "Anchors: " + anchors.slice(-4).join("; ") : ""].filter(Boolean).join(NL);
+ return promptContext(MAP_PROMPT, input);
+}
+
 /** One map call; a failure or unparsable output is reported with its reason and the caller marks the batch by its range. */
 export async function runMap(
  batch: LlmChunk,
@@ -193,15 +199,15 @@ export async function runMap(
  complete: Complete,
  anchors: string[] = [],
 ): Promise<MapOutcome> {
- const input = [mapBatchInput(batch), factsInRange(facts, batch.startIndex, batch.endIndex), anchors.length ? "Anchors: " + anchors.join("; ") : ""].filter(Boolean).join(NL);
+ const body = mapContext(batch, facts, anchors);
  // An input the model cannot hold is not sent. The batch keeps a marker naming the reason, and its
  // facts still reach the reducer: the batch is never cut to fit.
  if (call.estimate) {
-  const reason = modelRequestCapacityReason(call.model, call.estimate(MAP_PROMPT + NL + NL + input), call.maxTokens);
+  const reason = modelRequestCapacityReason(call.model, call.estimate(body), call.maxTokens);
   if (reason) return { note: null, error: reason, skipped: true };
  }
  try {
-  const response = await complete(call.model, promptContext(MAP_PROMPT, input), { maxTokens: call.maxTokens, phase: "batch" });
+  const response = await complete(call.model, body, { maxTokens: call.maxTokens, phase: "batch" });
   const text = response.content.filter((block): block is TextContent => block.type === "text").map((block) => block.text).join("");
   if (response.stopReason && response.stopReason !== "stop") return { note: null, error: response.stopReason };
   const parsed = parseLooseJson(text);

@@ -18,7 +18,8 @@ import { loadExtractionContinuity, selectCachedExtraction } from "./steps/extrac
 import { buildBatchRequest, buildSinglePassRequest, chunkLlmMessages, heuristicTopicBoundaries, type SynthesisRequest } from "../phases/synthesize.ts";
 import { blockEngineEnabled } from "./engine-flag.ts";
 import { mapBatchInput, scanWindow } from "../engine/scan-window.ts";
-import { MAP_PROMPT, promptContext, REDUCER_PROMPT, renderReducerInput } from "../engine/reduce.ts";
+import { branchAnchors } from "../../../shared/src/app/navigation-data.ts";
+import { mapContext, promptContext, REDUCER_PROMPT, renderReducerInput } from "../engine/reduce.ts";
 import { emptyBlock, importLegacyState, MAP_NOTE_MAX_TOKENS } from "../engine/block.ts";
 import { findBase, tryDirectPair } from "../engine/run.ts";
 import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
@@ -41,6 +42,7 @@ export type ModelFeasibility = (
 ) => ModelEligibility;
 
 interface PreparedPrefix {
+ entryIds: string[];
  messages: LlmMessage[];
  extraction: StructuredExtraction;
  convText: string;
@@ -97,7 +99,7 @@ export async function createModelFeasibilityResolver(
    cwd: ctx.cwd, branch: shared.branch, sessionId, llmMessages: messages,
   }, extraction, { readOnly: true });
   const prepared: PreparedPrefix = {
-   messages, extraction,
+   messages, extraction, entryIds: currentKeptEntryIds,
    convText: services.scrubber.scrubText(serializeConversationText(messages)).value,
    prevContext: [previousCompaction, continuity.continuity].filter(Boolean).join("\n\n"),
    projectContext: continuity.projectCtx,
@@ -148,7 +150,7 @@ export async function createModelFeasibilityResolver(
  function enginePlan(model: Model<Api>, mapModel: Model<Api>, modePreference: CompactionMode): { maps: EngineRequests; reducer?: EngineRequests[number] } {
   const key = JSON.stringify([
    model.provider, model.id, model.contextWindow, model.maxTokens, model.reasoning,
-   mapModel.provider, mapModel.id, mapModel.maxTokens, mapModel.reasoning, modePreference,
+   mapModel.provider, mapModel.id, mapModel.contextWindow, mapModel.maxTokens, mapModel.reasoning, modePreference,
   ]);
   const existing = enginePlans.get(key);
   if (existing) return existing;
@@ -159,7 +161,8 @@ export async function createModelFeasibilityResolver(
   if (!data.messages.length) return { maps: [] };
   const { profileCfg } = prepared;
   const callCap = resolveCallBudget(config.maxLlmCalls, initialMode, undefined, config.autoTrigger);
-  const scan = scanWindow({ messages: data.messages, entryIds: data.messages.map((_, index) => "e" + index), branch: [], navigationEnabled: false, batchMaxTokens: profileCfg.batchMaxTokens, maxMaps: Math.max(1, callCap - 1), estimator: shared.readerEstimator, scrubText: (text) => text });
+  const anchors = config.contextNavigationEnabled ? branchAnchors(shared.branch).map(anchor => anchor.id + " " + anchor.name) : [];
+  const scan = scanWindow({ messages: data.messages, entryIds: data.entryIds, branch: shared.branch, navigationEnabled: config.contextNavigationEnabled, batchMaxTokens: profileCfg.batchMaxTokens, maxMaps: Math.max(1, callCap - 1), estimator: shared.readerEstimator, scrubText: (text) => text });
   const found = findBase(shared.branch);
   const base = found.base ?? emptyBlock();
   const block = found.legacy ? importLegacyState({ ...base, entries: base.entries.map((entry) => ({ ...entry })), gen: base.gen + 1, notes: [] }, found.legacy) : base;
@@ -172,7 +175,7 @@ export async function createModelFeasibilityResolver(
    { llmMessages: data.messages, readerEstimator: shared.readerEstimator, services }, effectiveBudget(config.maxLlmInputTokens, MODE_POLICIES[initialMode].maxInputTokens));
   const maps: EngineRequests = scan.batches.length > 1 ? scan.batches.map((batch, index) => ({
    phase: "Map batch " + (index + 1) + "/" + scan.batches.length,
-   request: { context: promptContext(MAP_PROMPT, mapBatchInput(batch)), maxTokens: outputCeiling(mapModel, MAP_NOTE_MAX_TOKENS) },
+   request: { context: mapContext(batch, scan.promptFacts, anchors), maxTokens: outputCeiling(mapModel, MAP_NOTE_MAX_TOKENS) },
   })) : [];
   // Map notes are not generated yet. A single batch goes to the reducer verbatim.
   const notes = direct?.notes ?? (maps.length ? maps.map(() => "x".repeat(1400)) : [scan.batches[0] ? mapBatchInput(scan.batches[0]) : ""]);
