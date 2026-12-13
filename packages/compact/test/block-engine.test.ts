@@ -8,6 +8,7 @@ import { emptyBlock, goalBound } from "../src/engine/block.ts";
 import { mapBatchInput, type ScanResult } from "../src/engine/scan-window.ts";
 import { ModelCapacityError, YieldGateError } from "../src/domain/error-classes.ts";
 import { BudgetExceededError } from "../src/infra/services.ts";
+import { trackedComplete } from "../src/utils/llm-call.ts";
 import { appliedReceipt } from "../src/ui/overlays.ts";
 import { isValidSmartCompactDetails } from "../../shared/src/utils/type-guards.ts";
 import { getPreviousCompactionContext } from "../src/utils/helpers.ts";
@@ -366,8 +367,12 @@ describe("runBlockEngine", () => {
    rc.compactionPlan = plan(); rc.totalTokens = 50_000;
    rc.services.budget.setLimits(4, 3_000);
    rc.services.budget.reserveCall(1_000);
-   await runBlockEngine(rc, budgeted(calls, [], pair));
-   expect(calls).toEqual(["map", "map", "reducer"]);
+   const prompts: string[] = [];
+   const out = await runBlockEngine(rc, budgeted(calls, prompts, pair));
+   expect(calls).toEqual(["reducer"]);
+   expect(out.rc.details).toMatchObject({ chunkCount: 2, mapsSkipped: 2 });
+   expect(prompts[0].match(/^batch \d+ .*not summarized: token budget reserved for reducer/gm)).toHaveLength(2);
+   expect(prompts[0]).not.toContain("m0 [assistant] Record 0.");
   });
 
   it("does not count missing map credentials as map calls", async () => {
@@ -386,6 +391,28 @@ describe("runBlockEngine", () => {
    } });
    expect(out.counters).toMatchObject({ mapCalls: 0, rung: 3 });
    expect(out.rc.details.llmCalls).toBe(0);
+  });
+
+  it.each([100_000, 120_000])("leaves the reducer room in an input budget of %i", async limit => {
+   const messages = Array.from({ length: 215 }, (_, i) =>
+    makeUserMessage(("March report " + i + ": " + "Carry the amounts and the dates on the ledger through the review. ".repeat(35)).slice(0, 1800)));
+   const rc = extractWithCache(makeTieredRc(messages));
+   rc.totalTokens = 150_000; rc.compactionPlan = plan();
+   const sent: string[] = [];
+   rc.services.budget.setLimits(3, limit, 20_000);
+   rc.services.llm = { complete: async (_model, body) => {
+    const phase = promptOf(body).startsWith("Report only this session slice") ? "map" : "reduce";
+    sent.push(phase);
+    return makeAssistantMessage(phase === "map" ? '{"done":["Checked the monthly ledger."],"lits":[]}' : narrative, { stopReason: "stop" });
+   } };
+   const out = await runBlockEngine(rc, options({
+    batchMaxTokens: 18_000, maxMaps: 2, singlePassMaxTokens: 20_000, budgetTokens: 3_000,
+    complete: (model, body, opts) => trackedComplete(opts.phase ?? "assemble", model, body, { maxTokens: opts.maxTokens }, rc.services),
+   }));
+   expect(sent.at(-1)).toBe("reduce");
+   expect(sent.filter(phase => phase === "map")).toHaveLength(limit === 100_000 ? 1 : 2);
+   expect(out.counters).toMatchObject({ rung: 1, parseFailures: 0 });
+   expect(rc.services.budget.inputTokenCount()).toBeLessThanOrEqual(limit);
   });
 
   it("prices the serialized request on the map model, not the reader", async () => {

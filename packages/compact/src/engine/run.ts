@@ -6,7 +6,7 @@
  * after it (dry run, approval, staging, metrics) is unchanged.
  */
 
-import type { Api, Model } from "@earendil-works/pi-ai";
+import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import type { ChunkSummary, CompactionState, ContinuityBlock, LlmMessage, OpenLoop, ReducerOutput, SmartCompactDetails } from "../../../shared/src/types.ts";
 import type { ExtractedRc, ReducedRc, StatedRc } from "../app/run-context.ts";
 import { advance } from "../app/run-context.ts";
@@ -22,7 +22,7 @@ import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { appendRecent, applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, quotableLiterals, isBlockRecord, readableRecent, resolveLiteral, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
 import { literalKey, mapBatchInput, meshReplies, scanWindow, type ScanResult } from "./scan-window.ts";
-import { emptyLiteralCounters, promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, renderReducerInput, type ReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
+import { emptyLiteralCounters, projectedReducerInput, promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, renderReducerInput, type ReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
 const NUL = String.fromCharCode(0);
@@ -273,11 +273,30 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   notes = direct?.notes ?? [scan.batches[0] ? mapBatchInput(scan.batches[0]) : ""];
  } else {
   const anchors = options.anchors.map((anchor) => anchor.id + " " + anchor.name);
+  const { budget, scrubber, tokenCalibration } = rc.services;
+  const price = (model: Model<Api>, body: Context) =>
+   estimateTokens(JSON.stringify(scrubber.scrubValue(body).value), model.provider, model.id, tokenCalibration);
+  const model = options.mapModel;
+  const maxTokens = outputCeiling(model, MAP_NOTE_MAX_TOKENS);
+  let room = budget.remainingInputTokens();
+  let outputRoom = budget.remainingOutputTokens() - outputCeiling(options.summaryModel, options.budgetTokens);
+  if (!noSummary && !options.mapCredentialsUnavailable && Number.isFinite(room)) {
+   room -= price(options.summaryModel, promptContext(REDUCER_PROMPT, projectedReducerInput(fields, scan.batches.length)));
+  }
+  // Charge each accepted map once, synchronously, before dispatching the next one in parallel.
+  const refusal = (body: Context) => {
+   const input = price(model, body);
+   const reason = modelRequestCapacityReason(model, input, maxTokens);
+   if (reason) return reason;
+   if (input > room || maxTokens > outputRoom) return "token budget reserved for reducer";
+   room -= input;
+   outputRoom -= maxTokens;
+  };
   // Without map credentials no map is tried: every batch keeps a marker naming the cause.
   const outcomes: MapOutcome[] = noSummary ? []
    : options.mapCredentialsUnavailable ? scan.batches.map(() => ({ note: null, error: "map credentials unavailable" }))
    : await Promise.all(scan.batches.map((batch) =>
-    runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, MAP_NOTE_MAX_TOKENS), estimate: body => estimateTokens(JSON.stringify(rc.services.scrubber.scrubValue(body).value), options.mapModel.provider, options.mapModel.id, rc.services.tokenCalibration) }, scan.promptFacts, complete, anchors)));
+    runMap(batch, { model, maxTokens, refusal }, scan.promptFacts, complete, anchors)));
   options.signal?.throwIfAborted();
   mapsSkipped = outcomes.filter((outcome) => outcome.skipped).length;
   // A failed map leaves one marker naming its range; the facts of that range still reach the reducer.
