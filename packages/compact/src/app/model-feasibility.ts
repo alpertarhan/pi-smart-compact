@@ -144,8 +144,8 @@ export async function createModelFeasibilityResolver(
  }
  /** The block engine's requests: one map call per batch (none for a single batch) and the reducer on the base block. */
  const configuredMap = config.segmentationModel ? findModelById(ctx, config.segmentationModel) : undefined;
- const enginePlans = new Map<string, { maps: EngineRequests; reducer: EngineRequests[number] }>();
- function enginePlan(model: Model<Api>, mapModel: Model<Api>, modePreference: CompactionMode): { maps: EngineRequests; reducer: EngineRequests[number] } {
+ const enginePlans = new Map<string, { maps: EngineRequests; reducer?: EngineRequests[number] }>();
+ function enginePlan(model: Model<Api>, mapModel: Model<Api>, modePreference: CompactionMode): { maps: EngineRequests; reducer?: EngineRequests[number] } {
   const key = JSON.stringify([
    model.provider, model.id, model.contextWindow, model.maxTokens, model.reasoning,
    mapModel.provider, mapModel.id, mapModel.maxTokens, mapModel.reasoning, modePreference,
@@ -156,6 +156,7 @@ export async function createModelFeasibilityResolver(
   const prepared = preparePreflightProfile({ summaryModel: model, mode: initialMode, tokenCalibration: services.tokenCalibration, config });
   const preview = planManualPreflight(ctx, model, initialMode, services.tokenCalibration, config, shared);
   const data = prefix(preview.plan?.keepFrom ?? 0, prepared.profileCfg, MODE_POLICIES[initialMode].profile);
+  if (!data.messages.length) return { maps: [] };
   const { profileCfg } = prepared;
   const callCap = resolveCallBudget(config.maxLlmCalls, initialMode, undefined, config.autoTrigger);
   const scan = scanWindow({ messages: data.messages, entryIds: data.messages.map((_, index) => "e" + index), branch: [], navigationEnabled: false, batchMaxTokens: profileCfg.batchMaxTokens, maxMaps: Math.max(1, callCap - 1), estimator: shared.readerEstimator, scrubText: (text) => text });
@@ -215,7 +216,7 @@ export async function createModelFeasibilityResolver(
    const map = stage === "segmentation" ? model : configuredMap ?? summary;
    const current = enginePlan(summary, map, modePreference);
    if (stage === "segmentation") return checkRequests(model, current.maps);
-   const reducer = checkRequests(model, [current.reducer]);
+   const reducer = checkRequests(model, current.reducer ? [current.reducer] : []);
    // Inherited maps must also fit, but do not count as summary calls.
    if (reducer.selectable && !configuredMap && current.maps.length) {
     const maps = checkRequests(model, current.maps);

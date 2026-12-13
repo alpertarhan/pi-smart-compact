@@ -78,6 +78,21 @@ function fixture(turns = 64) {
 }
 
 describe("planned-request model eligibility", () => {
+  it.each([0, 1, 8])("offers models without a phantom request when %i turns fit in the retained tail", async turns => {
+    const f = fixture(turns);
+    const previous = process.env.SMART_COMPACT_ENGINE;
+    process.env.SMART_COMPACT_ENGINE = "block";
+    try {
+      const eligible = await createModelFeasibilityResolver(f.ctx, f.config);
+      for (const stage of ["summary", "segmentation"] as const) {
+        expect(eligible(f.small, stage)).toMatchObject({ selectable: true, requests: 0 });
+      }
+    } finally {
+      if (previous === undefined) delete process.env.SMART_COMPACT_ENGINE;
+      else process.env.SMART_COMPACT_ENGINE = previous;
+    }
+  });
+
   it("checks the block engine's map batches on the segmentation model and one reducer request on the summary model", async () => {
     const f = fixture();
     process.env.SMART_COMPACT_ENGINE = "block";
