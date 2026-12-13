@@ -71,6 +71,28 @@ describe("applyOps: add", () => {
     expect(block.entries).toHaveLength(3);
   });
 
+  it("never stores a prefix as a rule or changes the prior rule when a replacement is too long", () => {
+    const block = seeded();
+    const before = structuredClone(block);
+    const exact = "Process the export. ".padEnd(2_000, "x");
+    const literal = { text: exact + " Except private records.", entryId: "e4", role: "constraint", origin: "user" } as const;
+    const context = ctx({ literals: new Map([["L0", literal]]) });
+    const result = run(block, [
+      { op: "add", kind: "constraint", lit: "L0" },
+      { op: "update", id: "c1", lit: "L0" },
+      { op: "supersede", id: "c1", lit: "L0", ev: ["m4"] },
+    ], context);
+    expect(result).toMatchObject({ opsRejected: 3, opsApplied: 0 });
+    expect(block.entries).toEqual(before.entries);
+    expect(block.seq).toBe(before.seq);
+    expect(block.notes).toEqual([expect.stringMatching(/2000.*not applied/)]);
+    expect(block.notes?.join("")).not.toContain("Process the export");
+
+    const atLimit = { ...context, scrub: (text: string) => text.replace(" Except private records.", "") };
+    expect(run(block, [{ op: "add", kind: "constraint", lit: "L0" }], atLimit).opsApplied).toBe(1);
+    expect(block.entries.at(-1)?.text).toBe(exact);
+  });
+
   it("a command cannot replace a rule even with a later user citation", () => {
     const block = seeded();
     const literals = new Map(ctx().literals);

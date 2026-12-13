@@ -221,9 +221,8 @@ function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number[] {
 
 type Sourced = { text: string; origin: BlockOrigin; entryId?: string; from?: string; messageId?: string; role?: BlockLiteral["role"] };
 
-/** Stored text: scrubbed, and clipped to the cap its kind allows (a constraint keeps whole, up to 2,000 chars). */
-function storedText(text: string, kind: BlockKind | "rejected", scrub: (text: string) => string): string {
- return scrub(clipText(text, kind === "constraint" ? CONSTRAINT_STORE_CAP : kind === "rejected" ? REJECTED_CAP : ENTRY_TEXT_CAP));
+function storedText(text: string, kind: "decision" | "issue" | "rejected", scrub: (text: string) => string): string {
+ return scrub(clipText(text, kind === "rejected" ? REJECTED_CAP : ENTRY_TEXT_CAP));
 }
 
 export const LITERAL_PREVIEW = 300;
@@ -302,12 +301,19 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   for (const id of resolveEv(op, ctx, source)) if (!entry.ev.includes(id)) entry.ev.push(id);
  };
 
- const validSource = (kind: BlockKind, source: Sourced | undefined) => {
-  if (kind === "decision") return source?.role ? source.origin === "user" : source?.origin !== "peer";
-  if (kind !== "constraint") return true;
-  if (source?.role === "constraint" && (source.origin === "user" || source.origin === "peer")) return true;
-  bump("textOnlyConstraintOpsRejected");
-  return false;
+ const validatedText = (kind: BlockKind, source: Sourced | undefined) => {
+  if (kind === "decision" && (source?.role ? source.origin !== "user" : source?.origin === "peer")) return;
+  if (kind !== "constraint") return source && storedText(source.text, kind, ctx.scrub);
+  if (source?.role !== "constraint" || (source.origin !== "user" && source.origin !== "peer")) {
+   bump("textOnlyConstraintOpsRejected");
+   return;
+  }
+  // A prefix can authorize the very action the final clause forbids.
+  const text = ctx.scrub(source.text);
+  if (text.length <= CONSTRAINT_STORE_CAP) return text;
+  const note = "Rule over " + CONSTRAINT_STORE_CAP + " characters not applied. Restate it briefly.";
+  const notes = block.notes ??= [];
+  if (!notes.includes(note)) notes.unshift(note);
  };
 
  const failureSignature = (op: BlockOp) => {
@@ -316,8 +322,8 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  };
  const add = (op: Extract<BlockOp, { op: "add" }>) => {
   const source = entryText(op, ctx);
-  if (!validSource(op.kind, source) || !source) return bump("opsRejected");
-  const text = storedText(source.text, op.kind, ctx.scrub);
+  const text = validatedText(op.kind, source);
+  if (text === undefined || !source) return bump("opsRejected");
   if (op.kind === "constraint") {
    const twin = openEntries("constraint").find((entry) => normalizeFactKey(entry.text) === normalizeFactKey(text));
    if (twin) {
@@ -418,12 +424,13 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   if (!entry) return;
   const source = entryText(op, ctx);
   const kind = op.kind ?? entry.kind;
-  if (!validSource(kind, source ?? entry)) return bump("opsRejected");
+  const text = validatedText(kind, source ?? entry);
+  if (text === undefined) return bump("opsRejected");
   if (entry.kind === "constraint" && source?.entryId && !laterAuthority(entry, [ctx.entryIds.indexOf(source.entryId)])) return bump("opsRejected");
   const next: BlockEntry = {
    id: KIND_LETTER[kind] + block.seq++,
    kind,
-   text: storedText(source?.text ?? entry.text, kind, ctx.scrub),
+   text,
    status: "open",
    origin: source?.origin ?? entry.origin,
    ev: resolveEv(op, ctx, source),
@@ -479,9 +486,9 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    bump("originChangeOpsRejected");
    return bump("opsRejected");
   }
-  if (source && !validSource(entry.kind, source)) return bump("opsRejected");
   if (source) {
-   const text = storedText(source.text, entry.kind, ctx.scrub);
+   const text = validatedText(entry.kind, source);
+   if (text === undefined) return bump("opsRejected");
    if (entry.kind === "constraint" && text !== entry.text && !laterAuthority(entry, [ctx.entryIds.indexOf(source.entryId ?? "")])) return bump("opsRejected");
    entry.text = text;
   }
