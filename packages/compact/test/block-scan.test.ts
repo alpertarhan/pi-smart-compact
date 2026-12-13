@@ -126,6 +126,16 @@ describe("packBatches (cases 5 and 19)", () => {
     expect(big!.tokenEstimate).toBeLessThanOrEqual(600);
   });
 
+  it("uses the exact text it priced without rereading the batch", () => {
+    let reads = 0;
+    const messages = Array.from({ length: 20 }, (_, i) =>
+      ({ ...makeAssistantMessage("record " + i), content: [{ type: "text", get text() { reads++; return "record " + i; } }] }));
+    const { batches } = scan(messages, { batchMaxTokens: 25 });
+    const before = reads;
+    expect(batches.map(mapBatchInput).join("\n")).toContain("m19 [assistant] record 19");
+    expect(reads).toBe(before);
+  });
+
   it("never separates a call from its result and keeps every message once", () => {
     const messages: LlmMessage[] = [];
     for (let n = 0; n < 12; n++) messages.push(makeUserMessage(fill(20 + n)), makeToolCallMessage("c" + n, "bash", { command: "cmd" + n }), makeToolResultMessage("c" + n, "bash", fill(20)));

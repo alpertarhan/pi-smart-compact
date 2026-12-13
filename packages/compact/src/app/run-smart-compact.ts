@@ -377,7 +377,6 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
   const navigation = loadConfig().contextNavigationEnabled;
   // Anchors come from the branch snapshot like every other engine input, never from the live session.
   const anchors = navigation ? branchAnchors(extracted.branch) : [];
-  extracted.engineRun = {};
   // The engine calls maps for batches and one reducer; the prompt tells them apart.
   const stated = await runBlockEngine(extracted, {
    summaryModel: extracted.summaryModel,
@@ -401,7 +400,6 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
    mapThinkingLevel: extracted.services.thinkingLevels.segmentationThinkingLevel ?? undefined,
    complete: (model, body, opts) => trackedComplete(opts.phase ?? "assemble", model, body, opts as CacheAwareOptions, extracted.services),
   });
-  stated.rc.engineRun = { counters: stated.counters };
   stated.rc.failureKind = failureKind;
   markPhase(stated.rc, "verify");
   markPhase(stated.rc, "state");
