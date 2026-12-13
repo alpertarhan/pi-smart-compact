@@ -290,6 +290,17 @@ export function meshReplies(messages: LlmMessage[]): MeshReply[] {
   const name = normalizeToolName(call.name);
   const tos = new Set<string>();
   if (name === "agent_mesh" && args.action === "reply" && typeof args.reply_to === "string" && HEX16.test(args.reply_to)) tos.add(args.reply_to);
+  const recorded = result !== undefined ? messages[result] : undefined;
+  if (name === CODEMODE_TOOL && Array.isArray(recorded?.nestedCalls?.calls)) {
+   for (const child of recorded.nestedCalls.calls) {
+    if (typeof child?.id !== "string" || !child.id.startsWith(recorded.toolCallId + "/")) continue;
+    const arg = child.arguments;
+    const id = child.name === "agent_mesh" && arg?.action === "reply" ? arg.reply_to
+     : child.name === "bash" && typeof arg?.command === "string" ? AGM_REPLY.exec(arg.command)?.[1] : null;
+    if (typeof id === "string" && HEX16.test(id)) out.push({ replyTo: id, ok: child.status === "ok", m });
+   }
+   continue;
+  }
   if (name === CODEMODE_TOOL && typeof args.code === "string") {
    for (const [, tool, fields] of args.code.matchAll(/\btools\.(agent_mesh|bash)\s*\(\s*\{([^{}]*)\}/g)) {
     if (tool === "agent_mesh" && /\baction\s*:\s*["'`]reply["'`]/.test(fields)) {
@@ -308,7 +319,7 @@ export function meshReplies(messages: LlmMessage[]): MeshReply[] {
   if (!tos.size) continue;
   // Script completion alone says nothing about delivery of its nested call.
   const ok = result !== undefined && !messages[result].isError &&
-   (name !== CODEMODE_TOOL || /^\s*queued\b/im.test(extractText(messages[result].content)));
+   (name !== CODEMODE_TOOL || (tos.size === 1 && /^\s*queued\b/im.test(extractText(messages[result].content))));
   for (const replyTo of tos) out.push({ replyTo, ok, m });
  }
  return out;
