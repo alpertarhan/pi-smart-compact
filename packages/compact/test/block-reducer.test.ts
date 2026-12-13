@@ -216,6 +216,21 @@ describe("renderReducerInput", () => {
   expect(request.indexOf("LITERALS (")).toBeGreaterThan(request.indexOf("m0 [user]"));
  });
 
+ it("reserves original ids for the latest instructions even after the table fills with peers", () => {
+  const quotes = Array.from({ length: 84 }, (_, m) => ({
+   text: "Report " + m, m, origin: m === 41 || m === 42 ? "user" as const : "peer" as const, from: "lead",
+  }));
+  const literals = new Map(quotes.map(q => ["L" + q.m, { text: q.text, role: "constraint" as const, entryId: "e" + q.m, origin: q.origin }]));
+  const input = renderReducerInput({ block: emptyBlock(), quotes, literals, notes: [], facts: [],
+   lastUserMessage: "Report 42", focus: null, userNote: null, budgetTokens: 6_000, pinned: new Set() });
+  for (const m of [41, 42]) {
+   expect(input).toContain("q" + m + " m" + m + " [user L" + m + "]");
+   expect(input).toContain("L" + m + " [constraint/user] Report " + m);
+  }
+  expect(input.match(/^q\d+ /gm)).toHaveLength(40);
+  expect(input.match(/^L\d+ /gm)).toHaveLength(40);
+ });
+
  it("shares only an identical, visible user literal and keeps the quote and message indexes", () => {
   const text = "Preserve the export until approval. ".repeat(12);
   const user = (text: string, m: number) => ({ text, origin: "user" as const, from: "user", m });
@@ -308,6 +323,19 @@ describe("renderReducerInput", () => {
   const block = longBlock(2, 0, 0);
   block.goal = "Fix\n\nthe parser. " + "y".repeat(1_000);
   expect(render(block, 6_000).split(NL).find((line) => line.startsWith("PREVIOUS HANDOFF"))).toMatch(/^PREVIOUS HANDOFF \(gen \d+, goal: Fix the parser\. y+…\)$/);
+ });
+
+ it("rotates older ids across generations without evicting a pin or changing what is stored", () => {
+  const block = longBlock(0, 0, 400);
+  const seen = new Set<string>();
+  for (block.gen = 1; block.gen <= 2; block.gen++) {
+   const ids = listedIds(renderReducerInput({ block, notes: [], literals: new Map(), facts: [],
+    lastUserMessage: null, focus: null, userNote: null, budgetTokens: 6_000, pinned: new Set(["i311"]) }));
+   expect(ids).toContain("i311");
+   ids.forEach(id => seen.add(id));
+  }
+  expect(seen.size).toBe(400);
+  expect(block.entries).toHaveLength(400);
  });
 
  it("beyond 240 short lines a count line names the rest and the stored total", () => {

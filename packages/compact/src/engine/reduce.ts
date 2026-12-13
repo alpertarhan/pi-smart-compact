@@ -266,7 +266,7 @@ export interface ReducerInput {
  quotes?: ReadonlyArray<SaidCandidate>;
 }
 
-/** Older open entries get one short line each, so their ids stay addressable whatever the count. */
+/** Older open entries use short previews rather than full evidence lists. */
 const SHORT_TEXT = 80;
 /** Head of a quote candidate as the reducer sees it: past a task label and its first rules. */
 const QUOTE_HEAD = 240;
@@ -278,7 +278,7 @@ export function renderReducerInput(input: ReducerInput): string {
  const open = input.block.entries.filter((entry) => entry.status === "open");
  const windowSize = Math.max(1, Math.floor(input.budgetTokens / 700));
  const newest = open.slice(-windowSize * 2);
- // Every older open entry keeps one addressable line: constraints, then issues, then decisions, in stored order.
+ // Older entries get a bounded index; the block itself never loses an open rule to this limit.
  const kindOrder: Record<ContinuityBlock["entries"][number]["kind"], number> = { constraint: 0, issue: 1, decision: 2 };
  const older = open.slice(0, Math.max(0, open.length - newest.length)).sort((a, b) => kindOrder[a.kind] - kindOrder[b.kind]);
  const entryLine = (entry: ContinuityBlock["entries"][number]) =>
@@ -286,11 +286,28 @@ export function renderReducerInput(input: ReducerInput): string {
  const shortLine = (entry: ContinuityBlock["entries"][number]) => entry.id + " [" + entry.kind + "/" + entry.origin + "] " + clipText(oneLine(entry.text), SHORT_TEXT);
  const tombstones = input.block.entries.filter((entry) => entry.status !== "open" && entry.closedGen === input.block.gen - 1);
  // The lines are bounded, never the entries: past the cap one count line names the rest and the stored total.
- const olderLines = older.length > SHORT_LINES_CAP
-  ? older.slice(0, SHORT_LINES_CAP).map(shortLine).join(NL) + NL + (older.length - SHORT_LINES_CAP) + " more open entries not listed; " + open.length + " open in all"
-  : older.map(shortLine).join(NL);
+ let listed = older;
+ if (older.length > SHORT_LINES_CAP) {
+  const pinned = older.filter(entry => input.pinned.has(entry.id));
+  const rest = older.filter(entry => !input.pinned.has(entry.id));
+  // Rotate full pages so a middle entry is not permanently hidden by the same oldest 240.
+  const room = Math.max(0, SHORT_LINES_CAP - pinned.length);
+  const start = room ? (input.block.gen % Math.ceil(rest.length / room)) * room : 0;
+  listed = [...pinned, ...rest.slice(start, start + room), ...rest.slice(0, Math.max(0, start + room - rest.length))];
+ }
+ const olderLines = listed.map(shortLine).join(NL) + (listed.length < older.length
+  ? NL + (older.length - listed.length) + " more open entries not listed; " + open.length + " open in all" : "");
  // Only the visible table can supply a quote. A peer may have the same words as the user.
- const literals = [...input.literals].sort((a, b) => Number(b[1].role === "constraint") - Number(a[1].role === "constraint")).slice(0, 40);
+ const quotes = input.quotes ?? [];
+ const recent = new Set<number>();
+ if (quotes.length > 40 || input.lastUserMessage && input.literals.size > 40) {
+  for (let i = quotes.length - 1; i >= 0 && recent.size < 4; i--) if (quotes[i].origin === "user") recent.add(i);
+ }
+ const latest = new Set(Array.from(recent, i => quotes[i].text));
+ const priority = (literal: BlockLiteral) => literal.role !== "constraint" ? 0 : literal.origin === "user" && latest.has(literal.text) ? 2 : 1;
+ const literals = [...input.literals].sort((a, b) => priority(b[1]) - priority(a[1])).slice(0, 40);
+ const visible = new Set(recent);
+ for (let i = quotes.length - 1; i >= 0 && visible.size < 40; i--) visible.add(i);
  const userLiterals = new Map<string, string>();
  for (const [id, literal] of literals) {
   if (literal.role === "constraint" && literal.origin === "user") userLiterals.set(literal.text, id);
@@ -320,7 +337,7 @@ export function renderReducerInput(input: ReducerInput): string {
   "OBSERVED FACTS (o<n>; ground truth):",
   ...input.facts.slice(0, REDUCER_FACT_CAP).map((fact) => fact.id + " " + fact.kind + " " + fact.tool + " " + fact.text + (fact.ok === undefined ? "" : fact.ok ? " ok" : " failed") + " at m" + fact.m),
   input.quotes?.length ? "QUOTES (q<n>; name at most 4 in quotes):" : "",
-  ...(input.quotes ?? []).slice(0, 40).map(quoteLine),
+  ...Array.from(visible).sort((a, b) => a - b).map(index => quoteLine(quotes[index], index)),
   input.quotes && input.quotes.length > 40 ? input.quotes.length - 40 + " more not listed" : "",
   input.lastUserMessage ? "LAST USER MESSAGE (for the goal): " + JSON.stringify(input.lastUserMessage.slice(0, 600)) : "",
   input.focus ? "COMPACTION FOCUS (a subject pointer, not a rule): " + input.focus : "",
