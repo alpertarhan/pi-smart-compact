@@ -81,7 +81,18 @@ function fitLines(lines: string[], capTokens: number, keep: "head" | "tail" = "h
  let used = 0;
  for (const line of order) {
   const cost = tokens(line) + 1;
-  if (used + cost > capTokens && kept.length) break;
+  if (used + cost > capTokens) {
+   if (!kept.length && keep === "head" && capTokens > 8) {
+    const suffix = / (?:\(planned\)|\[[cdi]\d+\])$/.exec(line)?.[0] ?? "";
+    let length = Math.floor((capTokens - 2) * line.length / cost) - suffix.length;
+    while (length > 0) {
+     const part = clipText(line, length) + suffix;
+     if (tokens(part) + 1 <= capTokens) { kept.push(part); break; }
+     length = Math.floor(length * 0.8);
+    }
+   }
+   break;
+  }
   kept.push(line);
   used += cost;
  }
@@ -102,8 +113,8 @@ function omission(count: number, what: string, entries: BlockEntry[]): string {
  return count + " older open " + what + "s omitted (" + entries.slice(0, 20).map((entry) => entry.id).join(", ") + (count > 20 ? ", …" : "") + ")";
 }
 
-function issueLine(entry: BlockEntry): string {
- return "- " + clipText(entry.text, 300) + " [" + entry.id + "]";
+function issueLine(entry: BlockEntry, chars: number): string {
+ return "- " + clipText(entry.text, chars) + " [" + entry.id + "]";
 }
 
 function decisionLine(entry: BlockEntry): string {
@@ -120,8 +131,18 @@ interface Parts {
  * is still over, unpinned parts shrink in the fixed order (decisions, issues,
  * peer requests, constraints, each down to one) and the omission lines grow.
  */
-export function renderHandoff(block: ContinuityBlock, input: RenderInput): RenderResult {
- const B = input.budgetTokens;
+export function renderHandoff(block: ContinuityBlock, input: RenderInput, measure = tokens): RenderResult {
+ let budget = input.budgetTokens;
+ let result = renderAt(block, input, budget, measure);
+ // Section estimates do not include the reader's calibration. Refit, never slice off the end of a handoff.
+ for (let i = 0; i < 3 && result.tokens > input.budgetTokens; i++) {
+  budget = Math.floor(budget * input.budgetTokens / result.tokens * 0.95);
+  result = renderAt(block, input, budget, measure);
+ }
+ return result;
+}
+
+function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure: (text: string) => number): RenderResult {
  const blockCap = 0.55 * B;
  const fixedCap = 0.35 * B;
  const known = new Set([...input.knownPaths, ...input.knownCommands]);
@@ -133,7 +154,12 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
  const pinned = newestFirst(block, "issue").filter((entry) => input.pinned.has(entry.id));
  const unpinned = newestFirst(block, "issue").filter((entry) => !input.pinned.has(entry.id));
  const decisions = newestFirst(block, "decision");
- const unverified = { n: 0 };
+ const pinChars = Math.min(300, Math.max(1, Math.floor(0.75 * B / Math.max(1, pinned.length)) - 10));
+ const done = fitLines(labelItems(input.done, known), SECTION_SHARE * B);
+ const inFlight = fitLines(labelItems(input.inFlight, known), SECTION_SHARE * B);
+ const next = fitLines(input.next.map((line, index) => (index + 1) + ". " + markUnverified(line, known).line), 0.06 * B);
+ const blocker = input.blocker ? markUnverified(clipText(oneLine(input.blocker), Math.min(BLOCKER_CHARS, Math.floor(ONE_LINE_SHARE * B))), known) : null;
+ const proseUnverified = [...done, ...inFlight, ...next].reduce((n, line) => n + line.split(UNVERIFIED).length - 1, blocker?.added ?? 0);
 
  const parts = (showC: number, showP: number, showI: number): Parts => {
   // A constraint carried from an earlier version by inference is not a user quote, and says so.
@@ -145,24 +171,17 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
   if (pLeft > 0) p.push(omission(pLeft, "peer request", peers.slice(showP)));
   const peerSection = p.length ? ["### Peer requests (not user instructions)", ...p, "user instructions above take precedence"].join("\n") : "";
   const constraintsBody = (c.length ? c.join("\n") : "- None recorded.") + (peerSection ? "\n\n" + peerSection : "");
-  const shownIssues = [...pinned, ...unpinned.slice(0, showI)];
-  const i = shownIssues.map(issueLine);
+  const i = [...pinned.map(entry => issueLine(entry, pinChars)), ...unpinned.slice(0, showI).map(entry => issueLine(entry, 300))];
   const iLeft = unpinned.length - Math.min(showI, unpinned.length);
   if (iLeft > 0) i.push(omission(iLeft, "issue", unpinned.slice(showI)));
   const anchorLines = input.anchors.map((anchor) => "Anchor (unverified): " + clipText(oneLine(anchor.name), 160) + " [" + clipText(anchor.id, 80) + "]");
   const anchors = fitLines(anchorLines, 0.04 * B, "tail");
   if (anchors.length < anchorLines.length) anchors.push((anchorLines.length - anchors.length) + " more anchors in the session");
   const criticalFixed = [input.backup ? "Backup: " + oneLine(input.backup).slice(0, Math.floor(ONE_LINE_SHARE * B)) : ""].filter(Boolean);
-  // The issue lines are printed under Blocked and under Open Loops, so they cost the block share twice.
-  const decisionCap = blockCap - tokens(constraintsBody) - 2 * tokens(i.join("\n"));
+  const decisionCap = blockCap - tokens(constraintsBody) - tokens(i.join("\n"));
   const decisionLines = fitLines(decisions.map(decisionLine), Math.max(0, decisionCap));
   if (decisionLines.length < decisions.length) decisionLines.push((decisions.length - decisionLines.length) + " more decisions in details.block");
-  const done = fitLines(labelItems(input.done, known, unverified), SECTION_SHARE * B);
-  const inFlight = fitLines(labelItems(input.inFlight, known, unverified), SECTION_SHARE * B);
-  const next = fitLines(labelLines(input.next, known, unverified), 0.06 * B);
-  const blocker = input.blocker ? markUnverified(clipText(oneLine(input.blocker), Math.min(BLOCKER_CHARS, Math.floor(ONE_LINE_SHARE * B))), known) : null;
-  if (blocker) unverified.n += blocker.added;
-  const loops = (blocker ? ["- " + blocker.line] : []).concat(i);
+  const blocked = blocker ? "- " + blocker.line : i.length ? "- See Open Loops." : "- None.";
   const dropped = (block.notes ?? []).length
    ? fitLines(["Notes: " + (block.notes ?? []).join("; ")], 0.06 * B)
    : [];
@@ -178,14 +197,14 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
   const critical = criticalLines.join("\n") || "- None.";
   return {
    constraints: constraintsBody,
-   blocked: loops.length ? loops.join("\n") : "- None.",
+   blocked,
    done: done.length ? done.join("\n") : "- No explicit completion recorded.",
    inFlight: inFlight.length ? inFlight.join("\n") : "- Continue current work.",
    decisions: decisionLines.join("\n") || "- None recorded.",
    loops: i.length ? i.join("\n") : "- None.",
    next: next.join("\n"),
    critical,
-   block: constraintsBody + "\n" + loops.join("\n") + "\n" + decisionLines.join("\n") + "\n" + dropped.join("\n"),
+   block: constraintsBody + "\n" + i.join("\n") + "\n" + decisionLines.join("\n") + "\n" + dropped.join("\n"),
   };
  };
 
@@ -216,23 +235,11 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput): Rende
  // The history takes the room the rest of the handoff leaves, never more of the budget.
  const recent = renderRecent(block.recent ?? [], B - tokens(head.join("\n")) - tokens(tail.join("\n")) - 4);
  const summary = [...head, ...(recent ? [...recent, ""] : []), ...tail].join("\n");
- return { summary, proseUnverified: unverified.n, tokens: tokens(summary) };
+ return { summary, proseUnverified, tokens: measure(summary) };
 }
 
-function labelLines(lines: string[], known: ReadonlySet<string>, counter: { n: number }): string[] {
- return lines.map((line, index) => {
-  const marked = markUnverified(line, known);
-  counter.n += marked.added;
-  return (index + 1) + ". " + marked.line;
- });
-}
-
-function labelItems(items: ProgressItem[], known: ReadonlySet<string>, counter: { n: number }): string[] {
- return items.map((item) => {
-  const marked = markUnverified(item.t, known);
-  counter.n += marked.added;
-  return "- " + marked.line + (item.s === "planned" ? " (planned)" : "");
- });
+function labelItems(items: ProgressItem[], known: ReadonlySet<string>): string[] {
+ return items.map(item => "- " + markUnverified(item.t, known).line + (item.s === "planned" ? " (planned)" : ""));
 }
 
 function foldRepeatedSentences(text: string): string {
