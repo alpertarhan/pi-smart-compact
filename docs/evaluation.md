@@ -123,9 +123,9 @@ the [block engine](../ARCHITECTURE.md#experimental-block-engine) at
 are separate from `task-eval` and do not establish production savings or
 readiness to switch engines.
 
-The revision IDs below identify the local builds tested before the block
-commits were rebased onto `main`. The runs predate the fix for pin changes
-made after staging a summary.
+The scripted export and live runs identify the local builds tested before
+the block commits were rebased onto `main`. Those runs predate the fix for
+pin changes made after staging a summary.
 
 ### Scripted requests — 2026-12-13
 
@@ -191,6 +191,42 @@ day at row 402 open. The prose did not always agree with the records:
 - One of those two summaries described comparisons as covering rows
   1000 through 2231. The samples were not consecutive. Check the source
   before treating a summarized range as evidence of complete coverage.
+
+### Handoff budgets — offline replay, 2026-12-13
+
+We replayed the first eight compactions of 13 local sessions without network
+access. Both revisions skipped the same window. The other **103 windows**
+matched on the retained boundary, source markers and stored entries. Each
+revision carried its own prior results. Scripted replies proposed no rule
+changes, so this measures rendering and request planning, not whether a
+model can identify a rule or follow it. The private inputs are not published.
+
+| Block revision | Estimated reader tokens | Modified path matches | Files Read lines | Scripted calls |
+| --- | ---: | ---: | ---: | ---: |
+| `da611587` | 218,575 | 2,852 / 3,015 | 1,279 | 158 |
+| `306655b9` | 221,429 | 3,015 / 3,015 | 1,243 | 158 |
+
+The updated handoff cost 1.31% more by the reader's estimate. It recovered
+163 path matches in ten windows, while the reader-priced file allowance
+showed 36 fewer read lines overall. A match means a normalized path from a
+successful nested write or edit appeared **anywhere** in the handoff,
+counted once per window. User and peer text matches were unchanged at
+26/281 and 42/1,524. These are substring checks, not instruction coverage.
+
+- **Fast:** 22 of 30 windows took one call. In the other eight, the two
+  batches had matching routes but their combined transcripts cost 20,157
+  to 63,685 estimated tokens, above the 20,000 single-pass limit. Each
+  took two map calls and a reducer call. A larger handoff budget alone
+  does not change that limit.
+- **Wider budget experiment:** re-rendering the same state at 6,000 instead
+  of 3,000 tokens and 10,000 instead of 6,000 (unchanged at 10,000) added
+  8,599 estimated tokens (+3.88%) and 465 read lines. It added no user,
+  peer or modified path matches. This was not a new mode or a live run.
+- **Instruction tests:** separate scripted Turkish and English chains
+  carried a rule for eight generations. A peer request could not close
+  it in generation three; a user replacement took effect in generation
+  six. A mixed Fast fixture kept all 11 rules, including the final exception
+  in a 2,000-character rule, along with 30 decisions and 20 open issues.
 
 ### Reading block results
 
