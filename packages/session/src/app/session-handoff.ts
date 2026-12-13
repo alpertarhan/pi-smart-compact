@@ -27,6 +27,7 @@ const LEDGER_UNAVAILABLE = "## Continuity Ledger\nUnavailable: no compaction sta
 
 /** Compaction state access supplied by the composition root; handoff does not know where state lives. */
 export interface CompactStateReader {
+ branchBlockState?(branch: readonly SessionEntry[]): CompactionState | null;
  loadScoped(
   scope: { projectId: string; sessionId: string; branchHeadId?: string },
   branchEntryIds: readonly string[],
@@ -69,9 +70,10 @@ export async function collectHandoffSources(
  let state: CompactionState | null = null;
  let ledger: string | undefined;
  if (reader) {
-  state = branchCompactionState(branch, reader);
+  const block = reader.branchBlockState?.(branch);
+  state = block ?? branchCompactionState(branch, reader);
   ledger = render(state);
-  if (!ledger) {
+  if (!ledger && !block) {
    const projectId = deriveProjectIdFromCwd(ctx.cwd);
    state = projectId ? reader.loadScoped({ projectId, sessionId, branchHeadId }, lineageIds, { readOnly: true }) : null;
    ledger = render(state);

@@ -7,7 +7,7 @@
  */
 
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { ChunkSummary, ContinuityBlock, LlmMessage, OpenLoop, ReducerOutput, SmartCompactDetails } from "../../../shared/src/types.ts";
+import type { ChunkSummary, CompactionState, ContinuityBlock, LlmMessage, OpenLoop, ReducerOutput, SmartCompactDetails } from "../../../shared/src/types.ts";
 import type { ExtractedRc, ReducedRc, StatedRc } from "../app/run-context.ts";
 import { advance } from "../app/run-context.ts";
 import { ModelCapacityError } from "../domain/error-classes.ts";
@@ -99,7 +99,7 @@ export function findBase(branch: readonly unknown[] | unknown[]): { base: Contin
     base = readableRecent(details.block);
     baseAt = i;
     baseEntryId = (entry as { id?: string }).id ?? null;
-    continue;
+    break;
    }
    basesSkipped++;
   }
@@ -107,6 +107,27 @@ export function findBase(branch: readonly unknown[] | unknown[]): { base: Contin
  }
  // Rung 3 carries the newest entry's prose only when that entry is not the base (a legacy or foreign compaction is newer).
  return { base, baseEntryId, legacy, baseIsNewest: baseAt === newest, basesSkipped };
+}
+
+function blockIssues(block: ContinuityBlock): OpenLoop[] {
+ return block.entries.filter(entry => entry.kind === "issue" && entry.status === "open")
+  .map(entry => ({ id: entry.id, type: "follow-up", priority: "normal", status: "open", summary: entry.text, files: [] }));
+}
+
+/** Read-only projection for legacy consumers. A newer legacy boundary wins even after a downgrade. */
+export function branchBlockState(branch: readonly unknown[]): CompactionState | null {
+ const { base, legacy } = findBase(branch);
+ if (!base || legacy) return null;
+ const open = base.entries.filter(entry => entry.status === "open").reverse();
+ return {
+  goal: base.goal, openLoops: blockIssues(base),
+  constraints: open.filter(entry => entry.kind === "constraint" && entry.origin === "user")
+   .map(entry => ({ id: entry.id, text: entry.text, category: "requirement", confidence: 1, origin: "human" })),
+  decisions: open.filter(entry => entry.kind === "decision" && entry.origin !== "peer")
+   .map(entry => ({ id: entry.id, summary: entry.text, type: "implicit" })),
+  modifiedFiles: [], readFiles: [], deletedFiles: [], unresolvedErrors: [], resolvedErrors: [],
+  topics: [], nextActions: [], criticalContext: [], sessionType: "discussion", compactionVersion: VERSION,
+ };
 }
 
 function evidenceContext(scan: ScanResult, messages: LlmMessage[], entryIds: readonly (string | null)[], scrub: (text: string) => string): EvidenceContext {
@@ -341,8 +362,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   // The label names the cause of the last attempt (4.4).
   ...(notesOnly ? [ladder.failure?.startsWith("reducer failed") ? "reducer failed" : ladder.failure ? "reducer output invalid" : "notes only"] : []),
  ];
- const openLoops: OpenLoop[] = imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open")
-  .map((entry) => ({ id: entry.id, type: "follow-up", priority: "normal", status: "open", summary: entry.text, files: [] }));
+ const openLoops = blockIssues(imported);
  // Identifiers named in user, peer and assistant text (tool results excluded), with the live filter the quote index
  // uses: a previous handoff or an injected message in the window is not conversation and is not counted.
  const identifiers = [...new Set([...scan.quotes.map((quote) => quote.text), ...rc.llmMessages.filter((message) => message.role === "assistant").map(textOf)].flatMap(quotableLiterals))];

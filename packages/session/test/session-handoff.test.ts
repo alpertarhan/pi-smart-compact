@@ -12,9 +12,10 @@ import type { CompactionState } from "../../shared/src/types.ts";
 import { resetConfigCache } from "../../shared/src/utils/config.ts";
 import { resetIssuesForTests } from "../../shared/src/utils/issues.ts";
 import { deriveProjectIdFromCwd } from "../../shared/src/utils/fingerprint.ts";
+import { branchBlockState } from "../../compact/src/engine/run.ts";
 import { isCompactionStateRecord, loadScopedCompactionState, renderContinuityCapsule, saveCompactionState } from "../../compact/src/utils/state.ts";
 
-const reader: CompactStateReader = { loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord };
+const reader: CompactStateReader = { branchBlockState, loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord };
 const previousHome = process.env.HOME;
 let home: string;
 let cwd: string;
@@ -115,6 +116,25 @@ describe("buildHandoff", () => {
 });
 
 describe("collectHandoffSources", () => {
+  it("uses the latest readable branch state for both the ledger and recall across engine switches", async () => {
+    const sm = SessionManager.inMemory(cwd);
+    const id = sm.appendMessage({ role: "user", content: "work", timestamp: 1 });
+    const read = () => collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: [] }, { state: reader, recall: async query => query });
+    sm.appendCompaction("legacy", id, 1000, { compactionState: state("January.csv") });
+    const block = { v: 1, gen: 1, seq: 3, goal: "March.csv", cover: { from: id, to: id }, entries: [
+      { id: "i1", kind: "issue", origin: "model", text: "Totals mismatch", status: "open", ev: [id], gen: 1, born: 1 },
+      { id: "c2", kind: "constraint", origin: "peer", text: "Send results", status: "open", ev: [id], gen: 1, born: 1 },
+    ] };
+    sm.appendCompaction("current", id, 1000, { engine: "block/1", block });
+    sm.appendCompaction("damaged", id, 1000, { engine: "block/1", block: { ...block, seq: 1 } });
+    const latest = await read();
+    expect(latest.recall?.query).toBe("March.csv");
+    expect(latest.ledger).toContain("Open loop: Totals mismatch");
+    expect(latest.ledger).not.toContain("Constraint: Send results");
+    sm.appendCompaction("legacy again", id, 1000, { compactionState: state("April.csv") });
+    expect((await read()).recall?.query).toBe("April.csv");
+  });
+
   it("reads the branch anchor and the last Smart Compact ledger; the note drives recall", async () => {
     const sm = SessionManager.inMemory(cwd);
     const userId = withAnchor(sm);
