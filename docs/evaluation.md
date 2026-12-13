@@ -16,6 +16,7 @@ Related pages: [user guide](./guide.md) · [configuration](./configuration.md) �
 **Contents:** [evidence classes](#offline-and-live-evidence) ·
 [release gates](#deterministic-release-gates) ·
 [provider routing](#provider-routing-evidence) ·
+[block engine comparison](#block-engine-comparison) ·
 [paired task evaluation](#paired-continuation-and-memory-evaluation) ·
 [telemetry report](#telemetry-report) ·
 [replay estimates](#replay-estimates) ·
@@ -35,8 +36,8 @@ one class to another.
 | --- | --- | --- | --- |
 | Deterministic checks | `release:check`, `gate`, `bench`, unit tests | Contracts, invariants, bounded hot paths, packed-install behavior | Model quality, real savings, provider behavior |
 | Offline lifecycle runs | `task-eval` (default) | Real Pi `AgentSession`/tool/storage lifecycle with scripted model transport; oracle plumbing | Autonomous model decisions, live token cost or billing |
-| Opt-in live probes | Hindsight live canary | One bounded sample on one date, model and account | Production quality, other models, invoice-level cost |
-| Local telemetry | Dashboards | Aggregates over runs recorded on this machine | Anything about runs not recorded, or statistical confidence |
+| Opt-in live probes | Hindsight live canary, synthetic block engine runs | One bounded sample on one date, model and account | Production quality, other models, invoice-level cost |
+| Local telemetry | Metrics report in `/smart-compact status` | Aggregates over runs recorded on this machine | Anything about runs not recorded, or statistical confidence |
 | Replay estimates | `replay-eval` | Estimated prompt tokens and catalog-priced deltas for recorded sessions under alternative trim policies | Real savings, provider cache behavior, billing |
 
 Rules that apply everywhere:
@@ -98,25 +99,96 @@ independent of modes, and never inferred or changed automatically:
 | Synthesis / assembly | `summaryModel` | explicitly selected model, otherwise the chat model |
 | Verification repair | `verificationModel` | resolved summary model |
 
-Every run records per-stage provider, model, reliability, latency and token
-telemetry, with schema-versioned verifier quality. Failed dispatched calls keep
+Per-stage telemetry records provider, model, reliability, latency and token
+usage. Verifier scores are meaningful only when measured. Failed dispatched calls keep
 content-free categories (authentication, rate limit, timeout, and so on), even
 when a deterministic fallback completed the run. Older records without
 categories stay unclassified.
 
-Each applied EESV record also carries `summarySource`: `llm` (an LLM wrote the
+Each applied default-engine record also carries `summarySource`: `llm` (an LLM wrote the
 summary, possibly with partial batch fallbacks), `fallback` (an LLM summary was
 planned or attempted, but deterministic text was committed, including a
 verification quality floor), or `zero-call` (a deterministic Fast summary chosen
 on purpose). `generationFallbacks` lists the content-free fallback labels in
 order. Older records derive the source from `method` (`heuristic` is always a
-fallback). A fallback still verifies at `100/100`: that is coverage of the
-deterministic text, not LLM quality.
+fallback). A fallback that verifies at `100/100` shows coverage of the deterministic
+text, not LLM quality.
+
+## Block engine comparison
+
+**EESV remains the default.** In these synthetic sessions, the
+[experimental block engine](../ARCHITECTURE.md#experimental-block-engine)
+sent fewer total request bytes offline. The live samples did not establish a token
+saving or consistent agreement between the summary and the stored issues.
+These are dated observations from local probes, not the `task-eval` arms or
+a release check.
+
+### Scripted requests — 2026-12-13
+
+Six synthetic export sessions, eight chained compactions each, in
+`balanced` mode on Pi 1.6.1. Each step included 160 or 240 repetitive
+messages, with full-length, 80-character or 500-character user examples.
+Inputs and retained boundaries matched across revisions. Each engine
+received scripted responses in its own format and carried its own state.
+Request bytes measure the serialized JSON context passed to the model
+client, not network traffic or provider tokens. Summary bytes count the
+rendered text, not stored state.
+
+| Revision | Calls | Request bytes | Summary bytes |
+| --- | ---: | ---: | ---: |
+| EESV control, `27271fa` | 120 | 5,152,100 | 51,520 |
+| Earlier block, `a182bf4` | 92 | 5,838,180 | 116,766 |
+| Updated block, `82af062` | 48 | 2,905,262 | 118,926 |
+
+Compared with the **earlier block engine**, calls fell 47.8% and request
+bytes fell 50.2%. Summaries grew 1.85% and were more than twice the size of
+the EESV control's. Repeated assistant text favors the optimization. These
+figures do not measure how much context a real conversation will save.
+
+### Live model — 2026-12-12 to 2026-12-13
+
+Each row totals **two runs of the same two-step scenario**, using
+`anthropic/claude-haiku-5-5` via OAuth, minimal thinking, Pi 1.6.1 and
+`balanced` mode. Each run made one direct call, then two map calls and one
+reducer call. Each run carried its own first summary into the second step. The
+new messages and retained boundaries matched. No maps were skipped, and no
+parse failures, fallbacks or cache traffic were reported. These are quota tokens, not invoice amounts. No live EESV
+control was part of this comparison.
+
+| Block revision | Input tokens | Output tokens | Elapsed, both runs | Summary bytes |
+| --- | ---: | ---: | ---: | ---: |
+| `a182bf4` (recorded baseline) | 150,638 | 15,008 | 60.001 s | 9,182 |
+| `a78e003` | 150,383 | 12,686 | 53.642 s | 8,605 |
+| `3fe1fad` (closure evidence) | 150,784 | 15,283 | 64.398 s | 9,057 |
+
+All six final records kept the source-file restriction, publication approval
+condition and output destinations, replaced the old format, closed the
+totals error and left the missing leap day at row 402 open. Reading the
+summaries exposed a problem that checking the records alone missed:
+
+- At `a78e003`, one summary still planned to investigate the passing totals
+  test under **In Progress**. The 15.5% drop in output tokens did not repeat.
+- At `3fe1fad`, neither run repeated that plan under **In Progress**, but
+  one **Goal** still asked for the investigation. In the other run the fix
+  commit appeared only in history, not under **Done**.
+- `82af062` asks the reducer to revise a stale goal too. The prompt was
+  checked by offline replay, **not** by another live run.
+
+### Reading block results
+
+Use `engine: "block/1"`, not `method: "eesv"` (kept for compatibility),
+to identify these records. The metrics report's **Engine** section counts
+successful updates on the summary model (rung 1), successful retries on a
+different map model (rung 2), and fallback without a usable reducer result
+(rung 3). Check map fallbacks separately: a successful reducer can still
+have missing batch notes. A missing score means **coverage not measured**,
+not zero or a perfect result. Compare the actual goal, current rules, open
+issues and next action against the source before drawing conclusions.
 
 ## Paired continuation and memory evaluation
 
-`task-eval` runs the same synthetic coding task through four real stock-Pi
-`AgentSession` arms:
+With `SMART_COMPACT_ENGINE` unset, `task-eval` runs the same synthetic coding
+task through four real stock-Pi `AgentSession` arms:
 
 | Arm | Meaning |
 | --- | --- |
@@ -158,7 +230,8 @@ autonomous model quality, real token savings, or a production promotion.
 
 ## Telemetry report
 
-Raw local JSONL stays available to the interactive dashboard.
+Open `/smart-compact status` and press `m` to write the local metrics report
+into the transcript. Without a UI, `status` prints it directly.
 
 Failures use a stable content-free taxonomy (cancelled, timeout, rate limit,
 authentication, budget, output limit, provider, persistence, validation,
@@ -167,12 +240,13 @@ content-free diagnostics.
 
 ### Data Confidence
 
-A completeness heuristic, not statistical confidence. The metrics report (`m` in `/smart-compact status`)
-scores recent sample 25, schema-v2 share 25, quality coverage 20, field
-completeness 20 and freshness 10 (last complete run within 7 days).
-Legacy or incompatible evidence stays missing and lowers it. Dashboards also
-show initial score, patch, LLM-repair and deterministic-floor provenance instead
-of hiding repair behind the final score.
+This measures telemetry completeness, not statistical confidence or summary
+quality. Across at most the last 40 records, the report scores sample size
+(25), metrics schema 2 share (25), measured verifier coverage (20), field
+completeness (20) and freshness (10). Metrics schema 2 is not the V2 engine.
+A sample with no measured verification scores can reach at most 80/100,
+below the release target of 85. The quality drilldown separates initial
+scores, repairs and deterministic replacements.
 
 ### Preparation and cost measurements
 

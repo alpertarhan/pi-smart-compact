@@ -54,7 +54,10 @@ package installation.
 
 ## 2. Run the deterministic release gate
 
+Run the default checks with the experimental engine switch unset.
+
 ```bash
+unset SMART_COMPACT_ENGINE
 bun install --frozen-lockfile
 bun run release:check
 ```
@@ -121,10 +124,13 @@ follows from a passing offline report.
 
 After explicit approval to publish an RC, use the npm `next` tag rather than
 `latest`. Keep all stage model routes null unless a separate routing decision
-is approved. Promotion authority is manual; the release owner decides from the
-dashboard evidence.
+is approved. The release owner decides whether to promote based on the metrics
+report (`m` in `/smart-compact status`). The [experimental engine
+comparison](./evaluation.md#block-engine-comparison) does not replace this
+evidence. Runs without measured coverage alone cannot meet the current
+[Data Confidence threshold](./evaluation.md#data-confidence).
 
-- [ ] dashboard Data Confidence is ≥85;
+- [ ] Data Confidence is ≥85;
 - [ ] no unresolved security, data-loss, cross-session, or cancellation issue.
 
 The preparation-policy block (prepared/used/discarded, discard reasons,
@@ -221,6 +227,6 @@ package change needs a new version, not a republish or a moved release tag.
    publish locally meanwhile; a published version is immutable.
 
 3. Install the exact version through Pi in a clean profile, then re-run tool
-   registration, one manual compaction, Smart Recall and the local dashboard.
+   registration, one manual compaction, `smart_recall` and the local metrics report.
 4. Keep monitoring active through the agreed observation window;
    successful publication is not production-quality evidence.
