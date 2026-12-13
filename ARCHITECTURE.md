@@ -46,7 +46,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | [1. Context hygiene](#1-context-hygiene) | How do we keep noise out of the working set? | `rtk.ts`, `packages/compact/src/app/tool-artifacts.ts`, `packages/compact/src/app/context-operations.ts` | Preserve protected content and retain retrieval paths for eligible offloaded output |
 | [2. Recoverable continuity](#2-recoverable-continuity) | How does removed or old evidence stay reachable on the same branch? | `packages/compact/src/app/register-smart-context-tool.ts`, `packages/compact/src/app/context-evidence.ts`, `packages/compact/src/app/artifact-storage.ts` | Access follows active-branch provenance; the host session log stays authoritative |
-| [3. Verified compaction](#3-verified-compaction) | How do we replace history when pressure demands it? | `packages/compact/src/app/run-smart-compact.ts`, `app/steps/*`, `phases/*` | Facts first, synthesis second, verification before apply; rejected custom summaries are not staged or applied |
+| [3. Verified compaction](#3-verified-compaction) | How do we replace history when pressure demands it? | `packages/compact/src/app/run-smart-compact.ts`, `app/steps/*`, `phases/*`, `engine/*` | EESV verifies coverage by default. Both engines check the final size before staging or applying. |
 | [4. Cross-session memory](#4-optional-cross-session-memory) | What should a later session know? | `packages/memory/src/app/memory-backend.ts`, Hindsight and Mnemopi modules | One selected backend; explicit saves follow `requireApproval` |
 
 Quality means retained constraints, trustworthy failure evidence and low
@@ -68,8 +68,8 @@ file rollback.
   regardless of where they occurred. It is not a formal sampling algorithm or
   benchmark result, and it is not a claim about how Pi's own compactor
   selects content.
-- **EESV:** Extract, Explore, Synthesize, Verify. Facts first, synthesis
-  second, verification last.
+- **EESV (default):** Extract, Explore, Synthesize, Verify. Facts first,
+  synthesis second, verification last.
 
 Verification measures coverage of deterministic facts, structure and grounded
 claims. It is a strong regression guard, not proof of semantic truth, and a
@@ -304,7 +304,7 @@ spill and pre-compaction pruning; recovery tool output is not recursively
 re-archived. Pre-compaction dedup requires identical text content plus
 arguments and no intervening changed observation or unsafe operation.
 Unproven status-looking user text is never a deletion signal. Hygiene yields to
-existing EESV work and staged candidates. Its handler precedes background
+an active compaction and staged candidates. Its handler precedes background
 observation, and projected edits in the accumulated drafts prevent speculative
 work from capturing a stale pre-edit branch. Explicit edits cancel background
 work and invalidate the shared pending slot. Context fingerprints and
@@ -434,7 +434,7 @@ invalidation happened during its provider call. Pi remains the apply owner.
 
 ### Continuity state across compactions
 
-After a confirmed compaction, `packages/compact/src/utils/state.ts` carries structured state
+After a confirmed EESV compaction, `packages/compact/src/utils/state.ts` carries structured state
 forward: open loops, a continuity ledger in which prior facts persist until
 positive resolution evidence or an explicit override, non-destructive goal
 breadcrumbs, and a "Changes Since Last Compaction" delta. Snapshots are scoped
@@ -464,7 +464,7 @@ compactor is not affected. Hygiene can still run.
   normal host compaction. Every finished attempt, including callback errors,
   synchronous throws and watchdog expiry, starts the cooldown; late callbacks
   cannot reset it or change a newer request's state. Pi re-enters `session_before_compact`, which reuses an
-  already tool-staged summary or runs EESV exactly once under the host's signal
+  already tool-staged summary or runs the selected engine once under the host's signal
   and timeout. `session_compact` stays the only durable commit authority;
   `session_compact_failed` discards the candidate. This keeps proactive
   triggering out of the pending/commit state machine and preserves
@@ -507,6 +507,9 @@ applied.
 
 ### Pipeline at a glance
 
+The diagram and ten stages below describe the default EESV path. The
+[experimental block engine](#experimental-block-engine) replaces stages 6–8.
+
 ```mermaid
 flowchart LR
     A[Active Pi context] --> B[Keep recent tail]
@@ -538,6 +541,40 @@ threads a typed context through ten stages:
 | 8 | state | `packages/compact/src/app/steps/state.ts` + `packages/compact/src/domain/yield-gate.ts` | state/open loops/resolved history/delta + final yield proof |
 | 9 | persist | `packages/compact/src/app/steps/persist.ts` | stage pending, apply compaction |
 | 10 | metrics | `packages/compact/src/app/steps/metrics.ts` | success / failure record |
+
+### Experimental block engine
+
+The [internal switch](./docs/configuration.md#experimental-block-engine)
+selects the block engine (V2). Both paths share window selection, recovery,
+pruning and extraction. The block engine updates a structured record of the
+goal, constraints, decisions and issues.
+
+1. **Read the branch.** `engine/run.ts` looks backwards for the newest
+   readable `details.block` tagged `engine: "block/1"`. A newer legacy state
+   can supply additional facts. The block lives in Pi's compaction entry;
+   a separate schema-3 snapshot carries issue overrides, not the full record.
+   Status, session handoff and the native continuity bridge can read the block
+   even with the switch off. A newer legacy state takes precedence there.
+2. **Collect evidence.** `engine/scan-window.ts` distinguishes live user text
+   from previous summaries and peer requests. A later success for the same
+   command can close an unpinned issue before the model runs. The reducer sees
+   a bounded list of these closures because an earlier batch can still describe
+   the work as pending.
+3. **Update the record.** A single batch goes straight to the reducer, the
+   model call that proposes changes. Two batches can share one call if the
+   routes match and the request fits. Otherwise map calls produce short notes;
+   a skipped or failed batch gets a marker, not an invented summary.
+   `engine/block.ts` checks each proposed change against its sources. Quoting a
+   rule in the history does not make it active. A peer reply is not evidence
+   that a reported technical problem was fixed.
+4. **Render and commit.** `engine/render.ts` fits the visible summary to a
+   budget. It can omit stored entries; file lists describe the current window.
+   The same yield, review and commit rules apply. A staged result cannot be
+   reused after its base block changes.
+
+These modules live under `packages/compact/src/`. The block engine does not
+run the EESV verifier. Its prose can disagree with stored state; see
+[measurements and fallback behavior](./docs/evaluation.md#block-engine-comparison).
 
 ### The typed stage machine
 
@@ -894,7 +931,7 @@ terminal evidence; bounded recall refresh never evicts uncertainty.
 
 ## State, caching and persistence
 
-After verification, `packages/compact/src/app/steps/state.ts` and `packages/compact/src/utils/state.ts` enrich the
+After EESV verification, `packages/compact/src/app/steps/state.ts` and `packages/compact/src/utils/state.ts` enrich the
 summary, then `packages/compact/src/domain/yield-gate.ts` measures the final replacement. Planning
 has already reserved the bounded enrichment band by reducing the retained tail;
 missing the original target or the 10% net-saving floor still throws before a

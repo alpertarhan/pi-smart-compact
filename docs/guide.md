@@ -50,15 +50,14 @@ before a lossy compaction when they fit the task; each can be used on its own.
 | --- | --- | --- |
 | 1. Context hygiene | [Clean up tool output](#clean-up-tool-output), [offload of huge outputs](#automatic-offload-of-large-outputs), the [RTK companion](#rtk-companion-optional-experimental) | No |
 | 2. Recoverable continuity | [Retrieve archived output](#retrieve-archived-output), [checkpoint and rewind](#checkpoint-and-rewind), [session navigation](#session-navigation), [hand-off](#hand-off-to-a-new-session) | No |
-| 3. Verified compaction | [Compact now](#compact-now) or [automatic compaction](#let-it-run-automatically): older history becomes a verified summary; recent turns stay raw | Usually (Fast may use none) |
+| 3. Compaction | [Compact now](#compact-now) or [automatic compaction](#let-it-run-automatically): older history becomes a summary with coverage checks by default; recent turns stay raw within budget | Usually (Fast may use none) |
 | 4. Cross-session memory | [Project memory](#memory-what-is-stored-where): facts `smart_recall` finds in later sessions | No (a Hindsight server runs its own models) |
 
 Layers 1 and 2 are recoverable: the original output stays in Pi's session file
 or in a private artifact file, and the agent can search and read it back.
-Layer 3 replaces history with a summary. The summary is checked against facts
-extracted from the conversation first, but it is still a summary: some
-incidental details are not kept. A backup of the replaced text is written by
-default.
+Layer 3 replaces older history with a summary. The default engine checks it
+against extracted facts, but some details can be lost. A backup of the
+replaced text is written by default.
 
 ### What is on by default
 
@@ -98,7 +97,7 @@ background preparation remain optional; no extra model calls run while roomy.
 `pi-smart-compact` includes everything. Two standalone packages carry one feature each:
 
 ```bash
-pi install npm:pi-smart-session   # smart_navigation: anchors, views, pivots
+pi install npm:pi-smart-session   # smart_navigation: anchors, views, recall, pivots
 pi install npm:pi-smart-memory    # smart_recall and smart_save_memory
 ```
 
@@ -106,7 +105,11 @@ Install the root package **or** the standalones. Installing both is safe: the ex
 
 Without the rest of Smart Compact, session has no compaction controller (anchors are recorded, but no cleanup follows them, and no context-pressure badge is shown) and memory has no session handoff recall. Both read the same Smart Compact settings file.
 
-The standalone packages register no `/smart-compact` command and no settings screen: change their settings in the `smartCompact` section of `settings.json`. They also lack the formatted transcript lines for anchors and Hindsight saves and the footer `ctx` part.
+The standalone session package uses `/smart-session` internally to apply a
+queued pivot. Neither standalone provides `/smart-compact` or a settings
+screen. Change their settings in the `smartCompact` section of `settings.json`.
+They also lack the formatted transcript lines for anchors and Hindsight saves
+and the footer status segment.
 
 Existing 10.x users updating `pi-smart-compact` to 11.0.0: follow [Update an existing installation](#update-an-existing-installation). A standalone next to an older 10.9 root registers its tools twice, so update the root first.
 
@@ -192,10 +195,10 @@ the TUI, text without a UI. It never compacts; the first word names the intent.
 | `status` | One list: state (mode, trigger, blocked, warnings), Agent tool, Open issues, Recent issues, Last runs, Storage. On an open issue, `p` pins it, `d` dismisses it and `r` cycles its priority; each is saved at once. `m` writes the metrics report and the full storage inventory into the transcript. `Esc` closes. Without a UI it prints one text report that ends with the metrics report and the storage inventory. |
 | `undo` | One list of backups, newest first. `Enter` restores into a new session, `v` shows the backup, `Esc` closes. |
 | `settings` | One list over every setting (TUI only); see [Settings](./configuration.md#where-settings-live). |
-| `handoff [dry-run] [-- note]` | Starts a new session from this one; bare `handoff` in the TUI opens the handoff panel. |
+| `handoff [dry-run] [-- note]` | Starts a new session from this one; bare `handoff` in the TUI asks for an optional note and shows the seed before you decide. |
 
 `trim` queues the manual cleanup (see [Clean up tool output](#clean-up-tool-output))
-and `context` opens the session's navigation screen. `metrics`, `dashboard`,
+and `context` opens the anchors list. `metrics`, `dashboard`,
 `loops` and `storage` answer with one line that points at `status` until
 11.1.0; `restore` answers "restore is now undo". None of them forwards.
 
@@ -334,11 +337,16 @@ run time limit.
 What to expect:
 
 - The conversation is unchanged until you apply and Pi confirms the matching
-  compaction. Backups, continuity state and project memory are written only
-  after that confirmation.
-- `100/100` is labelled **verification coverage**. The source score and
-  whether the text came from the model, deterministic repair or the fallback
-  stay visible.
+  compaction. Only then does Smart Compact save the backup and continuity
+  state. Compaction never writes to Mnemopi or Hindsight.
+- The default engine reports **verification coverage**. Even `100/100` is
+  not a guarantee that every instruction survived. Check the goal, current
+  rules and next action against the latest conversation.
+- If you are testing the [block engine](./configuration.md#experimental-block-engine),
+  `coverage not measured` is expected. Compare **Goal** and **In Progress**
+  with **Done** and **Open Loops**: a successful retry can close an issue
+  while the prose still describes it as pending. **Recent record** is history,
+  not a second set of active instructions.
 - A plan projected below 10% net savings does not start. A finished summary
   that misses its mode target or savings floor is rejected before apply.
 - A manual timeout or failure leaves the conversation unchanged and does not
@@ -700,7 +708,7 @@ earlier request bytes disappear.
 | `smart_context` | `history` | Status, search, read, plan, trim, checkpoint, rewind | Queued edits apply at the end of the current tool batch |
 | `smart_recall` | `memory` | Searches this project's memory in the selected store | Immediately; read-only |
 | `smart_save_memory` | `memory` | Saves or resolves one durable fact | Host confirmation by default; no dialog when `requireApproval: false` |
-| `smart_compact` | `compaction` | Prepares a verified summary and stages it | Never mid-turn. Staged for `pendingTtlMs` (default 5 minutes); applied by the next `/compact` or a compaction Pi starts. |
+| `smart_compact` | `compaction` | Prepares and stages a summary | Never mid-turn. Staged for `pendingTtlMs` (default 5 minutes); applied by the next `/compact` or a compaction Pi starts. |
 
 **Tool rows.** Every Smart Compact tool renders a native, compact status row:
 queued, staged, dry-run, skipped, pending, failed and cancelled states are
@@ -868,9 +876,8 @@ runs. When something other than Smart Compact applies the compaction:
   on (nothing was ready when Pi asked); earlier continuity state still carries
   over through the capsule.
 
-Provider usage of the summary Smart Compact applies (its own explore,
-synthesize and verify calls) is
-returned to Pi with the compaction, so Pi's session totals and cost include
+Smart Compact returns reported usage for the applied summary's model calls
+to Pi with the compaction, so Pi's session totals and cost include
 that work at the route model's catalog rates. Runs that reused a cached
 summary report no usage; work whose usage a provider did not report is left
 out rather than estimated. Discarded preparations are only in
@@ -1037,8 +1044,8 @@ What is not covered:
 
 | Symptom | Cause and action |
 | --- | --- |
-| The smart_compact row says "skipped not needed: context at 38% (…), agent threshold 60%" | The agent tool waits for `Start at context %` of the **active model's** window; the agent itself is only told compaction is not available yet. Use **Compact now** for early compaction. |
-| Nothing compacts automatically | Check the idle boundary and pressure gates. Only the optional `native-hook` strategy requires Pi's auto-compaction (readiness shows `unknown`). Check `Automatic compaction` and `This branch only`. On a large-window model, see `Context cap for start % (tokens)` in [Let it run automatically](#let-it-run-automatically). |
+| The smart_compact row says "skipped not needed: context at 38% (…), agent threshold 60%" | The agent tool checks `Start at context %` against the active model's window (or the lower context cap); the agent sees only that compaction is not available yet. Use `/smart-compact run` for early compaction. |
+| Nothing compacts automatically | Check the idle boundary and pressure gates. Only the optional `native-hook` strategy requires Pi's auto-compaction (readiness shows `unknown`). Check `Automatic compaction` and its override under `This session`. On a large-window model, see `Context cap for start % (tokens)` in [Let it run automatically](#let-it-run-automatically). |
 | Cleanup did nothing on the next reply | Expected: the next request is sent untrimmed; cleanup applies at the next completed turn. |
 | Automatic cleanup or offload never happens | Both need `smart_context` reachable: **Agent tools** must not be **Off**, and `smart_context` must not be hidden with `/tools`. Offload also needs **Offload huge outputs** on and applies only to read-only text results above the window-relative floor. |
 | Agent says a summary is staged, but context did not shrink | Run `/compact` within 5 minutes. With automatic compaction off, nothing else consumes it. |

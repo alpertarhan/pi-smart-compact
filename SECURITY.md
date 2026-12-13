@@ -52,7 +52,7 @@ Operational guidance:
   derived from compactions automatically. Remote memory is opt-in: with the Hindsight
   backend, confirmed facts and recall queries go to the configured server,
   which may store raw text and run its own models; see
-  [Hindsight memory backend](./docs/hindsight-memory.md).
+  [Hindsight memory backend](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/hindsight-memory.md).
 
 Runtime artifacts are written under `~/.pi/agent/` (or `$PI_CODING_AGENT_DIR` when set); private artifact
 directories are enforced as `0700` and files as `0600`. Pre-compaction backups
@@ -67,5 +67,5 @@ confirmation dialog. The optional RTK companion's own recall store is
 outside this extension's scrubbing and retention.
 
 File locations and retention are listed in the guide's
-[storage and privacy](./docs/guide.md#storage-and-privacy) section; design
-details are in [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+[storage and privacy](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#storage-and-privacy) section; design
+details are in [`ARCHITECTURE.md`](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md).

@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- An experimental [block engine](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md#experimental-block-engine) carries branch-specific rules, decisions and issues across compactions. It separates peer requests from user instructions and reports unmeasured coverage rather than a verification score. The default engine is unchanged.
+
 ### Changed
 
 - `/smart-compact` alone prints a five-verb menu (`run`, `status`, `undo`, `settings`, `handoff`) in every mode: a notice in the TUI, text without a UI. **A bare command without a UI no longer compacts; use `/smart-compact run`.** No mode compacts implicitly.
@@ -507,7 +511,7 @@ formats are unchanged; no migration is required.
   On older supported Pi hosts, delivery waits for `turn_start` when the
   pre-start hook still reports idle, preventing a nested prompt after cancellation.
   Passive messages remain recorded for the next request without an extra wake.
-  See [message delivery](./docs/message-delivery.md).
+  See [message delivery](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/message-delivery.md).
 - Hindsight accepted/unknown submissions now receive bounded background status
   tracking and non-waking completion/failure updates, instead of looking pending
   until a later recall. Tracking resumes current-project receipts on session
@@ -1117,7 +1121,7 @@ rework. This release includes the work recorded in the unpublished
 
 - Requires Pi **0.87.1+** and Node.js **22.19+**. The npm package remains
   `pi-smart-compact`; commands, settings namespace and stored paths are not
-  renamed. See the [upgrade guide](./docs/guide.md#upgrade-from-9x).
+  renamed. See the [upgrade guide](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#upgrade-from-9x).
 - A bare `/smart-compact` opens Home in the TUI. Use **Compact now** for the
   interactive flow; print/RPC/SDK use still runs compaction directly. Apply a
   reviewed summary with **A**, not Enter.

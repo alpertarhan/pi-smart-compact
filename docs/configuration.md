@@ -24,6 +24,7 @@ to compare it with your installed version.
 - [Privacy and backups](#privacy-and-backups)
 - [All settings](#all-settings)
 - [Experimental settings](#experimental-settings)
+- [Experimental block engine](#experimental-block-engine)
 - [Legacy and removed keys](#legacy-and-removed-keys)
 - [Examples](#examples)
 
@@ -231,6 +232,9 @@ Manual runs are not subject to this cap; they use `maxLatencyMs` (default: no
 limit) and the mode budgets below.
 
 ## Modes and budgets
+
+The table describes the default EESV engine. The [experimental block
+engine](#experimental-block-engine) uses the same mode budgets but different stages.
 
 | Mode | Calls | Prompt tokens | Output tokens | Summary budget | Recent tail kept raw | Context target | Explore / LLM repair |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -554,8 +558,8 @@ Notes on specific keys:
 | `batchMaxTokens` | 1,000–500,000 | 30,000 | 24,000 | 18,000 |
 
 `summaryBudgetTokens` is the requested summary length, not a hard provider cutoff.
-Single-pass and assembly requests allow up to twice that target to finish the
-required format. A reasoning summary model gets 16,384 more tokens per synthesis
+In EESV, single-pass and assembly requests allow up to twice that target
+to finish the required format. A reasoning summary model gets 16,384 more tokens per synthesis
 request for thinking; stated targets do not change. Requests stay within the
 model's advertised output limit (the provider table when none is advertised) and
 the run output budget.
@@ -575,6 +579,25 @@ with the prefix `Exp ·`; settings without a row are listed here only.
 
 Each release reviews these settings. A setting graduates to a normal setting
 on eval or issue evidence, or is removed in the next major release.
+
+## Experimental block engine
+
+In a development checkout, starting Pi with `SMART_COMPACT_ENGINE=block`
+selects the experimental engine (V2). It is a process environment variable,
+not a `smartCompact` key, a preset or the removed `compactionEngines` option.
+Unset it and restart Pi to return to EESV for future runs. This does not
+rewrite earlier summaries.
+
+- The summary model writes the final update. When the conversation needs
+  multiple batches, the segmentation model can first extract notes. The
+  engine reserves room for the final update and marks unsummarized batches.
+- `zeroCallEnabled`, Explore and verification repair are EESV features.
+  The block engine does not use `verificationModel` or assign a coverage score.
+- A run can still make provider calls. Try it on a disposable session and
+  review the proposed summary before applying it.
+
+[Processing and fallback](../ARCHITECTURE.md#experimental-block-engine) ·
+[Measured behavior](./evaluation.md#block-engine-comparison)
 
 ## Legacy and removed keys
 
