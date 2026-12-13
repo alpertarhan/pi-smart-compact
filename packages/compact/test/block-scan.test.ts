@@ -513,6 +513,18 @@ describe("the agent's own replies", () => {
   expect(replies.filter(r => r.ok)).toEqual([]);
  });
 
+ it("uses recorded nested calls rather than unexecuted code or another reply's receipt", () => {
+  const sent = "0123456789abcdef";
+  const result = makeToolResultMessage("script", "codemode", "queued");
+  const replies = meshReplies([
+   makeToolCallMessage("script", "codemode", { code: 'if (false) await tools.agent_mesh({action:"reply",reply_to:"' + id + '"})' }),
+   { ...result, nestedCalls: { complete: true, calls: [
+    { id: "script/1", name: "agent_mesh", arguments: { action: "reply", reply_to: sent }, status: "ok" },
+   ] } },
+  ]);
+  expect(replies.filter(r => r.ok)).toEqual([{ replyTo: sent, ok: true, m: 0 }]);
+ });
+
  it("collects a reply in each of the three forms, ok only with a result that is not an error", () => {
   const out = meshReplies([
    makeToolCallMessage("t1", "agent_mesh", { action: "reply", to: "sc-techlead", reply_to: id, body: "done" }), makeToolResultMessage("t1", "agent_mesh", "queued", false),
