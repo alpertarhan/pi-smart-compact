@@ -12,7 +12,6 @@ import type {
 import { computeToolCharPercentage } from "../utils/helpers.ts";
 import {
   getProviderCaps,
-  makeReaderTokenEstimator,
   makeTokenEstimator,
   safeContextPercent,
   type TokenCalibrationStore,
@@ -56,20 +55,6 @@ export function preparePreflightProfile(input: {
   };
 }
 
-export interface ManualPreflight {
-  mode: EffectiveCompactionMode;
-  plan: CompactionWindowPlan | null;
-  reason: CompactionWindowPlan["reason"] | "not-enough-messages";
-  profileCfg: ProfileConfig;
-  totalTokens: number;
-  rawEstimatedMessageTokens: number;
-  estimatorScale: number;
-  contextWindowTokens: number;
-  contextPercent: number;
-  toolPercent: number;
-  overflowedContext: boolean;
-}
-
 interface ManualPreflightContext {
   branch: unknown[];
   msgs: SessionMessageEntry[];
@@ -77,12 +62,9 @@ interface ManualPreflightContext {
   /** Reader-domain estimator for the ACTIVE model; summaries keep their own domain. */
   readerEstimator: TokenEstimator;
   totalTokens: number;
-  rawEstimatedMessageTokens: number;
   modelContextWindow?: number;
-  contextWindowTokens: number;
   contextPercent: number;
   toolPercent: number;
-  overflowedContext: boolean;
 }
 
 /** Mode-independent session scan shared by all three preview plans. */
@@ -103,78 +85,30 @@ export function prepareManualPreflightContext(
   );
   const totalTokens = contextUsage(ctx, usagePricing)?.tokens ?? 0;
   const modelContextWindow = ctx.model?.contextWindow;
-  const contextWindowTokens =
-    Number.isFinite(modelContextWindow) && (modelContextWindow ?? 0) > 0
-      ? (modelContextWindow as number)
-      : 0;
-  const contextPercent = safeContextPercent(totalTokens, modelContextWindow);
-  const toolPercent = computeToolCharPercentage(msgs);
-  const overflowedContext =
-    contextWindowTokens > 0 && totalTokens > contextWindowTokens;
-  const estimator = makeTokenEstimator(
-    summaryModel.provider,
-    summaryModel.id,
-    tokenCalibration,
-  );
-  // The window plan describes the ACTIVE model's replay, not the summarizer's.
   const readerEstimator = ctx.model
-    ? makeReaderTokenEstimator(
-      { provider: ctx.model.provider, id: ctx.model.id, api: ctx.model.api, input: ctx.model.input },
-      tokenCalibration,
-    )
-    : estimator;
-  const messageTokens = estimateReaderMessageTokens(readerEstimator, msgs);
+    ? usagePricing.estimate
+    : makeTokenEstimator(summaryModel.provider, summaryModel.id, tokenCalibration);
   return {
     branch,
     msgs,
-    messageTokens,
+    messageTokens: estimateReaderMessageTokens(readerEstimator, msgs),
     readerEstimator,
     totalTokens,
-    rawEstimatedMessageTokens: messageTokens.reduce(
-      (sum, tokens) => sum + tokens,
-      0,
-    ),
     modelContextWindow,
-    contextWindowTokens,
-    contextPercent,
-    toolPercent,
-    overflowedContext,
+    contextPercent: safeContextPercent(totalTokens, modelContextWindow),
+    toolPercent: computeToolCharPercentage(msgs),
   };
 }
 
 export function planManualPreflight(
-  ctx: ExtensionContext,
-  summaryModel: Model<Api>,
+  shared: ManualPreflightContext,
   mode: EffectiveCompactionMode,
-  tokenCalibration: TokenCalibrationStore,
-  config: CompactConfig,
-  shared: ManualPreflightContext = prepareManualPreflightContext(
-    ctx,
-    summaryModel,
-    tokenCalibration,
-  ),
-): ManualPreflight {
-  const prepared = preparePreflightProfile({
-    summaryModel,
-    mode,
-    tokenCalibration,
-    config,
-  });
-  const {
+  prepared: PreparedPreflightProfile,
+): CompactionWindowPlan | null {
+  const { branch, msgs, messageTokens, totalTokens, modelContextWindow } = shared;
+  return msgs.length < 3 ? null : planCompactionWindow({
+    msgs,
     branch,
-    msgs,
-    messageTokens,
-    totalTokens,
-    rawEstimatedMessageTokens,
-    modelContextWindow,
-    contextWindowTokens,
-    contextPercent,
-    toolPercent,
-    overflowedContext,
-  } = shared;
-  const plan = msgs.length < 3 ? null : planCompactionWindow({
-    msgs,
-    branch: branch as unknown[],
     messageTokens,
     totalTokens,
     modelContextWindow,
@@ -187,20 +121,4 @@ export function planManualPreflight(
       prepared.providerCaps,
     ),
   });
-  return {
-    mode,
-    plan,
-    reason: plan ? plan.reason : "not-enough-messages",
-    profileCfg: prepared.profileCfg,
-    totalTokens,
-    rawEstimatedMessageTokens,
-    estimatorScale:
-      plan && rawEstimatedMessageTokens > 0
-        ? (plan.compactTokens + plan.retainedTokens) / rawEstimatedMessageTokens
-        : 1,
-    contextWindowTokens,
-    contextPercent,
-    toolPercent,
-    overflowedContext,
-  };
 }

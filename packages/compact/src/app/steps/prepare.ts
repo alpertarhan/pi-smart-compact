@@ -6,7 +6,6 @@
 import type { RcBase, PreparedRc } from "../run-context.ts";
 import { advance } from "../run-context.ts";
 import { resolveRunBudgets } from "../mode-policy.ts";
-import { getProviderCaps, makeReaderTokenEstimator } from "../../../../shared/src/utils/tokens.ts";
 import { loadConfig } from "../../../../shared/src/utils/config.ts";
 import { preparePreflightProfile } from "../preflight.ts";
 import { createUsagePricing } from "../context-usage.ts";
@@ -17,23 +16,13 @@ import { BudgetGuard } from "../../infra/services.ts";
 
 export async function prepareRun(rc: RcBase): Promise<PreparedRc> {
  const config = rc.config ?? loadConfig();
- const { profileCfg, estimator } =
+ const { profileCfg, estimator, providerCaps } =
   preparePreflightProfile({
    summaryModel: rc.summaryModel,
    mode: rc.mode,
    tokenCalibration: rc.services.tokenCalibration,
    config,
   });
- const providerCaps = getProviderCaps(rc.summaryModel.provider);
- // Reader-domain pricing for everything the ACTIVE model replays: the window
- // walk, the native split, and the final-yield check. Summary requests keep
- // rc.estimator (the summarizer's own domain).
- const readerEstimator = rc.ctx.model
-  ? makeReaderTokenEstimator(
-    { provider: rc.ctx.model.provider, id: rc.ctx.model.id, api: rc.ctx.model.api, input: rc.ctx.model.input },
-    rc.services.tokenCalibration,
-   )
-  : estimator;
  const usagePricing = createUsagePricing(
   rc.ctx.model
    ? { provider: rc.ctx.model.provider, id: rc.ctx.model.id, api: rc.ctx.model.api, input: rc.ctx.model.input }
@@ -85,7 +74,7 @@ export async function prepareRun(rc: RcBase): Promise<PreparedRc> {
   profileCfg,
   providerCaps,
   estimator,
-  readerEstimator,
+  readerEstimator: rc.ctx.model ? usagePricing.estimate : estimator,
   usagePricing,
  });
  return advance<RcBase, PreparedRc>(rc, "prepared");
