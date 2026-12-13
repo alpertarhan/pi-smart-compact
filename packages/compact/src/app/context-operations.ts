@@ -15,7 +15,7 @@ import { lastAnchorBoundary } from "../../../shared/src/app/navigation-data.ts";
 import { digest } from "./tool-artifacts.ts";
 
 export const CONTEXT_CONTROL_TYPE = "smart-compact-context";
-export const CONTEXT_REPORT_TYPE = "smart-compact-rewind";
+const CONTEXT_REPORT_TYPE = "smart-compact-rewind";
 export const ATTENTION_CUSTOM_TYPE = "smart-compact-attention";
 export const MAX_CONTEXT_EDITS = 512;
 const MAX_TRIM_EDITS = 32;

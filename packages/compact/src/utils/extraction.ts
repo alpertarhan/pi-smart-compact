@@ -375,7 +375,7 @@ export function isTransientToolDiagnostic(text: string): boolean {
  * resolves. Non-`isError` command results still need a failure-free body.
  * Shared by error cataloguing and retry reconciliation so both classify identically.
  */
-export function resolvesErrorResult(
+function resolvesErrorResult(
   result: LlmMessage | undefined,
   retry: FlatToolCall,
   tcIdx: ToolCallIndex,

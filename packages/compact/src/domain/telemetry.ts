@@ -116,7 +116,7 @@ export function classifyTelemetryFailure(error: unknown, timedOut = false): Tele
  return "internal";
 }
 
-export function median(values: number[]): number | null {
+function median(values: number[]): number | null {
  if (!values.length) return null;
  const sorted = [...values].sort((a, b) => a - b);
  const middle = Math.floor(sorted.length / 2);

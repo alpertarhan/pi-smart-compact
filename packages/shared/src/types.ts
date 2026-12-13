@@ -3,8 +3,6 @@
  */
 
 import type {
- Model,
- Api,
  ThinkingLevel,
  NestedToolCalls,
  ProviderHeaders,
@@ -30,7 +28,7 @@ export interface UsagePricing {
 export type ContextEditKind = "trim" | "rewind" | "navigation" | "compaction";
 
 /** Session type classification */
-export type SessionType =
+type SessionType =
  | "implementation"
  | "review"
  | "debugging"
@@ -455,27 +453,6 @@ export interface PendingCompaction {
  sessionId: string;
 }
 
-export interface ModelOption {
- value: string;
- label: string;
- model: Model<Api>;
- /**
-  * Tri-state tool support hint:
-  *   true   - confirmed (cached or known-good provider)
-  *   false  - confirmed unsupported (cached after a failed probe)
-  *   "probe" - unknown; not confirmed
-  */
- supportsTools: boolean | "probe";
-}
-
-export interface MediaAttachment {
- index: number;
- kind: "image" | "file" | "audio" | "video" | "unknown";
- mimeType?: string;
- name?: string;
- sizeBytes?: number;
- source?: string;
-}
 export interface StructuredExtraction {
  modifiedFiles: Array<{
   path: string;

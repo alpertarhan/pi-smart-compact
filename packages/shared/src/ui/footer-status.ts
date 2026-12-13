@@ -9,7 +9,7 @@ import * as log from "../utils/logger.ts";
 export const FOOTER_STATUS_KEY = "smart-compact";
 
 /** The theme roles this segment uses. Success and error were added to DESIGN.md for it. */
-export type FooterRole = "accent" | "error" | "warning" | "dim" | "success";
+type FooterRole = "accent" | "error" | "warning" | "dim" | "success";
 
 /** One state: the dot or arrow with the key words, then notes in falling importance. */
 export interface FooterSegment {

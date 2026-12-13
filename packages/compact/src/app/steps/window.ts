@@ -48,7 +48,7 @@ interface CompactionWindowPlanInput {
 }
 
 /** Canonical user-facing wording for every planner outcome. */
-export function compactionPlanReasonText(reason: CompactionPlanReason): string {
+function compactionPlanReasonText(reason: CompactionPlanReason): string {
  switch (reason) {
   case "viable":
    return "safe window and useful estimated saving";

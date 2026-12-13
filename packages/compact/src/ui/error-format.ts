@@ -46,7 +46,7 @@ function failureAction(kind: TelemetryFailureKind): string {
 }
 
 /** Failure kind, the scrubbed literal first error line, and an action. */
-export function formatGenerationFailureForUi(error: unknown): string {
+function formatGenerationFailureForUi(error: unknown): string {
  if (error instanceof ModelCapacityError) return "Model capacity" + withDetail(error) + ". Request not sent. Choose a larger stage model or a smaller compaction plan.";
  const kind = classifyTelemetryFailure(error);
  return kind + withDetail(error) + ". " + failureAction(kind);
