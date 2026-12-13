@@ -67,6 +67,40 @@ describe("renderHandoff", () => {
   }
  });
 
+ it("borrows spare space for a complete modified list without displacing the recent record", () => {
+  const block = emptyBlock();
+  block.recent = [{ kind: "said", text: "Keep the old export.", gen: 1, origin: "user" }];
+  const modified = Array.from({ length: 50 }, (_, i) => "reports/reconciliation/archive/detailed-totals-" + i + ".csv");
+  const files = { modified, read: ["input.csv"], deleted: ["old.csv"] };
+  const options = input({ files, budgetTokens: 3000 });
+  const out = renderHandoff(block, options);
+  expect(out.summary).toContain(modified.map(path => "- " + path).join(NL));
+  expect(out.summary).toContain("user said: Keep the old export.");
+  expect(out.tokens).toBeLessThanOrEqual(3000);
+
+  const costly = (s: string) => estimateTokens(s) + (s.includes(modified[0]) ? 3000 : 0);
+  const limited = renderHandoff(block, options, costly);
+  expect(limited.summary).toContain("more in details");
+  expect(limited.summary).not.toContain(modified[0]);
+  expect(limited.summary).toContain(modified.at(-1)!);
+  expect(limited.tokens).toBe(costly(limited.summary));
+  const other = (s: string) => s.split("## Files Modified")[0] + s.split("## Files Read")[1];
+  expect(other(out.summary)).toEqual(other(limited.summary));
+ });
+
+ it("does not materialize an unbounded file list when only the tail fits", () => {
+  const modified = Array.from({ length: 10_000 }, (_, i) => "reports/monthly/reconciliation/export-" + i + ".csv");
+  const read = (text: string) => {
+   expect(text.length).toBeLessThan(30_000);
+   return estimateTokens(text);
+  };
+  const { summary, tokens } = renderHandoff(emptyBlock(), input({ budgetTokens: 3000, files: { modified, read: [], deleted: [] } }), read);
+  const visible = summary.match(/^- reports\//gm)?.length ?? 0;
+  expect(summary).toContain("+ " + (modified.length - visible) + " more in details");
+  expect(summary).toContain(modified.at(-1)!);
+  expect(tokens).toBeLessThanOrEqual(3000);
+ });
+
  it("renders the history under Recent record with its generation and sender, and no section when there is none", () => {
   expect(renderHandoff(emptyBlock(), input()).summary).not.toContain("Recent record");
   const block = emptyBlock();
