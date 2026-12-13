@@ -10,10 +10,13 @@ import type { AssistantMessage, TextContent } from "@earendil-works/pi-ai";
 import type { BlockLiteral, BlockOp, ContinuityBlock, LlmChunk, LlmMessage, ReducerOutput } from "../../../shared/src/types.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { extractText } from "../utils/extraction.ts";
-import { clipText, goalBound, LITERAL_PREVIEW, MAP_NOTE_MAX_TOKENS, literalParts, oneLine, resolveLiteral } from "./block.ts";
+import { clipText, isCompleteOp, goalBound, LITERAL_PREVIEW, MAP_NOTE_MAX_TOKENS, literalParts, oneLine, resolveLiteral } from "./block.ts";
 import { mapBatchInput, peerBlocks, type ObservedFact, type SaidCandidate } from "./scan-window.ts";
 
 const NL = String.fromCharCode(10);
+const LITERAL_ROLES: ReadonlySet<unknown> = new Set<BlockLiteral["role"]>(["constraint", "path", "command", "error"]);
+const nonempty = (value: unknown): value is string => typeof value === "string" && !!value.trim();
+const messageRef = (value: unknown) => typeof value === "string" && /^m\d+$/.test(value);
 const NUL = String.fromCharCode(0);
 
 // ── Loose JSON ──────────────────────────────────────────────────────────────
@@ -96,11 +99,10 @@ export function resolveLiterals(
   }
   literals.set("L" + literals.size, { text: clean, entryId: entryIds[index] ?? "", role, origin, ...(from ? { from } : {}), ...(messageId ? { messageId } : {}) });
  };
- const roles: ReadonlySet<unknown> = new Set<BlockLiteral["role"]>(["constraint", "path", "command", "error"]);
  for (const note of notes) {
   // A candidate that is not {m, role, q?, s?} names no text: it is dropped and counted.
   for (const candidate of Array.isArray(note.lits) ? note.lits : []) {
-   if (!candidate || typeof candidate !== "object" || typeof candidate.m !== "string" || !roles.has(candidate.role)) {
+   if (!candidate || typeof candidate !== "object" || typeof candidate.m !== "string" || !LITERAL_ROLES.has(candidate.role)) {
     counters.malformed++;
     continue;
    }
@@ -213,10 +215,10 @@ export async function runMap(
    const list = parsed[key];
    if (!Array.isArray(list)) continue;
    const items = list.filter(item => {
-    if (key === "done" || key === "files") return typeof item === "string" && item.trim();
+    if (key === "done" || key === "files") return nonempty(item);
     if (!isRecord(item)) return false;
-    if (key === "fixes") return typeof item.err === "string" && typeof item.fix === "string";
-    return typeof item.m === "string" && typeof (key === "lits" ? item.role : item.t) === "string";
+    if (key === "fixes") return nonempty(item.err) && nonempty(item.fix) && messageRef(item.failM) && messageRef(item.okM);
+    return messageRef(item.m) && (key === "lits" ? LITERAL_ROLES.has(item.role) : nonempty(item.t));
    });
    if (!list.length || items.length) note[key] = items;
   }
@@ -394,7 +396,7 @@ function normalizeOp(raw: Record<string, unknown>): BlockOp {
 
 /** One narrative item as the reducer writes it; its other fields are read defensively downstream. */
 function isItem(value: unknown): value is ReducerOutput["done"][number] {
- return isRecord(value) && typeof value.t === "string" && !!value.t.trim();
+ return isRecord(value) && nonempty(value.t);
 }
 
 /** Validate the shape of a parsed reducer output: an op list and narrative fields of the right kinds. */
@@ -415,9 +417,9 @@ export function validateReducerOutput(parsed: unknown): ReducerOutput | null {
  }
  const goal = isRecord(raw.goal) && ("lit" in raw.goal ? typeof raw.goal.lit === "string" : typeof raw.goal.text === "string")
   ? raw.goal as ReducerOutput["goal"] : undefined;
- const next = Array.isArray(raw.next) ? raw.next.filter((step): step is string => typeof step === "string" && !!step.trim()) : [];
+ const next = Array.isArray(raw.next) ? raw.next.filter(nonempty) : [];
  const quotes = Array.isArray(raw.quotes) ? raw.quotes.filter((ref): ref is string => typeof ref === "string" && /^q\d+$/.test(ref)) : [];
- const blocker = typeof raw.blocker === "string" && raw.blocker.trim() ? raw.blocker : undefined;
+ const blocker = nonempty(raw.blocker) ? raw.blocker : undefined;
  const out: ReducerOutput = { ops, done, inFlight, next, ...(goal ? { goal } : {}), ...(blocker ? { blocker } : {}), ...(quotes.length ? { quotes } : {}), ...(droppedOps ? { droppedOps } : {}) };
  return hasNarrative(out) || ops.length ? out : null;
 }
@@ -451,7 +453,7 @@ export async function runLadder(
     if (goal && ("lit" in goal ? resolveLiteral(sources.literals, goal.lit)?.origin !== "user" : !goal.text.trim() && !sources.block.goal)) delete validated.goal;
     if (validated.quotes) validated.quotes = validated.quotes.filter(ref => !!sources.quotes?.[Number(ref.slice(1))]);
    }
-   if (!validated || (!hasNarrative(validated) && !validated.ops.some(op => ["add", "update", "close", "supersede", "reopen"].includes(op.op)))) {
+   if (!validated || (!hasNarrative(validated) && !validated.ops.some(op => isCompleteOp(op, sources?.literals)))) {
     parseFailures++;
     return { output: null, failure: "reducer output invalid" };
    }

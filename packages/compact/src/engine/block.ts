@@ -239,6 +239,19 @@ export function resolveLiteral(literals: EvidenceContext["literals"], id: string
  return text ? { ...source, text } : undefined;
 }
 
+/** A complete request can still be rejected by applyOps for stale or unauthorized evidence. */
+export function isCompleteOp(op: BlockOp, literals?: EvidenceContext["literals"]): boolean {
+ if (op.op === "add") {
+  if (!KINDS.has(op.kind)) return false;
+  const quoted = op.lit && (!literals || resolveLiteral(literals, op.lit));
+  return Boolean(quoted || (op.kind !== "constraint" && op.text?.trim()));
+ }
+ if (!("id" in op) || !op.id?.trim()) return false;
+ if (op.op === "update") return Boolean(op.text?.trim() || op.lit || op.rejected || op.ev?.length);
+ if (op.op === "supersede" && op.kind !== undefined && !KINDS.has(op.kind)) return false;
+ return (op.op === "close" || op.op === "reopen" || op.op === "supersede") && !!op.ev?.length;
+}
+
 function entryText(op: BlockOp, ctx: EvidenceContext): Sourced | undefined {
  const literal = "lit" in op && op.lit ? resolveLiteral(ctx.literals, op.lit) : undefined;
  if (literal) return literal;
@@ -475,7 +488,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   // object's prototype (toString), would store an entry no section shows, no rule closes, and the
   // next generation's base validator refuses the whole block.
   const kind = (op as { kind?: unknown }).kind;
-  if ((op.op === "add" || (op.op === "supersede" && kind !== undefined)) && !(typeof kind === "string" && Object.hasOwn(KIND_LETTER, kind))) {
+  if ((op.op === "add" || (op.op === "supersede" && kind !== undefined)) && !KINDS.has(kind)) {
    bump("opsInvalid");
    continue;
   }
