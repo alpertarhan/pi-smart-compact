@@ -204,6 +204,36 @@ describe("renderHandoff", () => {
     expect(block.entries.filter((e) => e.kind === "issue")).toHaveLength(200);
   });
 
+  it("fits oversized first lines and pins, counting only displayed warnings", () => {
+    const block = emptyBlock();
+    for (const kind of ["constraint", "issue", "decision"] as const) {
+      for (let n = 1; n <= 30; n++) block.entries.push(entry(kind[0] + n, kind, { text: kind.repeat(120) }));
+    }
+    const pinned = new Set(Array.from({ length: 12 }, (_, i) => "i" + (i + 1)));
+    const t = "Check reports/totals.csv " + "a".repeat(2_000);
+    const out = renderHandoff(block, input({
+      budgetTokens: 3_000, pinned, done: [{ t, s: "observed" }], inFlight: [{ t, s: "planned" }], next: [t],
+      files: { modified: Array.from({ length: 120 }, (_, i) => "reports/monthly/batch-" + i + ".csv"), read: [], deleted: [] },
+    }));
+    expect(out.tokens).toBeLessThanOrEqual(3_000);
+    for (const id of pinned) expect(out.summary).toContain("[" + id + "]");
+    expect(out.summary).toContain("(planned)");
+    expect(out.proseUnverified).toBe(3);
+    expect(out.proseUnverified).toBe(out.summary.match(/\(unverified\)/g)?.length ?? 0);
+    expect(block.entries).toHaveLength(90);
+  });
+
+  it("measures the final handoff with the reader when its estimate is higher", () => {
+    const block = emptyBlock();
+    block.entries = Array.from({ length: 100 }, (_, n) => entry("c" + (n + 1), "constraint", { text: "rule ".repeat(99) }));
+    const read = (text: string) => Math.ceil(text.length / 2);
+    const result = renderHandoff(block, input({ budgetTokens: 3000,
+      files: { modified: Array.from({ length: 100 }, (_, n) => "tests/monthly/ledger-" + n + ".ts"), read: [], deleted: [] },
+    }), read);
+    expect(result.tokens).toBe(read(result.summary));
+    expect(result.tokens).toBeLessThanOrEqual(3000);
+  });
+
   it("renders pinned issues in full outside the cap, the cap applies to the unpinned first (case 54)", () => {
     const block = emptyBlock();
     block.entries = Array.from({ length: 30 }, (_, n) => entry("i" + (n + 1), "issue", { origin: "model", text: "Issue " + (n + 1) }));

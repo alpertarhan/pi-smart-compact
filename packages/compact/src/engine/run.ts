@@ -368,14 +368,15 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const userLines = scan.steering.filter((candidate) => candidate.origin === "user").slice(-6).reverse()
   .map((candidate) => "user message, not a constraint: " + clipText(scrub(textOf(rc.llmMessages[candidate.m])), 240));
  const unreduced = notesOnly ? { lines: [...noteLines, ...userLines].flatMap((line) => line.split(NL)), prose } : null;
+ const banner = notesOnly ? "⚠ Handoff not updated by the model; previous state carried, notes below." + NL + NL : "";
  const rendered = renderHandoff(imported, {
   budgetTokens: options.budgetTokens, pinned: options.pinned, knownPaths: scan.paths, knownCommands: scan.commands,
   backup: rc.backupPath, anchors: options.anchors.filter((anchor) => branchIds.has(anchor.id)),
   files: { modified: scan.fileOps.modified.map((file) => file.path), read: scan.fileOps.read, deleted: scan.fileOps.deleted },
   done: narrative.done, inFlight: narrative.inFlight, next: narrative.next, blocker: narrative.blocker,
   unreduced,
- });
- const summary = scrub((notesOnly ? "⚠ Handoff not updated by the model; previous state carried, notes below." + NL + NL : "") + rendered.summary);
+ }, text => rc.readerEstimator.text(banner + text));
+ const summary = scrub(banner + rendered.summary);
  const yieldEstimate = verifyCompactionYield(rc.totalTokens, rc.readerEstimator.text(summary), rc.compactionPlan);
  const provenance = { deterministicPatched: [], llmPatched: false, qualityFloorUsed: false, remainingGaps: [] };
  const generationFallbacks = noSummary ? ["summary credentials unavailable"] : [
