@@ -101,6 +101,29 @@ describe("renderHandoff", () => {
   expect(tokens).toBeLessThanOrEqual(3000);
  });
 
+ it("spends only reader slack on history, even when the whole costs more than its lines", () => {
+  const block = emptyBlock();
+  block.entries = [
+   entry("c1", "constraint", { text: "Process each record. ".repeat(90) + "Except private ones." }),
+   entry("i2", "issue"), entry("d3", "decision"),
+  ];
+  const options = input({ budgetTokens: 3000, pinned: new Set(["i2"]) });
+  const read = (s: string) => 40 + Math.ceil(s.length / 1.2);
+  const core = renderHandoff(block, options, read);
+  expect(core.summary).toContain("Except private ones. [c1]");
+  block.recent = Array.from({ length: 12 }, (_, k) => ({
+   kind: "said", text: ("Report " + k).padEnd(380, "x"), gen: k + 1, origin: "peer", from: "coordinator",
+  }));
+  const out = renderHandoff(block, options, read);
+  expect(out.tokens).toBeLessThanOrEqual(options.budgetTokens);
+  expect(out.summary.replace(/## Recent record\n[\s\S]*?(?=## Key Decisions)/, "")).toBe(core.summary);
+  expect(out.summary).toContain("Report 11");
+  expect(out.summary).toContain("more in details.block.recent");
+
+  const dense = (s: string) => read(s) + (s.includes("## Recent record") && s.includes("## Goal") ? 1500 : 0);
+  expect(renderHandoff(block, options, dense)).toEqual(core);
+ });
+
  it("renders the history under Recent record with its generation and sender, and no section when there is none", () => {
   expect(renderHandoff(emptyBlock(), input()).summary).not.toContain("Recent record");
   const block = emptyBlock();

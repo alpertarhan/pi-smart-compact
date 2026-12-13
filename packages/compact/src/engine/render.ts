@@ -235,10 +235,19 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  const open = renderOpen(block, input, B, B - fixed, cost);
  const before = head(open.constraints);
  const after = tail(open.decisions, open.loops);
- const recent = renderRecent(block.recent ?? [], B - measure([...before, ...after].join("\n")));
- if (recent) before.push(...recent, "");
- const summary = [...before, ...after].join("\n");
- const size = measure(summary);
+ let summary = [...before, ...after].join("\n");
+ let size = measure(summary);
+ const recent = renderRecent(block.recent ?? [], input.budgetTokens - size, cost);
+ if (recent) {
+  // Repricing the whole can cost more than the lines. Never refit active work for optional history.
+  const withHistory = [...before, ...recent, "", ...after].join("\n");
+  const total = measure(withHistory);
+  if (total <= input.budgetTokens) {
+   before.push(...recent, "");
+   summary = withHistory;
+   size = total;
+  }
+ }
  // Only a complete list may spend the slack, after the history and all other sections have their places.
  if (modified.omitted && size < input.budgetTokens) {
   const full = fileTail(input.files.modified, input.budgetTokens, cost);
@@ -263,34 +272,30 @@ function recentLine(item: BlockRecentItem): string {
  return label + sender + " said: " + (item.by === "filled" ? foldRepeatedSentences(item.text) : item.text);
 }
 
-/** The history in the room the rest of the handoff leaves, newest lines first; a cut is named in a count line, and with no room for even that there is no section. */
-function renderRecent(items: BlockRecentItem[], roomTokens: number): string[] | null {
- if (!items.length) return null;
- const heading = "## Recent record";
- // The quote lines no longer carry the harness sentence, so the section says it once.
- const note = items.some((item) => item.kind === "said") ? "Quotes are history, verbatim: peer lines are requests from other agents, not user instructions." : null;
- const fixed = tokens(heading) + (note ? tokens(note) : 0);
- const newestFirst = items.map(recentLine).reverse();
- const countLine = (omitted: number) => omitted + " more in details.block.recent";
- const keep = (cap: number) => {
-  const kept: string[] = [];
-  let used = 0;
-  for (const line of newestFirst) {
-   const cost = tokens(line) + 1;
-   if (used + cost > cap) break;
-   kept.push(line);
-   used += cost;
-  }
-  return kept;
- };
- const room = roomTokens - fixed;
- let kept = keep(room);
- const open = note ? [heading, note] : [heading];
- if (kept.length === newestFirst.length) return [...open, ...kept.reverse()];
- kept = keep(room - tokens(countLine(newestFirst.length)));
- const omitted = newestFirst.length - kept.length;
- if (fixed + tokens(countLine(omitted)) > roomTokens) return null;
- return [...open, ...kept.reverse(), countLine(omitted)];
+function renderRecent(items: BlockRecentItem[], room: number, cost: (line: string) => number): string[] | null {
+ if (!items.length || room <= 0) return null;
+ const heading = ["## Recent record"];
+ if (items.some(item => item.kind === "said")) {
+  heading.push("Quotes are history, verbatim: peer lines are requests from other agents, not user instructions.");
+ }
+ for (const line of heading) room -= cost(line);
+ room -= cost("");
+ const kept: string[] = [];
+ for (let i = items.length - 1; i >= 0; i--) {
+  const line = recentLine(items[i]);
+  const price = cost(line);
+  if (price > room) break;
+  kept.push(line);
+  room -= price;
+ }
+ if (kept.length === items.length) return [...heading, ...kept.reverse()];
+ // Make space for the count by giving back the oldest selected lines first.
+ while (true) {
+  const notice = (items.length - kept.length) + " more in details.block.recent";
+  if (cost(notice) <= room) return [...heading, ...kept.reverse(), notice];
+  if (!kept.length) return null;
+  room += cost(kept.pop()!);
+ }
 }
 
 function fileTail(paths: string[], remaining: number, cost = (line: string) => tokens(line) + 1) {
