@@ -194,7 +194,7 @@ export function tryDirectPair(
  const transcript = scan.batches.map(mapBatchInput).join(NL);
  if (estimate(transcript) > singlePassMaxTokens) return;
  const notes = [transcript];
- const input = renderReducerInput({ ...fields, notes });
+ const input = renderReducerInput({ ...fields, notes, direct: true });
  const request = services.scrubber.scrubValue(promptContext(REDUCER_PROMPT, input)).value;
  const tokens = estimate(JSON.stringify(request));
  if (tokens > inputBudget || modelRequestCapacityReason(summaryModel, tokens, outputCeiling(summaryModel, fields.budgetTokens))) return;
@@ -321,7 +321,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  }
  const ctx = evidenceContext(scan, rc.llmMessages, entryIds, scrub);
 
- const input = direct?.input ?? renderReducerInput({ ...fields, notes });
+ const input = direct?.input ?? renderReducerInput({ ...fields, notes, direct: !mapped });
  // Rung 2 retries on the map model: without its credentials that call cannot succeed.
  const ladder: LadderResult = noSummary
   ? { output: null, rung: 3, notesOnly: true, parseFailures: 0 }

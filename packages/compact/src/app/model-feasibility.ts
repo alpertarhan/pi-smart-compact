@@ -179,7 +179,7 @@ export async function createModelFeasibilityResolver(
   })) : [];
   // Map notes are not generated yet. A single batch goes to the reducer verbatim.
   const input = direct?.input ?? (maps.length ? projectedReducerInput(fields, maps.length)
-   : renderReducerInput({ ...fields, notes: [mapBatchInput(scan.batches[0])] }));
+   : renderReducerInput({ ...fields, direct: true, notes: [mapBatchInput(scan.batches[0])] }));
   const reducer = { phase: "Reducer", request: { context: promptContext(REDUCER_PROMPT, input), maxTokens: outputCeiling(model, profileCfg.summaryBudgetTokens) } };
   const current = { maps, reducer };
   enginePlans.set(key, current);

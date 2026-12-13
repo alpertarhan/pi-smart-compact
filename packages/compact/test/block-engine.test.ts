@@ -845,6 +845,22 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.block!.entries[0].status).toBe("open");
  });
 
+ it("shares long direct user text without losing its literal, quote or goal reference", async () => {
+  const text = "Use destination orders.csv and preserve the complete line " + "a".repeat(540);
+  const rc = extractWithCache(makeTieredRc([makeUserMessage(text)]));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  let prompt = "";
+  const out = await runBlockEngine(rc, options({ complete: async (_, body) => {
+   prompt = promptOf(body);
+   return makeAssistantMessage('{"goal":{"lit":"L0"},"quotes":["q0"],"ops":[{"op":"add","kind":"constraint","lit":"L0"}]}', { stopReason: "stop" });
+  } }));
+  expect(prompt.split("Use destination orders.csv")).toHaveLength(2);
+  expect(prompt).toContain("L0 [constraint/user] m0");
+  expect(prompt).toContain("q0 m0 [user L0]");
+  expect(out.rc.details.block!.entries[0].text).toBe(text);
+  expect(out.rc.details.block!.goal).toBe(text);
+ });
+
  it("falls back for only invalid output but preserves valid actions beside an unknown goal", async () => {
   const run = (reply: object) => runOn([makeUserMessage("Prepare the March report.")], [], JSON.stringify(reply));
   for (const reply of [{ ops: [{}] }, { goal: { text: " " } }, { goal: { lit: "L701" } }, { quotes: ["q91"] }]) {
