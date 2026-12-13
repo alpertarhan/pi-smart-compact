@@ -114,11 +114,16 @@ export async function createModelFeasibilityResolver(
   return prepared;
  }
 
- function plan(model: Model<Api>, modePreference: CompactionMode): SummaryRequestPlan {
+ function preparePlan(model: Model<Api>, modePreference: CompactionMode) {
   const initialMode = resolveMode(modePreference, shared.contextPercent);
   const prepared = preparePreflightProfile({ summaryModel: model, mode: initialMode, tokenCalibration: services.tokenCalibration, config });
-  const preview = planManualPreflight(ctx, model, initialMode, services.tokenCalibration, config, shared);
-  const data = prefix(preview.plan?.keepFrom ?? 0, prepared.profileCfg, MODE_POLICIES[initialMode].profile);
+  const window = planManualPreflight(shared, initialMode, prepared);
+  const data = prefix(window?.keepFrom ?? 0, prepared.profileCfg, MODE_POLICIES[initialMode].profile);
+  return { initialMode, prepared, data };
+ }
+
+ function plan(model: Model<Api>, modePreference: CompactionMode): SummaryRequestPlan {
+  const { prepared, data } = preparePlan(model, modePreference);
   const mode = resolveMode(modePreference, shared.contextPercent, data.extraction, continuityRisk(data.previousState));
   const convTokens = prepared.estimator.text(data.convText);
   const zeroCall = config.zeroCallEnabled !== false && mode === "fast" && !steering.focus && !steering.userNote &&
@@ -159,10 +164,7 @@ export async function createModelFeasibilityResolver(
   ]);
   const existing = enginePlans.get(key);
   if (existing) return existing;
-  const initialMode = resolveMode(modePreference, shared.contextPercent);
-  const prepared = preparePreflightProfile({ summaryModel: model, mode: initialMode, tokenCalibration: services.tokenCalibration, config });
-  const preview = planManualPreflight(ctx, model, initialMode, services.tokenCalibration, config, shared);
-  const data = prefix(preview.plan?.keepFrom ?? 0, prepared.profileCfg, MODE_POLICIES[initialMode].profile);
+  const { initialMode, prepared, data } = preparePlan(model, modePreference);
   if (!data.messages.length) return { maps: [] };
   const { profileCfg } = prepared;
   const callCap = resolveCallBudget(config.maxLlmCalls, initialMode, undefined, config.autoTrigger);
