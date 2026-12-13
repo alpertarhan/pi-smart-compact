@@ -151,7 +151,7 @@ export function renderForMap(message: LlmMessage): string {
  const omitted = text.length - cap;
  // User and peer offsets must still address the original text for literal extraction.
  const preview = text.slice(0, cap);
- const body = message.role === "assistant" && !custom ? foldRepeatedSentences(preview) : preview;
+ const body = message.role === "assistant" && !custom ? foldRepeatedSentences(preview, "assistant") : preview;
  const shown = omitted <= 0 ? body : body +
   (message.role === "assistant" && !custom ? " […+" + omitted + "]" : " [… " + omitted + " more chars]");
  const role = !custom && message.role === "user" && !isLiveUserTurn(message, text) ? "context" : transcriptRole(message);

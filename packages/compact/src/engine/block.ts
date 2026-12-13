@@ -162,7 +162,7 @@ export function readableRecent(block: ContinuityBlock): ContinuityBlock {
  return { ...block, recent: block.recent.filter(isRecentItem) };
 }
 
-export function foldRepeatedSentences(text: string): string {
+export function foldRepeatedSentences(text: string, source: "assistant" | "quote" = "quote"): string {
  const sentences = text.split(/(?<=[.!?]) /);
  const kept: string[] = [];
  for (let i = 0; i < sentences.length;) {
@@ -177,6 +177,15 @@ export function foldRepeatedSentences(text: string): string {
   const marker = " [repeated " + count + " times]";
   if (marker.length < (count - 1) * (sentence.length + 1)) kept.push(sentence + marker);
   else kept.push(...sentences.slice(start, i));
+ }
+ // One local abbreviation preserves the order of alternating results. Never introduce it in a quote.
+ if (source === "assistant" && !text.includes("[repeat")) {
+  const first = kept.findIndex((s, i) => s.length >= 40 && !s.includes("]") && kept.indexOf(s, i + 2) >= 0);
+  if (first !== -1) {
+   const sentence = kept[first];
+   kept[first] = "[repeat: " + sentence + "]";
+   for (let i = first + 2; i < kept.length; i++) if (kept[i] === sentence) kept[i] = "[repeat]";
+  }
  }
  return kept.join(" ");
 }
