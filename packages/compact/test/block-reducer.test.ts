@@ -294,6 +294,17 @@ describe("renderReducerInput", () => {
  const render = (block: ContinuityBlock, budgetTokens: number) => renderReducerInput({ block, notes: [], literals: new Map(), facts: [], lastUserMessage: null, focus: null, userNote: null, budgetTokens, pinned: new Set() });
  const listedIds = (text: string) => [...text.matchAll(/^([cdi]\d+) \[/gm)].map((match) => match[1]);
 
+ it("asks for a revised goal when the previous one still treats a resolved issue as pending", () => {
+  const block = longBlock(0, 0, 1);
+  block.gen = 2;
+  block.goal = "Prepare the preview and investigate the totals mismatch.";
+  Object.assign(block.entries[0], { text: "Totals mismatch", status: "closed", closedGen: 2 });
+  const prompt = render(block, 6_000);
+  expect(prompt).toContain(block.goal);
+  expect(prompt).toContain("i1: Totals mismatch");
+  expect(prompt).toMatch(/Resolved this window.*rewrite goal/i);
+ });
+
  it("bounds resolved previews and keeps previous closures out of current work", () => {
   const block = longBlock(0, 0, REDUCER_FACT_CAP + 2);
   block.gen = 2;
