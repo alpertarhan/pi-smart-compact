@@ -3,7 +3,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { PACKAGE_SPECS, coInstallProblems, getNpmPackFilename, packProblems, type AuditMode } from "./release-audit-lib.ts";
+import { PACKAGE_SPECS, coInstallProblems, engineProblems, getNpmPackFilename, packProblems, type AuditMode } from "./release-audit-lib.ts";
 import { FORBIDDEN_MODULES, moduleList, registrations } from "./check-standalone.ts";
 import { OPTIONAL_COMPONENTS } from "../packages/shared/src/constants.ts";
 
@@ -147,6 +147,14 @@ async function packageAudit(): Promise<void> {
   const files = run(["tar", "-tzf", tarball]).trim().split("\n");
   const problems = packProblems(spec, files);
   if (problems.length) throw new Error(problems.join("\n"));
+  if (spec.mode === "root") {
+    // The bundle is minified, so the audit reads string literals; extract to a file, since dist/index.js exceeds pipe buffers.
+    const bundleDir = join(workspace, "bundle");
+    mkdirSync(bundleDir, { recursive: true });
+    run(["tar", "-xzf", tarball, "-C", bundleDir, "package/dist/index.js"]);
+    const engine = engineProblems(readFileSync(join(bundleDir, "package", "dist", "index.js"), "utf8"));
+    if (engine.length) throw new Error(engine.join("\n"));
+  }
 
   const packedManifest = JSON.parse(run(["tar", "-xOf", tarball, "package/package.json"])) as typeof sourceManifest;
   if (packedManifest.name !== sourceManifest.name || packedManifest.version !== sourceManifest.version) {
