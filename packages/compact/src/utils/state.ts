@@ -320,6 +320,7 @@ export function paddedOverrideState(
 		...Object.fromEntries(STATE_ARRAY_FIELDS.map((key) => [key, []])),
 		goal: null,
 		loopOverrides,
+		updatedAt: Date.now(),
 		sessionType: extraction ? inferSessionType(extraction, null) : "discussion",
 		compactionVersion: VERSION,
 		scope: { ...scope, schemaVersion: 3 },
@@ -337,11 +338,7 @@ export function carryNewerOverrides(
 ): CompactionState {
  const scope = state.scope;
  if (!scope?.branchHeadId) return state;
- const saved = loadScopedCompactionState(
-  { projectId, sessionId: scope.sessionId, branchHeadId: scope.branchHeadId },
-  [scope.branchHeadId],
-  { readOnly: true },
- );
+ const saved = loadOverrideSnapshot({ projectId, sessionId: scope.sessionId }, [scope.branchHeadId]);
  if (
   saved?.scope?.branchHeadId !== scope.branchHeadId ||
   !((saved.updatedAt ?? 0) > (state.updatedAt ?? 0))
@@ -353,6 +350,7 @@ export function carryNewerOverrides(
   (item) => item.summaryKey,
   100,
  );
+ if (scope.schemaVersion === 3) return { ...state, loopOverrides };
  const factOverrides = mergeBy(
   saved.factOverrides ?? [],
   state.factOverrides ?? [],
@@ -453,6 +451,11 @@ export function loadScopedLoopOverrides(
  scope: SnapshotScope,
  branchEntryIds: readonly string[] = [],
 ): LoopOverride[] | null {
+ const state = loadOverrideSnapshot(scope, branchEntryIds);
+ return state ? state.loopOverrides ?? [] : null;
+}
+
+function loadOverrideSnapshot(scope: SnapshotScope, branchEntryIds: readonly string[]): CompactionState | null {
  for (const { fp, branchHeadId } of snapshotsNewestFirst(scope, branchEntryIds)) {
   const state = freshState(fp, readJsonSync<CompactionState>(fp), true);
   if (!isCompactionStateRecord(state)) continue;
@@ -464,7 +467,7 @@ export function loadScopedLoopOverrides(
    owner.sessionId === scope.sessionId &&
    owner.branchHeadId === branchHeadId
   )
-   return state.loopOverrides ?? [];
+   return state;
  }
 
  return null;
