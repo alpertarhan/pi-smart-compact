@@ -269,6 +269,10 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   return false;
  };
 
+ const failureSignature = (op: BlockOp) => {
+  const cited = new Set(evIndexesOf(op, ctx));
+  return ctx.facts.findLast(fact => fact.sig && fact.kind === "open" && cited.has(fact.m))?.sig;
+ };
  const add = (op: Extract<BlockOp, { op: "add" }>) => {
   const source = entryText(op, ctx);
   if (!validSource(op.kind, source) || !source) return bump("opsRejected");
@@ -288,7 +292,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    }
   }
   // An issue opened from an observed failing run carries that run's signature.
-  const sig = op.kind === "issue" ? ctx.facts.find((fact) => fact.sig && fact.ok !== true && evIndexesOf(op, ctx).includes(fact.m))?.sig : undefined;
+  const sig = op.kind === "issue" ? failureSignature(op) : undefined;
   const twin = sig ? openEntries("issue").find((entry) => entry.sig === sig) : undefined;
   if (twin) {
    // The same problem seen again keeps the open issue's id and takes the newer text and evidence.
@@ -384,6 +388,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    ev: resolveEv(op, ctx, source),
    gen: block.gen,
    born: block.gen,
+   sig: kind === "issue" ? failureSignature(op) : undefined,
    from: (source ?? entry).from,
    messageId: (source ?? entry).messageId,
   };

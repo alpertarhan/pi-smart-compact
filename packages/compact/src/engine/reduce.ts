@@ -218,6 +218,7 @@ export const REDUCER_PROMPT = [
  "Resolve in order: a fix or successful retry closes an error; a reversal supersedes a decision. Facts o<n> override notes.",
  "For batches marked not summarized, only their o<n> facts are known.",
  "Every close and supersede needs evidence ids from the notes. If you cannot cite evidence, leave the entry open.",
+ "Use update to clarify the same issue (keeps its pin and command); supersede only for a different problem, citing its failure.",
  "A question, a musing or a quotation does not release or supersede a constraint unless it states the change.",
  "Only ops persist rules; quotes are history, not active rules. For each new lasting requirement or peer request use {\"op\":\"add\",\"kind\":\"constraint\",\"lit\":\"L<n>\"}. The literal sets the origin. One-off tasks and reports are not rules.",
  "Use separate sentence ids (L2.1, L2.2) for independent rules, the whole id (L2) if a condition spans sentences. Replace a rule in ONE op including its new literal: {\"op\":\"supersede\",\"id\":\"c1\",\"lit\":\"L2.1\",\"ev\":[\"m4\"]}. Never split this into supersede and add.",
