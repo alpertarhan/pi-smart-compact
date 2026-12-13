@@ -485,9 +485,7 @@ export function quotableLiterals(text: string): string[] {
   from = at + ref.length;
   found.push({ value: ref, at });
  }
- const out: string[] = [];
- for (const { value } of found.sort((a, b) => a.at - b.at)) if (!out.includes(value)) out.push(value);
- return out;
+ return [...new Set(found.sort((a, b) => a.at - b.at).map(item => item.value))];
 }
 
 const COMPRESSED_RE = /^ \[… \d+ chars\](?: |$)/;

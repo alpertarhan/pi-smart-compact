@@ -43,7 +43,7 @@ export interface ObservedFact {
 interface SteeringCandidate { m: number; origin: "user" | "peer"; from?: string }
 
 export interface ScanResult {
- batches: LlmChunk[];
+ batches: Array<LlmChunk & { mapText: string }>;
  /** In message order, including outcomes that did not fit the model's input. */
  facts: ObservedFact[];
  /** In selection order, with stable o<n> ids for the map, reducer and evidence checks. */
@@ -153,8 +153,12 @@ export function renderForMap(message: LlmMessage): string {
 }
 
 /** A batch as the map reads it: one numbered line per message, `m<n>` being the message's place in the window. */
-export function mapBatchInput(batch: Pick<LlmChunk, "startIndex" | "messages">): string {
- return batch.messages.map((message, offset) => "m" + (batch.startIndex + offset) + " " + renderForMap(message)).join(NL);
+export function mapBatchInput(batch: Pick<LlmChunk, "startIndex" | "messages"> & { mapText?: string }): string {
+ return batch.mapText ?? numbered(batch.messages.map(renderForMap), batch.startIndex);
+}
+
+function numbered(lines: string[], start: number): string {
+ return lines.map((line, offset) => "m" + (start + offset) + " " + line).join(NL);
 }
 
 // ── Packing (spec 4.1) ──────────────────────────────────────────────────────
@@ -183,10 +187,11 @@ export function packBatches(
  batchMaxTokens: number,
  maxMaps: number,
  isAnchor: (index: number) => boolean,
+ lines = messages.map(renderForMap),
 ): Array<{ from: number; to: number }> {
  if (!messages.length) return [];
  const units = unitsOf(messages);
- const cost = (from: number, to: number) => estimator.text(messages.slice(from, to).map(renderForMap).join(NL));
+ const cost = (from: number, to: number) => estimator.text(lines.slice(from, to).join(NL));
  const unitCost = units.map((unit) => cost(unit.from, unit.to));
  const total = unitCost.reduce((sum, n) => sum + n, 0);
  const bandMax = Math.max(batchMaxTokens, Math.ceil(total / Math.max(1, maxMaps)));
@@ -502,12 +507,13 @@ export function scanWindow(input: ScanInput): ScanResult {
   if (id && anchors.has(id)) anchorAt.add(i);
   if (input.navigationEnabled && message.customType === ANCHOR_CUSTOM_TYPE) anchorAt.add(i);
  });
- const ranges = packBatches(messages, input.estimator, input.batchMaxTokens, input.maxMaps, (i) => anchorAt.has(i));
+ const lines = messages.map(renderForMap);
+ const ranges = packBatches(messages, input.estimator, input.batchMaxTokens, input.maxMaps, (i) => anchorAt.has(i), lines);
  // A batch goes out as packed. The packer sized it on the map's own view, and the map and the reducer cite its
  // m numbers: a rewrite moves evidence and a cut drops it. A batch the model cannot hold is skipped at the call.
- const batches: LlmChunk[] = ranges.map((range) => {
-  const slice = messages.slice(range.from, range.to);
-  return { startIndex: range.from, endIndex: range.to, tokenEstimate: input.estimator.text(mapBatchInput({ startIndex: range.from, messages: slice })), topic: "window", priority: "normal", messages: slice };
+ const batches: ScanResult["batches"] = ranges.map(({ from, to }) => {
+  const mapText = numbered(lines.slice(from, to), from);
+  return { startIndex: from, endIndex: to, tokenEstimate: input.estimator.text(mapText), topic: "window", priority: "normal", messages: messages.slice(from, to), mapText };
  });
  const customOmitted: Record<string, number> = {};
  for (const message of messages) {

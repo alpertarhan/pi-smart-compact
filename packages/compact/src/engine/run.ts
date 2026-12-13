@@ -191,7 +191,7 @@ export function tryDirectPair(
  if (scan.batches.length !== 2 || singlePassMaxTokens <= 0 || fields.facts.length > REDUCER_FACT_CAP ||
      summaryModel.provider !== mapModel.provider || summaryModel.id !== mapModel.id) return;
  const estimate = (text: string) => estimateTokens(text, summaryModel.provider, summaryModel.id, services.tokenCalibration);
- const transcript = mapBatchInput({ startIndex: 0, messages: llmMessages });
+ const transcript = scan.batches.map(mapBatchInput).join(NL);
  if (estimate(transcript) > singlePassMaxTokens) return;
  const notes = [transcript];
  const input = renderReducerInput({ ...fields, notes });
@@ -200,7 +200,7 @@ export function tryDirectPair(
  if (tokens > inputBudget || modelRequestCapacityReason(summaryModel, tokens, outputCeiling(summaryModel, fields.budgetTokens))) return;
 
  const tokenEstimate = readerEstimator.text(transcript);
- scan.batches = [{ ...scan.batches[0], messages: llmMessages, endIndex: llmMessages.length, tokenEstimate }];
+ scan.batches = [{ ...scan.batches[0], mapText: transcript, messages: llmMessages, endIndex: llmMessages.length, tokenEstimate }];
  scan.mapInputTokens = tokenEstimate;
  return { notes, input };
 }
@@ -209,6 +209,7 @@ export function tryDirectPair(
 export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): Promise<{ rc: StatedRc; counters: EngineCounters }> {
  const branch = rc.branch as readonly unknown[];
  const found = findBase(branch);
+ rc.engineRun = { baseEntryId: found.baseEntryId };
  const base = found.base ?? emptyBlock();
  // This generation: the base plus one; a legacy state lands on it before any model call.
  const block: ContinuityBlock = {
@@ -418,6 +419,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   openLoops, compactionState, details: safe.details, tokensSaved: yieldEstimate.estimatedSavedTokens,
  });
  advance<ExtractedRc, ReducedRc>(rc, "reduced");
- return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters: { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls: calls.batch, mapFallbacks, mapsSkipped, basesSkipped: found.basesSkipped, rung: ladder.rung, parseFailures: ladder.parseFailures,
-   mapInputTokens: scan.mapInputTokens, customOmitted: scan.counters.customOmitted, neverClosedIssues: carried(3, false), freeFormIssuesCarried2: carried(2, true), proseUnverified: rendered.proseUnverified, peerAnswered, peerOpenOver2: imported.entries.filter((entry) => entry.origin === "peer" && entry.status === "open" && entry.born <= imported.gen - 2).length } };
+ const counters = { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls: calls.batch, mapFallbacks, mapsSkipped, basesSkipped: found.basesSkipped, rung: ladder.rung, parseFailures: ladder.parseFailures,
+   mapInputTokens: scan.mapInputTokens, customOmitted: scan.counters.customOmitted, neverClosedIssues: carried(3, false), freeFormIssuesCarried2: carried(2, true), proseUnverified: rendered.proseUnverified, peerAnswered, peerOpenOver2: imported.entries.filter((entry) => entry.origin === "peer" && entry.status === "open" && entry.born <= imported.gen - 2).length };
+ rc.engineRun.counters = counters;
+ return { rc: advance<ExtractedRc, StatedRc>(rc, "stated"), counters };
 }

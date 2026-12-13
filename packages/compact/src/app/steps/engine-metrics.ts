@@ -8,6 +8,7 @@ import { BLOCK_ENGINE_ID } from "../../../../shared/src/constants.ts";
 
 /** What runBlockStep leaves on the rc; never persisted. */
 export interface EngineRunInfo {
+ baseEntryId?: string | null;
  counters?: EngineCounters;
 }
 
