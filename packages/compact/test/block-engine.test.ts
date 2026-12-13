@@ -253,6 +253,17 @@ describe("runBlockEngine", () => {
    return runBlockEngine(rc, options(over));
   };
 
+  it("does not spend a reducer call after cancellation during the last map", async () => {
+   const controller = new AbortController();
+   const sent: string[] = [];
+   await expect(run(many(20, 500), { maxMaps: 2, signal: controller.signal, complete: async (_model, _body, { phase }) => {
+    sent.push(phase!);
+    if (sent.length === 2) controller.abort();
+    return makeAssistantMessage(mapNote, { stopReason: "stop" });
+   } })).rejects.toThrow();
+   expect(sent).toEqual(["batch", "batch"]);
+  });
+
   it("only runs listed in the map and reducer prompts can be cited as facts", async () => {
    const messages = Array.from({ length: 22 }, (_, i) => [
     makeToolCallMessage("c" + i, "bash", { command: "bun test " + i }),

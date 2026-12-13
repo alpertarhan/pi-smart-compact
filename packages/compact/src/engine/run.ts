@@ -250,6 +250,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  let notes: string[];
  const calls = { batch: 0, assemble: 0 };
  const complete: Complete = async (model, body, opts) => {
+  options.signal?.throwIfAborted();
   const phase = opts.phase ?? "assemble";
   calls[phase]++;
   try {
@@ -277,6 +278,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
    : options.mapCredentialsUnavailable ? scan.batches.map(() => ({ note: null, error: "map credentials unavailable" }))
    : await Promise.all(scan.batches.map((batch) =>
     runMap(batch, { model: options.mapModel, maxTokens: outputCeiling(options.mapModel, MAP_NOTE_MAX_TOKENS), estimate: (value) => rc.readerEstimator.text(value) }, scan.promptFacts, complete, anchors)));
+  options.signal?.throwIfAborted();
   mapsSkipped = outcomes.filter((outcome) => outcome.skipped).length;
   // A failed map leaves one marker naming its range; the facts of that range still reach the reducer.
   notes = outcomes.map((outcome, index) => {
