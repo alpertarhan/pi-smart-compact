@@ -504,6 +504,15 @@ describe("the agent's own replies", () => {
   ]);
  });
 
+ it("does not mistake a draft, a quoted shell command or a script with no receipt for a reply", () => {
+  const replies = meshReplies([
+   makeToolCallMessage("draft", "codemode", { code: 'const draft = {reply_to: "' + id + '"};' }), makeToolResultMessage("draft", "codemode", "queued"),
+   makeToolCallMessage("echo", "bash", { command: "echo agm reply lead " + id }), makeToolResultMessage("echo", "bash", "queued"),
+   makeToolCallMessage("no", "codemode", { code: 'await tools.agent_mesh({action:"reply",reply_to:"' + id + '"})' }), makeToolResultMessage("no", "codemode", "not queued"),
+  ]);
+  expect(replies.filter(r => r.ok)).toEqual([]);
+ });
+
  it("collects a reply in each of the three forms, ok only with a result that is not an error", () => {
   const out = meshReplies([
    makeToolCallMessage("t1", "agent_mesh", { action: "reply", to: "sc-techlead", reply_to: id, body: "done" }), makeToolResultMessage("t1", "agent_mesh", "queued", false),
