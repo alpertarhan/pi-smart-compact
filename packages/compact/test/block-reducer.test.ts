@@ -131,6 +131,17 @@ describe("runMap", () => {
     expect((await map('{"done":[]}')).note).not.toBeNull();
   });
 
+  it("does not pass empty or unusable map records to the reducer", async () => {
+    for (const note of [
+      { decided: [{ t: " ", m: "m0" }] }, { fixes: [{ err: "failed", fix: "ok" }] },
+      { lits: [{ m: "m0", role: "guess" }] }, { inFlight: [{ t: "report", m: "not an id" }] },
+    ]) {
+      const out = await runMap(batch, { model: model("map"), maxTokens: 350 }, facts,
+        async () => makeAssistantMessage(JSON.stringify(note), { stopReason: "stop" }));
+      expect(out.note).toBeNull();
+    }
+  });
+
   it("returns the parsed note (case 18 input)", async () => {
     const out = await runMap(batch, { model: model("gpt"), maxTokens: 350 }, facts, async () => makeAssistantMessage('{"done":["x"],"decided":[],"fixes":[],"files":[],"lits":[]}', { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }));
     expect(out.note?.done).toEqual(["x"]);

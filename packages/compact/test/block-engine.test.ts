@@ -873,6 +873,14 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.block!.goal).toBe(text);
  });
 
+ it.each([
+  { op: "add", text: "Missing kind" }, { op: "add", kind: "issue" },
+  { op: "add", kind: "constraint", lit: "L404" }, { op: "close", ev: ["m0"] }, { op: "supersede", id: "c1" },
+ ])("does not count an incomplete op as a model handoff: %j", async op => {
+  const out = await runOn([makeUserMessage("Do not publish.")], [], JSON.stringify({ ops: [op] }));
+  expect(out.rc.details.summarySource).toBe("fallback");
+ });
+
  it("falls back for only invalid output but preserves valid actions beside an unknown goal", async () => {
   const run = (reply: object) => runOn([makeUserMessage("Prepare the March report.")], [], JSON.stringify(reply));
   for (const reply of [{ ops: [{}] }, { goal: { text: " " } }, { goal: { lit: "L701" } }, { quotes: ["q91"] }]) {
