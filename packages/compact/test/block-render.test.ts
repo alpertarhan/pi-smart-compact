@@ -133,33 +133,57 @@ describe("renderHandoff", () => {
     expect(summary).toContain("[d10]\n- d9 text [d9]");
   });
 
-  it("stores every open constraint and shows the newest Nc with one omission line (case 34)", () => {
+  it("shows all 40 open rules when they fit, newest first (case 34)", () => {
     const block = emptyBlock();
     block.entries = Array.from({ length: 40 }, (_, n) => entry("c" + (n + 41), "constraint", { text: "Rule number " + (n + 1) }));
     fitBlock(block);
+    const out = renderHandoff(block, input());
     expect(block.entries).toHaveLength(40);
-    const out = renderHandoff(block, input({ budgetTokens: 6_000 }));
-    expect(out.summary).toContain("Rule number 40 [c80]");
-    expect(out.summary).toContain("32 older open constraints omitted (");
-    expect(out.summary).not.toContain("Rule number 1 [c41]");
+    expect(out.summary).toContain(block.entries.slice().reverse().map(e => "- " + e.text + " [" + e.id + "]").join(NL));
+    expect(out.summary).not.toContain("constraints omitted");
   });
 
-  it("renders a 480-char constraint whole and a 1,200-char one by whole sentences with a marked elision", () => {
-    const sentence = "This is one full sentence of a durable rule that the user gave. ";
-    const short = sentence.repeat(7).trim();
-    const long = sentence.repeat(18).trim();
-    expect(short.length).toBeGreaterThan(400);
-    expect(short.length).toBeLessThan(500);
+  it("keeps a 480-character rule and the final exception in a longer rule intact", () => {
     const block = emptyBlock();
+    const short = "Keep the original report. ".repeat(18).trim();
+    const long = "Process each record in order. ".repeat(39) + "Except archived records: never export them.";
     block.entries = [entry("c1", "constraint", { text: long }), entry("c2", "constraint", { text: short })];
     const out = renderHandoff(block, input());
     expect(out.summary).toContain(short + " [c2]");
-    const longLine = out.summary.split("\n").find((line) => line.includes("[c1]"))!;
-    expect(longLine).toContain("[… ");
-    expect(longLine).toContain(ELIDED + " [c1]");
-    // The kept head ends at a sentence boundary, then the marked elision, then the id.
-    expect(longLine.includes(". [… ")).toBe(true);
-    expect(longLine.trim().endsWith(ELIDED + " [c1]")).toBe(true);
+    expect(out.summary).toContain(long + " [c1]");
+    expect(out.summary).not.toContain(ELIDED);
+  });
+
+  it("fits mixed active work in Fast without dropping an exception or altering the block", () => {
+    const block = emptyBlock();
+    const end = "İstisna: arşivdeki satırları asla dışa aktarma.";
+    block.entries = [
+      ...Array.from({ length: 10 }, (_, i) => entry("c" + (i + 1), "constraint")),
+      entry("c11", "constraint", { text: "Her kaydı aktar. ".padEnd(2000 - end.length, "x") + end }),
+      ...Array.from({ length: 30 }, (_, i) => entry("d" + (i + 1), "decision")),
+      ...Array.from({ length: 20 }, (_, i) => entry("i" + (i + 1), "issue")),
+    ];
+    const before = structuredClone(block);
+    const out = renderHandoff(block, input({ budgetTokens: 3000 }));
+    expect(out.tokens).toBeLessThanOrEqual(3000);
+    for (const { id, text } of before.entries) expect(out.summary).toContain(text + " [" + id + "]");
+    expect(block).toEqual(before);
+  });
+
+  it("omits an unaffordable rule by id instead of turning its prefix into permission", () => {
+    const block = emptyBlock();
+    block.entries = [
+      entry("c1", "constraint", { text: "Never delete backups." }),
+      entry("c2", "constraint", { text: "Release now. ".repeat(130) + "Only if approved." }),
+      entry("i3", "issue"), entry("d4", "decision"),
+    ];
+    const read = (text: string) => 25 + Math.ceil(text.length / 2);
+    const out = renderHandoff(block, input({ budgetTokens: 800 }), read);
+    expect(out.tokens).toBe(read(out.summary));
+    expect(out.tokens).toBeLessThanOrEqual(800);
+    expect(out.summary).not.toContain("Release now.");
+    expect(out.summary).toContain("constraints omitted (c2)");
+    for (const id of ["c1", "i3", "d4"]) expect(out.summary).toContain("[" + id + "]");
   });
 
   it("marks an unknown path in next[0] as unverified and counts it; a known path or command is not marked (case 36)", () => {
@@ -196,8 +220,16 @@ describe("renderHandoff", () => {
         keepFrom: 0, compactTokens: budget * 7, retainedTokens: budget, projectedAfterTokens: budget * 2, projectedSavedTokens: budget * 6, projectedYield: 0.75,
         fixedContextTokens: 0, retentionTargetTokens: budget, summaryBudgetTokens: budget, targetAfterTokens: budget * 2, hardBoundaryAdjusted: false, viable: true, reason: "viable", relaxedSoftBoundaries: [],
       }), profile).not.toThrow();
-      // Every omission is named, so nothing disappears silently.
       expect(out.summary, profile).toContain("omitted (");
+      for (const [prefix, label, total] of [
+        ["c", "open constraints omitted (", 200], ["i", "open issues omitted (", 200], ["d", "more decisions in details.block", 30],
+      ] as const) {
+        const ids = out.summary.match(new RegExp("\\[" + prefix + "\\d+\\]", "g")) ?? [];
+        expect(ids, profile).toContain("[" + prefix + total + "]");
+        expect(new Set(ids).size, profile).toBe(ids.length);
+        const notices = out.summary.split(NL).filter(line => line.includes(label));
+        expect(notices.map(line => parseInt(line, 10)), profile).toEqual(ids.length === total ? [] : [total - ids.length]);
+      }
     }
     // All 200 constraints and issues are still stored.
     expect(block.entries.filter((e) => e.kind === "constraint")).toHaveLength(200);
@@ -234,15 +266,14 @@ describe("renderHandoff", () => {
     expect(result.tokens).toBeLessThanOrEqual(3000);
   });
 
-  it("renders pinned issues in full outside the cap, the cap applies to the unpinned first (case 54)", () => {
+  it("shows pinned issues first and all remaining issues that fit (case 54)", () => {
     const block = emptyBlock();
     block.entries = Array.from({ length: 30 }, (_, n) => entry("i" + (n + 1), "issue", { origin: "model", text: "Issue " + (n + 1) }));
     const pinned = new Set(["i1", "i2", "i3"]);
     const out = renderHandoff(block, input({ budgetTokens: 3_000, pinned }));
-    for (const id of pinned) expect(out.summary).toContain("[" + id + "]");
-    // Aggressive: Ni = 2 unpinned, so 25 are omitted.
-    expect(out.summary).toContain("25 older open issues omitted (");
-    expect(out.summary).toContain("[i30]");
+    expect(out.summary).toContain("- Issue 3 [i3]\n- Issue 2 [i2]\n- Issue 1 [i1]\n- Issue 30 [i30]");
+    for (const issue of block.entries) expect(out.summary).toContain(issue.text + " [" + issue.id + "]");
+    expect(out.summary).not.toContain("issues omitted");
   });
 
   it("lists peer requests under their own sub-heading with the precedence line", () => {
