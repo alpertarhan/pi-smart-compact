@@ -133,7 +133,7 @@ const ACTIONS: Record<string, SmartCompactInput["action"]> = {
 const MODES: Record<string, CompactionMode | "light"> = {
   auto: "auto",
   ...Object.fromEntries(EFFECTIVE_COMPACTION_MODES.map((mode) => [mode, mode])),
-  aggressive: "fast",
+  aggressive: modeFromLegacyProfile("aggressive"),
   slow: "thorough",
   light: "light",
 };

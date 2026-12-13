@@ -1,6 +1,6 @@
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { CONFIG_NUMERIC_LIMITS, DEFAULT_CONFIG, PROFILE_NUMERIC_BOUNDS, PROFILES } from "../constants.ts";
+import { CONFIG_NUMERIC_LIMITS, DEFAULT_CONFIG, MODE_FOR_PROFILE, PROFILE_NUMERIC_BOUNDS, PROFILES } from "../constants.ts";
 import { home, settingsFile } from "../infra/paths.ts";
 import { COMPRESSION_PROFILES, EFFECTIVE_COMPACTION_MODES, type CompressionProfile, type ProfileConfig } from "../types.ts";
 import { reportIssue } from "./issues.ts";
@@ -98,7 +98,7 @@ function validateBasicFields(sc: Record<string, unknown>): void {
  }
  if (sc.mode === "aggressive") {
   configIssue("mode", "mode 'aggressive' is deprecated; using 'fast'.");
-  sc.mode = "fast";
+  sc.mode = MODE_FOR_PROFILE.aggressive;
  }
  if ("mode" in sc && !isOneOf(VALID_MODES, sc.mode)) {
   discard(

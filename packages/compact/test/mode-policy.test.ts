@@ -63,8 +63,10 @@ describe("compaction mode policy", () => {
   it("exposes three stable modes and maps legacy aggressive behavior to Fast", () => {
     for (const mode of ["fast", "balanced", "thorough"] as const) {
       expect(resolveMode(mode, 99, extraction())).toBe(mode);
+      expect(modeFromLegacyProfile(MODE_POLICIES[mode].profile)).toBe(mode);
     }
     expect(resolveMode("aggressive", 99, extraction())).toBe("fast");
+    expect(modeFromLegacyProfile()).toBe("balanced");
     expect(modeFromLegacyProfile("aggressive")).toBe("fast");
     expect(Object.keys(MODE_POLICIES)).toEqual(["fast", "balanced", "thorough"]);
     expect(MODE_POLICIES.fast.profile).toBe("aggressive");
