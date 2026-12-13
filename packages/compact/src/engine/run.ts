@@ -332,7 +332,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const notesOnly = ladder.notesOnly;
  const narrative: ReducerOutput = output ?? { ops: [], done: [], inFlight: [], next: [] };
  // The history quotes the window's peer and user messages by code, whatever the reducer made of them.
- const nominated = (output?.quotes ?? []).map((ref) => Number(ref.slice(1)));
+ const nominated = output ? (output.quotes ?? []).map(ref => Number(ref.slice(1))) : null;
  const wrote = scan.fileOps.modified.slice().sort((a, b) => b.lastModifiedIndex - a.lastModifiedIndex).map((file) => file.path);
  appendRecent(imported, narrative, scan.quotes, nominated, wrote);
  fitBlock(imported);

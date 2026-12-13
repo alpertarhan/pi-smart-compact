@@ -602,9 +602,9 @@ function rulesIndex(quotes: readonly { text: string }[]): number {
  * directive marker; the others go to the ones the reducer nominated, then by worth (the most identifiers first,
  * the newest first among equals), up to the cap, stored in window order.
  */
-export function selectQuotes(said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number>, cap = RECENT_SAID_PER_GEN): Array<SaidCandidate & { by: "rules" | "nominated" | "filled" }> {
+export function selectQuotes(said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number> | null, cap = RECENT_SAID_PER_GEN): Array<SaidCandidate & { by: "rules" | "nominated" | "filled" }> {
  const named = new Set<number>();
- for (const index of nominated) {
+ for (const index of nominated ?? []) {
   if (Number.isInteger(index) && index >= 0 && index < said.length) named.add(index);
  }
  const rule = rulesIndex(said);
@@ -615,7 +615,12 @@ export function selectQuotes(said: ReadonlyArray<SaidCandidate>, nominated: Read
    if (!chosen.includes(index)) chosen.push(index);
   }
  };
- fill(named);
+ if (nominated === null) {
+  // Without model nominations keep the user's bookends regardless of language.
+  const user = (candidate: SaidCandidate) => candidate.origin === "user";
+  const first = said.findIndex(user);
+  if (first >= 0) fill([first, said.findLastIndex(user)]);
+ } else fill(named);
  if (chosen.length < cap) fill(rankByLiterals(said.map((candidate) => candidate.text)));
  return chosen.sort((a, b) => a - b).map((index) => ({ ...said[index], by: named.has(index) ? "nominated" as const : index === rule ? "rules" as const : "filled" as const }));
 }
@@ -624,7 +629,7 @@ export function selectQuotes(said: ReadonlyArray<SaidCandidate>, nominated: Read
  * Add a generation to the history: its quotes and its best outcomes, and a line for a file it modified that no
  * outcome names. History only: applyOps never reads it, and a quote grants no authority.
  */
-export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number> = [], wrote: ReadonlyArray<string> = []): void {
+export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number> | null = [], wrote: ReadonlyArray<string> = []): void {
  const recent = (block.recent ??= []);
  const quotes = selectQuotes(said, nominated)
   .map((candidate) => ({ kind: "said" as const, text: clipText(oneLine(candidate.text), SAID_CHARS), gen: block.gen, from: candidate.from, origin: candidate.origin, by: candidate.by, ...(candidate.messageId ? { messageId: candidate.messageId } : {}) }))

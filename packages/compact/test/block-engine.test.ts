@@ -458,6 +458,24 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.summarySource).toBe("fallback");
   expect(out.rc.details.block?.entries).toEqual([]);
  });
+ it.each(["Yazılı onay almadan yayınlama.", "Never publish without written approval."])("retains both user boundaries as history without a model: %s", async rule => {
+  const rc = extractWithCache(makeTieredRc([makeUserMessage(rule), ...Array.from({ length: 6 }, (_, i) => makeUserMessage("Review item " + i))]));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ summaryCredentialsUnavailable: true }));
+  const history = out.rc.details.block?.recent?.map(item => item.text);
+  expect(history).toContain(rule);
+  expect(history).toContain("Review item 5");
+  expect(out.rc.details.block?.entries).toEqual([]);
+ });
+
+ it("separates past writes from the current window's file activity", async () => {
+  const base = { ...emptyBlock(), gen: 1, recent: [{ kind: "done", text: "Wrote march.csv", gen: 1, by: "file" }] };
+  const next = await runOn([makeUserMessage("Review the ledger.")], [{ id: "old", type: "compaction", details: { engine: "block/1", block: base } }], '{"next":["Check totals."]}');
+  expect(next.rc.details.modifiedFiles).toEqual([]);
+  expect(next.rc.finalSummary).toContain("Wrote march.csv");
+  expect(next.rc.finalSummary).toContain("## Files Modified\n- None in this window.");
+ });
+
  it("rung 3 adds nothing to the block and lists the newest 6 user messages unreduced (case 33)", async () => {
   const rc = extractWithCache(makeTieredRc(Array.from({ length: 10 }, (_, index) => makeUserMessage(index < 9 ? "ok continue " + index : "yes"))));
   rc.compactionPlan = plan(); rc.totalTokens = 50_000;
