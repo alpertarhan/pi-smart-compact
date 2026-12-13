@@ -753,6 +753,15 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.openLoops).toHaveLength(1);
  });
 
+ it("uses the last occurrence of repeated user words, even when the reducer cites the first", async () => {
+  const rule = makeUserMessage("Never publish without permission.");
+  const out = await runOn([rule, makeUserMessage("Publish the preview."), rule], [], JSON.stringify({ ops: [
+   { op: "add", kind: "constraint", lit: "L0", ev: ["m0"] },
+   { op: "close", id: "c1", ev: ["m1"] },
+  ] }));
+  expect(out.rc.details.block!.entries[0].status).toBe("open");
+ });
+
  it("an issue opened from a failing run closes by code when the same command passes, and reopens when it fails again (cases 17 and 35, end to end)", async () => {
   const session = (outcome: string, failed: boolean) => [makeUserMessage("Fix the build."), makeToolCallMessage("c1", "bash", { command: "bun test" }), makeToolResultMessage("c1", "bash", outcome, failed)];
   const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });

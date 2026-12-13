@@ -418,12 +418,16 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
  const quotes: SaidCandidate[] = [];
  const paths = new Set<string>();
  const commands = new Set<string>();
- const seen = new Set<string>();
+ const seen = new Map<string, BlockLiteral>();
  const add = (text: string, m: number, role: BlockLiteral["role"], origin: BlockOrigin, from?: string, messageId?: string): void => {
   const literal = { text, entryId: entryIds[m] ?? "", role, origin, ...(from ? { from } : {}), ...(messageId ? { messageId } : {}) };
   const key = literalKey(literal);
-  if (seen.has(key)) return;
-  seen.add(key);
+  const previous = seen.get(key);
+  if (previous) {
+   if (origin === "user" && literal.entryId) previous.entryId = literal.entryId;
+   return;
+  }
+  seen.set(key, literal);
   literals.set("L" + literals.size, literal);
  };
  for (let i = 0; i < messages.length; i++) {
