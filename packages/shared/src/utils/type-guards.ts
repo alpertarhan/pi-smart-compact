@@ -3,6 +3,7 @@
  * Extracted from types.ts to keep type definitions pure.
  */
 
+import { BLOCK_ENGINE_ID } from "../constants.ts";
 import { COMPRESSION_PROFILES, EFFECTIVE_COMPACTION_MODES, type SmartCompactDetails } from "../types.ts";
 
 /** Any non-null object, arrays included. Take isPlainObject where an array must not pass. */
@@ -105,7 +106,8 @@ export function isValidSmartCompactDetails(d: unknown): d is SmartCompactDetails
 
   // Required numeric fields with a sane lower bound. We coerce silently if
   // they're missing on legacy entries (handled in `sanitizeSmartCompactDetails`).
-  if (typeof r.qualityScore !== "number" || !Number.isFinite(r.qualityScore)) return false;
+  const unscored = r.engine === BLOCK_ENGINE_ID && r.verified === false && r.qualityScore === undefined;
+  if (!unscored && !Number.isFinite(r.qualityScore)) return false;
   if (!isNonNegativeFinite(r.totalMessages)) return false;
 
   // Optional but commonly accessed fields. We don't reject when missing

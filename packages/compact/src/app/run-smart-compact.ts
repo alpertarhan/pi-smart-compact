@@ -494,7 +494,7 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
   if (willApply) {
    showProgressOverlay(stated.ctx, {
     phase: 5, phaseName: "Apply",
-    detail: "Verified " + stated.verificationScore + "/100 · staging this run · awaiting Pi confirmation",
+    detail: (stated.verificationScore === undefined ? "Coverage not measured" : "Verified " + stated.verificationScore + "/100") + " · staging this run · awaiting Pi confirmation",
    });
   }
   const pending = stagePendingCompaction(stated, buildSuccessMetrics(stated, "success"));

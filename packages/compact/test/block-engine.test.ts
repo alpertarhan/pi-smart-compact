@@ -8,6 +8,8 @@ import { emptyBlock, goalBound } from "../src/engine/block.ts";
 import { mapBatchInput, type ScanResult } from "../src/engine/scan-window.ts";
 import { ModelCapacityError, YieldGateError } from "../src/domain/error-classes.ts";
 import { BudgetExceededError } from "../src/infra/services.ts";
+import { appliedReceipt } from "../src/ui/overlays.ts";
+import { isValidSmartCompactDetails } from "../../shared/src/utils/type-guards.ts";
 import { getPreviousCompactionContext } from "../src/utils/helpers.ts";
 import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, promptOf, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 import { isCompactionStateRecord, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
@@ -52,6 +54,21 @@ describe("runBlockEngine", () => {
  const previousHome = process.env.HOME;
  beforeEach(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), "smart-compact-block-")); process.env.HOME = home; });
  afterEach(() => { process.env.HOME = previousHome; fs.rmSync(home, { recursive: true, force: true }); });
+
+ it.each([true, false])("does not report unmeasured coverage as a score (fallback: %s)", async unavailable => {
+  const rc = extractWithCache(makeTieredRc([makeUserMessage("Fix the build.")]));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ summaryCredentialsUnavailable: unavailable,
+   complete: async () => makeAssistantMessage(reducer, { stopReason: "stop" }),
+  }));
+  const { details } = out.rc;
+  expect(out.rc.verified).toBe(false);
+  expect(out.rc.verificationScore).toBeUndefined();
+  expect(details.qualityScore).toBeUndefined();
+  expect(details.provenance?.initialScore).toBeUndefined();
+  expect(isValidSmartCompactDetails(details)).toBe(true);
+  expect(appliedReceipt(details).text).toContain("coverage not measured");
+ });
 
  it("first compaction: empty base, gen 1, a block in details and the engine id (cases 1 and 23)", async () => {
   const rc = extractWithCache(makeTieredRc(session()));

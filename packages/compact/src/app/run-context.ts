@@ -258,7 +258,7 @@ interface VerifiedExt extends SynthesizedExt {
   readonly stage: "verified" | "reduced" | "stated";
   verificationScore: number;
   verificationGaps: string[];
-  verificationProvenance: import("../../../shared/src/types.ts").VerificationProvenance;
+  verificationProvenance: import("../../../shared/src/types.ts").VerificationProvenance & { initialScore: number; finalScore: number };
   verified: boolean;
 }
 export type VerifiedRc = RcBase & VerifiedExt;
@@ -268,7 +268,9 @@ export type VerifiedRc = RcBase & VerifiedExt;
 // After `buildState`: `applyCompaction`, `runDamageDetection` and
 // `recordSuccessMetrics` rely on these fields.
 
-interface StatedExt extends VerifiedExt {
+interface StatedExt extends Omit<VerifiedExt, "verificationScore" | "verificationProvenance"> {
+  verificationScore: number | undefined;
+  verificationProvenance: import("../../../shared/src/types.ts").VerificationProvenance;
   readonly stage: "reduced" | "stated";
   openLoops: OpenLoop[];
   compactionState: CompactionState;
@@ -286,7 +288,7 @@ interface ReducedExt extends Omit<ExtractedExt, "stage"> {
   summaries: ChunkSummary[];
   explorationRounds: number;
   chunkCount: number;
-  verificationScore: number;
+  verificationScore: number | undefined;
   verificationProvenance: import("../../../shared/src/types.ts").VerificationProvenance;
   verified: boolean;
 }
