@@ -181,6 +181,7 @@ export function packBatches(
  maxMaps: number,
  isAnchor: (index: number) => boolean,
 ): Array<{ from: number; to: number }> {
+ if (!messages.length) return [];
  const units = unitsOf(messages);
  const cost = (from: number, to: number) => estimator.text(messages.slice(from, to).map(renderForMap).join(NL));
  const unitCost = units.map((unit) => cost(unit.from, unit.to));
