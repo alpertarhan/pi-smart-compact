@@ -4,12 +4,9 @@
 
 ## [Unreleased]
 
-### Added
-
-- An experimental [block engine](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md#experimental-block-engine) carries branch-specific rules, decisions and issues across compactions. It separates peer requests from user instructions and reports unmeasured coverage rather than a verification score. The default engine is unchanged.
-
 ### Changed
 
+- The [block engine](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md#block-engine) replaces the old summarization pipeline. It carries rules, decisions and open issues on the active branch, keeps peer requests separate from user instructions and reports when it has to fall back to notes. It does not score coverage.
 - `/smart-compact` alone prints a five-verb menu (`run`, `status`, `undo`, `settings`, `handoff`) in every mode: a notice in the TUI, text without a UI. **A bare command without a UI no longer compacts; use `/smart-compact run`.** No mode compacts implicitly.
 - `status` is one list: state, agent tool, open issues (pin, dismiss, priority), recent issues, last runs and storage. `m` writes the effective state, every recent issue, the metrics report (with the last 30 runs across sessions and the phase timings of the latest run) and the storage inventory into the transcript. Without a UI it prints one text report.
 - `undo` is one list of backups, newest first: Enter restores into a new session, `v` shows the backup.
@@ -21,6 +18,7 @@
 
 ### Removed
 
+- The engine switch, verifier, planned zero-call mode and extraction cache. See [Migrating to v11](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/MIGRATING_TO_V11.md) for retired settings and model routing.
 - The Home screen, the settings tabs, the metrics dashboard, the open-loops and storage screens, the readiness panels and the compaction picker. `/smart-compact run` with a mode and a model covers the picker.
 - The plan-fit pre-check ("Not started: <stage> model ... cannot run <mode>") lived only in the compaction picker and is gone with it.
 - The navigation panel's extras: the optional next message after a return (type it yourself), the keyword filter and the page keys (one scrolling list), and the **How navigation works** row (`smart_tools guide` and the docs keep the guide).
@@ -28,6 +26,7 @@
 
 ### Fixed
 
+- Compaction respects dismissed issues, pins and priority changes, including choices saved after a summary was prepared.
 - A previous summary no longer counts as a new user decision. Standalone progress checks such as “What are we waiting for?” no longer replace the goal or become blockers.
 - Compaction keeps answered `ask_user` questions separately when Pi records structured answers. A skipped question no longer replaces a previous answer.
 - File lists now include successful `read`, `edit` and `write` calls inside `codemode` when Pi recorded their arguments, even if the script later failed.

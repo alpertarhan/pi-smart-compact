@@ -67,27 +67,24 @@ and reads the archived output with `smart_context`.
 
 ### Compact long conversations
 
-By default, compaction runs Extract → Explore → Synthesize → Verify (EESV).
 Smart Compact extracts goals, constraints, decisions, files, errors and open
-work, then checks the summary for missing facts and unsupported claims before
-Pi applies it. Recent turns stay raw within the planned budget. Backups are on
-by default.
+work, then a single engine (`block/1`) updates one structured record of rules,
+decisions and issues and renders the summary. Recent turns stay raw within the
+planned budget. Backups are on by default. This is a prerelease: the engine is
+still under evaluation, and its output can disagree with its stored record.
 
-- Modes: `fast`, `balanced`, `thorough` (or `auto`, which picks one). `fast` can
-  summarize with no model call (`zeroCallEnabled`, on by default); Explore and
-  model repair run in `thorough`.
+- Modes: `fast`, `balanced`, `thorough` (or `auto`, which picks one). They
+  set call, token and recent-tail budgets. There is no setting that selects
+  another engine.
 - The summary can be prepared in the background before the threshold
   (`Prepare in background`, off by default); preparation hides latency, not cost.
 - Manual compaction is reviewed before it applies; `--focus` gives a topic or
   path more room.
 
-Verification is a guard, not a promise of lossless memory. The experimental
-**block engine (V2)** carries rules, decisions and open issues between
-compactions. It remains opt-in and does not measure EESV coverage. In a
-synthetic export task it used fewer calls than an earlier V2 build, but
-one summary described scattered samples as a single range.
+No coverage score is computed. Check the goal, rules and next action before
+you rely on a summary.
 
-[How it works](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md#experimental-block-engine) ·
+[How it works](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md#block-engine) ·
 [Measurements and limits](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/evaluation.md#block-engine-comparison)
 
 [Compact now](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#compact-now) ·
@@ -214,8 +211,8 @@ package directory. [Memory store setup](https://github.com/alpertarhan/pi-smart-
   it cannot recover bytes a tool omitted. Rewind is not filesystem rollback.
 - **A smaller prompt is not proof of savings.** Retrieval, cache rebuilds and
   discarded summary preparation can cost. [Evaluation limits](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/evaluation.md)
-- **Verification is not semantic proof.** Review important constraints and
-  decisions.
+- **A summary can omit details.** Check the goal, constraints and decisions
+  against the source when they matter.
 - **Privacy has limits.** Secret scrubbing reduces exposure; it is not a DLP
   system. Raw session logs and debug output may contain sensitive content.
   [Security](./SECURITY.md) · [Storage](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#storage-and-privacy)

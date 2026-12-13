@@ -24,7 +24,7 @@ to compare it with your installed version.
 - [Privacy and backups](#privacy-and-backups)
 - [All settings](#all-settings)
 - [Experimental settings](#experimental-settings)
-- [Experimental block engine](#experimental-block-engine)
+- [Block engine](#block-engine)
 - [Legacy and removed keys](#legacy-and-removed-keys)
 - [Examples](#examples)
 
@@ -133,9 +133,9 @@ Cleanup timing defaults to pressure-only. Other combinations are shown as `Custo
 
 | Preset | Effect |
 | --- | --- |
-| `Chat model` | All stages use the model you are chatting with (all three model keys `null`) |
-| `Choose summary model` | Sets `summaryModel`; segmentation and verification inherit it |
-| `Advanced model routing` | Set each stage separately |
+| `Chat model` | Both routes use the model you are chatting with (both model keys `null`) |
+| `Choose summary model` | Sets `summaryModel`; the map route inherits it |
+| `Advanced model routing` | Set each route separately |
 
 ## Automatic strategies
 
@@ -233,21 +233,16 @@ limit) and the mode budgets below.
 
 ## Modes and budgets
 
-The table describes the default EESV engine. The [experimental block
-engine](#experimental-block-engine) uses the same mode budgets but different stages.
+All modes run the block engine; see [Block engine](#block-engine).
 
-| Mode | Calls | Prompt tokens | Output tokens | Summary budget | Recent tail kept raw | Context target | Explore / LLM repair |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `fast` | 3 | 100K | 20K | 3K | 10K | 30% | No / No |
-| `balanced` | 6 | 200K | 40K | 6K | 20K | 40% | No / No |
-| `thorough` | 8 | 300K | 80K | 10K | 30K | 50% | Yes / Yes |
+| Mode | Calls | Prompt tokens | Output tokens | Summary budget | Recent tail kept raw | Context target |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `fast` | 3 | 100K | 20K | 3K | 10K | 30% |
+| `balanced` | 6 | 200K | 40K | 6K | 20K | 40% |
+| `thorough` | 8 | 300K | 80K | 10K | 30K | 50% |
 
-- `auto` (default) is a selector, not a fourth policy. At 85% context or above
-  it picks `fast`. Otherwise it picks by extracted session risk: many
-  unresolved errors, decisions, constraints and modified files push toward
-  `thorough`, a simple session toward `fast`.
-- `fast` can build the summary with no model call (`Local summaries`,
-  `zeroCallEnabled`) when extraction confidence is high.
+- `auto` (default) is a selector, not a fourth policy. It picks `fast` below
+  70% context or at 85% and above, and `balanced` in between.
 - A reasoning summary model adds 16,384 output tokens of thinking headroom per
   allowed call (automatic `fast`: 20K + 3 × 16,384).
 - For automatic and agent runs the mode's context target is binding: a plan that
@@ -282,11 +277,8 @@ Per-run options accept narrower ranges than the settings:
 | Prompt tokens | `--max-input-tokens`: 10,000–1,000,000 | `maxLlmInputTokens`: 0–1,000,000 |
 | Deadline (ms) | `--max-latency`: 5,000–600,000 | `maxLatencyMs`: 0 or 5,000–7,200,000 |
 
-Optional exploration leaves at least two calls for batch synthesis and final
-assembly, more when the conversation needs more batches; with that many or fewer
-calls remaining it is skipped. Batch retries and queued work
-also preserve the final assembly call. This does not raise call, token or time
-limits, and cannot guarantee provider success.
+Map calls leave at least one call for the reducer. This does not raise call,
+token or time limits, and cannot guarantee provider success.
 
 Running out of calls or tokens falls back to a deterministic summary. A deadline
 or cancellation stops the run: no staged summary, no apply, and a manual
@@ -296,7 +288,7 @@ timeout does not start Pi's compactor.
 
 - Every request is clamped to the model's advertised output limit before it is
   reserved and sent. 4,096 tokens of SDK headroom are also reserved.
-- The model picker and `status` check planned stage requests against each
+- The model picker and `status` check planned requests against each
   model's window. Models that cannot fit are unavailable with a reason. Sizes
   known only after generation are rechecked before each request.
 - ChatGPT/Codex subscription endpoints reject output-limit fields. Smart
@@ -307,11 +299,10 @@ timeout does not start Pi's compactor.
 
 ## Models and reasoning
 
-| Stage | Key | TUI label | Default |
+| Route | Key | TUI label | Default |
 | --- | --- | --- | --- |
-| Synthesis and assembly | `summaryModel` | `Summary model` | The chat model |
-| Explore / topic split | `segmentationModel` | `Topic split model` | The summary model |
-| Verification repair | `verificationModel` | `Check & repair model` | The summary model |
+| Summary (reducer and single pass) | `summaryModel` | `Summary model` | The chat model |
+| Map (batch notes) | `segmentationModel` | `Topic split model` | The summary model |
 
 Model values are `provider/model` strings. Manual, agent and automatic runs use
 the same routes. Choosing a summary model never switches the chat model.
@@ -319,13 +310,12 @@ the same routes. Choosing a summary model never switches the chat model.
 | Key | TUI label | Default | Values |
 | --- | --- | --- | --- |
 | `summaryThinkingLevel` | `Summary thinking` | `minimal` | `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, or `null` (provider default) |
-| `segmentationThinkingLevel` | `Topic split thinking` | `minimal` | Same |
+| `segmentationThinkingLevel` | `Topic split thinking` | `minimal` | Same, for map calls |
 
-`summaryThinkingLevel` covers synthesis, assembly and repair. Both default to
+`summaryThinkingLevel` covers the reducer and single-pass calls. Both default to
 `minimal` because reasoning tokens add up over multi-call compaction. An
-explicit call-level reasoning option takes precedence. A reasoning stage model
-gets 16,384 more completion tokens for thinking on every synthesis,
-exploration and repair request; stated output targets do not change.
+explicit call-level reasoning option takes precedence. A reasoning route
+gets 16,384 more completion tokens for thinking on every request; stated output targets do not change.
 
 Choosing a route based on evidence is covered in
 [provider routing evidence](./evaluation.md#provider-routing-evidence).
@@ -378,6 +368,7 @@ These limits are not configurable. Behavior and examples are in the guide's
 By default, automatic cleanup is considered only at the shared early gate:
 `prepareContextPercent`, or the adaptive lead when null. Between that gate and
 `minContextPercent`, a ready trim must also pass the cache break-even check
+
 below. An unknown price or poor payback leaves history unchanged at that
 boundary; if the prompt cache has already expired, the ready batch commits
 as a cold trim instead (below). At the compaction gate, freeing context takes
@@ -493,7 +484,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `profiles` | per-profile numeric overrides | built-in | `› Mode budgets` |
 | `summaryModel` | `provider/model` \| `null` | `null` | `Summary model` |
 | `segmentationModel` | `provider/model` \| `null` | `null` | `Topic split model` |
-| `verificationModel` | `provider/model` \| `null` | `null` | `Check & repair model` |
 | `summaryThinkingLevel` | level \| `null` | `minimal` | `Summary thinking` |
 | `segmentationThinkingLevel` | level \| `null` | `minimal` | `Topic split thinking` |
 | `agentToolAccess` | `inherit` \| `enabled` \| `disabled` | `inherit` | `Agent can compact` |
@@ -526,7 +516,6 @@ settings. Tracking does not retry writes or start an agent turn.
 | `hindsightApiKeyEnv` | env var name \| `null` | `null` | `API key variable` |
 | `hindsightTimeoutMs` | integer 1,000–60,000 | `12000` | `Request timeout (ms)` |
 | `mnemopiDataDir` | absolute or `~/` path \| `null` | `null` | `Mnemopi data folder` |
-| `zeroCallEnabled` | boolean | `true` | `Local summaries` |
 
 Notes on specific keys:
 
@@ -552,14 +541,12 @@ Notes on specific keys:
 | --- | --- | ---: | ---: | ---: |
 | `summaryBudgetTokens` | 256–100,000 | 10,000 | 6,000 | 3,000 |
 | `keepRecentTokens` | 1,000–500,000 | 30,000 | 20,000 | 10,000 |
-| `minChunkTokens` | 100–100,000 | 800 | 500 | 300 |
-| `maxChunkTokens` | 500–200,000 | 12,000 | 8,000 | 6,000 |
 | `singlePassMaxTokens` | 1,000–500,000 | 40,000 | 30,000 | 20,000 |
 | `batchMaxTokens` | 1,000–500,000 | 30,000 | 24,000 | 18,000 |
 
 `summaryBudgetTokens` is the requested summary length, not a hard provider cutoff.
-In EESV, single-pass and assembly requests allow up to twice that target
-to finish the required format. A reasoning summary model gets 16,384 more tokens per synthesis
+`singlePassMaxTokens` is the largest input the reducer takes in one call;
+a lowered `batchMaxTokens` forces batching instead. A reasoning summary model gets 16,384 more tokens per
 request for thinking; stated targets do not change. Requests stay within the
 model's advertised output limit (the provider table when none is advertised) and
 the run output budget.
@@ -580,31 +567,28 @@ with the prefix `Exp ·`; settings without a row are listed here only.
 Each release reviews these settings. A setting graduates to a normal setting
 on eval or issue evidence, or is removed in the next major release.
 
-## Experimental block engine
+## Block engine
 
-In a development checkout, starting Pi with `SMART_COMPACT_ENGINE=block`
-selects the experimental engine (V2). It is a process environment variable,
-not a `smartCompact` key, a preset or the removed `compactionEngines` option.
-Unset it and restart Pi to return to EESV for future runs. This does not
-rewrite earlier summaries.
+`block/1` is the only compaction engine. There is no environment variable,
+setting or preset that selects another one, and summaries written by earlier
+releases are not rewritten.
 
 - The summary model writes the final update. When the conversation needs
-  multiple batches, the segmentation model can first extract notes. The
-  engine reserves room for the final update and marks unsummarized batches.
-- `zeroCallEnabled`, Explore and verification repair are EESV features.
-  The block engine does not use `verificationModel` or assign a coverage score.
+  multiple batches, the segmentation model (the map route) first extracts
+  notes. The engine reserves room for the final update and marks unsummarized
+  batches. No step assigns a coverage score.
 - Check **Constraints & Preferences** for omitted rules and **Critical Context**
   for rejected changes. A new rule or replacement over 2,000 characters after
   scrubbing is refused rather than cut short. The previous rule stays active.
   Restate the instruction more briefly before relying on it.
 - A stored rule that does not fit the summary stays in `details.block`.
-  Pinned issues keep their IDs even when their previews shrink. At very small
-  custom targets the headings and pins alone can exceed `summaryBudgetTokens`;
-  the final context and savings checks still apply.
-- A run can still make provider calls. Try it on a disposable session and
-  review the proposed summary before applying it.
+  Pinned issues keep their IDs even when their previews shrink. `pinPaths`
+  still applies. At very small custom targets the headings and pins alone can
+  exceed `summaryBudgetTokens`; the final context and savings checks still apply.
+- A run can still make provider calls. The prerelease engine is under
+  evaluation: review the proposed summary before applying it.
 
-[Processing and fallback](../ARCHITECTURE.md#experimental-block-engine) ·
+[Processing and fallback](../ARCHITECTURE.md#block-engine) ·
 [Measured behavior](./evaluation.md#block-engine-comparison)
 
 ## Legacy and removed keys
@@ -617,6 +601,10 @@ rewrite earlier summaries.
 | `hindsightLocalFallback` | Removed; ignored, with a notice for any stored value (no default was ever recorded) |
 | `memoryBackend: "local"` | The local context graph was removed; reported and treated as `mnemopi`. Its facts are not migrated and its files stay on disk |
 | `compactionEngines` | Removed; ignored, with a notice unless the value is the old default (`["eesv"]`) |
+| `verificationModel` | Removed with the old verifier; ignored, with a notice unless the value is `null`. The summary model now runs every reduce step |
+| `zeroCallEnabled` | Removed with local-only summaries; ignored, with a notice unless the value is `true` |
+| `profiles.*.minChunkTokens`, `profiles.*.maxChunkTokens` | Removed; ignored, with a notice for values other than the old profile defaults |
+| `SMART_COMPACT_ENGINE` (environment) | Removed; the opt-in engine switch is gone and the variable has no effect |
 | `telemetryChannel` | Removed; ignored, with a notice unless the value is the old default (`"stable"`) |
 | `autoTrimBreakEvenRequests` | Removed; fixed at 24 requests. Ignored, with a notice unless the value is `24` |
 | `autoTrimMinSavingChars` | Removed; fixed at 16384 characters. Ignored, with a notice unless the value is `16384` |

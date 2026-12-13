@@ -50,13 +50,13 @@ before a lossy compaction when they fit the task; each can be used on its own.
 | --- | --- | --- |
 | 1. Context hygiene | [Clean up tool output](#clean-up-tool-output), [offload of huge outputs](#automatic-offload-of-large-outputs), the [RTK companion](#rtk-companion-optional-experimental) | No |
 | 2. Recoverable continuity | [Retrieve archived output](#retrieve-archived-output), [checkpoint and rewind](#checkpoint-and-rewind), [session navigation](#session-navigation), [hand-off](#hand-off-to-a-new-session) | No |
-| 3. Compaction | [Compact now](#compact-now) or [automatic compaction](#let-it-run-automatically): older history becomes a summary with coverage checks by default; recent turns stay raw within budget | Usually (Fast may use none) |
+| 3. Compaction | [Compact now](#compact-now) or [automatic compaction](#let-it-run-automatically): older history becomes a structured summary; recent turns stay raw within budget | Yes |
 | 4. Cross-session memory | [Project memory](#memory-what-is-stored-where): facts `smart_recall` finds in later sessions | No (a Hindsight server runs its own models) |
 
 Layers 1 and 2 are recoverable: the original output stays in Pi's session file
 or in a private artifact file, and the agent can search and read it back.
-Layer 3 replaces older history with a summary. The default engine checks it
-against extracted facts, but some details can be lost. A backup of the
+Layer 3 replaces older history with a summary. Its changes are checked
+against their sources, but some details can be lost. A backup of the
 replaced text is written by default.
 
 ### What is on by default
@@ -339,11 +339,9 @@ What to expect:
 - The conversation is unchanged until you apply and Pi confirms the matching
   compaction. Only then does Smart Compact save the backup and continuity
   state. Compaction never writes to Mnemopi or Hindsight.
-- The default engine reports **verification coverage**. Even `100/100` is
-  not a guarantee that every instruction survived. Check the goal, current
-  rules and next action against the latest conversation.
-- If you are testing the [block engine](./configuration.md#experimental-block-engine),
-  `coverage not measured` is expected. Compare **Goal** and **In Progress**
+- The block engine assigns no coverage score; the report shows `coverage not measured`.
+  Check the goal, current rules and next action against the latest conversation.
+  Compare **Goal** and **In Progress**
   with **Done** and **Open Loops**: a successful retry can close an issue
   while the prose still describes it as pending. **Recent record** is history,
   not a second set of active instructions.
@@ -398,6 +396,7 @@ background strategy and the gate arithmetic.
 
 For cost-sensitive sessions, use the [cache-first configuration](./configuration.md#cache-first-automatic-compaction):
 stable tools, idle compaction, pressure-only cleanup, no speculative preparation,
+
 and first-delivery offload for eligible large outputs. Existing mode budgets and
 summary quality checks remain in place.
 
@@ -565,7 +564,7 @@ path changes settings or needs an extra summarizer request. The model cannot gra
 - Autonomous anchor/trim and automatic cleanup keep their pressure policy.
   No global switch needs changing for a user-confirmed request.
 - Full compaction remains a separate operation with its existing permission
-  and verification rules. An anchor does not replace the whole conversation.
+  and savings checks. An anchor does not replace the whole conversation.
 
 ### Anchors list
 
@@ -798,6 +797,7 @@ old local context graph was removed; its facts are not migrated and its files
 are left on disk (see [Migrating from the local graph](#migrating-from-the-local-graph)).
 
 - Hindsight: Smart Compact never installs, starts or configures a server. See
+
   [Hindsight memory backend](./hindsight-memory.md). Submissions are tracked in the
   background for up to two minutes; a later status message separates completion from
   acceptance without waking the agent. After a resume or reload, the older tracked group
@@ -1001,11 +1001,11 @@ rejected with a settings issue and the default folder is used (see the
 | `compact-backups/` | Scrubbed pre-compaction text backups | Retention-pruned |
 | `smart-compact-artifacts/<session-hash>/` | Archived tool output | **No automatic expiry** |
 | `smart-compact-memory/mnemopi/<projectId>/memory.sqlite` | Mnemopi facts (only when selected) | Until resolved |
-| `.cache/compact-extraction-<session>.json` | Incremental extraction cache | Cache |
+| `.cache/compact-extraction-<session>.json` | Legacy extraction files, no longer read or written | Pruned after 7 days |
 | `.cache/compact-metrics.jsonl` | Local metrics | 5 MiB cap |
 | `.cache/smart-compact/anchor-index.json` | Disposable anchor offsets, no session text or paths | 2 MiB cap |
-| `.cache/smart-compact/projects/` | Project fingerprints | Small |
-| `.cache/smart-compact/states/` | Continuity state and loop overrides | Per branch |
+| `.cache/smart-compact/projects/` | Old project fingerprints; no longer read or written, safe to delete | Small |
+| `.cache/smart-compact/states/` | Loop overrides and legacy continuity snapshots | Per branch, 7 days, up to 64 snapshots |
 | `.cache/smart-compact/run-locks/` | Cross-process run leases | Transient |
 | `.cache/smart-compact/native-continuity/` | One-shot handoffs | Transient |
 | `.cache/smart-compact/hindsight-receipts.json` | Hindsight submission receipts (only when selected) | Small |
@@ -1015,7 +1015,7 @@ rejected with a settings issue and the default folder is used (see the
 ### Artifacts have no garbage collection
 
 There is deliberately no `--clean` and no automatic artifact deletion. Total
-disk use can grow across sessions. the Storage rows of `/smart-compact status` report totals,
+disk use can grow across sessions. The Storage rows of `/smart-compact status` report totals,
 per-session status (`in use`, `not referenced in scan`, `unknown`) and scan
 coverage, but "not referenced in scan" does **not** mean "safe to delete":
 sessions can live outside Pi's sessions folder, and a running session can add
@@ -1026,7 +1026,7 @@ are reported, never replaced with current data.
 ### Scrubbing
 
 High-confidence secret scrubbing (`Scrub secrets`, on by default) runs before
-provider requests, extraction cache, backups, state, project memory and staged
+provider requests, backups, state, project memory and staged
 summaries. It covers common API keys and tokens, JWTs, bearer tokens, private
 keys, credential assignments and passwords in connection URIs. `Scrub personal
 data` (off by default) adds email, phone and card-shaped values. Scrubbing is
@@ -1058,9 +1058,9 @@ What is not covered:
 | Settings do not save; `settings.json.lock` exists | A Pi process died while writing. Stale locks are normally reclaimed after 60 seconds; if it persists, verify no Pi process is writing settings, then remove the lock directory by hand. |
 | Edited `settings.json` by hand, tool list or footer not updated | External edits are read on the next operation; tool and footer state refresh on `/reload` or session restore. |
 | Warning line at the top of Settings | Some `settings.json` values were invalid or converted and are being ignored; the line names them. |
-| Synthesis fallback in progress or metrics | Intermediate recovery, not an apply result. The final `Smart compact applied` receipt in the transcript discloses fallback use. Generation error details remain in the `m` report of `/smart-compact status` and verbose output. |
-| `Smart Compact: summary fell back to deterministic text (cause: …; summary model …)` | The applied summary is the deterministic fallback, not an LLM summary; its `100/100` is coverage, not LLM quality. An isolated fallback is noted once per session and summary model; consecutive fallbacks warn every time. The effective state shows `LLM summaries x/y this session`; the `m` report of `/smart-compact status` shows the literal error. A Fast zero-call summary is planned, not a fallback. |
-| Timeout or verification failure | No Smart Compact summary was applied. During host-triggered compaction, Pi may then produce its own summary; that is a separate outcome. A single `Smart Compact: ...` line explains the failure. Details: the `m` report of `/smart-compact status`. Stack traces: `DEBUG=smart-compact`. |
+| Fallback in progress or metrics | Intermediate recovery, not an apply result. The final `Smart compact applied` receipt in the transcript discloses fallback use. Generation error details remain in the `m` report of `/smart-compact status` and verbose output. |
+| `Smart Compact: summary fell back to deterministic text (cause: …; summary model …)` | The applied summary is the deterministic fallback, not an LLM summary; it carries no LLM quality score. An isolated fallback is noted once per session and summary model; consecutive fallbacks warn every time. The effective state shows `LLM summaries x/y this session`; the `m` report of `/smart-compact status` shows the literal error. |
+| Timeout or yield failure | No Smart Compact summary was applied. During host-triggered compaction, Pi may then produce its own summary; that is a separate outcome. A single `Smart Compact: ...` line explains the failure. Details: the `m` report of `/smart-compact status`. Stack traces: `DEBUG=smart-compact`. |
 | `Cache miss: … tokens re-billed (~$…)` | Pi's own notice, not a compaction failure. The amount is a token-price estimate, not a verified invoice. Smart Compact records rebuild attribution in `status` and the metrics report without a duplicate toast. |
 
 Without a UI, warnings and errors go to stderr.

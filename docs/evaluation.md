@@ -51,9 +51,9 @@ Rules that apply everywhere:
   are distinct from provider-reported usage; missing usage stays unknown.
 - Subscription (OAuth) usage is quota, not pay-as-you-go spend, and is never
   priced at API rates.
-- The verifier checks coverage of deterministic facts, structure and grounded
-  claims. It is a regression signal, not proof of semantic truth or of
-  lossless preservation.
+- The block engine checks the evidence for changes and the cost of the
+  rendered handoff, not semantic coverage. Review the stored block and the
+  visible summary separately.
 - Dated reports are historical snapshots. Their measurements are not re-run
   when the code changes; see [dated reports](#live-canary-and-dated-reports).
 
@@ -62,7 +62,7 @@ Rules that apply everywhere:
 ```bash
 bun install --frozen-lockfile
 bun run release:check   # typecheck + tests + gate + bench + build + release:audit + compat:pi latest
-bun run gate            # adversarial parser/verify/tool/cache/budget/scrub/damage fixtures
+bun run gate            # adversarial block/parser/tool/budget/scrub/damage fixtures
 bun run bench           # standalone hot-path p95 regression gate
 bun run compat:pi 1.6.1   # locked minimum host, isolated workspace
 bun run compat:pi latest   # latest Pi host, isolated workspace
@@ -95,37 +95,50 @@ independent of modes, and never inferred or changed automatically:
 
 | Stage | Config key | Fallback when unset |
 | --- | --- | --- |
-| Explore / segmentation | `segmentationModel` | resolved summary model |
-| Synthesis / assembly | `summaryModel` | explicitly selected model, otherwise the chat model |
-| Verification repair | `verificationModel` | resolved summary model |
+| Map (multi-batch only) | `segmentationModel` | resolved summary model |
+| Reduce (handoff) | `summaryModel` | explicitly selected model, otherwise the chat model |
 
 Per-stage telemetry records provider, model, reliability, latency and token
-usage. Verifier scores are meaningful only when measured. Failed dispatched calls keep
+usage. Failed dispatched calls keep
 content-free categories (authentication, rate limit, timeout, and so on), even
 when a deterministic fallback completed the run. Older records without
 categories stay unclassified.
 
-Each applied default-engine record also carries `summarySource`: `llm` (an LLM wrote the
-summary, possibly with partial batch fallbacks), `fallback` (an LLM summary was
-planned or attempted, but deterministic text was committed, including a
-verification quality floor), or `zero-call` (a deterministic Fast summary chosen
-on purpose). `generationFallbacks` lists the content-free fallback labels in
-order. Older records derive the source from `method` (`heuristic` is always a
-fallback). A fallback that verifies at `100/100` shows coverage of the deterministic
-text, not LLM quality.
+Each block handoff records `summarySource`: `llm` for a usable reducer result
+(including a retry or partial map fallback), `fallback` for a handoff built
+from carried state and notes. `generationFallbacks` records the reasons.
+Older records can also say `zero-call` for a planned deterministic summary;
+the current engine never chooses that mode.
 
 ## Block engine comparison
 
-**EESV remains the default.** In two live runs of one repetitive scenario,
-the [block engine](../ARCHITECTURE.md#experimental-block-engine) at
+This candidate runs only `block/1`. In two live runs of one repetitive scenario,
+the [block engine](../ARCHITECTURE.md#block-engine) at
 `914ec0b` used fewer calls and tokens than the earlier block revision
 `a182bf4`. There was no live EESV control. These local probes
 are separate from `task-eval` and do not establish production savings or
-readiness to switch engines.
+release readiness.
 
 The scripted export and live runs identify the local builds tested before
 the block commits were rebased onto `main`. Those runs predate the fix for
 pin changes made after staging a summary.
+
+### Continuation quality on the earlier candidate
+
+At `27271fa`, four recorded session chains compared the block engine with
+the previous engine on the same revision. We scored answers at a chosen
+point in each chain and asked the same questions again after the final
+compaction. The differences below are block minus previous engine.
+
+| When asked | Change in hit rate (percentage points) | 90% confidence interval |
+| --- | ---: | ---: |
+| At the chosen point | +5.09 | −3.51 to +13.89 |
+| After the final compaction | −0.96 | −8.77 to +6.67 |
+
+Neither result met the required gain of at least 10 percentage points
+with a lower bound above zero. Later changes need a fresh comparison on
+sessions not used during development. The scripted checks and the request
+measurements below cannot establish that improvement.
 
 ### Scripted requests — 2026-12-13
 
@@ -241,20 +254,20 @@ issues and next action against the source before drawing conclusions.
 
 ## Paired continuation and memory evaluation
 
-With `SMART_COMPACT_ENGINE` unset, `task-eval` runs the same synthetic coding
+`task-eval` runs the same synthetic coding
 task through four real stock-Pi `AgentSession` arms:
 
 | Arm | Meaning |
 | --- | --- |
 | `no-compaction` | Baseline; context only grows |
 | `recoverable-hygiene` | Recoverable trimming and retrieval, no summary |
-| `eesv` | Real verified compactions |
-| `hybrid` | Hygiene plus verified compactions |
+| `block` | Block handoffs through the host compaction lifecycle |
+| `hybrid` | Hygiene plus block handoffs |
 
 ```bash
 bun run task-eval --help
 bun run task-eval --out=/tmp/psc-task-eval-new           # offline, all arms
-bun run task-eval --arms=eesv,hybrid --repeats=3 --out=/tmp/psc-task-eval-eesv
+bun run task-eval --arms=block,hybrid --repeats=3 --out=/tmp/psc-task-eval-block
 bun run task-eval --repeats=1 --json --out=/tmp/psc-task-eval-smoke
 ```
 
@@ -282,6 +295,24 @@ stores. Reports compare requests, tool interactions, compactions, retrieval
 and latency. A green offline report proves lifecycle and oracle behavior, not
 autonomous model quality, real token savings, or a production promotion.
 
+### Should a navigation anchor extend the raw tail?
+
+No. In [#245](https://github.com/alpertarhan/pi-smart-compact/issues/245) we
+compared the block arm with and without a preference to keep the latest
+`smart_navigation` anchor and everything after it. Each run inserted one
+anchor in the first round and compacted twice. Both variants passed all 14
+checks in each of five cases.
+
+| Anchor placement | Estimated raw tail tokens, first / second compaction (both variants) |
+| --- | ---: |
+| First, or 18 or 19 history prompts before the end | 52,251 / 52,135 |
+| Last, or 17 history prompts before the end | 52,466 / 52,118 |
+
+The cuts matched in all ten comparisons. The anchor was already in the tail
+twice; the preference would have exceeded the 52,842-token ceiling eight
+times. Keep the current planner: navigation should not reserve extra space.
+These scripted cases show no benefit, not equivalence for every history.
+
 ## Telemetry report
 
 Open `/smart-compact status` and press `m` to write the local metrics report
@@ -289,18 +320,16 @@ into the transcript. Without a UI, `status` prints it directly.
 
 Failures use a stable content-free taxonomy (cancelled, timeout, rate limit,
 authentication, budget, output limit, provider, persistence, validation,
-verification, yield, internal). Verification and yield failures keep only
-content-free diagnostics.
+yield, internal).
 
 ### Data Confidence
 
 This measures telemetry completeness, not statistical confidence or summary
 quality. Across at most the last 40 records, the report scores sample size
-(25), metrics schema 2 share (25), measured verifier coverage (20), field
-completeness (20) and freshness (10). Metrics schema 2 is not the V2 engine.
-A sample with no measured verification scores can reach at most 80/100,
-below the release target of 85. The quality drilldown separates initial
-scores, repairs and deterministic replacements.
+(25), metrics schema 2 share (25), schema 2 rows with a recorded engine rung
+(20), field completeness (20) and freshness (10). A fallback counts as a known
+outcome, not as a successful model response. Without any recorded rungs a
+sample can reach at most 80/100, below the release target of 85.
 
 ### Preparation and cost measurements
 

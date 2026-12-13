@@ -83,7 +83,7 @@ replace legacy evidence.
 
 ## New optional settings
 
-All defaults preserve the selected model and require no migration edits.
+All defaults preserve the selected model and require no migration edits. This table is historical: `zeroCallEnabled` and `verificationModel` are removed, and `segmentationModel` is now the map route; see [Legacy and removed keys](./configuration.md#legacy-and-removed-keys).
 
 | Key | Default | Purpose |
 |---|---|---|

@@ -21,8 +21,7 @@ Helpful things to include:
   description, or in `package.json`), and whether it is a published npm
   release or a source checkout
 - Pi Coding Agent version
-- for compaction issues, the mode and whether the experimental block engine
-  was enabled (`SMART_COMPACT_ENGINE=block`); include the checkout commit if known
+- for compaction issues, the mode and the summary and map models; include the checkout commit if known
 - the surface involved: a `/smart-compact` subcommand, an agent tool
   (`smart_tools`, `smart_navigation`, `smart_compact`, `smart_context`,
   `smart_recall` or `smart_save_memory`), or automatic compaction (and which
