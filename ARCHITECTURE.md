@@ -569,10 +569,14 @@ goal, constraints, decisions and issues.
    `engine/block.ts` checks each proposed change against its sources. Quoting a
    rule in the history does not make it active. A peer reply is not evidence
    that a reported technical problem was fixed.
-4. **Render and commit.** `engine/render.ts` fits the visible summary to a
-   budget. It can omit stored entries; file lists describe the current window.
-   The same yield, review and commit rules apply. A staged result cannot be
-   reused after its base block changes.
+4. **Render and commit.** `engine/render.ts` prices the handoff for the
+   model that will read it. It keeps pinned issues first, makes room for
+   the newest issue and decision, then fits whole active rules. Remaining
+   issues and decisions take turns. The renderer counts omissions without
+   deleting the stored entries. History uses spare space. Only then can the
+   modified file list expand, and only if the complete list fits. File lists
+   describe the current window. The same yield, review and commit rules
+   apply. A staged result cannot be reused after its base block changes.
 
 These modules live under `packages/compact/src/`. The block engine does not
 run the EESV verifier. Its prose can disagree with stored state; see

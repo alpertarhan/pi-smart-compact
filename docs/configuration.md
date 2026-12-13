@@ -593,6 +593,14 @@ rewrite earlier summaries.
   engine reserves room for the final update and marks unsummarized batches.
 - `zeroCallEnabled`, Explore and verification repair are EESV features.
   The block engine does not use `verificationModel` or assign a coverage score.
+- Check **Constraints & Preferences** for omitted rules and **Critical Context**
+  for rejected changes. A new rule or replacement over 2,000 characters after
+  scrubbing is refused rather than cut short. The previous rule stays active.
+  Restate the instruction more briefly before relying on it.
+- A stored rule that does not fit the summary stays in `details.block`.
+  Pinned issues keep their IDs even when their previews shrink. At very small
+  custom targets the headings and pins alone can exceed `summaryBudgetTokens`;
+  the final context and savings checks still apply.
 - A run can still make provider calls. Try it on a disposable session and
   review the proposed summary before applying it.
 
