@@ -65,22 +65,21 @@ export interface RenderInput {
 
 export interface RenderResult { summary: string; proseUnverified: number; tokens: number }
 
-const tokens = (text: string) => estimateTokens(text);
+type LineCost = (line: string) => number;
 
-/** A decision list already starts with the newest entries, unlike the branch's anchors. */
-function fitLines(lines: string[], capTokens: number, keep: "head" | "tail" = "head"): string[] {
+function fitLines(lines: string[], capTokens: number, price: LineCost, keep: "head" | "tail" = "head"): string[] {
  const order = keep === "tail" ? lines.slice().reverse() : lines;
  const kept: string[] = [];
  let used = 0;
  for (const line of order) {
-  const cost = tokens(line) + 1;
+  const cost = price(line);
   if (used + cost > capTokens) {
    if (!kept.length && keep === "head" && capTokens > 8) {
     const suffix = / (?:\(planned\)|\[[cdi]\d+\])$/.exec(line)?.[0] ?? "";
     let length = Math.floor((capTokens - 2) * line.length / cost) - suffix.length;
     while (length > 0) {
      const part = clipText(line, length) + suffix;
-     if (tokens(part) + 1 <= capTokens) { kept.push(part); break; }
+     if (price(part) <= capTokens) { kept.push(part); break; }
      length = Math.floor(length * 0.8);
     }
    }
@@ -93,9 +92,9 @@ function fitLines(lines: string[], capTokens: number, keep: "head" | "tail" = "h
 }
 
 /** Previous summary prose for rung 3: at most 12,000 chars, then cut from its end to the room left, saying how much was cut. */
-function clipProse(prose: string, roomTokens: number): string {
+function clipProse(prose: string, roomTokens: number, cost: LineCost): string {
  let kept = prose.slice(0, 12_000);
- while (kept && tokens(kept) + 20 > roomTokens) kept = kept.slice(0, Math.floor(kept.length * 0.9)).trimEnd();
+ while (kept && cost(kept) + 20 > roomTokens) kept = kept.slice(0, Math.floor(kept.length * 0.9)).trimEnd();
  return kept.length < prose.length ? kept + "\nprevious summary clipped, " + kept.length + " of " + prose.length + " chars" : kept;
 }
 
@@ -115,14 +114,14 @@ function decisionLine(entry: BlockEntry): string {
 }
 
 /** A long list of rules must not crowd out both the latest decision and the work still open. */
-function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, room: number, cost: (line: string) => number) {
+function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, room: number, cost: LineCost) {
  const constraints = newestFirst(block, "constraint");
  const issues = newestFirst(block, "issue");
  const decisions = newestFirst(block, "decision");
  const pinned = issues.filter(entry => input.pinned.has(entry.id));
  const unpinned = issues.filter(entry => !input.pinned.has(entry.id));
- const pinChars = Math.min(300, Math.max(1, Math.floor(0.75 * budget / Math.max(1, pinned.length)) - 10));
- const loops = pinned.map(entry => issueLine(entry, pinChars));
+ const perPin = 0.2 * budget / Math.max(1, pinned.length);
+ const loops = pinned.map(entry => fitLines([issueLine(entry, 300)], perPin, cost)[0] ?? issueLine(entry, 1));
  for (const line of loops) room -= cost(line);
  const choices: string[] = [];
  const add = (lines: string[], line: string, cap = room) => {
@@ -179,7 +178,7 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  return { constraints: rules.join("\n"), decisions: choices.join("\n") || "- None recorded.", loops: loops.join("\n") || "- None." };
 }
 
-export function renderHandoff(block: ContinuityBlock, input: RenderInput, measure = tokens): RenderResult {
+export function renderHandoff(block: ContinuityBlock, input: RenderInput, measure: LineCost = estimateTokens): RenderResult {
  let budget = input.budgetTokens;
  let result = renderAt(block, input, budget, measure);
  // Section costs are not additive. Refit the whole handoff, never slice its tail.
@@ -191,30 +190,33 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput, measur
 }
 
 function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure: (text: string) => number): RenderResult {
+ // The reader may include a fallback banner. Charge it once, not once per line.
+ const overhead = measure("");
+ const cost = (line: string) => Math.max(1, measure(line + "\n") - overhead);
  const known = new Set([...input.knownPaths, ...input.knownCommands]);
- const done = fitLines(labelItems(input.done, known), SECTION_SHARE * B);
- const inFlight = fitLines(labelItems(input.inFlight, known), SECTION_SHARE * B);
- const next = fitLines(input.next.map((line, index) => (index + 1) + ". " + markUnverified(line, known).line), 0.06 * B);
+ const done = fitLines(labelItems(input.done, known), SECTION_SHARE * B, cost);
+ const inFlight = fitLines(labelItems(input.inFlight, known), SECTION_SHARE * B, cost);
+ const next = fitLines(input.next.map((line, index) => (index + 1) + ". " + markUnverified(line, known).line), 0.06 * B, cost);
  const blocker = input.blocker ? markUnverified(clipText(oneLine(input.blocker), Math.min(BLOCKER_CHARS, Math.floor(ONE_LINE_SHARE * B))), known) : null;
  const proseUnverified = [...done, ...inFlight, ...next].reduce((n, line) => n + line.split(UNVERIFIED).length - 1, blocker?.added ?? 0);
 
  const anchorLines = input.anchors.map((anchor) => "Anchor (unverified): " + clipText(oneLine(anchor.name), 160) + " [" + clipText(anchor.id, 80) + "]");
- const anchors = fitLines(anchorLines, 0.04 * B, "tail");
+ const anchors = fitLines(anchorLines, 0.04 * B, cost, "tail");
  if (anchors.length < anchorLines.length) anchors.push((anchorLines.length - anchors.length) + " more anchors in the session");
  const critical = [...anchors];
- if (input.backup) critical.push(...fitLines(["Backup: " + oneLine(input.backup).slice(0, Math.floor(ONE_LINE_SHARE * B))], SECTION_SHARE * B));
- if (block.notes?.length) critical.push(...fitLines(["Notes: " + block.notes.join("; ")], 0.06 * B));
+ if (input.backup) critical.push(...fitLines(["Backup: " + oneLine(input.backup).slice(0, Math.floor(ONE_LINE_SHARE * B))], SECTION_SHARE * B, cost));
+ if (block.notes?.length) critical.push(...fitLines(["Notes: " + block.notes.join("; ")], 0.06 * B, cost));
  if (input.unreduced) {
-  const room = Math.max(0, 0.10 * B - tokens(done.join("\n")) - tokens(inFlight.join("\n")) - tokens(next.join("\n")) - 120);
-  const lines = fitLines(input.unreduced.lines, room);
-  const prose = clipProse(input.unreduced.prose, room - tokens(lines.join("\n")));
+  const room = Math.max(0, 0.10 * B - cost([...done, ...inFlight, ...next].join("\n")) - 120);
+  const lines = fitLines(input.unreduced.lines, room, cost);
+  const prose = clipProse(input.unreduced.prose, room - cost(lines.join("\n")), cost);
   critical.push("### Unreduced notes (not re-checked by the model)", ...lines);
   if (prose) critical.push(prose);
  }
 
- const modified = fileTail(input.files.modified, 0.16 * B);
- const read = fileTail(input.files.read, modified.remaining);
- const deleted = fileTail(input.files.deleted, read.remaining);
+ const modified = fileTail(input.files.modified, 0.16 * B, cost);
+ const read = fileTail(input.files.read, modified.remaining, cost);
+ const deleted = fileTail(input.files.deleted, read.remaining, cost);
  const goal = block.goal ? clipText(oneLine(block.goal), goalBound(B)) : "Continue the current task.";
  const blocked = blocker ? "- " + blocker.line : block.entries.some(e => e.kind === "issue" && e.status === "open") ? "- See Open Loops." : "- None.";
  const head = (constraints: string) => [
@@ -228,10 +230,7 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
   "## Open Loops", loops, "", "## Next Steps", next.join("\n"), "",
   "## Critical Context", critical.join("\n") || "- None.",
  ];
- // The reader may include a fallback banner. Charge it once, not once per line.
  const fixed = measure([...head(""), ...tail("", "")].join("\n"));
- const overhead = measure("");
- const cost = (line: string) => Math.max(1, measure(line + "\n") - overhead);
  const open = renderOpen(block, input, B, B - fixed, cost);
  const before = head(open.constraints);
  const after = tail(open.decisions, open.loops);
@@ -272,7 +271,7 @@ function recentLine(item: BlockRecentItem): string {
  return label + sender + " said: " + (item.by === "filled" ? foldRepeatedSentences(item.text) : item.text);
 }
 
-function renderRecent(items: BlockRecentItem[], room: number, cost: (line: string) => number): string[] | null {
+function renderRecent(items: BlockRecentItem[], room: number, cost: LineCost): string[] | null {
  if (!items.length || room <= 0) return null;
  const heading = ["## Recent record"];
  if (items.some(item => item.kind === "said")) {
@@ -298,7 +297,7 @@ function renderRecent(items: BlockRecentItem[], room: number, cost: (line: strin
  }
 }
 
-function fileTail(paths: string[], remaining: number, cost = (line: string) => tokens(line) + 1) {
+function fileTail(paths: string[], remaining: number, cost: LineCost) {
  const lines: string[] = [];
  for (let i = paths.length - 1; i >= 0; i--) {
   const line = "- " + paths[i];

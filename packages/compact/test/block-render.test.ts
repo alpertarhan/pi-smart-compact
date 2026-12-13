@@ -323,6 +323,25 @@ describe("renderHandoff", () => {
     expect(result.tokens).toBeLessThanOrEqual(3000);
   });
 
+  it("charges pinned previews and file tails to the reader without starving current work", () => {
+    const block = emptyBlock();
+    const issues = Array.from({ length: 15 }, (_, k) => entry("i" + (k + 1), "issue", { text: "x".repeat(300) }));
+    block.entries = [
+      ...issues, entry("d1", "decision", { text: "x".repeat(300) }),
+      entry("c1", "constraint", { text: "Never release without approval." }),
+    ];
+    const pinned = new Set(issues.slice(0, 12).map(issue => issue.id));
+    const modified = Array.from({ length: 150 }, (_, k) => "src/api/project-" + k + ".ts");
+    const read = (s: string) => Math.ceil((70 + s.length) * 3 / 3.5);
+    for (const [, budgetTokens] of BUDGETS) {
+      const out = renderHandoff(block, input({ budgetTokens, pinned, files: { modified, read: [], deleted: [] } }), read);
+      expect(out.tokens).toBe(read(out.summary));
+      expect(out.tokens).toBeLessThanOrEqual(budgetTokens);
+      for (const id of [...pinned, "d1", "c1", "i15"]) expect(out.summary).toContain("[" + id + "]");
+      expect(out.summary).toContain(modified.at(-1)!);
+    }
+  });
+
   it("shows pinned issues first and all remaining issues that fit (case 54)", () => {
     const block = emptyBlock();
     block.entries = Array.from({ length: 30 }, (_, n) => entry("i" + (n + 1), "issue", { origin: "model", text: "Issue " + (n + 1) }));
