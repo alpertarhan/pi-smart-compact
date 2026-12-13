@@ -710,6 +710,15 @@ describe("an entry is stored only under one of the engine's kinds", () => {
   expect(ids(block)).toEqual(["c1:constraint:open", "c2:constraint:open", "i3:issue:open", "d4:decision:superseded", "i5:issue:superseded", "d6:decision:open", "i7:issue:open"]);
  });
 
+ it("uses the replacement issue's own failed command and never inherits an unrelated one", () => {
+  const block = seeded();
+  block.entries[2].sig = "bun test";
+  run(block, [{ op: "supersede", id: "i3", text: "Build failed", ev: ["m2"] }], ctx({
+   facts: [{ kind: "open", id: "o2", tool: "bash", m: 2, sig: "bun run build", text: "compile error" }],
+  }));
+  expect(block.entries.at(-1)?.sig).toBe("bun run build");
+ });
+
  it("a supersede without a kind keeps the entry's kind", () => {
   const block = seeded();
   expect(run(block, [{ op: "supersede", id: "c1", lit: "L2", ev: ["m4"] }])).toMatchObject({ opsApplied: 1, opsInvalid: 0 });
