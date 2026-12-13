@@ -8,6 +8,7 @@ import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/inf
 import { scrubLlmMessages, serializeConversationText } from "../infra/ai-messages.ts";
 import { loadCachedExtraction } from "../utils/cache.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
+import type { ToolEvidence } from "../utils/extraction.ts";
 import { pruneRedundant } from "../utils/pruning.ts";
 import { createBatches, getPreviousCompactionContext } from "../utils/helpers.ts";
 import { findModelById, resolveModels } from "./model-routing.ts";
@@ -45,6 +46,7 @@ interface PreparedPrefix {
  entryIds: string[];
  messages: LlmMessage[];
  extraction: StructuredExtraction;
+ toolEvidence?: ToolEvidence;
  convText: string;
  prevContext: string;
  projectContext: string;
@@ -92,14 +94,14 @@ export async function createModelFeasibilityResolver(
   const pruning = pruneRedundant(source.map(item => item.message));
   const currentKeptEntryIds = pruning.keptIndices.map(index => source[index].entryId);
   const messages = scrubLlmMessages(pruning.messages, services.scrubber);
-  const extraction = services.scrubber.scrubValue(selectCachedExtraction({
-   llmMessages: messages, profileCfg, currentEntryIds, currentKeptEntryIds, cachedExt,
-  }).extraction).value;
+  const selection = selectCachedExtraction({ llmMessages: messages, profileCfg, currentEntryIds, currentKeptEntryIds, cachedExt });
+  const extraction = services.scrubber.scrubValue(selection.extraction).value;
   const continuity = loadExtractionContinuity({
    cwd: ctx.cwd, branch: shared.branch, sessionId, llmMessages: messages,
   }, extraction, { readOnly: true });
   const prepared: PreparedPrefix = {
    messages, extraction, entryIds: currentKeptEntryIds,
+   toolEvidence: blockEngineEnabled() ? selection.toolEvidence : undefined,
    convText: services.scrubber.scrubText(serializeConversationText(messages)).value,
    prevContext: [previousCompaction, continuity.continuity].filter(Boolean).join("\n\n"),
    projectContext: continuity.projectCtx,
@@ -162,7 +164,7 @@ export async function createModelFeasibilityResolver(
   const { profileCfg } = prepared;
   const callCap = resolveCallBudget(config.maxLlmCalls, initialMode, undefined, config.autoTrigger);
   const anchors = config.contextNavigationEnabled ? branchAnchors(shared.branch).map(anchor => anchor.id + " " + anchor.name) : [];
-  const scan = scanWindow({ messages: data.messages, entryIds: data.entryIds, branch: shared.branch, navigationEnabled: config.contextNavigationEnabled, batchMaxTokens: profileCfg.batchMaxTokens, maxMaps: Math.max(1, callCap - 1), estimator: shared.readerEstimator, scrubText: (text) => text });
+  const scan = scanWindow({ messages: data.messages, toolEvidence: data.toolEvidence, entryIds: data.entryIds, branch: shared.branch, navigationEnabled: config.contextNavigationEnabled, batchMaxTokens: profileCfg.batchMaxTokens, maxMaps: Math.max(1, callCap - 1), estimator: shared.readerEstimator, scrubText: (text) => text });
   const found = findBase(shared.branch);
   const base = found.base ?? emptyBlock();
   const block = found.legacy ? importLegacyState({ ...base, entries: base.entries.map((entry) => ({ ...entry })), gen: base.gen + 1, notes: [] }, found.legacy) : base;

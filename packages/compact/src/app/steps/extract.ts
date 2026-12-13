@@ -30,6 +30,8 @@ import { pruneRedundant } from "../../utils/pruning.ts";
 import { classifyToolOperation, extractShellFileOperations, isShellTool } from "../../domain/tool-semantics.ts";
 import {
  extractStructured,
+ extractWindow,
+ type ToolEvidence,
  buildToolCallIndex,
  toolCallForResult,
  flattenToolCallBlock,
@@ -145,7 +147,7 @@ function hasDelete(messages: LlmMessage[]): boolean {
 export function selectCachedExtraction(input: {
  llmMessages: LlmMessage[]; profileCfg: ProfileConfig;
  currentEntryIds: string[]; currentKeptEntryIds: string[]; cachedExt: CachedExtraction | null;
-}): { extraction: StructuredExtraction; cache: "exact" | "incremental" | "miss"; missReason?: string } {
+}): { extraction: StructuredExtraction; toolEvidence?: ToolEvidence; cache: "exact" | "incremental" | "miss"; missReason?: string } {
  const { llmMessages, profileCfg, currentEntryIds, currentKeptEntryIds, cachedExt } = input;
  let missReason: string | undefined = cachedExt ? "not-incremental" : "no-cache";
  let cacheUsable = false;
@@ -185,21 +187,17 @@ export function selectCachedExtraction(input: {
    }
   }
  }
- if (!cacheUsable || !cachedExt) {
-  return { extraction: extractStructured(llmMessages, profileCfg, buildToolCallIndex(llmMessages)), cache: "miss", missReason };
- }
+ // A cache hit has only bounded or delta data, never the full window's tool evidence.
+ const miss = (missReason?: string) => ({ ...extractWindow(llmMessages, profileCfg), cache: "miss" as const, missReason });
+ if (!cacheUsable || !cachedExt) return miss(missReason);
  if (cacheExact) return { extraction: dropInjectedConstraints(cachedExt.extraction, llmMessages), cache: "exact" };
  const newMsgs = llmMessages.slice(cachedExt.messageCount);
- if (hasUnknownShellWrite(newMsgs)) {
-  return { extraction: extractStructured(llmMessages, profileCfg, buildToolCallIndex(llmMessages)), cache: "miss", missReason: "unknown-write-in-delta" };
- }
- if (hasDelete(newMsgs)) {
-  return { extraction: extractStructured(llmMessages, profileCfg, buildToolCallIndex(llmMessages)), cache: "miss", missReason: "delete-in-delta" };
- }
+ if (hasUnknownShellWrite(newMsgs)) return miss("unknown-write-in-delta");
+ if (hasDelete(newMsgs)) return miss("delete-in-delta");
  const deltaTcIdx = buildToolCallIndex(newMsgs);
  // A split tool exchange needs the original arguments to interpret the result.
  if (newMsgs.some((msg, i) => msg.role === "toolResult" && msg.toolCallId && !toolCallForResult(deltaTcIdx, msg.toolCallId, i))) {
-  return { extraction: extractStructured(llmMessages, profileCfg), cache: "miss", missReason: "split-tool-result" };
+  return miss("split-tool-result");
  }
  const delta = extractStructured(newMsgs, profileCfg, deltaTcIdx);
  const merged = mergeExtractions(cachedExt.extraction, delta, cachedExt.messageCount, newMsgs, deltaTcIdx);
@@ -254,11 +252,6 @@ export function extractWithCache(rc: TieredRc, previousOrder: "timestamp" | "bra
  const extractStepStart = Date.now();
  const currentEntryIds = rc.toCompact.map((e) => e.id);
 
- // Pruning rebuilds the tool-call index from scratch when none is provided.
- // We don't have one yet at this point (recoverSessionLog returns raw
- // messages), so we let pruneRedundant build it; we then build a *second*
- // index over the pruned messages and store it on the RunContext for
- // extractors to reuse.
  const selectedMessages = rc.llmMessages;
  const pruning = pruneRedundant(selectedMessages);
  const pruningUnchanged =
@@ -360,6 +353,7 @@ export function extractWithCache(rc: TieredRc, previousOrder: "timestamp" | "bra
   currentEntryIds,
   currentKeptEntryIds,
   extraction,
+  toolEvidence: previousOrder === "branch" ? selection.toolEvidence : undefined,
   extractionCacheMissReason: missReason,
   prevContext: [prevContext, continuity].filter(Boolean).join("\n\n"),
   projectCtx,

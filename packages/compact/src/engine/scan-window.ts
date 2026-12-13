@@ -5,8 +5,8 @@ import type { TokenEstimator } from "../../../shared/src/utils/tokens.ts";
 import { AGENT_MESH_TYPE, EXTENSION_MESSAGE_LABEL, TRIM_RISK_LINE_RE, TRUNC } from "../../../shared/src/constants.ts";
 import { ANCHOR_CUSTOM_TYPE, anchorFromEntry } from "../../../shared/src/app/navigation-data.ts";
 import {
- buildToolCallIndex, catalogErrors, extractText, hasCommandFailureSignal, isCleanCommandExitOne, isInjectedMessage,
- isNonLiveConstraintText, toolCallForResult, trackFileOps, type ToolCallIndex, HISTORY_SUMMARY_RE,
+ collectToolEvidence, type ToolEvidence, extractText, hasCommandFailureSignal, isCleanCommandExitOne, isInjectedMessage,
+ isNonLiveConstraintText, toolCallForResult, type ToolCallIndex, HISTORY_SUMMARY_RE,
 } from "../utils/extraction.ts";
 import { BASH_TOOL, CODEMODE_TOOL, normalizeToolName, toolOperationSignature, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
 import { foldRepeatedSentences } from "./block.ts";
@@ -18,6 +18,7 @@ const NUL = String.fromCharCode(0);
 
 export interface ScanInput {
  messages: LlmMessage[];
+ toolEvidence?: ToolEvidence;
  /** Branch entry id parallel to messages, or null where a message is not on the branch. */
  entryIds: readonly (string | null)[];
  /** The current branch, for anchor boundaries; anchors are read from it only. */
@@ -55,8 +56,8 @@ export interface ScanResult {
  quotes: SaidCandidate[];
  paths: Set<string>;
  commands: Set<string>;
- fileOps: ReturnType<typeof trackFileOps>;
- errors: ReturnType<typeof catalogErrors>;
+ fileOps: ToolEvidence["fileOps"];
+ errors: ToolEvidence["errors"];
  mapInputTokens: number;
  counters: { customOmitted: Record<string, number> };
 }
@@ -367,7 +368,7 @@ const RUN_PREFERRED_RE = /test|build|lint|tsc|check/;
 const FACT_CAP = 20;
 
 /** All errors, the last run per command, and the first free-form success per tool. Later successes still decide carried issues. */
-function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalogErrors>, tcIdx: ToolCallIndex) {
+function observedFacts(messages: LlmMessage[], errors: ToolEvidence["errors"], tcIdx: ToolCallIndex) {
  const facts: ObservedFact[] = [];
  const push = (fact: Omit<ObservedFact, "id">) => facts.push({ id: "o" + facts.length, ...fact });
  for (const error of errors) {
@@ -500,9 +501,7 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
 
 export function scanWindow(input: ScanInput): ScanResult {
  const { messages, entryIds, branch } = input;
- const tcIdx = buildToolCallIndex(messages);
- const fileOps = trackFileOps(messages, tcIdx);
- const errors = catalogErrors(messages, tcIdx);
+ const { tcIdx, fileOps, errors } = input.toolEvidence?.messages === messages ? input.toolEvidence : collectToolEvidence(messages);
  const index = literalIndex(messages, entryIds, input.scrubText);
  const { facts, promptFacts } = observedFacts(messages, errors, tcIdx);
  const anchors = anchorEntryIds(branch, input.navigationEnabled);
