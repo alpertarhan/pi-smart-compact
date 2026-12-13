@@ -110,6 +110,30 @@ describe("applyOps: update, close, supersede", () => {
     expect(c1.rejected).toBe("second");
   });
 
+  it("a rule's literal and its latest repetition outrank an earlier close or rewrite", () => {
+    for (const repeat of [false, true]) {
+      const block = emptyBlock();
+      run(block, [
+        { op: "add", kind: "constraint", lit: "L5" },
+        ...(repeat ? [{ op: "add" as const, kind: "constraint" as const, lit: "L5", ev: ["m5"] }] : []),
+        { op: "update", id: "c1", lit: "L1", ev: ["m1"] },
+        { op: "close", id: "c1", ev: ["m4"] },
+      ]);
+      expect(block.entries[0]).toMatchObject({ text: "Ask the lead first.", status: "open", ev: ["e5"] });
+    }
+  });
+
+  it("a close cannot turn a superseded rule into a reopenable one", () => {
+    const block = seeded();
+    run(block, [
+      { op: "supersede", id: "c1", lit: "L2", ev: ["m4"] },
+      { op: "close", id: "c1", ev: ["m5"] },
+    ]);
+    block.gen++;
+    run(block, [{ op: "reopen", id: "c1", ev: ["m5"] }]);
+    expect(block.entries[0]).toMatchObject({ status: "superseded", by: "c4" });
+  });
+
   it("rejects a close without evidence and keeps the entry open (H3, case 4)", () => {
     const block = seeded();
     const counters = run(block, [{ op: "close", id: "i3", ev: [] }, { op: "close", id: "i3", ev: ["m99"] }]);
@@ -314,7 +338,13 @@ describe("applyOps: reopen (B5, case 35)", () => {
    expect(other.entries[2].status).toBe("closed");
    const own = signed();
    run(own, [{ op: "reopen", id: "i3", ev: ["m2"] }], ctx({ isErrorResult: (index) => index === 2, facts: [resolvedAt("execute bash bun test")] }));
-   expect(own.entries[2].status).toBe("open");
+   expect(own.entries[2].status).toBe("closed");
+   const again = signed();
+   run(again, [{ op: "reopen", id: "i3", ev: ["m6"] }], ctx({
+    entryIds: [...ctx().entryIds, "e6"], isErrorResult: index => index === 2 || index === 6,
+    facts: [resolvedAt("execute bash bun test"), failingAt("execute bash bun test", 6)],
+   }));
+   expect(again.entries[2].status).toBe("open");
    // Evidence by fact id still resolves to the message carrying the fact, the retry, as before.
    const byId = signed();
    const counters = run(byId, [{ op: "reopen", id: "i3", ev: ["o7"] }], ctx({ isErrorResult: (index) => index === 2, facts: [resolvedAt("execute bash bun test")] }));

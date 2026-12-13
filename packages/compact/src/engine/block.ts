@@ -173,8 +173,11 @@ function messageIndex(ref: string): number | null {
 }
 
 /** Branch entry ids for the evidence an op cites; ids off the window are dropped (spec 3.3). */
-function resolveEv(op: { ev?: string[] }, ctx: EvidenceContext): string[] {
- return [...new Set(evIndexesOf(op, ctx).map((index) => ctx.entryIds[index]))].filter((id): id is string => Boolean(id));
+function resolveEv(op: { ev?: string[] }, ctx: EvidenceContext, source?: Sourced): string[] {
+ const ids = new Set(evIndexesOf(op, ctx).map((index) => ctx.entryIds[index]));
+ // A user rule can be added by literal alone; omission of ev cannot reset its age.
+ if (source?.origin === "user" && source.entryId && ctx.entryIds.includes(source.entryId)) ids.add(source.entryId);
+ return [...ids].filter((id): id is string => Boolean(id));
 }
 
 function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number[] {
@@ -188,7 +191,7 @@ function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number[] {
  return out;
 }
 
-type Sourced = { text: string; origin: BlockOrigin; from?: string; messageId?: string; role?: BlockLiteral["role"] };
+type Sourced = { text: string; origin: BlockOrigin; entryId?: string; from?: string; messageId?: string; role?: BlockLiteral["role"] };
 
 /** Stored text: scrubbed, and clipped to the cap its kind allows (a constraint keeps whole, up to 2,000 chars). */
 function storedText(text: string, kind: BlockKind | "rejected", scrub: (text: string) => string): string {
@@ -254,8 +257,8 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  };
  const bump = (key: CounterKey) => { counters[key]++; };
  const openEntries = (kind: BlockKind) => block.entries.filter((entry) => entry.kind === kind && entry.status === "open");
- const appendEv = (entry: BlockEntry, op: BlockOp) => {
-  for (const id of resolveEv(op, ctx)) if (!entry.ev.includes(id)) entry.ev.push(id);
+ const appendEv = (entry: BlockEntry, op: BlockOp, source?: Sourced) => {
+  for (const id of resolveEv(op, ctx, source)) if (!entry.ev.includes(id)) entry.ev.push(id);
  };
 
  const validSource = (kind: BlockKind, source: Sourced | undefined) => {
@@ -279,8 +282,8 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
      twin.origin = "user";
      delete twin.from;
      delete twin.messageId;
-     appendEv(twin, op);
     }
+    if (source.origin === "user") appendEv(twin, op, source);
     return;
    }
   }
@@ -301,7 +304,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    text,
    status: "open",
    origin: source.origin,
-   ev: resolveEv(op, ctx),
+   ev: resolveEv(op, ctx, source),
    ...(sig ? { sig } : {}),
    gen: block.gen,
    born: block.gen,
@@ -321,7 +324,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    bump("opsRejected");
    return null;
   }
-  if (verb === "close" && entry.status === "closed") return null; // no-op, not a reject
+  if (verb === "close" && entry.status !== "open") return null; // no-op, not a reject
   if (verb === "supersede" && entry.status !== "open") {
    bump("opsRejected");
    return null;
@@ -368,13 +371,14 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   const source = entryText(op, ctx);
   const kind = op.kind ?? entry.kind;
   if (!validSource(kind, source ?? entry)) return bump("opsRejected");
+  if (entry.kind === "constraint" && source?.entryId && !laterAuthority(entry, [ctx.entryIds.indexOf(source.entryId)])) return bump("opsRejected");
   const next: BlockEntry = {
    id: KIND_LETTER[kind] + block.seq++,
    kind,
    text: storedText(source?.text ?? entry.text, kind, ctx.scrub),
    status: "open",
    origin: source?.origin ?? entry.origin,
-   ev: resolveEv(op, ctx),
+   ev: resolveEv(op, ctx, source),
    gen: block.gen,
    born: block.gen,
    ...(source?.from ? { from: source.from } : {}),
@@ -391,21 +395,19 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
 
  // An issue with a signature is reopened by its own error only. The error behind a cited error result is the error
  // fact naming that index: a closed fact's m is its successful retry and its from the error. A run is not an error.
- // Where those signatures are known and none is the issue's, the cited error is another problem's, an untyped one
- // beside it notwithstanding. An error without any typed signature says nothing, and an issue without one keeps the
- // rule as it was.
- const anotherProblem = (entry: BlockEntry, indexes: number[]) => {
+ // A successful retry outranks a citation of the failure that preceded it.
+ const unrelatedOrResolved = (entry: BlockEntry, indexes: number[]) => {
   const sig = entry.sig;
   if (!sig) return false;
   const known = ctx.facts.filter((fact) => (fact.kind === "open" || fact.kind === "closed") && fact.sig
    && indexes.some((index) => ctx.isErrorResult(index) && (fact.from ?? fact.m) === index));
-  return known.length > 0 && !known.some((fact) => fact.sig === sig);
+  return known.length > 0 && !known.some((fact) => fact.sig === sig && fact.kind === "open");
  };
  const reopen = (op: Extract<BlockOp, { op: "reopen" }>) => {
   const entry = byId.get(op.id);
   const indexes = evIndexesOf(op, ctx);
-  const evidenced = entry && entry.status === "closed" && entry.closedGen === block.gen - 1
-   && (entry.kind === "issue" ? indexes.some((index) => ctx.isErrorResult(index)) && !anotherProblem(entry, indexes) : laterAuthority(entry, indexes));
+  const evidenced = entry && !entry.by && entry.status === "closed" && entry.closedGen === block.gen - 1
+   && (entry.kind === "issue" ? indexes.some((index) => ctx.isErrorResult(index)) && !unrelatedOrResolved(entry, indexes) : laterAuthority(entry, indexes));
   if (!evidenced) {
    bump("reopenOpsRejected");
    return bump("opsRejected");
@@ -429,9 +431,13 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    return bump("opsRejected");
   }
   if (source && !validSource(entry.kind, source)) return bump("opsRejected");
-  if (source) entry.text = storedText(source.text, entry.kind, ctx.scrub);
+  if (source) {
+   const text = storedText(source.text, entry.kind, ctx.scrub);
+   if (entry.kind === "constraint" && text !== entry.text && !laterAuthority(entry, [ctx.entryIds.indexOf(source.entryId ?? "")])) return bump("opsRejected");
+   entry.text = text;
+  }
   if (typeof op.rejected === "string") entry.rejected = storedText(op.rejected, "rejected", ctx.scrub);
-  appendEv(entry, op);
+  appendEv(entry, op, source);
   entry.gen = block.gen;
   bump("opsApplied");
  };
