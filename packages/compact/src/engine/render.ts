@@ -49,6 +49,7 @@ export interface RenderInput {
  budgetTokens: number;
  /** issues pinned in the loops overlay: always rendered, never auto-closed */
  pinned: ReadonlySet<string>;
+ pinnedPaths?: readonly string[];
  knownPaths: ReadonlySet<string>;
  knownCommands: ReadonlySet<string>;
  backup: string | null;
@@ -214,9 +215,37 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
   if (prose) critical.push(prose);
  }
 
- const modified = fileTail(input.files.modified, 0.16 * B, cost);
- const read = fileTail(input.files.read, modified.remaining, cost);
- const deleted = fileTail(input.files.deleted, read.remaining, cost);
+ const pins = new Map<string, string>();
+ for (const value of input.pinnedPaths ?? []) {
+  const path = oneLine(value);
+  if (path && !pins.has(path.toLowerCase())) pins.set(path.toLowerCase(), path);
+ }
+ // A long modified list must not crowd out pins in the read or deleted lists.
+ let fileBudget = 0.16 * B;
+ const prioritize = (paths: string[]) => {
+  if (!pins.size) return { paths, reserved: 0 };
+  const pinned: string[] = [], rest: string[] = [];
+  let reserved = 0;
+  for (const path of paths) {
+   if (!pins.delete(path.toLowerCase())) rest.push(path);
+   else {
+    pinned.push(path);
+    reserved += cost("- " + path);
+   }
+  }
+  fileBudget -= reserved;
+  return { paths: rest.concat(pinned), reserved };
+ };
+ const changed = prioritize(input.files.modified);
+ const removed = prioritize(input.files.deleted);
+ const seen = prioritize(input.files.read);
+ const preserved = [...pins.values()].map(path => "- Pinned: " + path);
+ for (const line of preserved) fileBudget -= cost(line);
+ fileBudget = Math.max(0, fileBudget);
+ const modified = fileTail(changed.paths, fileBudget + changed.reserved, cost);
+ const read = fileTail(seen.paths, modified.remaining + seen.reserved, cost);
+ const deleted = fileTail(removed.paths, read.remaining + removed.reserved, cost);
+ if (preserved.length) read.text += "\n" + preserved.join("\n");
  const goal = block.goal ? clipText(oneLine(block.goal), goalBound(B)) : "Continue the current task.";
  const blocked = blocker ? "- " + blocker.line : block.entries.some(e => e.kind === "issue" && e.status === "open") ? "- See Open Loops." : "- None.";
  const head = (constraints: string) => [
