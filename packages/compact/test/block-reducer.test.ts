@@ -123,6 +123,14 @@ describe("runMap", () => {
   const batch = { startIndex: 0, endIndex: 1, tokenEstimate: 1, topic: "window", priority: "normal" as const, messages: [makeUserMessage("do the thing")] };
   const facts: ObservedFact[] = [{ id: "o0", kind: "open", tool: "bash", text: "1 fail", m: 0 }];
 
+  it("rejects an empty object, foreign fields and truncation, not a valid empty list", async () => {
+    const map = (text: string, stopReason: "length" | "stop" = "stop") =>
+      runMap(batch, { model: model("map"), maxTokens: 350 }, facts, async () => makeAssistantMessage(text, { stopReason }));
+    for (const text of ["{}", '{"wat":[]}', '{"done":[{}]}']) expect((await map(text)).note).toBeNull();
+    expect((await map('{"done":[]}', "length")).note).toBeNull();
+    expect((await map('{"done":[]}')).note).not.toBeNull();
+  });
+
   it("returns the parsed note (case 18 input)", async () => {
     const out = await runMap(batch, { model: model("gpt"), maxTokens: 350 }, facts, async () => makeAssistantMessage('{"done":["x"],"decided":[],"fixes":[],"files":[],"lits":[]}', { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }));
     expect(out.note?.done).toEqual(["x"]);
