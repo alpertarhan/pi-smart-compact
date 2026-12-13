@@ -212,7 +212,9 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
   if (prose) critical.push(prose);
  }
 
- const files = renderFiles(input.files, 0.16 * B);
+ const modified = fileTail(input.files.modified, 0.16 * B);
+ const read = fileTail(input.files.read, modified.remaining);
+ const deleted = fileTail(input.files.deleted, read.remaining);
  const goal = block.goal ? clipText(oneLine(block.goal), goalBound(B)) : "Continue the current task.";
  const blocked = blocker ? "- " + blocker.line : block.entries.some(e => e.kind === "issue" && e.status === "open") ? "- See Open Loops." : "- None.";
  const head = (constraints: string) => [
@@ -220,21 +222,33 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
   "## Progress", "### Done", done.join("\n") || "- No explicit completion recorded.",
   "### In Progress", inFlight.join("\n") || "- Continue current work.", "### Blocked", blocked, "",
  ];
- const tail = (decisions: string, loops: string) => [
+ const tail = (decisions: string, loops: string, paths = modified.text) => [
   "## Key Decisions", decisions, "",
-  "## Files Modified", files.modified, "", "## Files Read", files.read, "", "## Files Deleted", files.deleted, "",
+  "## Files Modified", paths, "", "## Files Read", read.text, "", "## Files Deleted", deleted.text, "",
   "## Open Loops", loops, "", "## Next Steps", next.join("\n"), "",
   "## Critical Context", critical.join("\n") || "- None.",
  ];
  // The reader may include a fallback banner. Charge it once, not once per line.
  const fixed = measure([...head(""), ...tail("", "")].join("\n"));
  const overhead = measure("");
- const open = renderOpen(block, input, B, B - fixed, line => Math.max(1, measure(line + "\n") - overhead));
+ const cost = (line: string) => Math.max(1, measure(line + "\n") - overhead);
+ const open = renderOpen(block, input, B, B - fixed, cost);
  const before = head(open.constraints);
  const after = tail(open.decisions, open.loops);
  const recent = renderRecent(block.recent ?? [], B - measure([...before, ...after].join("\n")));
- const summary = [...before, ...(recent ? [...recent, ""] : []), ...after].join("\n");
- return { summary, proseUnverified, tokens: measure(summary) };
+ if (recent) before.push(...recent, "");
+ const summary = [...before, ...after].join("\n");
+ const size = measure(summary);
+ // Only a complete list may spend the slack, after the history and all other sections have their places.
+ if (modified.omitted && size < input.budgetTokens) {
+  const full = fileTail(input.files.modified, input.budgetTokens, cost);
+  if (!full.omitted) {
+   const expanded = [...before, ...tail(open.decisions, open.loops, full.text)].join("\n");
+   const total = measure(expanded);
+   if (total <= input.budgetTokens) return { summary: expanded, proseUnverified, tokens: total };
+  }
+ }
+ return { summary, proseUnverified, tokens: size };
 }
 
 function labelItems(items: ProgressItem[], known: ReadonlySet<string>): string[] {
@@ -279,19 +293,17 @@ function renderRecent(items: BlockRecentItem[], roomTokens: number): string[] | 
  return [...open, ...kept.reverse(), countLine(omitted)];
 }
 
-function renderFiles(files: RenderInput["files"], capTokens: number): { modified: string; read: string; deleted: string } {
- const lists = [
-  ["modified", files.modified.map((path) => "- " + path)],
-  ["read", files.read.map((path) => "- " + path)],
-  ["deleted", files.deleted.map((path) => "- " + path)],
- ] as const;
- let cap = capTokens;
- const out = { modified: "- None.", read: "- None.", deleted: "- None." };
- for (const [name, lines] of lists) {
-  const kept = fitLines(lines, Math.max(0, cap), "tail");
-  cap -= kept.reduce((sum, line) => sum + tokens(line) + 1, 0);
-  if (kept.length < lines.length) kept.push("+ " + (lines.length - kept.length) + " more in details");
-  out[name] = kept.join("\n") || "- None in this window.";
+function fileTail(paths: string[], remaining: number, cost = (line: string) => tokens(line) + 1) {
+ const lines: string[] = [];
+ for (let i = paths.length - 1; i >= 0; i--) {
+  const line = "- " + paths[i];
+  const price = cost(line);
+  if (price > remaining) break;
+  remaining -= price;
+  lines.push(line);
  }
- return out;
+ const omitted = paths.length - lines.length;
+ lines.reverse();
+ if (omitted) lines.push("+ " + omitted + " more in details");
+ return { text: lines.join("\n") || "- None in this window.", omitted, remaining };
 }
