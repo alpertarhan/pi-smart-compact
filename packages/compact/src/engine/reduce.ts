@@ -11,7 +11,7 @@ import type { BlockLiteral, BlockOp, ContinuityBlock, LlmChunk, LlmMessage, Redu
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { extractText } from "../utils/extraction.ts";
-import { clipText, goalBound, LITERAL_PREVIEW, literalParts, oneLine } from "./block.ts";
+import { clipText, goalBound, LITERAL_PREVIEW, literalParts, oneLine, resolveLiteral } from "./block.ts";
 import { mapBatchInput, peerBlocks, type ObservedFact, type SaidCandidate } from "./scan-window.ts";
 
 const NL = String.fromCharCode(10);
@@ -203,9 +203,22 @@ export async function runMap(
  try {
   const response = await complete(call.model, promptContext(MAP_PROMPT, input), { maxTokens: call.maxTokens, phase: "batch" });
   const text = response.content.filter((block): block is TextContent => block.type === "text").map((block) => block.text).join("");
-  const parsed = parseLooseJson(text) as MapNote | undefined;
-  if (!parsed || typeof parsed !== "object") return { note: null, error: "unparsable" };
-  return { note: parsed };
+  if (response.stopReason && response.stopReason !== "stop") return { note: null, error: response.stopReason };
+  const parsed = parseLooseJson(text);
+  if (!isRecord(parsed)) return { note: null, error: "unparsable" };
+  const note: Partial<Record<keyof MapNote, unknown[]>> = {};
+  for (const key of ["done", "inFlight", "decided", "fixes", "files", "lits"] as const) {
+   const list = parsed[key];
+   if (!Array.isArray(list)) continue;
+   const items = list.filter(item => {
+    if (key === "done" || key === "files") return typeof item === "string" && item.trim();
+    if (!isRecord(item)) return false;
+    if (key === "fixes") return typeof item.err === "string" && typeof item.fix === "string";
+    return typeof item.m === "string" && typeof (key === "lits" ? item.role : item.t) === "string";
+   });
+   if (!list.length || items.length) note[key] = items;
+  }
+  return Object.keys(note).length ? { note: note as MapNote } : { note: null, error: "unparsable" };
  } catch (error) {
   return { note: null, error: error instanceof Error ? error.message : String(error) };
  }
@@ -346,7 +359,7 @@ function normalizeOp(raw: Record<string, unknown>): BlockOp {
 
 /** One narrative item as the reducer writes it; its other fields are read defensively downstream. */
 function isItem(value: unknown): value is ReducerOutput["done"][number] {
- return isRecord(value) && typeof value.t === "string";
+ return isRecord(value) && typeof value.t === "string" && !!value.t.trim();
 }
 
 /** Validate the shape of a parsed reducer output: an op list and narrative fields of the right kinds. */
@@ -367,9 +380,9 @@ export function validateReducerOutput(parsed: unknown): ReducerOutput | null {
  }
  const goal = isRecord(raw.goal) && ("lit" in raw.goal ? typeof raw.goal.lit === "string" : typeof raw.goal.text === "string")
   ? raw.goal as ReducerOutput["goal"] : undefined;
- const next = Array.isArray(raw.next) ? raw.next.filter((step): step is string => typeof step === "string") : [];
+ const next = Array.isArray(raw.next) ? raw.next.filter((step): step is string => typeof step === "string" && !!step.trim()) : [];
  const quotes = Array.isArray(raw.quotes) ? raw.quotes.filter((ref): ref is string => typeof ref === "string" && /^q\d+$/.test(ref)) : [];
- const blocker = typeof raw.blocker === "string" ? raw.blocker : undefined;
+ const blocker = typeof raw.blocker === "string" && raw.blocker.trim() ? raw.blocker : undefined;
  const out: ReducerOutput = { ops, done, inFlight, next, ...(goal ? { goal } : {}), ...(blocker ? { blocker } : {}), ...(quotes.length ? { quotes } : {}), ...(droppedOps ? { droppedOps } : {}) };
  return hasNarrative(out) || ops.length ? out : null;
 }
@@ -387,6 +400,7 @@ export async function runLadder(
  maxTokens: number,
  complete: Complete,
  onRung?: (rung: EngineRung) => Promise<boolean>,
+ sources?: Pick<ReducerInput, "literals" | "quotes" | "block">,
 ): Promise<LadderResult> {
  let parseFailures = 0;
  const attempt = async (model: Model<Api>): Promise<{ output: ReducerOutput | null; failure?: string }> => {
@@ -394,14 +408,20 @@ export async function runLadder(
    const response = await complete(model, promptContext(REDUCER_PROMPT, input), { maxTokens, phase: "assemble" });
    const text = response.content.filter((block): block is TextContent => block.type === "text").map((block) => block.text).join("");
    if (response.stopReason === "length") return { output: null, failure: "truncated" };
+   if (response.stopReason && response.stopReason !== "stop") return { output: null, failure: "reducer failed: " + response.stopReason };
    const validated = validateReducerOutput(parseLooseJson(text));
-   if (!validated) {
+   if (validated && sources) {
+    const goal = validated.goal;
+    // An explicit blank can clear a carried goal, but does not create one.
+    if (goal && ("lit" in goal ? resolveLiteral(sources.literals, goal.lit)?.origin !== "user" : !goal.text.trim() && !sources.block.goal)) delete validated.goal;
+    if (validated.quotes) validated.quotes = validated.quotes.filter(ref => !!sources.quotes?.[Number(ref.slice(1))]);
+   }
+   if (!validated || (!hasNarrative(validated) && !validated.ops.some(op => ["add", "update", "close", "supersede", "reopen"].includes(op.op)))) {
     parseFailures++;
     return { output: null, failure: "reducer output invalid" };
    }
    return { output: validated };
   } catch (error) {
-   parseFailures++;
    return { output: null, failure: "reducer failed: " + (error instanceof Error ? error.message : String(error)) };
   }
  };

@@ -303,7 +303,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  // Rung 2 retries on the map model: without its credentials that call cannot succeed.
  const ladder: LadderResult = noSummary
   ? { output: null, rung: 3, notesOnly: true, parseFailures: 0 }
-  : await runLadder(input, options.summaryModel, options.mapModel, outputCeiling(options.summaryModel, options.budgetTokens), complete, async () => !options.signal?.aborted && !options.mapCredentialsUnavailable && options.allowRung2());
+  : await runLadder(input, options.summaryModel, options.mapModel, outputCeiling(options.summaryModel, options.budgetTokens), complete, async () => !options.signal?.aborted && !options.mapCredentialsUnavailable && options.allowRung2(), fields);
  options.signal?.throwIfAborted();
  const output: ReducerOutput | null = ladder.output;
  const ops = output ? applyOps(imported, output, ctx) : null;

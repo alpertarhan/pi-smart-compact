@@ -779,6 +779,14 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.block!.entries[0].status).toBe("open");
  });
 
+ it("falls back for only invalid output but preserves valid actions beside an unknown goal", async () => {
+  const run = (reply: object) => runOn([makeUserMessage("Prepare the March report.")], [], JSON.stringify(reply));
+  for (const reply of [{ ops: [{}] }, { goal: { text: " " } }, { goal: { lit: "L701" } }, { quotes: ["q91"] }]) {
+   expect((await run(reply)).rc.details.summarySource).toBe("fallback");
+  }
+  expect((await run({ goal: { lit: "L701" }, next: ["Review the report."] })).rc.details.summarySource).toBe("llm");
+ });
+
  it("an issue opened from a failing run closes by code when the same command passes, and reopens when it fails again (cases 17 and 35, end to end)", async () => {
   const session = (outcome: string, failed: boolean) => [makeUserMessage("Fix the build."), makeToolCallMessage("c1", "bash", { command: "bun test" }), makeToolResultMessage("c1", "bash", outcome, failed)];
   const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });
