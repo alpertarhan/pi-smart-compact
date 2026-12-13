@@ -138,6 +138,7 @@ function freshState(
  for (const key of ["loopOverrides", "factOverrides"] as const) {
   if (data[key] !== undefined && !Array.isArray(data[key])) return null;
  }
+ if (data.loopOverrides?.some(item => typeof item?.summaryKey !== "string")) return null;
  return sanitizeCompactionStateEvidence(data);
 }
 

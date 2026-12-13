@@ -630,7 +630,8 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
     ? event.compactionEntry.id
     : branchIds.at(-1);
   if (!branchHeadId) return;
-  const state = branchBlockState(branch) ?? loadScopedCompactionState({ projectId, sessionId }, branchIds);
+  const state = branchBlockState(branch, { projectId, sessionId, branchAncestryIds: branchIds })
+   ?? loadScopedCompactionState({ projectId, sessionId }, branchIds);
   if (state)
    nativeContinuity.stage(
     { projectId, sessionId, branchHeadId },

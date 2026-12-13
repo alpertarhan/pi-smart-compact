@@ -7,7 +7,7 @@ import type { ExtensionCommandContext, ExtensionContext, SessionEntry } from "@e
 import { HANDOFF_MAX_CHARS, HANDOFF_RECALL_MAX_CHARS } from "../../../shared/src/constants.ts";
 import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
 import { boundedBranchLineageIds, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
-import type { CompactConfig, CompactionState } from "../../../shared/src/types.ts";
+import type { CompactConfig, CompactionState, ContinuityScope } from "../../../shared/src/types.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
 import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
 import { errorDetail, notifyUser } from "../../../shared/src/utils/issues.ts";
@@ -27,7 +27,10 @@ const LEDGER_UNAVAILABLE = "## Continuity Ledger\nUnavailable: no compaction sta
 
 /** Compaction state access supplied by the composition root; handoff does not know where state lives. */
 export interface CompactStateReader {
- branchBlockState?(branch: readonly SessionEntry[]): CompactionState | null;
+ branchBlockState?(
+  branch: readonly SessionEntry[],
+  scope?: Pick<ContinuityScope, "projectId" | "sessionId" | "branchAncestryIds">,
+ ): CompactionState | null;
  loadScoped(
   scope: { projectId: string; sessionId: string; branchHeadId?: string },
   branchEntryIds: readonly string[],
@@ -70,11 +73,11 @@ export async function collectHandoffSources(
  let state: CompactionState | null = null;
  let ledger: string | undefined;
  if (reader) {
-  const block = reader.branchBlockState?.(branch);
+  const projectId = deriveProjectIdFromCwd(ctx.cwd);
+  const block = reader.branchBlockState?.(branch, projectId ? { projectId, sessionId, branchAncestryIds: lineageIds } : undefined);
   state = block ?? branchCompactionState(branch, reader);
   ledger = render(state);
   if (!ledger && !block) {
-   const projectId = deriveProjectIdFromCwd(ctx.cwd);
    state = projectId ? reader.loadScoped({ projectId, sessionId, branchHeadId }, lineageIds, { readOnly: true }) : null;
    ledger = render(state);
   }

@@ -14,7 +14,7 @@ import { buildMetricsReport } from "../packages/compact/src/ui/metrics-report.ts
 import { __resetProcessCalibrationForTests } from "../packages/compact/src/infra/services.ts";
 import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
-import { loadScopedCompactionState, loadScopedLoopOverrides, saveCompactionState } from "../packages/compact/src/utils/state.ts";
+import { loadScopedCompactionState, loadScopedLoopOverrides, paddedOverrideState, saveCompactionState } from "../packages/compact/src/utils/state.ts";
 import { readMetricsLog } from "../packages/compact/src/utils/cache.ts";
 import { resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 import { createSessionRunLock } from "../packages/shared/src/app/session-run-lock.ts";
@@ -389,6 +389,26 @@ describe("extension lifecycle end to end", () => {
 
     await dispatch(handlers, "session_shutdown", {}, ctx);
   }, 20_000);
+
+  it("keeps a dismissed block issue out of Pi's next continuity capsule", async () => {
+    const { pi, handlers } = fakePi();
+    smartCompactExtension(pi);
+    const session = SessionManager.inMemory(cwd);
+    const first = session.appendMessage({ role: "user", content: "Check totals", timestamp: 1 });
+    const block = { v: 1, gen: 1, seq: 2, goal: "Check totals", cover: { from: first, to: first }, entries: [
+      { id: "i1", kind: "issue", origin: "model", text: "Totals mismatch", status: "open", ev: [first], gen: 1, born: 1 },
+    ] };
+    const head = session.appendCompaction("Smart summary", first, 1_000, { engine: "block/1", block });
+    const projectId = deriveProjectIdFromCwd(cwd)!;
+    const scope = { schemaVersion: 3 as const, projectId, sessionId: session.getSessionId(), branchHeadId: head };
+    expect(saveCompactionState(projectId, paddedOverrideState(scope, [{ id: "i1", summaryKey: "totals mismatch", status: "resolved" }]))).toBe(true);
+    const ctx = { cwd, hasUI: false, sessionManager: session, ui: { notify() {}, setWidget() {}, setStatus() {} } };
+    const native = session.appendCompaction("Pi summary", first, 1_000);
+    await dispatch(handlers, "session_compact", { type: "session_compact", fromExtension: false, compactionEntry: session.getEntry(native) }, ctx);
+    const result = await dispatch(handlers, "before_agent_start", { type: "before_agent_start" }, ctx);
+    expect(result?.message?.content).toContain("Check totals");
+    expect(result.message.content).not.toContain("Totals mismatch");
+  });
 
   it("keeps the continuity capsule after Pi's own compaction through a passive append", async () => {
     const { pi, handlers } = fakePi();
