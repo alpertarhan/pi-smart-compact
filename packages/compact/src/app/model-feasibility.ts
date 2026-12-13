@@ -19,7 +19,7 @@ import { buildBatchRequest, buildSinglePassRequest, chunkLlmMessages, heuristicT
 import { blockEngineEnabled } from "./engine-flag.ts";
 import { mapBatchInput, scanWindow } from "../engine/scan-window.ts";
 import { branchAnchors } from "../../../shared/src/app/navigation-data.ts";
-import { mapContext, promptContext, REDUCER_PROMPT, renderReducerInput } from "../engine/reduce.ts";
+import { mapContext, projectedReducerInput, promptContext, REDUCER_PROMPT, renderReducerInput } from "../engine/reduce.ts";
 import { emptyBlock, importLegacyState, MAP_NOTE_MAX_TOKENS } from "../engine/block.ts";
 import { findBase, tryDirectPair } from "../engine/run.ts";
 import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
@@ -178,8 +178,8 @@ export async function createModelFeasibilityResolver(
    request: { context: mapContext(batch, scan.promptFacts, anchors), maxTokens: outputCeiling(mapModel, MAP_NOTE_MAX_TOKENS) },
   })) : [];
   // Map notes are not generated yet. A single batch goes to the reducer verbatim.
-  const notes = direct?.notes ?? (maps.length ? maps.map(() => "x".repeat(1400)) : [scan.batches[0] ? mapBatchInput(scan.batches[0]) : ""]);
-  const input = direct?.input ?? renderReducerInput({ ...fields, notes });
+  const input = direct?.input ?? (maps.length ? projectedReducerInput(fields, maps.length)
+   : renderReducerInput({ ...fields, notes: [mapBatchInput(scan.batches[0])] }));
   const reducer = { phase: "Reducer", request: { context: promptContext(REDUCER_PROMPT, input), maxTokens: outputCeiling(model, profileCfg.summaryBudgetTokens) } };
   const current = { maps, reducer };
   enginePlans.set(key, current);

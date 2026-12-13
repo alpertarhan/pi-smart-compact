@@ -9,9 +9,8 @@ import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import type { AssistantMessage, TextContent } from "@earendil-works/pi-ai";
 import type { BlockLiteral, BlockOp, ContinuityBlock, LlmChunk, LlmMessage, ReducerOutput } from "../../../shared/src/types.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
-import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { extractText } from "../utils/extraction.ts";
-import { clipText, goalBound, LITERAL_PREVIEW, literalParts, oneLine, resolveLiteral } from "./block.ts";
+import { clipText, goalBound, LITERAL_PREVIEW, MAP_NOTE_MAX_TOKENS, literalParts, oneLine, resolveLiteral } from "./block.ts";
 import { mapBatchInput, peerBlocks, type ObservedFact, type SaidCandidate } from "./scan-window.ts";
 
 const NL = String.fromCharCode(10);
@@ -169,8 +168,7 @@ export const MAP_PROMPT = [
 export interface MapCall {
  model: Model<Api>;
  maxTokens: number;
- /** Estimate the same scrubbed body that dispatch checks. */
- estimate?: (body: Context) => number;
+ refusal?: (body: Context) => string | undefined;
 }
 
 /** A parsed note, or null with the reason when the call failed or its output did not parse; the caller marks the batch by its range. */
@@ -202,10 +200,8 @@ export async function runMap(
  const body = mapContext(batch, facts, anchors);
  // An input the model cannot hold is not sent. The batch keeps a marker naming the reason, and its
  // facts still reach the reducer: the batch is never cut to fit.
- if (call.estimate) {
-  const reason = modelRequestCapacityReason(call.model, call.estimate(body), call.maxTokens);
-  if (reason) return { note: null, error: reason, skipped: true };
- }
+ const reason = call.refusal?.(body);
+ if (reason) return { note: null, error: reason, skipped: true };
  try {
   const response = await complete(call.model, body, { maxTokens: call.maxTokens, phase: "batch" });
   const text = response.content.filter((block): block is TextContent => block.type === "text").map((block) => block.text).join("");
@@ -278,6 +274,11 @@ const SHORT_TEXT = 80;
 const QUOTE_HEAD = 240;
 const SHORT_LINES_CAP = 240;
 export const REDUCER_FACT_CAP = 40;
+
+/** Preflight and map admission both allow one full note per batch before any notes exist. */
+export function projectedReducerInput(fields: Omit<ReducerInput, "notes">, count: number): string {
+ return renderReducerInput({ ...fields, notes: Array(count).fill("x".repeat(4 * MAP_NOTE_MAX_TOKENS)) });
+}
 
 /** The reducer input: the block's render window in full, older open entries one line each, the notes, the literals, the facts, the steering. */
 export function renderReducerInput(input: ReducerInput): string {
