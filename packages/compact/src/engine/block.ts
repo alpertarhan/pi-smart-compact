@@ -367,7 +367,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   }
   // A passing run can resolve a reported issue without releasing the peer's instructions.
   const fixed = verb === "close" && entry.kind === "issue" && entry.origin === "peer" &&
-   ctx.facts.some(fact => (fact.ok || fact.kind === "closed") && (!entry.sig || fact.sig === entry.sig) &&
+   ctx.facts.some(fact => (fact.ok || fact.kind === "closed") && (entry.sig ? fact.sig === entry.sig : fact.nonReplyCommand) &&
     indexes.includes(fact.m) && fact.m > lastIndex(entry));
   if (entry.kind === "constraint" || (entry.origin === "peer" && !fixed)) {
    if (!laterAuthority(entry, indexes)) {

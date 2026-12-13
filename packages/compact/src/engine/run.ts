@@ -163,7 +163,7 @@ export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: 
    entry.closedGen = block.gen;
    autoClosed++;
    (block.notes ??= []).push("closed by a later success (unverified): " + entry.id);
-  } else if (entry.status === "closed" && entry.closedGen === block.gen - 1 && !passed) {
+  } else if (!entry.by && entry.status === "closed" && entry.closedGen === block.gen - 1 && !passed) {
    entry.status = "open";
    entry.closedGen = undefined;
    reopened++;
