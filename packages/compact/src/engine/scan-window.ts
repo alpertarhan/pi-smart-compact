@@ -39,6 +39,7 @@ export interface ObservedFact {
  m: number;
  from?: number;
  ok?: boolean;
+ nonReplyCommand?: boolean;
 }
 
 interface SteeringCandidate { m: number; origin: "user" | "peer"; from?: string }
@@ -375,7 +376,7 @@ function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalog
    ? { kind: "closed", tool: error.tool, sig: error.operationSignature, text, m: error.resolvedAt ?? error.index, from: error.index }
    : { kind: "open", tool: error.tool, sig: error.operationSignature, text, m: error.index });
  }
- const lastRun = new Map<string, { m: number; ok: boolean; tool: string }>();
+ const lastRun = new Map<string, { m: number; ok: boolean; tool: string; nonReplyCommand: boolean }>();
  const freeSuccess = new Map<string, { first: number; last: number }>();
  for (let i = 0; i < messages.length; i++) {
   const message = messages[i];
@@ -395,14 +396,14 @@ function observedFacts(messages: LlmMessage[], errors: ReturnType<typeof catalog
   if (operation !== "execute") continue;
   const command = shellCommandArgument(call.arguments);
   const ok = message.isError ? isCleanCommandExitOne(text, command) : !hasCommandFailureSignal(text, command);
-  lastRun.set(toolOperationSignature(call.name, call.arguments), { m: i, ok, tool: call.name });
+  lastRun.set(toolOperationSignature(call.name, call.arguments), { m: i, ok, tool: call.name, nonReplyCommand: !!command && !AGM_REPLY.test(command) });
  }
  for (const [tool, { first: m }] of freeSuccess) {
   push({ kind: "run", tool, sig: "free" + NUL + tool, text: "first success", m, ok: true });
  }
  const runs = [...lastRun.entries()].sort((a, b) => Number(RUN_PREFERRED_RE.test(b[0])) - Number(RUN_PREFERRED_RE.test(a[0])));
  for (const [sig, run] of runs) {
-  push({ kind: "run", tool: run.tool, sig, text: run.ok ? "passed" : "failed", m: run.m, ok: run.ok });
+  push({ kind: "run", sig, text: run.ok ? "passed" : "failed", ...run });
  }
  // Only the prompt is capped. A later run still decides the issue even if no run fits.
  const promptFacts = facts.slice(0, Math.max(errors.length, FACT_CAP));

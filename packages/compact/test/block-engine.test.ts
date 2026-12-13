@@ -721,6 +721,18 @@ describe("runBlockEngine", () => {
   expect(block.entries.map((current) => current.id + ":" + current.status)).toEqual(["i1:closed", "i2:closed", "i3:open", "i4:closed", "i5:open"]);
  });
 
+ it("never reopens an issue replaced in an older block, even if its status was overwritten", async () => {
+  const block: ContinuityBlock = { ...emptyBlock(), gen: 1, seq: 3, entries: [
+   { id: "i1", kind: "issue", text: "Test failed", status: "closed", closedGen: 1, by: "i2",
+    origin: "model", sig: "execute\0bash\0bun test", ev: [], gen: 1, born: 1 },
+   { id: "i2", kind: "issue", text: "Build failed", status: "open", origin: "model", ev: [], gen: 1, born: 1 },
+  ] };
+  const out = await runOn([makeToolCallMessage("a", "bash", { command: "bun test" }), makeToolResultMessage("a", "bash", "1 fail", true)],
+   [{ id: "prev", type: "compaction", details: { engine: "block/1", block } }], '{"next":["Review failures"]}');
+  expect(out.counters.reopened).toBe(0);
+  expect(out.rc.details.openLoops?.map(item => item.id)).toEqual(["i2"]);
+ });
+
  it("the last outcome of a signature in window order decides: a success followed by the same error leaves the issue open", () => {
   const entry = (id: string, sig: string) =>
    ({ id, kind: "issue", text: id, status: "open", origin: "observed", sig, ev: [], gen: 3, born: 3 }) as ContinuityBlock["entries"][number];
@@ -997,6 +1009,17 @@ describe("runBlockEngine", () => {
   const cleared = await runOn(quiet, [{ id: "b2", type: "compaction", details: huge.rc.details }, ...carried], JSON.stringify({ goal: { text: "   " }, ops: [], done: [], inFlight: [], next: [] }));
   expect(cleared.rc.details.block!.goal).toBeNull();
   expect(cleared.rc.finalSummary).toContain("## Goal\nContinue the current task.");
+ });
+
+ it.each(["agent_mesh", "bash", "codemode"])("does not accept a %s reply as the fix for a peer issue", async tool => {
+  const id = "0123456789abcdef";
+  const args = tool === "agent_mesh" ? { action: "reply", reply_to: id }
+   : tool === "bash" ? { command: "agm reply sam " + id } : { code: 'await tools.agent_mesh({action:"reply",reply_to:"' + id + '"});' };
+  const out = await runOn([
+   makeUserMessage("agm message " + id + " from sam:\n  The totals test is failing.", { customType: "agent_mesh" }),
+   makeToolCallMessage("r", tool, args), makeToolResultMessage("r", tool, "queued"),
+  ], [], JSON.stringify({ ops: [{ op: "add", kind: "issue", lit: "L0" }, { op: "close", id: "i1", ev: ["m2"] }] }));
+  expect(out.rc.details.block!.entries[0].status).toBe("open");
  });
 
  it("a reply acknowledges a peer request, not the issue it reported", async () => {
