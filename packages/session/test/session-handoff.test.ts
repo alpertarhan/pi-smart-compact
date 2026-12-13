@@ -13,7 +13,7 @@ import { resetConfigCache } from "../../shared/src/utils/config.ts";
 import { resetIssuesForTests } from "../../shared/src/utils/issues.ts";
 import { deriveProjectIdFromCwd } from "../../shared/src/utils/fingerprint.ts";
 import { branchBlockState } from "../../compact/src/engine/run.ts";
-import { isCompactionStateRecord, loadScopedCompactionState, renderContinuityCapsule, saveCompactionState } from "../../compact/src/utils/state.ts";
+import { isCompactionStateRecord, loadScopedCompactionState, paddedOverrideState, renderContinuityCapsule, saveCompactionState } from "../../compact/src/utils/state.ts";
 
 const reader: CompactStateReader = { branchBlockState, loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord };
 const previousHome = process.env.HOME;
@@ -131,6 +131,13 @@ describe("collectHandoffSources", () => {
     expect(latest.recall?.query).toBe("March.csv");
     expect(latest.ledger).toContain("Open loop: Totals mismatch");
     expect(latest.ledger).not.toContain("Constraint: Send results");
+
+    const projectId = deriveProjectIdFromCwd(cwd)!;
+    const scope = { schemaVersion: 3 as const, projectId, sessionId: sm.getSessionId(), branchHeadId: sm.getLeafId()! };
+    const dismissed = paddedOverrideState(scope, [{ id: "i1", summaryKey: "totals mismatch", status: "resolved" }]);
+    expect(saveCompactionState(projectId, dismissed)).toBe(true);
+    expect((await read()).ledger).toBe("## Continuity Ledger\n- Goal: March.csv");
+    expect(block.entries[0].status).toBe("open");
     sm.appendCompaction("legacy again", id, 1000, { compactionState: state("April.csv") });
     expect((await read()).recall?.query).toBe("April.csv");
   });

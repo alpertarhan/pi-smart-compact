@@ -438,6 +438,7 @@ describe("loading a state file with a missing array field", () => {
     ["constraints", { constraints: undefined }],
     ["goal", { goal: 123 }],
     ["loopOverrides", { loopOverrides: 7 }],
+    ["loopOverride entry", { loopOverrides: [null] }],
     ["factOverrides", { factOverrides: "x" }],
   ])("treats a missing or non-conforming %s as no state", (name, extra) => {
     const projectId = "test-bad-" + name + "-" + Date.now();

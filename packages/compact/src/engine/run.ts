@@ -6,7 +6,7 @@
  */
 
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
-import type { CompactionState, ContinuityBlock, LlmMessage, LoopOverride, OpenLoop, ReducerOutput, SmartCompactDetails } from "../../../shared/src/types.ts";
+import type { CompactionState, ContinuityBlock, ContinuityScope, LlmMessage, LoopOverride, OpenLoop, ReducerOutput, SmartCompactDetails } from "../../../shared/src/types.ts";
 import type { ExtractedRc, ReducedRc } from "../app/run-context.ts";
 import { advance } from "../app/run-context.ts";
 import { ModelCapacityError } from "../domain/error-classes.ts";
@@ -16,7 +16,7 @@ import { BudgetExceededError } from "../infra/services.ts";
 import { BLOCK_ENGINE_ID, VERSION } from "../../../shared/src/constants.ts";
 import { estimateTokens, outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
-import { isCompactionStateRecord, paddedOverrideState } from "../utils/state.ts";
+import { applyLoopOverrides, isCompactionStateRecord, loadScopedLoopOverrides, paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { appendRecent, applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, quotableLiterals, isBlockRecord, readableRecent, resolveLiteral, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
@@ -137,12 +137,17 @@ function blockIssues(block: ContinuityBlock, priorities?: ReadonlyMap<string, Op
 }
 
 /** Read-only projection for legacy consumers. A newer legacy boundary wins even after a downgrade. */
-export function branchBlockState(branch: readonly unknown[]): CompactionState | null {
+export function branchBlockState(
+ branch: readonly unknown[],
+ scope?: Pick<ContinuityScope, "projectId" | "sessionId" | "branchAncestryIds">,
+): CompactionState | null {
  const { base, legacy } = findBase(branch);
  if (!base || legacy) return null;
  const open = base.entries.filter(entry => entry.status === "open").reverse();
+ const loops = blockIssues(base);
+ const overrides = scope && loops.length ? loadScopedLoopOverrides(scope, scope.branchAncestryIds) : null;
  return {
-  goal: base.goal, openLoops: blockIssues(base),
+  goal: base.goal, openLoops: overrides?.length ? applyLoopOverrides(loops, overrides) : loops,
   constraints: open.filter(entry => entry.kind === "constraint" && entry.origin === "user")
    .map(entry => ({ id: entry.id, text: entry.text, category: "requirement", confidence: 1, origin: "human" })),
   decisions: open.filter(entry => entry.kind === "decision" && entry.origin !== "peer")
