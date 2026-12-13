@@ -356,7 +356,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  });
  const summary = scrub((notesOnly ? "⚠ Handoff not updated by the model; previous state carried, notes below." + NL + NL : "") + rendered.summary);
  const yieldEstimate = verifyCompactionYield(rc.totalTokens, rc.readerEstimator.text(summary), rc.compactionPlan);
- const provenance = { initialScore: 100, deterministicPatched: [], llmPatched: false, qualityFloorUsed: false, finalScore: 100, remainingGaps: [] };
+ const provenance = { deterministicPatched: [], llmPatched: false, qualityFloorUsed: false, remainingGaps: [] };
  const generationFallbacks = noSummary ? ["summary credentials unavailable"] : [
   ...(mapFallbacks ? [mapFallbacks + " map fallbacks"] : []),
   // The label names the cause of the last attempt (4.4).
@@ -375,9 +375,9 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   totalMessages: rc.toCompact.length, totalTokensSummarized: rc.convTokens,
   llmCalls: calls.batch + calls.assemble,
   profile: rc.profile, mode: rc.mode, backupPath: rc.backupPath, tokensSaved: yieldEstimate.estimatedSavedTokens,
-  verified: true, gaps: [], explorationRounds: 0, explorationBoundaries: 0, model: rc.modelLabel,
+  verified: false, gaps: [], explorationRounds: 0, explorationBoundaries: 0, model: rc.modelLabel,
   providerRoutes: { explore: route(options.mapModel), synthesize: route(options.summaryModel), verify: route(options.summaryModel) },
-  version: VERSION, qualityScore: 100, tokensBefore: rc.totalTokens, ...yieldEstimate,
+  version: VERSION, tokensBefore: rc.totalTokens, ...yieldEstimate,
   provenance, openLoops, redactions: rc.services.scrubber.count(),
   engine: BLOCK_ENGINE_ID, block: imported, engineRung: ladder.rung, basesSkipped: found.basesSkipped, mapsSkipped,
    identifiersSeen: identifiers.length, identifiersKept: identifiers.filter((text) => summary.includes(text)).length,
@@ -392,7 +392,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   finalSummary: summary, method: "eesv", methodForMetrics: "eesv", generationFallbacks, llmCalls: details.llmCalls,
   summaries: scan.batches.map((batch, index): ChunkSummary => ({ topic: "batch-" + (index + 1), startIndex: batch.startIndex, endIndex: batch.endIndex, summary: mapped ? scrub(notes[index] ?? "") : summary, keyDecisions: [], filesModified: [], filesRead: [], filesDeleted: [], priority: batch.priority })),
   explorationReport: null, explorationRounds: 0, chunkCount: scan.batches.length,
-  verificationScore: 100, verificationGaps: [], verificationProvenance: provenance, verified: true,
+  verificationScore: undefined, verificationGaps: [], verificationProvenance: provenance, verified: false,
   openLoops, compactionState, details: safe.details, tokensSaved: yieldEstimate.estimatedSavedTokens,
  });
  advance<ExtractedRc, ReducedRc>(rc, "reduced");

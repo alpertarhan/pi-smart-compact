@@ -208,5 +208,5 @@ export function buildState(rc: VerifiedRc): StatedRc {
    details,
    tokensSaved,
   });
-  return advance<VerifiedRc, StatedRc>(rc, "stated");
+  return advance<VerifiedRc, VerifiedRc & StatedRc>(rc, "stated");
 }

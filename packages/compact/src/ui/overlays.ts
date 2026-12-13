@@ -99,7 +99,7 @@ export function appliedReceipt(details: SmartCompactDetails): Omit<Receipt, "ver
   (details.estimatedYield ?? (before ? details.tokensSaved / before : 0)) *
   100,
  );
- const quality = details.qualityScore ?? 0;
+ const quality = details.qualityScore;
  const initial = details.provenance?.initialScore ?? quality;
  const repaired =
   details.provenance &&
@@ -107,7 +107,7 @@ export function appliedReceipt(details: SmartCompactDetails): Omit<Receipt, "ver
    details.provenance.llmPatched ||
    details.provenance.qualityFloorUsed);
  const remainingGapCount = details.gaps?.length ?? 0;
- const verification =
+ const verification = quality === undefined ? "coverage not measured" :
   "verified " +
   quality +
   "/100 coverage" +
@@ -244,8 +244,8 @@ export async function showResultScreen(
      "% (estimate)",
      savedPercent >= 50 ? "success" : savedPercent >= 25 ? "warning" : "error",
     );
-    // details.gaps are the gaps left after repair, not gaps that were patched.
-    line(
+    if (details.qualityScore === undefined) line("Checks   coverage not measured");
+    else line(
      "Checks   " +
      (details.verified
       ? "✓ passed"
@@ -268,7 +268,7 @@ export async function showResultScreen(
      line("⚠ Safety fallback used · coverage is not raw synthesis quality", "warning");
     // The quality-floor case already has its safety-fallback warning above.
     if (details.summarySource === "fallback" && !provenance?.qualityFloorUsed)
-     line("⚠ Deterministic fallback summary, not an LLM summary: " + summaryFallbackCause(details) + " · coverage is of the fallback text", "warning");
+     line("⚠ Deterministic fallback summary, not an LLM summary: " + summaryFallbackCause(details) + (details.qualityScore === undefined ? "" : " · coverage is of the fallback text"), "warning");
     else if (details.generationFallbacks?.length)
      line("⚠ Generation fallback: " + details.generationFallbacks.join(", "), "warning");
     if ((details.redactions ?? 0) > 0)

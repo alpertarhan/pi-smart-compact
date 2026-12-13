@@ -420,7 +420,8 @@ export interface SmartCompactDetails extends YieldEvidence {
  model: string;
  providerRoutes?: { explore: string; synthesize: string; verify: string };
  version?: string;
- qualityScore: number;
+ /** Absent when the engine did not measure coverage. */
+ qualityScore?: number;
  tokensBefore: number;
  provenance?: VerificationProvenance;
  redactions?: number;
@@ -574,11 +575,11 @@ export interface GoalEvidence {
 }
 
 export interface VerificationProvenance {
- initialScore: number;
+ initialScore?: number;
  deterministicPatched: VerificationGap[];
  llmPatched: boolean;
  qualityFloorUsed?: boolean;
- finalScore: number;
+ finalScore?: number;
  remainingGaps: VerificationGap[];
 }
 
