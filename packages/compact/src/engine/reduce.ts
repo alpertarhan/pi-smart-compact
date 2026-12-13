@@ -255,6 +255,8 @@ export const REDUCER_PROMPT = [
 export interface ReducerInput {
  block: ContinuityBlock;
  notes: string[];
+ /** Notes are the numbered transcript, not model-authored summaries. */
+ direct?: boolean;
  literals: Map<string, BlockLiteral>;
  facts: ObservedFact[];
  lastUserMessage: string | null;
@@ -315,6 +317,12 @@ export function renderReducerInput(input: ReducerInput): string {
  const literals = [...input.literals].sort((a, b) => priority(b[1]) - priority(a[1])).slice(0, 40);
  const visible = new Set(recent);
  for (let i = quotes.length - 1; i >= 0 && visible.size < 40; i--) visible.add(i);
+ const transcript = new Map<string, number>();
+ if (input.direct) {
+  for (const quote of quotes) {
+   if (quote.origin === "user" && quote.text.length > LITERAL_PREVIEW && quote.text.length <= 2_000) transcript.set(quote.text, quote.m);
+  }
+ }
  const userLiterals = new Map<string, string>();
  for (const [id, literal] of literals) {
   if (literal.role === "constraint" && literal.origin === "user") userLiterals.set(literal.text, id);
@@ -327,6 +335,8 @@ export function renderReducerInput(input: ReducerInput): string {
   const sender = candidate.origin === "user" ? "user" : "peer " + candidate.from;
   return prefix + " [" + sender + "] " + clipText(text, QUOTE_HEAD);
  };
+ const last = input.lastUserMessage;
+ const lastId = last && transcript.has(last) ? userLiterals.get(last) : undefined;
  const sections = [
   "PREVIOUS HANDOFF (gen " + input.block.gen + ", goal: " + (input.block.goal ? clipText(oneLine(input.block.goal), goalBound(input.budgetTokens)) : "none") + ")",
   ...newest.map(entryLine),
@@ -339,14 +349,15 @@ export function renderReducerInput(input: ReducerInput): string {
   ...literals.map(([id, literal]) => {
    const parts = literalParts(literal);
    const text = parts.length ? parts.map((part, index) => "(" + id + "." + (index + 1) + ") " + part).join(" ") : literal.text.slice(0, LITERAL_PREVIEW);
-   return id + " [" + literal.role + "/" + literal.origin + (literal.from ? "/" + literal.from : "") + "] " + text;
+   const m = literal.origin === "user" && literal.role === "constraint" ? transcript.get(literal.text) : undefined;
+   return id + " [" + literal.role + "/" + literal.origin + (literal.from ? "/" + literal.from : "") + "] " + (m === undefined ? text : "m" + m);
   }),
   "OBSERVED FACTS (o<n>; ground truth):",
   ...input.facts.slice(0, REDUCER_FACT_CAP).map((fact) => fact.id + " " + fact.kind + " " + fact.tool + " " + fact.text + (fact.ok === undefined ? "" : fact.ok ? " ok" : " failed") + " at m" + fact.m),
   input.quotes?.length ? "QUOTES (q<n>; name at most 4 in quotes):" : "",
   ...Array.from(visible).sort((a, b) => a - b).map(index => quoteLine(quotes[index], index)),
   input.quotes && input.quotes.length > 40 ? input.quotes.length - 40 + " more not listed" : "",
-  input.lastUserMessage ? "LAST USER MESSAGE (for the goal): " + JSON.stringify(input.lastUserMessage.slice(0, 600)) : "",
+  last ? "LAST USER MESSAGE (for the goal): " + (lastId ?? JSON.stringify(last.slice(0, 600))) : "",
   input.focus ? "COMPACTION FOCUS (a subject pointer, not a rule): " + input.focus : "",
   input.userNote ? "COMPACTION NOTE (the user's directive, quoted): " + JSON.stringify(input.userNote) : "",
   input.prose ? "PREVIOUS SUMMARY (a compaction after the base; prose only, not the block):" + NL + input.prose.slice(0, 12_000) : "",

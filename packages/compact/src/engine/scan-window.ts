@@ -9,6 +9,7 @@ import {
  isNonLiveConstraintText, toolCallForResult, trackFileOps, type ToolCallIndex, HISTORY_SUMMARY_RE,
 } from "../utils/extraction.ts";
 import { BASH_TOOL, CODEMODE_TOOL, normalizeToolName, toolOperationSignature, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
+import { foldRepeatedSentences } from "./block.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";
 
 const TOOL_ARGS_LIMITS = { string: TRUNC.DETAIL, array: 8, keys: 12, depth: 2 };
@@ -146,7 +147,10 @@ export function renderForMap(message: LlmMessage): string {
  }).join("; ");
  const cap = custom === AGENT_MESH_TYPE ? 800 : message.role === "user" ? 2_000 : TRUNC.PREVIEW_XL;
  const omitted = text.length - cap;
- const shown = omitted <= 0 ? text : text.slice(0, cap) +
+ // User and peer offsets must still address the original text for literal extraction.
+ const preview = text.slice(0, cap);
+ const body = message.role === "assistant" && !custom ? foldRepeatedSentences(preview) : preview;
+ const shown = omitted <= 0 ? body : body +
   (message.role === "assistant" && !custom ? " […+" + omitted + "]" : " [… " + omitted + " more chars]");
  const role = !custom && message.role === "user" && !isLiveUserTurn(message, text) ? "context" : transcriptRole(message);
  return "[" + role + "] " + shown + (calls ? NL + "[tool_calls] " + calls : "");

@@ -8,7 +8,7 @@
 import type { BlockEntry, BlockKind, BlockRecentItem, ContinuityBlock, ProgressItem } from "../../../shared/src/types.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
-import { clipText, goalBound, oneLine, ONE_LINE_SHARE, SECTION_SHARE } from "./block.ts";
+import { clipText, foldRepeatedSentences, goalBound, oneLine, ONE_LINE_SHARE, SECTION_SHARE } from "./block.ts";
 
 /** The open entries of a kind, newest first. */
 function newestFirst(block: ContinuityBlock, kind: BlockKind): BlockEntry[] {
@@ -240,25 +240,6 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
 
 function labelItems(items: ProgressItem[], known: ReadonlySet<string>): string[] {
  return items.map(item => "- " + markUnverified(item.t, known).line + (item.s === "planned" ? " (planned)" : ""));
-}
-
-function foldRepeatedSentences(text: string): string {
- const sentences = text.split(/(?<=[.!?]) /);
- const kept: string[] = [];
- for (let i = 0; i < sentences.length;) {
-  const start = i;
-  const sentence = sentences[i++];
-  while (i < sentences.length && sentences[i] === sentence) i++;
-  const count = i - start;
-  if (count === 1) {
-   kept.push(sentence);
-   continue;
-  }
-  const marker = " [repeated " + count + " times]";
-  if (marker.length < (count - 1) * (sentence.length + 1)) kept.push(sentence + marker);
-  else kept.push(...sentences.slice(start, i));
- }
- return kept.join(" ");
 }
 
 function recentLine(item: BlockRecentItem): string {

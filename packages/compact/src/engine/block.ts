@@ -162,6 +162,25 @@ export function readableRecent(block: ContinuityBlock): ContinuityBlock {
  return { ...block, recent: block.recent.filter(isRecentItem) };
 }
 
+export function foldRepeatedSentences(text: string): string {
+ const sentences = text.split(/(?<=[.!?]) /);
+ const kept: string[] = [];
+ for (let i = 0; i < sentences.length;) {
+  const start = i;
+  const sentence = sentences[i++];
+  while (i < sentences.length && sentences[i] === sentence) i++;
+  const count = i - start;
+  if (count === 1) {
+   kept.push(sentence);
+   continue;
+  }
+  const marker = " [repeated " + count + " times]";
+  if (marker.length < (count - 1) * (sentence.length + 1)) kept.push(sentence + marker);
+  else kept.push(...sentences.slice(start, i));
+ }
+ return kept.join(" ");
+}
+
 export function clipText(text: string, max: number): string {
  return text.length > max ? text.slice(0, max - 1).trimEnd() + "…" : text;
 }

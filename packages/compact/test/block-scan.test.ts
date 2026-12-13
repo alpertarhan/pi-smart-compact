@@ -96,6 +96,13 @@ describe("renderForMap (map input rules, case 53)", () => {
     expect(unknown.length).toBeLessThan(260);
   });
 
+  it("folds adjacent repeated assistant sentences but keeps the tail and verbatim user offsets", () => {
+    const line = "Waiting on review of the monthly totals. ";
+    const text = line.repeat(7) + "Approval was denied.";
+    expect(renderForMap(makeAssistantMessage(text))).toBe("[assistant] " + line.trim() + " [repeated 7 times] Approval was denied.");
+    expect(renderForMap(makeUserMessage(text))).toBe("[user] " + text);
+  });
+
   it("keeps the assistant preview and the omitted count without a per-message explanation", () => {
     const head = "a".repeat(500);
     expect(renderForMap(makeAssistantMessage(head))).toBe("[assistant] " + head);
