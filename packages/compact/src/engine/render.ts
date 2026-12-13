@@ -304,7 +304,7 @@ function renderFiles(files: RenderInput["files"], capTokens: number): { modified
   const kept = fitLines(lines, Math.max(0, cap), "tail");
   cap -= kept.reduce((sum, line) => sum + tokens(line) + 1, 0);
   if (kept.length < lines.length) kept.push("+ " + (lines.length - kept.length) + " more in details");
-  out[name] = kept.join("\n") || "- None.";
+  out[name] = kept.join("\n") || "- None in this window.";
  }
  return out;
 }
