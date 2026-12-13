@@ -84,7 +84,8 @@ packages/compact/src/ compaction: commands, hooks, tools, pipeline
   app/                orchestration: pipeline, context control, policy
     steps/            ten typed pipeline stages (prepare … metrics)
   domain/             pure semantics, no I/O
-  phases/             algorithms (explore / synthesize / verify)
+  phases/             default engine (explore / synthesize / verify)
+  engine/             experimental block engine (scan / reduce / render)
   infra/              external-world adapters (llm, services, synthesis cache)
   ui/                 TUI status, undo and settings lists, overlays
   utils/              focused helpers (extraction, state, cache, …)
@@ -176,6 +177,10 @@ Keep nearby tests telling a coherent story:
 - exploration heuristics / parsing → `packages/compact/test/exploration.test.ts`
 - synthesis / end-to-end evaluation → `packages/compact/test/eval.test.ts`
 - verification / repair → `packages/compact/test/verify.test.ts`
+- block engine → `packages/compact/test/block-*.test.ts`. For shared lifecycle
+  changes run `bun test` with `SMART_COMPACT_ENGINE` unset and again with
+  `SMART_COMPACT_ENGINE=block`. Check both the stored state and the visible
+  summary; see the [comparison](./docs/evaluation.md#block-engine-comparison).
 - state / delta / open loops → `packages/compact/test/state.test.ts`
 - token logic / provider caps → `packages/compact/test/tokens.test.ts`
 - incremental cache merge → `packages/compact/test/cache.test.ts`

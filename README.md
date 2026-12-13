@@ -67,11 +67,11 @@ and reads the archived output with `smart_context`.
 
 ### Compact long conversations
 
-Compaction runs Extract → Explore → Synthesize → Verify: facts (goals,
-constraints, decisions, files, errors, open work) are extracted
-deterministically, the summary is written, and deterministic checks look for
-missing facts and unsupported claims before Pi applies it. Recent turns stay
-raw within the planned budget, and a backup is written by default.
+By default, compaction runs Extract → Explore → Synthesize → Verify (EESV).
+Smart Compact extracts goals, constraints, decisions, files, errors and open
+work, then checks the summary for missing facts and unsupported claims before
+Pi applies it. Recent turns stay raw within the planned budget. Backups are on
+by default.
 
 - Modes: `fast`, `balanced`, `thorough` (or `auto`, which picks one). `fast` can
   summarize with no model call (`zeroCallEnabled`, on by default); Explore and
@@ -81,7 +81,12 @@ raw within the planned budget, and a backup is written by default.
 - Manual compaction is reviewed before it applies; `--focus` gives a topic or
   path more room.
 
-Verification is a guard, not a promise of lossless memory.
+Verification is a guard, not a promise of lossless memory. The experimental
+**block engine (V2)** carries rules, decisions and open issues between
+compactions. It does not measure EESV coverage. It remains opt-in:
+[how it works](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md#experimental-block-engine) ·
+[measurements and limits](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/evaluation.md#block-engine-comparison).
+
 [Compact now](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#compact-now) ·
 [Automatic compaction](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#let-it-run-automatically) ·
 [Architecture](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md)
@@ -161,7 +166,7 @@ Details: [command reference](https://github.com/alpertarhan/pi-smart-compact/blo
 | Tool | Actions | Provided by |
 | --- | --- | --- |
 | `smart_context` | `status`, `plan`, `checkpoint`, `rewind`, `trim`, `read`, `search` | `pi-smart-compact` |
-| `smart_compact` | Prepare and stage a verified summary (`mode`, `dry_run`, `report`, `focus`, `verbose`) | `pi-smart-compact` |
+| `smart_compact` | Prepare and stage a summary for the next compaction (`mode`, `dry_run`, `report`, `focus`, `verbose`) | `pi-smart-compact` |
 | `smart_tools` | `load`, `unload`, `guide`, `status` for the groups `navigation`, `history`, `memory`, `compaction` | `pi-smart-compact` |
 | `smart_navigation` | `view`, `recall`, `anchor`, `pivot` | `pi-smart-compact`, `pi-smart-session` |
 | `smart_recall` | Search this project's memory | `pi-smart-compact`, `pi-smart-memory` |
@@ -176,15 +181,15 @@ plan, read, search, checkpoint, view and recall are never gated.
 `pi-smart-compact` includes everything. Two standalone packages carry one feature each:
 
 ```bash
-pi install npm:pi-smart-session   # smart_navigation: anchors, views, pivots
+pi install npm:pi-smart-session   # smart_navigation: anchors, views, recall, pivots
 pi install npm:pi-smart-memory    # smart_recall and smart_save_memory (needs a store)
 ```
 
 Install the root package **or** the standalones; both together is not supported.
 Neither standalone has the `/smart-compact` command or a settings UI, so edit
-`settings.json`. Session records anchors but runs no cleanup after them and has
-no compaction controller; memory has no handoff recall. Both read the same
-settings file. Standalones keep their own version; each is published only after the root
+`settings.json`. Session uses `/smart-session` internally to apply queued pivots.
+It records anchors but runs no cleanup or compaction. Memory has no handoff
+recall. Standalones keep their own version; each is published only after the root
 version it ships with is on npm
 ([release checklist](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/RELEASE.md)).
 
@@ -221,6 +226,6 @@ package directory. [Memory store setup](https://github.com/alpertarhan/pi-smart-
 [Architecture](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md) · [Message delivery](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/message-delivery.md) ·
 [Contributing](https://github.com/alpertarhan/pi-smart-compact/blob/main/CONTRIBUTING.md) · [Release checklist](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/RELEASE.md) ·
 [Support](./SUPPORT.md) · [Changelog](./CHANGELOG.md) ·
-[All docs](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/README.md)
+[Evaluation](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/evaluation.md) · [All docs](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/README.md)
 
 [MIT](./LICENSE) © [Alper Tarhan](https://github.com/alpertarhan).
