@@ -20,6 +20,7 @@ import {
   MODEL_SETTINGS,
   PIN_PATHS_SETTING,
 } from "./settings-complex.ts";
+import type { SmartExtensions } from "../../../shared/src/app/extensions.ts";
 import type { ModelFeasibility } from "../app/model-feasibility.ts";
 import { errorDetail, notifyUser } from "../../../shared/src/utils/issues.ts";
 import type { ConfigPatch } from "./profiles.ts";
@@ -61,10 +62,24 @@ type Row =
   | { kind: "budget"; mode: BudgetMode }
   | { kind: "retention"; id: RetentionKind; label: string; inactive?: Inactive };
 
+export type CategoryId = "session" | "compaction" | "models" | "agent" | "context" | "memory" | "privacy";
+
 interface Group {
   name: string;
+  category: CategoryId;
   rows: readonly Row[];
 }
+
+/** The main settings page: one entry per category, in screen order. */
+export const CATEGORIES: readonly { id: CategoryId; label: string; scope: "branch" | "global"; summary: string }[] = [
+  { id: "session", label: "This session", scope: "branch", summary: "Agent access, automatic compaction and footer status." },
+  { id: "compaction", label: "Compaction", scope: "global", summary: "Mode preset, when compaction starts, thresholds and approval." },
+  { id: "models", label: "Models & budgets", scope: "global", summary: "Model routing, per-stage models, thinking effort and mode budgets." },
+  { id: "agent", label: "Agent", scope: "global", summary: "Agent tools and the limits on summary model calls." },
+  { id: "context", label: "Context & navigation", scope: "global", summary: "Anchors, automatic cleanup, huge outputs, pinned paths and the footer." },
+  { id: "memory", label: "Memory", scope: "global", summary: "Memory store and its connection." },
+  { id: "privacy", label: "Privacy & storage", scope: "global", summary: "Secret and personal-data scrubbing, backups and retention." },
+];
 
 export interface CategoryEnv {
   ctx: ExtensionCommandContext;
@@ -93,6 +108,13 @@ const choice = (setting: GlobalChoiceSetting, inactive?: Inactive): Row => ({ ki
 const input = (setting: InputSetting, inactive?: Inactive): Row => ({ kind: "input", setting, ...(inactive ? { inactive } : {}) });
 const limit = (id: GlobalConfigPath): Row => input(LIMIT_SETTINGS.find((setting) => setting.id === id)!);
 
+/** Display names for autoTriggerStrategy; stored values never change. */
+export const START_WHEN = {
+  "native-hook": "Before Pi's compaction",
+  settled: "When idle",
+  background: "Prepare in background",
+} as const;
+
 const AUTO_TRIGGER: GlobalChoiceSetting = {
   id: "autoTrigger",
   label: "Automatic compaction",
@@ -117,16 +139,19 @@ const SHOW_STATUS: GlobalChoiceSetting = {
 const GROUPS: readonly Group[] = [
   {
     name: "This session",
+    category: "session",
     rows: [
       { kind: "session", field: "agentToolAccess", label: AGENT_ACCESS.label },
       { kind: "session", field: "autoTrigger", label: AUTO_TRIGGER.label },
       { kind: "session", field: "showStatus", label: SHOW_STATUS.label },
     ],
   },
-  { name: "Presets", rows: [{ kind: "preset" }, { kind: "routing" }] },
-  { name: "Models", rows: MODEL_SETTINGS.map((setting): Row => ({ kind: "model", id: setting.id })) },
+  { name: "Presets", category: "compaction", rows: [{ kind: "preset" }] },
+  { name: "Presets", category: "models", rows: [{ kind: "routing" }] },
+  { name: "Models", category: "models", rows: MODEL_SETTINGS.map((setting): Row => ({ kind: "model", id: setting.id })) },
   {
     name: "Compaction",
+    category: "compaction",
     rows: [
       choice(AUTO_TRIGGER),
       choice({
@@ -134,7 +159,7 @@ const GROUPS: readonly Group[] = [
         label: "Start when",
         description: "Before Pi's compaction: runs only when Pi's own auto-compaction fires, so Pi's compaction must be on. When idle / Prepare in background: Smart Compact starts by itself, even if Pi's auto-compaction is off.",
         values: ["native-hook", "settled", "background"],
-        labels: { "native-hook": "Before Pi's compaction", settled: "When idle", background: "Prepare in background" },
+        labels: START_WHEN,
       }, needsAutoTrigger),
       // These gates also serve hygiene and agent tools when automatic compaction is off.
       input(MIN_CONTEXT_SETTING),
@@ -159,6 +184,7 @@ const GROUPS: readonly Group[] = [
   },
   {
     name: "Agent",
+    category: "agent",
     rows: [
       choice(AGENT_ACCESS),
       choice({
@@ -176,6 +202,7 @@ const GROUPS: readonly Group[] = [
   },
   {
     name: "Session",
+    category: "context",
     rows: [
       choice({
         id: "contextNavigationEnabled",
@@ -195,6 +222,12 @@ const GROUPS: readonly Group[] = [
         description: "Moves the conversation back to an anchor on a new branch, with a required note of what to carry over. Files and running processes are not rolled back.",
         values: BOOLEAN_VALUES,
       }, needsNavigation),
+    ],
+  },
+  {
+    name: "Cleanup",
+    category: "context",
+    rows: [
       choice({
         id: "contextHygieneEnabled",
         label: "Automatic cleanup",
@@ -205,6 +238,7 @@ const GROUPS: readonly Group[] = [
   },
   {
     name: "Output",
+    category: "context",
     rows: [
       choice({
         id: "artifactOffloadEnabled",
@@ -218,6 +252,7 @@ const GROUPS: readonly Group[] = [
   },
   {
     name: "Memory",
+    category: "memory",
     rows: [
       choice({
         id: "memoryBackend",
@@ -233,6 +268,7 @@ const GROUPS: readonly Group[] = [
   },
   {
     name: "Privacy",
+    category: "privacy",
     rows: [
       choice({
         id: "scrubSecrets",
@@ -250,6 +286,7 @@ const GROUPS: readonly Group[] = [
   },
   {
     name: "Backups",
+    category: "privacy",
     rows: [
       choice({
         id: "backupEnabled",
@@ -264,6 +301,7 @@ const GROUPS: readonly Group[] = [
   },
   {
     name: "Thinking",
+    category: "models",
     rows: [
       choice({
         id: "summaryThinkingLevel",
@@ -281,12 +319,32 @@ const GROUPS: readonly Group[] = [
   },
   {
     name: "Mode budgets",
+    category: "models",
     rows: (["thorough", "balanced", "fast"] as const).map((mode): Row => ({ kind: "budget", mode })),
   },
 ];
 
-export const ROWS: readonly { group: string; first: boolean; row: Row }[] = GROUPS.flatMap((group) =>
-  group.rows.map((row, index) => ({ group: group.name, first: index === 0, row })),
+/** Rows that need the Session package (anchors, search, return); the Memory category needs Memory. */
+const SESSION_ROWS = new Set(["contextNavigationEnabled", "contextRecallEnabled", "contextPivotEnabled"]);
+
+/** The categories and rows to show; with no extensions given, everything (flat-list callers). */
+export function visibleCategories(extensions?: SmartExtensions): typeof CATEGORIES {
+  if (!extensions) return CATEGORIES;
+  return CATEGORIES.filter(category => category.id !== "memory" || extensions.memory)
+    .map(category => category.id === "context" && !extensions.session
+      ? { ...category, label: "Context", summary: "Automatic cleanup, huge outputs, pinned paths and the footer." }
+      : category);
+}
+
+export function visibleRows(extensions?: SmartExtensions): typeof ROWS {
+  if (!extensions) return ROWS;
+  return ROWS.filter(({ category, row }) =>
+    category === "memory" ? !!extensions.memory
+      : !(row.kind === "choice" && SESSION_ROWS.has(row.setting.id) && !extensions.session));
+}
+
+export const ROWS: readonly { group: string; category: CategoryId; first: boolean; row: Row }[] = GROUPS.flatMap((group) =>
+  group.rows.map((row, index) => ({ group: group.name, category: group.category, first: index === 0, row })),
 );
 
 /** Item id of a row; the three session overrides share their keys with global rows, so they get a prefix. */

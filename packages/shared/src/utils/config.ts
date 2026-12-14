@@ -31,17 +31,23 @@ export type GlobalConfigValue =
  | ProfileConfig[ProfileNumericKey]
  | undefined;
 
-export function readGlobalConfigValue(
- configPath: GlobalConfigPath,
-): GlobalConfigValue {
- assertGlobalConfigPath(configPath);
+/** A single settings refresh must see the same saved values across every row and group. */
+export function globalConfigSnapshot(): (key: GlobalConfigPath) => GlobalConfigValue {
+ let section: Record<string, unknown>;
  try {
-  const section = configuredSection(readSettingsRoot(settingsFile()));
+  section = configuredSection(readSettingsRoot(settingsFile()));
   validateSmartCompactConfig(section);
-  return cloneGlobalConfigValue(configPathValue(section, configPath));
  } catch {
-  return undefined;
+  section = {};
  }
+ return (key) => {
+  assertGlobalConfigPath(key);
+  return cloneGlobalConfigValue(configPathValue(section, key));
+ };
+}
+
+export function readGlobalConfigValue(configPath: GlobalConfigPath): GlobalConfigValue {
+ return globalConfigSnapshot()(configPath);
 }
 function cloneProfiles(
  profiles: Record<CompressionProfile, ProfileConfig>,

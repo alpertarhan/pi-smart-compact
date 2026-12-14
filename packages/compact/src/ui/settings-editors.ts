@@ -92,7 +92,8 @@ export interface ModelChoice extends SelectItem {
 
 export class ModelSettingEditor extends Container implements Focusable {
   private readonly search = new Input();
-  private readonly list: SelectList;
+  private list!: SelectList;
+  private visible = 10;
   private readonly status = new Text("", 0, 0);
   private saving = false;
   private pending: Promise<void> = Promise.resolve();
@@ -106,27 +107,35 @@ export class ModelSettingEditor extends Container implements Focusable {
   }
 
   constructor(
-    models: ModelChoice[],
+    private readonly models: ModelChoice[],
     selectedValue: string,
     private readonly requestRender: () => void,
-    save: (value: string) => Promise<void>,
-    done: () => void,
+    private readonly save: (value: string) => Promise<void>,
+    private readonly done: () => void,
   ) {
     super();
-    this.addChild(new Text("Type to search models", 0, 0));
-    this.addChild(this.search);
-    this.addChild(new Text("", 0, 0));
-    this.list = new SelectList(models, 10, {
+    this.showModels(models.find(item => item.settingValue === selectedValue));
+  }
+
+  setMaxVisible(_count: number, maxLines: number): void {
+    const visible = Math.max(1, Math.min(10, maxLines - 5));
+    if (this.visible === visible) return;
+    this.visible = visible;
+    this.showModels(this.list.getSelectedItem());
+  }
+
+  private showModels(selected?: SelectItem | null): void {
+    // Pi's built-in filter matches only the provider prefix, not the model ID.
+    const query = this.search.getValue().toLowerCase();
+    const models = this.models.filter(item => item.value.toLowerCase().includes(query));
+    this.list = new SelectList(models, this.visible, {
       selectedPrefix: (text) => text,
       selectedText: (text) => text,
       description: (text) => text,
       scrollInfo: (text) => text,
       noMatch: (text) => text,
     });
-    const selectedIndex = models.findIndex(
-      (item) => item.settingValue === selectedValue,
-    );
-    this.list.setSelectedIndex(Math.max(0, selectedIndex));
+    if (selected) this.list.setSelectedIndex(models.findIndex(item => item === selected));
     this.list.onSelect = (item) => {
       if (this.saving) return;
       this.saving = true;
@@ -139,8 +148,8 @@ export class ModelSettingEditor extends Container implements Focusable {
         this.requestRender();
         return;
       }
-      this.pending = save(selected.settingValue)
-        .then(done)
+      this.pending = this.save(selected.settingValue)
+        .then(this.done)
         .catch((error) => {
           this.saving = false;
           this.status.setText(
@@ -150,8 +159,12 @@ export class ModelSettingEditor extends Container implements Focusable {
         });
     };
     this.list.onCancel = () => {
-      if (!this.saving) done();
+      if (!this.saving) this.done();
     };
+    this.clear();
+    this.addChild(new Text("Type to search models", 0, 0));
+    this.addChild(this.search);
+    this.addChild(new Text("", 0, 0));
     this.addChild(this.list);
     this.addChild(this.status);
     this.addChild(new Text("Type to filter · Enter select · Esc cancel", 0, 0));
@@ -161,8 +174,9 @@ export class ModelSettingEditor extends Container implements Focusable {
     if (isSelectKey(data)) {
       this.list.handleInput(data);
     } else {
+      const previous = this.search.getValue();
       this.search.handleInput(data);
-      this.list.setFilter(this.search.getValue());
+      if (this.search.getValue() !== previous) this.showModels();
     }
     this.requestRender();
   }

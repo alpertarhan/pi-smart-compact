@@ -20,10 +20,7 @@ import {
 import { CHANGED_MARK, SmartSettingsList } from "../../../shared/src/ui/settings-list.ts";
 import type { ModelFeasibility } from "../app/model-feasibility.ts";
 import { MODE_POLICIES } from "../app/mode-policy.ts";
-import {
-  isValidHindsightBankId,
-  normalizeHindsightBaseUrl,
-} from "../../../memory/src/index.ts";
+import { validHindsightBankId, validHindsightBaseUrl } from "../../../shared/src/utils/config-validate.ts";
 import {
  InputSettingEditor,
  type ModelChoice,
@@ -184,14 +181,7 @@ export const HINDSIGHT_SETTINGS: readonly InputSetting[] = [
     label: "Server URL",
     description: "Hindsight server that receives confirmed saves. HTTPS (plain http only for localhost).",
     placeholder: "https://hindsight.example.com; blank clears",
-    parse: nullableTextParser((value) => {
-      try {
-        normalizeHindsightBaseUrl(value);
-        return true;
-      } catch {
-        return false;
-      }
-    }, "Enter an https URL without credentials, query, or fragment (http only for loopback)."),
+    parse: nullableTextParser(validHindsightBaseUrl, "Enter an https URL without credentials, query, or fragment (http only for loopback)."),
     format: scalarFormat,
   },
   {
@@ -200,7 +190,7 @@ export const HINDSIGHT_SETTINGS: readonly InputSetting[] = [
     description: "Bank that stores this project's memories. Required; never guessed.",
     placeholder: "letters, digits, . _ -; blank clears",
     parse: nullableTextParser(
-      isValidHindsightBankId,
+      validHindsightBankId,
       "Bank ids use 1–128 letters, digits, '.', '_' or '-'.",
     ),
     format: scalarFormat,
@@ -290,7 +280,7 @@ export const PIN_PATHS_SETTING: InputSetting = {
 
 const PROFILE_FIELDS = [
   ["summaryBudgetTokens", "Summary size"],
-  ["keepRecentTokens", "Recent turns kept"],
+  ["keepRecentTokens", "Recent tokens kept"],
   ["singlePassMaxTokens", "One-pass limit"],
   ["batchMaxTokens", "Batch limit"],
 ] as const;
@@ -405,7 +395,7 @@ function inputSettingsList(
   });
 }
 
-/** Rows for the three run modes, each opening the six budgets its profile stores. */
+/** Each mode opens the budgets stored under its profile. */
 export function modeBudgetItems(
   requestRender: () => void,
   writeConfig: GlobalConfigWriter,

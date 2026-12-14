@@ -1,17 +1,20 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { type Component, Container, type Focusable, type SettingItem, Text } from "@earendil-works/pi-tui";
+import { type ExtensionCommandContext, getSettingsListTheme } from "@earendil-works/pi-coding-agent";
+import { type Component, Container, type Focusable, type SettingItem, type SettingsList, Text, truncateToWidth } from "@earendil-works/pi-tui";
 import {
   loadConfig,
   readGlobalConfigValue,
+  globalConfigSnapshot,
   type GlobalConfigPath,
   type GlobalConfigValue,
   writeGlobalConfigValue,
   writeGlobalConfigValues,
 } from "../../../shared/src/utils/config.ts";
 import type { CompactConfig } from "../../../shared/src/types.ts";
+import type { SmartExtensions } from "../../../shared/src/app/extensions.ts";
 import {
   type GlobalConfigWriter,
+  complexConfigPaths,
   inputEffectiveDescription,
   inputSettingItem,
   modeBudgetItems,
@@ -20,10 +23,14 @@ import {
 } from "./settings-complex.ts";
 import {
   type BudgetMode,
+  CATEGORIES,
   type CategoryEnv,
+  type CategoryId,
   type GlobalChoiceSetting,
   resetInput,
   ROWS,
+  visibleCategories,
+  visibleRows,
   rowId,
   type SessionField,
 } from "./settings-categories.ts";
@@ -314,10 +321,8 @@ export interface SettingsEnv {
   writeConfig?: GlobalConfigWriter;
   writePatch?: (patch: ConfigPatch) => Promise<CompactConfig>;
   feasibility?: ModelFeasibility;
-}
-
-interface SettingsListOptions {
-  maxVisible?: number;
+  /** Loaded add-ons; absent = show every row. */
+  extensions?: SmartExtensions;
 }
 
 const dayWord = (days: number) => days + (days === 1 ? " day" : " days");
@@ -335,8 +340,14 @@ function retentionRow(id: "backup" | "cache"): Pick<SettingItem, "currentValue" 
     };
 }
 
-/** The settings screen: every row in one list. */
-export function createSettingsList(settings: SettingsEnv, onClose: () => void, options: SettingsListOptions = {}): SmartSettingsList {
+interface SettingsListOptions {
+  maxVisible?: number;
+}
+
+const profileKeys = complexConfigPaths().filter(id => id.startsWith("profiles."));
+
+/** All rows, their shared items and the callbacks every list built from them uses; one state per screen. */
+function createSettingsParts(settings: SettingsEnv, perCategory: boolean) {
   const { policy, ctx } = settings;
   const requestRender = settings.requestRender ?? (() => { });
   const coordinator = settings.coordinator ?? new GlobalSettingsCoordinator();
@@ -344,11 +355,12 @@ export function createSettingsList(settings: SettingsEnv, onClose: () => void, o
   const baseWriter = settings.writeConfig ?? writeGlobalConfigValue;
   const writePatch = settings.writePatch ?? appliedPatchWriter(onApplied);
   const onError = (message: string) => notifyUser(ctx, message, "error");
-  const entries = ROWS;
+  const entries = visibleRows(settings.extensions);
   const items: SettingItem[] = [];
   const inactiveIds = new Set<string>();
   const rowsById = new Map(entries.map(({ row }) => [rowId(row), row]));
-  let list: SmartSettingsList;
+  const groupsIn = (category: CategoryId) => new Set(entries.filter((entry) => entry.category === category).map((entry) => entry.group)).size;
+  let afterRefresh = () => { };
 
   const writeAndRefresh: GlobalConfigWriter = async (id, value) => {
     const config = await baseWriter(id, value);
@@ -359,9 +371,14 @@ export function createSettingsList(settings: SettingsEnv, onClose: () => void, o
     ctx, requestRender, coordinator, onApplied, writeConfig: writeAndRefresh, writePatch,
     ...(settings.feasibility ? { feasibility: settings.feasibility } : {}),
   };
-  const changed = (path: GlobalConfigPath) => readGlobalConfigValue(path) !== undefined;
-  const title = (index: number, label: string, mark = false) =>
-    (!entries[index]!.first ? "" : entries[index]!.group + " · ") + label + (mark ? CHANGED_MARK : "");
+  const changes = new Map<CategoryId, number>();
+  // A group name only helps where one list shows several groups.
+  const title = (index: number, label: string, mark = false) => {
+    const entry = entries[index]!;
+    if (mark) changes.set(entry.category, (changes.get(entry.category) ?? 0) + 1);
+    const named = entry.first && (perCategory ? groupsIn(entry.category) > 1 : entries[index - 1]?.group !== entry.group);
+    return (named ? entry.group + " · " : "") + label + (mark ? CHANGED_MARK : "");
+  };
 
   /** A preset or routing write changed keys other rows show; re-read them. */
   const patchAndRefresh = async (patch: ConfigPatch) => {
@@ -379,6 +396,10 @@ export function createSettingsList(settings: SettingsEnv, onClose: () => void, o
   };
 
   const refresh = (config: CompactConfig): void => {
+    const stored = globalConfigSnapshot();
+    const changed = (path: GlobalConfigPath) => stored(path) !== undefined;
+    changes.clear();
+    changes.set("models", profileKeys.filter(changed).length);
     entries.forEach(({ row }, index) => {
       const item = items[index]!;
       const reason = "inactive" in row && row.inactive ? row.inactive(config) : undefined;
@@ -425,10 +446,11 @@ export function createSettingsList(settings: SettingsEnv, onClose: () => void, o
           break;
       }
     });
+    afterRefresh();
     requestRender();
   };
 
-  const budgets = entries.some(({ row }) => row.kind === "budget") ? modeBudgetItems(requestRender, writeAndRefresh, onError) : [];
+  const budgets = modeBudgetItems(requestRender, writeAndRefresh, onError);
   for (const { row } of entries) {
     switch (row.kind) {
       case "choice":
@@ -470,6 +492,10 @@ export function createSettingsList(settings: SettingsEnv, onClose: () => void, o
   }
   refresh(loadConfig());
 
+  const setValue = (id: string, value: string) => {
+    const item = items.find((candidate) => candidate.id === id);
+    if (item) item.currentValue = value;
+  };
   const applySession = (id: string, value: string) => {
     const field = id.slice(SESSION_PREFIX.length) as SessionField;
     try {
@@ -478,59 +504,201 @@ export function createSettingsList(settings: SettingsEnv, onClose: () => void, o
       if (item) item.description = effectiveDescription(field, result.policy);
       if (!result.ok) {
         notifyUser(ctx, result.error, "error");
-        list.updateValue(id, sessionDisplay(field, policy));
+        setValue(id, sessionDisplay(field, policy));
       }
     } catch (error) {
       notifyUser(ctx, "Setting not applied: " + errorDetail(error), "error");
-      list.updateValue(id, sessionDisplay(field, policy));
+      setValue(id, sessionDisplay(field, policy));
     }
+    afterRefresh();
   };
   const submit = (setting: GlobalChoiceSetting, display: string) =>
     coordinator.submit(setting.id, display, onError, onApplied);
 
-  list = new SmartSettingsList(
-    items,
-    options.maxVisible ?? 9,
-    (id, value) => {
-      const row = rowsById.get(id);
-      if (row?.kind === "choice") submit(row.setting, value);
-      else if (row?.kind === "session") applySession(id, value);
-    },
-    () => {
-      unsubscribe();
-      onClose();
-    },
-    (id) => {
-      const row = rowsById.get(id);
-      const item = items.find((candidate) => candidate.id === id);
-      if (!row || !item) return;
-      if (row.kind === "choice") {
-        const display = defaultDisplay(row.setting);
-        list.updateValue(id, display);
-        submit(row.setting, display);
-      } else if (row.kind === "session") {
-        list.updateValue(id, INHERITS);
-        applySession(id, INHERITS);
-      } else if (row.kind === "input") {
-        void resetInput(categoryEnv, row.setting, item).then((config) => config && refresh(config));
-      } else if (row.kind === "model") {
-        void writeAndRefresh(row.id, undefined).then(
-          () => {
-            item.currentValue = "default";
-            requestRender();
-          },
-          (error) => notifyUser(ctx, "Setting not reset: " + errorDetail(error), "error"),
-        );
-      }
-    },
-    inactiveIds,
-  );
+  const onChange = (id: string, value: string) => {
+    const row = rowsById.get(id);
+    if (row?.kind === "choice") submit(row.setting, value);
+    else if (row?.kind === "session") applySession(id, value);
+  };
+  const onReset = (id: string) => {
+    const row = rowsById.get(id);
+    const item = items.find((candidate) => candidate.id === id);
+    if (!row || !item) return;
+    if (row.kind === "choice") {
+      const display = defaultDisplay(row.setting);
+      setValue(id, display);
+      submit(row.setting, display);
+    } else if (row.kind === "session") {
+      setValue(id, INHERITS);
+      applySession(id, INHERITS);
+    } else if (row.kind === "input") {
+      void resetInput(categoryEnv, row.setting, item).then((config) => config && refresh(config));
+    } else if (row.kind === "model") {
+      void writeAndRefresh(row.id, undefined).then(
+        () => {
+          item.currentValue = "default";
+          requestRender();
+        },
+        (error) => notifyUser(ctx, "Setting not reset: " + errorDetail(error), "error"),
+      );
+    }
+  };
   const choiceIds = entries.flatMap(({ row }) => (row.kind === "choice" ? [row.setting.id] : []));
   const unsubscribe = coordinator.subscribe(choiceIds, (id, state) => {
-    list.updateValue(id, state.display);
+    setValue(id, state.display);
     refresh(state.config ?? loadConfig());
   });
-  return list;
+  let disposed = false;
+  return {
+    inactiveIds, rowsById, onChange, onReset, changes,
+    items,
+    itemsOf: (category: CategoryId) => items.filter((_, index) => entries[index]!.category === category),
+    /** Called after every refresh and branch override change. */
+    onRefresh: (callback: () => void) => { afterRefresh = callback; },
+    overrides: () => Object.keys(policy.branchOverrides()).length,
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      unsubscribe();
+    },
+  };
+}
+
+/** Flat list for callers that need every setting together. */
+export function createSettingsList(settings: SettingsEnv, onClose: () => void, options: SettingsListOptions = {}): SmartSettingsList {
+  const parts = createSettingsParts(settings, false);
+  return new SmartSettingsList(
+    parts.items,
+    options.maxVisible ?? 9,
+    parts.onChange,
+    () => {
+      parts.dispose();
+      onClose();
+    },
+    parts.onReset,
+    parts.inactiveIds,
+  );
+}
+
+export interface SettingsMenu {
+  list: SmartSettingsList;
+  /** Fit the main page and every opened group to the terminal. */
+  resize(items: number, maxLines?: number): void;
+  dispose(): void;
+}
+
+const PAGE_HEADER_LINES = 2;
+
+/** A group page: a scope header over its list; keys and focus go to the list. */
+function categoryPage(label: string, scope: string, list: SmartSettingsList): Component {
+  const theme = getSettingsListTheme();
+  return {
+    render: (width) => [theme.hint(truncateToWidth("  " + label + " · " + scope, width)), "", ...list.render(width)],
+    handleInput: (data) => list.handleInput(data),
+    handleMouse: (event) =>
+      event.y < PAGE_HEADER_LINES ? undefined : list.handleMouse({ ...event, y: event.y - PAGE_HEADER_LINES }),
+    invalidate: () => list.invalidate(),
+    // The controller walks submenuComponent to find the open editor.
+    get submenuComponent() {
+      return list;
+    },
+  } as Component & { submenuComponent: unknown; handleMouse: SettingsList["handleMouse"] };
+}
+
+/** The settings screen: a main page of groups; Enter opens one as a list of its rows. */
+export function createSettingsMenu(
+  settings: SettingsEnv,
+  onClose: () => void,
+  options: { maxVisible?: number; escLabel?: string; initialCategory?: CategoryId } = {},
+): SettingsMenu {
+  const categories = visibleCategories(settings.extensions);
+  const initial = categories.find((category) => category.id === options.initialCategory);
+  const parts = createSettingsParts(settings, true);
+  const escLabel = options.escLabel ?? "close";
+  let visible = options.maxVisible ?? 9;
+  let lines = Infinity;
+  const fit = (list: SmartSettingsList, extra = 0) =>
+    list.setMaxVisible(visible, Math.max(5, lines - extra));
+  let active: SmartSettingsList | undefined;
+  const selection = new Map<CategoryId, string>();
+  let rooted = false;
+
+  const summary = (category: (typeof CATEGORIES)[number]) => {
+    if (category.scope === "branch") {
+      const count = parts.overrides();
+      return count ? count + " overridden" : "inherits";
+    }
+    const count = parts.changes.get(category.id);
+    return count ? count + " changed" : "defaults";
+  };
+  const scopeText = (category: (typeof CATEGORIES)[number]) =>
+    category.scope === "branch" ? "This conversation branch only" : "All projects";
+  const pageHint = (branch: boolean) => (id: string | undefined): string => {
+    const kind = id ? parts.rowsById.get(id)?.kind : undefined;
+    if (kind === "preset" || kind === "routing" || kind === "budget") return "↑↓ choose · Enter open · Esc back";
+    if (kind === "retention") return "↑↓ choose · read-only · Esc back";
+    if (branch) return "↑↓ choose · Enter change · r inherit · Esc back";
+    return "↑↓ choose · Enter change · r reset · • saved · Esc back";
+  };
+
+  const open = (category: (typeof CATEGORIES)[number], done: () => void): Component => {
+    const list = new SmartSettingsList(parts.itemsOf(category.id), visible, parts.onChange, () => {
+      const selected = list.selectedId();
+      if (selected) selection.set(category.id, selected);
+      active = undefined;
+      done();
+      if (rooted) {
+        parts.dispose();
+        onClose();
+      }
+    }, parts.onReset, parts.inactiveIds);
+    list.hint = pageHint(category.scope === "branch");
+    const selected = selection.get(category.id);
+    if (selected) list.selectItem(selected);
+    active = list;
+    fit(list, PAGE_HEADER_LINES);
+    return categoryPage(category.label, scopeText(category), list);
+  };
+
+  const mainItems: SettingItem[] = categories.map((category) => ({
+    id: "category:" + category.id,
+    label: category.label,
+    currentValue: summary(category),
+    description: category.summary + " " + scopeText(category) + ".",
+    submenu: (_current, done) => open(category, done),
+  }));
+  parts.onRefresh(() => {
+    categories.forEach((category, index) => {
+      mainItems[index]!.currentValue = summary(category);
+    });
+  });
+
+  const list: SmartSettingsList = new SmartSettingsList(
+    mainItems, visible, () => { },
+    () => {
+      parts.dispose();
+      onClose();
+    },
+  );
+  list.hint = "↑↓ choose · Enter open · Esc " + escLabel;
+  fit(list);
+  // Deep link: the group is the root, so Esc leaves the screen instead of showing the group list.
+  if (initial) {
+    rooted = true;
+    list.selectItem("category:" + initial.id);
+    list.handleInput("\r");
+  }
+
+  return {
+    list,
+    resize(items, maxLines) {
+      visible = items;
+      lines = maxLines ?? Infinity;
+      fit(list);
+      if (active) fit(active, PAGE_HEADER_LINES);
+    },
+    dispose: parts.dispose,
+  };
 }
 
 const MODE_LABEL: Record<BudgetMode, string> = { thorough: "Thorough", balanced: "Balanced", fast: "Fast" };
@@ -631,6 +799,8 @@ export function createSettingsController(
   root: Component,
   display: Component,
   requestRender: () => void,
+  /** Runs before each render, e.g. to fit the lists to the terminal height. */
+  beforeRender: () => void = () => { },
 ): Component & Focusable {
   let focused = false;
   let target: Focusable | undefined;
@@ -653,6 +823,7 @@ export function createSettingsController(
       syncFocus();
     },
     render(width: number) {
+      beforeRender();
       syncFocus();
       return display.render(width);
     },
@@ -674,26 +845,36 @@ function appliedConfigWriter(onApplied: GlobalSettingApplied): GlobalConfigWrite
   };
 }
 
-/** Open the Smart Compact settings list. */
+/** Open the Smart Compact settings. `escLabel` is what Esc does on the main page ("back" when a host screen opened it). */
 export async function showSmartCompactSettings(
   ctx: ExtensionCommandContext,
   policy: SmartCompactPolicy,
   coordinator: GlobalSettingsCoordinator = new GlobalSettingsCoordinator(),
   onApplied: GlobalSettingApplied = () => { },
+  escLabel = "close",
+  extensions?: SmartExtensions,
+  initialCategory?: "context" | "memory",
 ): Promise<void> {
-  await ctx.ui.custom<void>((tui, theme, _keybindings, done) => {
-    const list = createSettingsList(
-      { policy, ctx, requestRender: () => tui.requestRender(), coordinator, onApplied, writeConfig: appliedConfigWriter(onApplied) },
-      () => done(),
-      { maxVisible: Math.max(6, Math.min(20, tui.terminal.rows - 16)) },
-    );
-    list.escLabel = "close";
-    const container = new Container();
-    container.addChild(new Text(theme.fg("accent", theme.bold("Smart compact settings")), 0, 0));
-    const invalid = invalidSettingsLine();
-    if (invalid) container.addChild(new Text(theme.fg("warning", invalid), 0, 0));
-    container.addChild(new Text("", 0, 0));
-    container.addChild(list);
-    return createSettingsController(list, container, () => tui.requestRender());
-  });
+  let dispose = () => { };
+  try {
+    await ctx.ui.custom<void>((tui, theme, _keybindings, done) => {
+      const invalid = invalidSettingsLine();
+      // Title, optional warning and blank line sit above the list.
+      const fitTo = (rows: number): [number, number] => [Math.max(4, Math.min(20, rows - 16)), Math.max(5, rows - 5 - (invalid ? 2 : 0))];
+      const menu = createSettingsMenu(
+        { policy, ctx, requestRender: () => tui.requestRender(), coordinator, onApplied, writeConfig: appliedConfigWriter(onApplied), ...(extensions ? { extensions } : {}) },
+        () => done(),
+        { maxVisible: fitTo(tui.terminal.rows)[0], escLabel, ...(initialCategory ? { initialCategory } : {}) },
+      );
+      dispose = menu.dispose;
+      const container = new Container();
+      container.addChild(new Text(theme.fg("accent", theme.bold("Smart compact settings")), 0, 0));
+      if (invalid) container.addChild(new Text(theme.fg("warning", invalid), 0, 0));
+      container.addChild(new Text("", 0, 0));
+      container.addChild(menu.list);
+      return createSettingsController(menu.list, container, () => tui.requestRender(), () => menu.resize(...fitTo(tui.terminal.rows)));
+    });
+  } finally {
+    dispose();
+  }
 }
