@@ -279,18 +279,20 @@ const SHORT_TEXT = 80;
 const QUOTE_HEAD = 240;
 const SHORT_LINES_CAP = 240;
 
-/** Only complete model notes can be grouped. Use unused index space for older legacy rules. */
-export function groupingCandidates(block: ContinuityBlock): Map<string, string> {
+const fullEntries = (budgetTokens: number) => 2 * Math.max(1, Math.floor(budgetTokens / 700));
+
+/** A clipped rule may end in a different exception. Never group by a shared preview. */
+export function groupingCandidates(block: ContinuityBlock, budgetTokens: number): Map<string, string> {
  const candidates = new Map<string, string>();
- let room = (SHORT_LINES_CAP - block.entries.length) * SHORT_TEXT;
- if (room < 0) return candidates;
- for (const entry of block.entries) {
-  if (entry.status !== "open" || entry.origin !== "model" || entry.kind === "issue" || entry.rejected) continue;
+ if (block.entries.length > SHORT_LINES_CAP) return candidates;
+ let full = fullEntries(budgetTokens);
+ for (let i = block.entries.length - 1; i >= 0; i--) {
+  const entry = block.entries[i];
+  if (entry.status !== "open") continue;
+  const limit = full-- > 0 ? LITERAL_PREVIEW : SHORT_TEXT;
+  if (entry.origin !== "model" || entry.kind === "issue" || entry.rejected) continue;
   const text = oneLine(entry.text);
-  const extra = Math.max(0, text.length - SHORT_TEXT);
-  if (!text || text.endsWith("…") || text.length > (entry.kind === "constraint" ? LITERAL_PREVIEW : SHORT_TEXT) || extra > room) continue;
-  candidates.set(entry.id, text);
-  room -= extra;
+  if (text && !text.endsWith("…") && text.length <= limit) candidates.set(entry.id, text);
  }
  return candidates;
 }
@@ -305,15 +307,14 @@ export function projectedReducerInput(fields: Omit<ReducerInput, "notes">, count
 /** The reducer input: the block's render window in full, older open entries one line each, the notes, the literals, the facts, the steering. */
 export function renderReducerInput(input: ReducerInput): string {
  const open = input.block.entries.filter((entry) => entry.status === "open");
- const windowSize = Math.max(1, Math.floor(input.budgetTokens / 700));
- const newest = open.slice(-windowSize * 2);
+ const newest = open.slice(-fullEntries(input.budgetTokens));
  // Older entries get a bounded index; the block itself never loses an open rule to this limit.
  const kindOrder: Record<ContinuityBlock["entries"][number]["kind"], number> = { constraint: 0, issue: 1, decision: 2 };
  const older = open.slice(0, Math.max(0, open.length - newest.length)).sort((a, b) => kindOrder[a.kind] - kindOrder[b.kind]);
  const entryLine = (entry: ContinuityBlock["entries"][number]) =>
-  entry.id + " [" + entry.kind + "/" + entry.origin + (entry.from ? "/" + entry.from : "") + (entry.sig ? " sig " + entry.sig.split(NUL).join(" ") : "") + "] " + oneLine(entry.text).slice(0, 300) + (entry.rejected ? " — rejected: " + oneLine(entry.rejected) : "") + " ev " + entry.ev.join(",");
- const candidates = groupingCandidates(input.block);
- const shortLine = (entry: ContinuityBlock["entries"][number]) => entry.id + " [" + entry.kind + "/" + entry.origin + "] " + (candidates.get(entry.id) ?? clipText(oneLine(entry.text), SHORT_TEXT));
+  entry.id + " [" + entry.kind + "/" + entry.origin + (entry.from ? "/" + entry.from : "") + (entry.sig ? " sig " + entry.sig.split(NUL).join(" ") : "") + "] " + oneLine(entry.text).slice(0, LITERAL_PREVIEW) + (entry.rejected ? " — rejected: " + oneLine(entry.rejected) : "") + " ev " + entry.ev.join(",");
+ const candidates = groupingCandidates(input.block, input.budgetTokens);
+ const shortLine = (entry: ContinuityBlock["entries"][number]) => entry.id + " [" + entry.kind + "/" + entry.origin + "] " + clipText(oneLine(entry.text), SHORT_TEXT);
  const tombstones = input.block.entries.filter((entry) => entry.status !== "open" && entry.closedGen === input.block.gen - 1);
  // The earlier batch may still plan work that a later batch already resolved.
  const resolved = input.block.entries.filter(entry => entry.kind === "issue" && entry.status === "closed" && entry.closedGen === input.block.gen);

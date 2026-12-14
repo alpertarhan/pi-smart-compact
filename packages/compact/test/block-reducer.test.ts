@@ -370,6 +370,14 @@ describe("renderReducerInput", () => {
   expect(text.split(NL).find((line) => line.startsWith("c1 "))).toMatch(/^c1 \[constraint\/user\] constraint number 1 x+…$/);
  });
 
+ it("does not expand the whole older rule index just to solicit grouping suggestions", () => {
+  const block = longBlock(40, 0, 0);
+  for (const entry of block.entries) entry.origin = "model";
+  const lines = render(block, 3_000).split(NL);
+  expect(lines.find(line => line.startsWith("c1 "))).toMatch(/^c1 \[constraint\/model\] .{79}…$/);
+  expect(lines.find(line => line.startsWith("c40 "))).toContain(block.entries[39].text);
+ });
+
  it("renders an entry whose stored text spans several lines as exactly one line", () => {
   const block = longBlock(2, 0, 0);
   block.entries[0].text = "Never   push to main.\n\nAsk\tfirst.";
