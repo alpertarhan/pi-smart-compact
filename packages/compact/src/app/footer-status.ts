@@ -1,7 +1,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { CompactConfig, SmartCompactDetails } from "../../../shared/src/types.ts";
 import type { FooterSegment } from "../../../shared/src/ui/footer-status.ts";
-import type { NavigationController } from "../../../session/src/index.ts";
+import type { NavigationController } from "../../../shared/src/app/extensions.ts";
 import { contextPressure } from "./background-preparation.ts";
 import type { DeliveryGateState } from "./compaction-delivery.ts";
 import type { SmartCompactPolicy } from "./smart-compact-policy.ts";
