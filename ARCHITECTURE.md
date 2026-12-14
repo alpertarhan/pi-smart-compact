@@ -597,8 +597,11 @@ and issues. There is no other engine and no switch for one.
 4. **Render and commit.** `engine/render.ts` prices the handoff for the
    model that will read it. It keeps pinned issues first, makes room for
    the newest issue and decision, then fits whole user rules. Remaining
-   issues, decisions and older model rules take turns. The renderer counts
-   omissions without deleting the stored entries. History uses spare space.
+   issues, decisions and older model rules take turns. Identical model rules
+   can share a line even without a grouping suggestion. A shared sentence
+   only changes display order: distinct wording comes first and different
+   exceptions remain eligible. The renderer counts omissions without
+   deleting the stored entries. History uses spare space.
    Only then can the modified file list expand, and only if the complete list
    fits. File lists describe the current window. A staged result cannot be
    reused after its base block changes.

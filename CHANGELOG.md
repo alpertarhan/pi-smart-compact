@@ -6,7 +6,7 @@
 
 ### Fixed
 
-- Repeating a decision preserves its evidence without taking another slot. Equivalent model notes can share a line in the handoff; the stored records stay separate. Direct user instructions take priority over imported notes.
+- Repeating a decision preserves its evidence without taking another slot. Repeated model notes no longer crowd out distinct rules as easily. Direct user instructions come first, and the stored records stay separate.
 - Codemode previews include the final result of a batch instead of showing only its output counter.
 - A handoff now checks blockers against open issues, removes superseded plans and shows the newest cited results first. Earlier assistant proposals overtaken by a confirmed result and a new plan stay available in the record rather than prompting another request. A successful retry no longer leaves the original failure as a new issue.
 
