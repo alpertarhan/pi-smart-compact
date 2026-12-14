@@ -121,11 +121,11 @@ follows from a passing offline report.
 
 ## 4. Roll out the RC
 
-For [11.0.0-rc.2](https://github.com/alpertarhan/pi-smart-compact/issues/313),
-pass the frozen offline replay before merging the engine removal. Before
-tagging, check at least 50 live compactions on two machines over three days
-against the agreed thresholds, including live downgrade checks with rc.1 and
-10.9.0. Tag the exact commit that passed.
+For [11.0.0-rc.2](https://github.com/alpertarhan/pi-smart-compact/issues/313)
+only, the release owner approved shipping to `next` before the independent
+replay, live soak and live downgrade checks. These checks are still required
+before promoting 11.0.0 to `latest`. A scripted session replay or offline
+round trip does not count as a pass.
 
 After explicit approval to publish an RC, use the npm `next` tag rather than
 `latest`. Keep `summaryModel` and `segmentationModel` null unless a separate routing decision
@@ -135,6 +135,13 @@ comparison](./evaluation.md#block-engine-comparison) does not replace this
 evidence. Runs without a recorded engine outcome alone cannot meet the current
 [Data Confidence threshold](./evaluation.md#data-confidence).
 
+Before promoting 11.0.0 to stable:
+
+- [ ] Pass the frozen replay on four previously unused sessions from at
+      least two repositories, with eight compactions per session.
+- [ ] Check at least 50 live compactions on two machines over at least three
+      days against the agreed thresholds, including live downgrades to
+      rc.1 and 10.9.0 and a return to the candidate. Tag the tested commit.
 - [ ] Data Confidence is ≥85;
 - [ ] no unresolved security, data-loss, cross-session, or cancellation issue.
 
