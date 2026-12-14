@@ -34,6 +34,7 @@ import {
  saveHindsightMemory,
  type RemoteSaveOutcome,
 } from "./hindsight-memory.ts";
+import { isOpenReceipt } from "../infra/hindsight-receipts.ts";
 import { registerHindsightTracking } from "./hindsight-tracking.ts";
 import { inactiveBackendRefusal } from "./memory-backend.ts";
 import {
@@ -63,7 +64,7 @@ const RECALL_KINDS = [
  "context",
 ] as const;
 
-export function registerMemoryTools(pi: ExtensionAPI): void {
+export function registerMemoryTools(pi: ExtensionAPI, sessionSignal?: () => AbortSignal): void {
  const tracking = registerHindsightTracking(pi);
 
  pi.registerTool({
@@ -80,7 +81,7 @@ export function registerMemoryTools(pi: ExtensionAPI): void {
    kinds: Type.Optional(
     Type.Array(StringEnum(RECALL_KINDS), {
      maxItems: RECALL_KINDS.length,
-     description: "Kinds filter.",
+     description: "Kinds filter. goal, error, loop, next-action, critical, topic and file are recall-only for existing records.",
     }),
    ),
    limit: Type.Optional(
@@ -93,7 +94,9 @@ export function registerMemoryTools(pi: ExtensionAPI): void {
   }),
   async execute(_id, params, signal, _onUpdate, ctx) {
    if (loadConfig().toolLoading === "off" || !pi.getActiveTools().includes("smart_recall")) throw new Error("smart_recall is disabled in Pi settings or /tools.");
-   return executeRecall(params, signal, ctx);
+   const session = sessionSignal?.();
+   const cancel = session && signal ? AbortSignal.any([session, signal]) : session ?? signal;
+   return executeRecall(params, cancel, ctx);
   },
   renderCall(args, theme) {
    const label = theme.fg("toolTitle", "smart_recall ");
@@ -222,20 +225,16 @@ export async function executeRecall(
   });
  }
  const query = scrubber.scrubText(params.query).value;
- const refreshed = await refreshPendingReceipts(hindsight.target, projectId, signal);
- const outcome = await recallHindsightMemory(
-  hindsight.target,
-  projectId,
-  query,
-  HINDSIGHT_RECALL_MAX_TOKENS,
-  signal,
- );
+ const [outcome, refreshed] = await Promise.all([
+  recallHindsightMemory(hindsight.target, projectId, query, HINDSIGHT_RECALL_MAX_TOKENS, signal),
+  refreshPendingReceipts(hindsight.target, projectId, signal),
+ ]);
  const receipts = refreshed.map((receipt) => ({
   documentId: receipt.documentId,
   operationId: receipt.operationId,
   state: receipt.state,
  }));
- const pending = refreshed.filter((receipt) => receipt.state !== "completed");
+ const pending = refreshed.filter(isOpenReceipt);
  const pendingNote = pending.length
   ? "\nNot yet searchable remotely: " +
   pending
@@ -250,7 +249,7 @@ export async function executeRecall(
  }
  const kinds = params.kinds?.length ? new Set(params.kinds) : null;
  const facts = outcome.facts
-  .filter((fact) => !kinds || !fact.metadata.kind || kinds.has(fact.metadata.kind))
+  .filter((fact) => !kinds || (fact.metadata.kind !== undefined && kinds.has(fact.metadata.kind)))
   .slice(0, params.limit ?? 5);
  // Receipt counts come from the refresh that already ran — no extra status
  // calls — so the agent sees refreshed receipt state alongside results.

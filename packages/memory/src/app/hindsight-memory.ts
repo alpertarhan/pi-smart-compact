@@ -32,6 +32,7 @@ import {
  isOpenReceipt,
  listAllReceipts,
  listReceipts,
+ sameScope,
  NOT_FOUND_DRAIN_HOURS,
  operationIdFor,
  ReceiptLedgerFullError,
@@ -453,41 +454,46 @@ export async function refreshPendingReceipts(
 ): Promise<HindsightReceipt[]> {
  let receipts: HindsightReceipt[];
  try {
-  receipts = listReceipts(receiptScope(target, projectId));
+  receipts = listAllReceipts();
  } catch (error) {
   // Already reported; recall itself stays read-only and usable.
   if (error instanceof ReceiptLedgerUnreadableError) return [];
   throw error;
  }
+ const scope = receiptScope(target, projectId);
  const open = receipts
-  .filter((receipt) => receipt.state !== "completed" && receipt.state !== "failed" && receipt.state !== "deleted")
+  .filter(receipt => isOpenReceipt(receipt) && sameScope(receipt, scope))
   .sort((a, b) => a.updatedAt - b.updatedAt)
   .slice(0, MAX_RECALL_REFRESH);
- const refreshed: HindsightReceipt[] = [];
- for (const receipt of open) {
-  try {
-   refreshed.push(await refreshReceipt(target, receipt, signal, true));
-  } catch {
-   refreshed.push(receipt);
-  }
- }
  // Open receipts bound to a target that is no longer configured can never be
  // refreshed by any project's recall and would hold ledger capacity forever.
  // Drain them locally after the same give-up window, without contacting any
  // server: the selected backend never reads that target again.
  const staleBefore = Date.now() - NOT_FOUND_DRAIN_HOURS * 3_600_000;
- for (const receipt of listAllReceipts()) {
+ for (const receipt of receipts) {
   if (!isOpenReceipt(receipt)) continue;
   if (receipt.baseUrl === target.baseUrl && receipt.bankId === target.bankId) continue;
   if (receipt.updatedAt > staleBefore) continue;
-  const drained = tryUpdateReceipt(
+  // Housekeeping only: another target's receipts never belong in this project's answer.
+  tryUpdateReceipt(
    receipt.key,
    "failed",
    "target " + receipt.baseUrl + "/" + receipt.bankId + " no longer configured",
+   { onlyIfOpen: true },
   );
-  if ("receipt" in drained && drained.receipt) refreshed.push(drained.receipt);
  }
- return refreshed;
+ if (!open.length) return [];
+ // Bound the caller's wait, not the GETs: slow terminal responses still have to free ledger capacity.
+ const latest = [...open];
+ const checks = Promise.all(open.map(async (receipt, index) => {
+  try { latest[index] = await refreshReceipt(target, receipt, signal, true); }
+  catch { /* Keep the last known state until a later check succeeds. */ }
+ }));
+ let timer: ReturnType<typeof setTimeout> | undefined;
+ const deadline = new Promise<void>(resolve => { timer = setTimeout(resolve, 1_000); });
+ await Promise.race([checks, deadline]);
+ clearTimeout(timer);
+ return latest.slice();
 }
 
 export type RemoteRecallOutcome =
