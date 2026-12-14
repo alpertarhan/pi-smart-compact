@@ -15,6 +15,10 @@
   no new setting. Tool and command names, stored data and shared settings are unchanged.
 - Update `pi-smart-compact` before you add either package. Never run them next to 10.9
   or older, or an earlier 11.0 release candidate that bundled these features: the same tools can register twice.
+- Run `/reload` after adding a package. If you resumed a bundled session with Compact
+  alone, Pi can remember the missing tools as inactive even after the package loads.
+  Check `/smart-compact extensions` for loaded packages and `/tools` for the active
+  selection. There is no need to recreate the session or save the same memories again.
 - Without Session, there are no new anchors and no handoff command. With Session but
   without Memory, handoff uses only the note, anchors, ledger and `pinPaths`. Compact
   makes no memory calls or backend checks. See `/smart-compact extensions` for setup.

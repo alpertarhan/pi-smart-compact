@@ -202,7 +202,10 @@ connects to the others loaded in the same Pi session over Pi's event bus, in
 either load order (reload after installing). Open `/smart-compact extensions`
 to see what is loaded. Select a missing package for installation and `/reload`
 instructions, or a loaded package to review its settings. This never installs
-packages or contacts the backend.
+packages or contacts the backend. If you resumed a session without an add-on,
+Pi can remember its tools as inactive. Run `/reload` after adding it, then check
+`/tools` if a tool is still missing.
+
 Handoff works without Memory, from notes, anchors, the ledger and pinned paths,
 and makes no recall. Settings for an absent package are hidden; stored values
 stay. Standalones keep their own version; each is published only after the root
