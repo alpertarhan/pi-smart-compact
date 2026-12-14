@@ -19,9 +19,9 @@ import { extractText } from "../utils/extraction.ts";
 import { applyLoopOverrides, isCompactionStateRecord, loadScopedLoopOverrides, paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { appendRecent, applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, quotableLiterals, isBlockRecord, readableRecent, resolveLiteral, currentProgress, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
-import { renderHandoff } from "./render.ts";
+import { groupForDisplay, renderHandoff } from "./render.ts";
 import { literalKey, mapBatchInput, meshReplies, scanWindow, type ScanResult } from "./scan-window.ts";
-import { emptyLiteralCounters, projectedReducerInput, promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, renderReducerInput, type ReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
+import { emptyLiteralCounters, groupingCandidates, projectedReducerInput, promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, renderReducerInput, type ReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
 const NUL = String.fromCharCode(0);
@@ -355,6 +355,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   : await runLadder(input, options.summaryModel, options.mapModel, outputCeiling(options.summaryModel, options.budgetTokens), complete, async () => !options.signal?.aborted && !options.mapCredentialsUnavailable && options.allowRung2(), fields);
  options.signal?.throwIfAborted();
  const output: ReducerOutput | null = ladder.output;
+ const duplicates = output?.duplicates ?? [];
+ const candidates = duplicates.length ? groupingCandidates(imported) : undefined;
  const ops = output ? applyOps(imported, output, ctx) : null;
  // The goal is bounded once, to its share of the handoff budget; one that scrubs to nothing clears it instead of resurrecting the carried one.
  const goal = output?.goal;
@@ -397,7 +399,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   .map((candidate) => "user message, not a constraint: " + clipText(scrub(textOf(rc.llmMessages[candidate.m])), 240));
  const unreduced = notesOnly ? { lines: [...noteLines, ...userLines].flatMap((line) => line.split(NL)), prose } : null;
  const banner = notesOnly ? "⚠ Handoff not updated by the model; previous state carried, notes below." + NL + NL : "";
- const rendered = renderHandoff(imported, {
+ const view = candidates ? groupForDisplay(imported, duplicates, candidates, pinned) : imported;
+ const rendered = renderHandoff(view, {
   budgetTokens: options.budgetTokens, pinned, pinnedPaths: options.pinnedPaths, knownPaths: scan.paths, knownCommands: scan.commands,
   backup: rc.backupPath, anchors: options.anchors.filter((anchor) => branchIds.has(anchor.id)),
   files: { modified: scan.fileOps.modified.map((file) => file.path), read: scan.fileOps.read, deleted: scan.fileOps.deleted },

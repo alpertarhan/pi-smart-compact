@@ -102,6 +102,30 @@ describe("applyOps: add", () => {
     expect(block.entries[0].status).toBe("open");
   });
 
+  it("keeps a live user quote out of display grouping when it repeats an imported model rule", () => {
+    const block = importLegacyState(emptyBlock(), {
+      goal: null, constraints: [{ text: "Never push to main." }], decisions: [], unresolvedErrors: [], openLoops: [],
+    });
+    block.gen++;
+    run(block, [{ op: "add", kind: "constraint", lit: "L1" }]);
+    expect(block.entries).toHaveLength(1);
+    expect(block.entries[0]).toMatchObject({ origin: "user", gen: 1, ev: ["e1"], text: "Never push to main." });
+  });
+
+  it("keeps a repeated decision's identity and evidence without swallowing a different alternative", () => {
+    const block = { ...emptyBlock(), gen: 1 };
+    const choice = { op: "add", kind: "decision", text: "Use separate packages", rejected: "Bundle everything" } as const;
+    run(block, [{ ...choice, ev: ["m1"] }]);
+    block.gen++;
+    run(block, [
+      { ...choice, ev: ["m4"] },
+      { ...choice, rejected: "Require a global install", ev: ["m5"] },
+    ]);
+    expect(block.entries).toHaveLength(2);
+    expect(block.entries[0]).toMatchObject({ id: "d1", born: 1, gen: 2, rejected: "Bundle everything", ev: ["e1", "e4"] });
+    expect(block.entries[1]).toMatchObject({ id: "d2", rejected: "Require a global install" });
+  });
+
   it("ignores a duplicate of an open constraint", () => {
     const block = seeded();
     const counters = run(block, [{ op: "add", kind: "constraint", lit: "L1" }]);
@@ -453,6 +477,20 @@ describe("fitBlock", () => {
     fitBlock(block);
     expect(ids(block)).toEqual(["i3:closed", "c4:superseded"]);
     expect(block.notes).toContain("Dropped: 2 tombstones older than a generation");
+  });
+
+  it("does not evict a refreshed decision when another decision fills the last slot", () => {
+    const block = { ...emptyBlock(), gen: 1 };
+    run(block, Array.from({ length: 30 }, (_, n) => ({ op: "add", kind: "decision", text: "Choice " + n })));
+    block.gen++;
+    run(block, [
+      { op: "add", kind: "decision", text: "Choice 0", ev: ["m4"] },
+      { op: "add", kind: "decision", text: "A new choice" },
+    ]);
+    fitBlock(block);
+    expect(block.entries).toHaveLength(30);
+    expect(block.entries.find(entry => entry.id === "d1")?.ev).toEqual(["e4"]);
+    expect(block.entries.some(entry => entry.id === "d2")).toBe(false);
   });
 
   it("keeps every open constraint and issue, even the 100th, and drops only the oldest decisions beyond 30 (case 20)", () => {

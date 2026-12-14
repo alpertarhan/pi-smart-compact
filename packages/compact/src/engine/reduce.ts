@@ -250,7 +250,7 @@ export const REDUCER_PROMPT = [
  "Record each new blocker as an issue in ops. Give one next action. Set blocker only to a still-open issue id or the exact text of a new issue.",
  "Reconcile batches newest first: put confirmed results that unblock earlier work in done, close the issue, and remove stale requests from inFlight, blocker and next. A later failure can block again.",
  "quotes names at most 4 entries of the QUOTES list by q<n>: the peer and user messages a resumed agent needs verbatim (rules, assignments, identifiers). In [user L<n>] the literal holds the text. Indexes only; code copies the text.",
- "Output one JSON object matching {goal?: {lit}|{text}, ops: [...], done: [{t, s, ev?}], inFlight: [{t, s, ev?}], next: string[], blocker?: string, \"quotes\": [\"q<n>\"]}; no prose outside it.",
+ "Output one JSON object matching {goal?: {lit}|{text}, ops: [...], done: [{t, s, ev?}], inFlight: [{t, s, ev?}], next: string[], blocker?: string, \"quotes\": [\"q<n>\"], duplicates?: string[][]}; no prose outside it.",
  "Ops: {op: add, kind: \"constraint\"|\"decision\"|\"issue\", lit?, text?, rejected?, ev?} | {op: update, id, lit?, text?, rejected?, ev?} | {op: close, id, ev} | {op: reopen, id, ev} | {op: supersede, id, kind?: \"constraint\"|\"decision\"|\"issue\", lit?, text?, ev}. ids are c<n>, d<n>, i<n>; never invent one.",
  "An issue is an open problem: an error, a failing check, a blocker. ev lists message ids m<i> or facts o<n>; nothing else counts.",
 ].join(NL);
@@ -278,6 +278,23 @@ const SHORT_TEXT = 80;
 /** Head of a quote candidate as the reducer sees it: past a task label and its first rules. */
 const QUOTE_HEAD = 240;
 const SHORT_LINES_CAP = 240;
+
+/** Only complete model notes can be grouped. Use unused index space for older legacy rules. */
+export function groupingCandidates(block: ContinuityBlock): Map<string, string> {
+ const candidates = new Map<string, string>();
+ let room = (SHORT_LINES_CAP - block.entries.length) * SHORT_TEXT;
+ if (room < 0) return candidates;
+ for (const entry of block.entries) {
+  if (entry.status !== "open" || entry.origin !== "model" || entry.kind === "issue" || entry.rejected) continue;
+  const text = oneLine(entry.text);
+  const extra = Math.max(0, text.length - SHORT_TEXT);
+  if (!text || text.endsWith("…") || text.length > (entry.kind === "constraint" ? LITERAL_PREVIEW : SHORT_TEXT) || extra > room) continue;
+  candidates.set(entry.id, text);
+  room -= extra;
+ }
+ return candidates;
+}
+
 export const REDUCER_FACT_CAP = 40;
 
 /** Preflight and map admission both allow one full note per batch before any notes exist. */
@@ -295,7 +312,8 @@ export function renderReducerInput(input: ReducerInput): string {
  const older = open.slice(0, Math.max(0, open.length - newest.length)).sort((a, b) => kindOrder[a.kind] - kindOrder[b.kind]);
  const entryLine = (entry: ContinuityBlock["entries"][number]) =>
   entry.id + " [" + entry.kind + "/" + entry.origin + (entry.from ? "/" + entry.from : "") + (entry.sig ? " sig " + entry.sig.split(NUL).join(" ") : "") + "] " + oneLine(entry.text).slice(0, 300) + (entry.rejected ? " — rejected: " + oneLine(entry.rejected) : "") + " ev " + entry.ev.join(",");
- const shortLine = (entry: ContinuityBlock["entries"][number]) => entry.id + " [" + entry.kind + "/" + entry.origin + "] " + clipText(oneLine(entry.text), SHORT_TEXT);
+ const candidates = groupingCandidates(input.block);
+ const shortLine = (entry: ContinuityBlock["entries"][number]) => entry.id + " [" + entry.kind + "/" + entry.origin + "] " + (candidates.get(entry.id) ?? clipText(oneLine(entry.text), SHORT_TEXT));
  const tombstones = input.block.entries.filter((entry) => entry.status !== "open" && entry.closedGen === input.block.gen - 1);
  // The earlier batch may still plan work that a later batch already resolved.
  const resolved = input.block.entries.filter(entry => entry.kind === "issue" && entry.status === "closed" && entry.closedGen === input.block.gen);
@@ -350,6 +368,7 @@ export function renderReducerInput(input: ReducerInput): string {
   ...newest.map(entryLine),
   older.length ? olderLines : "",
   tombstones.length ? "Closed last generation (reopen if this window shows the problem again):" + NL + tombstones.map(entryLine).join(NL) : "",
+  candidates.size > 1 ? 'For display only, optionally include "duplicates": [["c2","c1"]] in the JSON. Group equivalent model rules or decisions, clearest id first. Never group different conditions, exceptions, identifiers or alternatives.' : "",
   "NOTES (in window order):",
   ...input.notes.map((note, index) => "Batch " + (index + 1) + ":" + NL + note),
   "LITERALS (use the id in lit, not the text):",
@@ -429,6 +448,10 @@ export function validateReducerOutput(parsed: unknown): ReducerOutput | null {
  const quotes = Array.isArray(raw.quotes) ? raw.quotes.filter((ref): ref is string => typeof ref === "string" && /^q\d+$/.test(ref)) : [];
  const blocker = nonempty(raw.blocker) ? raw.blocker : undefined;
  const out: ReducerOutput = { ops, done, inFlight, next, ...(goal ? { goal } : {}), ...(blocker ? { blocker } : {}), ...(quotes.length ? { quotes } : {}), ...(droppedOps ? { droppedOps } : {}) };
+ if (Array.isArray(raw.duplicates)) {
+  out.duplicates = raw.duplicates.filter((ids): ids is string[] =>
+   Array.isArray(ids) && ids.length > 1 && ids.every(id => typeof id === "string" && /^[cd]\d+$/.test(id)));
+ }
  return hasNarrative(out) || ops.length ? out : null;
 }
 

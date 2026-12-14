@@ -362,12 +362,15 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   const text = validatedText(op.kind, source);
   if (text === undefined || !source) return bump("opsRejected");
   if (op.kind === "constraint") {
-   const twin = openEntries("constraint").find((entry) => normalizeFactKey(entry.text) === normalizeFactKey(text));
+   const key = oneLine(text);
+   const twin = openEntries("constraint").find(entry => oneLine(entry.text) === key);
    if (twin) {
     bump("opsSkipped");
-    // The user's own words outrank a peer's copy of them.
-    if (source.origin === "user" && twin.origin === "peer") {
+    // Only a live user literal can take precedence over a peer or an imported model note.
+    if (source.origin === "user" && twin.origin !== "user") {
      twin.origin = "user";
+     twin.text = text;
+     twin.gen = block.gen;
      delete twin.from;
      delete twin.messageId;
     }
@@ -381,9 +384,13 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    entry.kind === "issue" && entry.closedGen === block.gen && entry.text === text
     && entry.origin === source.origin && entry.from === source.from && (!sig || !entry.sig || sig === entry.sig)
     && lastCitationIndex(op, ctx) <= lastStoredIndex(entry, ctx))) return bump("opsSkipped");
-  const twin = sig ? openEntries("issue").find((entry) => entry.sig === sig) : undefined;
+  const rejected = op.rejected ? storedText(op.rejected, "rejected", ctx.scrub) : undefined;
+  let twin = sig ? openEntries("issue").find(entry => entry.sig === sig) : undefined;
+  // Identical clipped prefixes can conceal different choices or exceptions.
+  if (op.kind === "decision" && !text.endsWith("…") && !rejected?.endsWith("…")) {
+   twin = openEntries("decision").find(entry => entry.origin === source.origin && entry.text === text && entry.rejected === rejected);
+  }
   if (twin) {
-   // The same problem seen again keeps the open issue's id and takes the newer text and evidence.
    bump("opsSkipped");
    twin.text = text;
    twin.gen = block.gen;
@@ -402,7 +409,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    born: block.gen,
    ...(source.from ? { from: source.from } : {}),
    ...(source.messageId ? { messageId: source.messageId } : {}),
-   ...("rejected" in op && op.rejected ? { rejected: storedText(op.rejected, "rejected", ctx.scrub) } : {}),
+   ...(rejected ? { rejected } : {}),
   };
   block.entries.push(entry);
   byId.set(entry.id, entry);
@@ -745,6 +752,7 @@ export function fitBlock(block: ContinuityBlock): void {
  const decisions = block.entries.filter((entry) => entry.kind === "decision" && entry.status === "open");
  const excess = decisions.length - DECISIONS_KEPT;
  if (excess > 0) {
+  decisions.sort((a, b) => a.gen - b.gen);
   for (const entry of decisions.slice(0, excess)) block.entries.splice(block.entries.indexOf(entry), 1);
   (block.notes ??= []).push("Dropped: " + excess + " oldest decisions beyond " + DECISIONS_KEPT);
  }

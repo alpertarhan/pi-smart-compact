@@ -935,6 +935,34 @@ describe("runBlockEngine", () => {
   }
  });
 
+ it("groups equivalent model notes for display without merging instructions, issues or rejected choices", async () => {
+  const base: ContinuityBlock = { ...emptyBlock(), seq: 9, gen: 3, entries: [] };
+  const common = { status: "open" as const, origin: "model" as const, gen: 1, born: 1, ev: [] };
+  base.entries = [
+   { ...common, id: "c1", kind: "constraint", text: "Keep the memory backend until the user chooses another." },
+   { ...common, id: "c2", kind: "constraint", text: "Do not switch memory providers without asking." },
+   { ...common, id: "c3", kind: "constraint", text: "Use the current provider unless I explicitly approve a change.", origin: "user" },
+   { ...common, id: "c4", kind: "constraint", text: "Check the provider first.", origin: "peer", from: "dev" },
+   { ...common, id: "i5", kind: "issue", text: "Worker is offline" },
+   { ...common, id: "d6", kind: "decision", text: "Keep packages independent" },
+   { ...common, id: "d7", kind: "decision", text: "Separate the packages" },
+   { ...common, id: "d8", kind: "decision", text: "Ship independently", rejected: "A single bundle" },
+  ];
+  const before = structuredClone(base);
+  const out = await runOn([makeUserMessage("Continue the migration.")],
+   [{ id: "base", type: "compaction", details: { engine: "block/1", block: base } }],
+   JSON.stringify({ next: ["Verify the migration"], duplicates: [
+    ["c2", "c1"], ["c2", "c3", "c4", "i5", "d6"], ["d6", "d7"], ["d6", "d8"], ["c99", "c2"], null,
+   ] }));
+  expect(out.rc.finalSummary).not.toContain(base.entries[0].text);
+  expect(out.rc.finalSummary).not.toContain(base.entries[6].text);
+  for (const i of [1, 2, 3, 4, 5, 7]) expect(out.rc.finalSummary).toContain(base.entries[i].text);
+  expect(out.rc.finalSummary).toContain("A single bundle");
+  expect(out.rc.details.block!.entries).toEqual(before.entries);
+  expect(base).toEqual(before);
+  expect(out.rc.details.llmCalls).toBe(1);
+ });
+
  it("does not recreate a just-closed issue from an older note but accepts a fresh failure", async () => {
   const text = "Package unavailable";
   const base: ContinuityBlock = { ...emptyBlock(), gen: 1, seq: 2, entries: [
