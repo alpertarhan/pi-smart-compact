@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [11.0.0-rc.4] - 2026-12-14
+
+Prerelease for npm `next`. Upgrading from rc.3 does not require reinstalling Session or Memory.
+Independent replay, live use on two machines and downgrade checks are still required before [stable](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/RELEASE.md#4-roll-out-the-rc).
+
 ### Fixed
 
 - Repeating a decision preserves its evidence without taking another slot. Repeated model notes no longer crowd out distinct rules as easily. Direct user instructions come first, and the stored records stay separate.

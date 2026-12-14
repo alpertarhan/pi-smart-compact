@@ -78,7 +78,7 @@ Requirements: Pi Coding Agent 1.6.1 or newer, Node.js 22.19 or newer.
 pi install npm:pi-smart-compact@next
 ```
 
-This guide covers 11.0.0-rc.3. The untagged command installs `latest`.
+This guide covers 11.0.0-rc.4. The untagged command installs `latest`.
 Use rc.3 or newer if you also install Session or Memory.
 
 Then, inside Pi:

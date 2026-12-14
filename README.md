@@ -28,7 +28,7 @@ packages (see [Optional packages](#optional-packages)); the
 pi install npm:pi-smart-compact@next
 ```
 
-This guide covers 11.0.0-rc.3. The untagged command installs npm `latest`,
+This guide covers 11.0.0-rc.4. The untagged command installs npm `latest`,
 which may still bundle session and memory. Use rc.3 or newer with the separate packages.
 
 Inside Pi, open the extension:
