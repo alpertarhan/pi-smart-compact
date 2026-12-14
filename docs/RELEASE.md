@@ -48,7 +48,7 @@ package installation.
       Keep those build identifiers with their original evidence.
 - [ ] Confirm Pi remains a host peer (`">=1.6.1"`) and TypeBox a wildcard peer (`"*"`); neither is bundled.
 - [ ] Confirm the on-demand context guide `assets/skills/context-management/SKILL.md` ships in `assets/`.
-- [ ] Confirm Mnemopi stays an optional external engine with TypeBox external in its worker, and that `bun` and `@oh-my-pi/pi-mnemopi` remain optional peers pinned to `OPTIONAL_COMPONENTS` (never `optionalDependencies`). Verify a plain install pulls neither in, the failure names the install command for the install root, the installed Node-host worker runs on the user-installed `bun` component under a Pi-style npm root with no Bun on `PATH`, and the fail-closed missing-engine and missing-Bun failures submit no memory request and create no store.
+- [ ] Confirm Mnemopi stays an optional external engine, installed only for `pi-smart-memory`, with TypeBox bundled into its worker (the worker runs as its own Bun process, outside Pi's module aliases) and external in the Pi extension entry, and that `bun` and `@oh-my-pi/pi-mnemopi` remain optional peers pinned to `OPTIONAL_COMPONENTS` (never `optionalDependencies`). Verify a plain install pulls neither in, the failure names the install command for the install root, the installed Node-host worker runs on the user-installed `bun` component under a Pi-style npm root with no Bun on `PATH`, and the fail-closed missing-engine and missing-Bun failures submit no memory request and create no store.
 - [ ] Confirm no secrets, local JSONL, SQLite data, backups, or generated
       credentials are tracked or packed.
 
@@ -65,9 +65,10 @@ bun run release:check
 typechecking; all tests; the adversarial `gate`; the hot-path `bench`; build;
 `release:audit`; and `compat:pi latest`. The audit verifies the packed
 manifest/version/peers, supported SECURITY major, package contents
-(runtime-only `dist`: exactly `index.js`, `rtk.js`, and `mnemopi-worker.js` plus
-declarations), isolated and frozen installs, extension/tool registration, and
-the optional Mnemopi worker through real Node-host tools. It also
+(runtime-only `dist`: exactly `index.js` and `rtk.js` plus declarations;
+the Mnemopi worker ships in `pi-smart-memory`), isolated and frozen installs,
+extension/tool registration, and (with `audit:all`) the optional Mnemopi worker
+through real Node-host tools. It also
 runs the installed worker under a Bun-free `PATH` on the user-installed
 pinned `bun` component (installed with the command `/smart-compact status` shows into a
 Pi-style npm root, then kept across a Pi update) and checks the
@@ -108,10 +109,10 @@ Check that:
 - [ ] packed files are limited to `dist`, `assets/skills/`, README, LICENSE, CHANGELOG, SECURITY, SUPPORT and
       package metadata; `release:audit` requires those files and rejects
       `docs/`, `ARCHITECTURE.md`, sources, tests and local data files;
-- [ ] `dist` holds only `index.js`, `rtk.js`, `mnemopi-worker.js`, and
-      declarations — no evaluation/report CLI bundles;
-- [ ] the extension registers `smart_compact`, `smart_context`,
-      `smart_recall`, and `smart_save_memory` from the packed install;
+- [ ] `dist` holds only `index.js`, `rtk.js` and declarations — no
+      evaluation/report CLI bundles and no Mnemopi worker;
+- [ ] the packed extension registers only `smart_compact`, `smart_context` and
+      `smart_tools`. Eager mode shows the first two; lazy mode starts with the loader;
 - [ ] no provider route was selected automatically;
 - [ ] Data Confidence is honest (legacy evidence may keep it below 85).
 
@@ -189,7 +190,7 @@ One repository publishes three npm packages; compact (`packages/compact`) is pri
 | `pi-smart-session` | `pi-smart-session-v<version>` | `packages/session` |
 | `pi-smart-memory` | `pi-smart-memory-v<version>` | `packages/memory` |
 
-Publish the root first: only it carries the co-install guard, and the workflow refuses a standalone release until the root version in `package.json` is on npm. Then session, then memory. Add a trusted publisher (same values as above, same `publish.yml`) to each standalone package on npm. The workflow builds all packages and runs `audit:all` (per-package pack audits and every co-install order) before `npm publish`; `npm pack` in session or memory fails if its build output is missing.
+Publish the split root as a release candidate on `next` first. The workflow requires the root version in `package.json` to be on npm before either standalone release. Publish Session and Memory, verify the three installed packages together, then promote the root to `latest`. Do not pair the new packages with a bundled root. Add a trusted publisher (same values as above, same `publish.yml`) to each standalone package on npm. The workflow builds all packages and runs `audit:all` (per-package pack audits and every co-install order) before `npm publish`; `npm pack` in session or memory fails if its build output is missing.
 
 ### Release an approved version
 
@@ -239,6 +240,6 @@ package change needs a new version, not a republish or a moved release tag.
    publish locally meanwhile; a published version is immutable.
 
 3. Install the exact version through Pi in a clean profile, then re-run tool
-   registration, one manual compaction, `smart_recall` and the local metrics report.
+   registration, one manual compaction and the local metrics report; with `pi-smart-memory` also installed, `smart_recall`.
 4. Keep monitoring active through the agreed observation window;
    successful publication is not production-quality evidence.

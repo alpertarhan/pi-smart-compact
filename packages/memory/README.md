@@ -8,12 +8,12 @@ Project memory for [Pi](https://github.com/earendil-works/pi): the `smart_recall
 pi install npm:pi-smart-memory
 ```
 
-Install the root package `pi-smart-compact` **or** the standalone packages. Installing both is safe (the extension loaded first provides the memory surface and the other registers nothing) but not a supported combination. A pre-guard root (10.9 and older) next to this package registers the tools twice: update the root first.
+Not published to public npm yet; the command above works once it is. Installing the package is the opt-in: no extra enabled setting. It registers only its own feature and connects to `pi-smart-compact` and `pi-smart-session` over Pi's event bus when they are loaded, in either order (`/reload` after installing). Do not run it next to 10.9 or older, or an earlier 11.0 release candidate that bundled memory in the root: the tools register twice. Update `pi-smart-compact` first; nothing is installed for you.
 
 ## Mnemopi
 
-The local Mnemopi backend needs the optional `@oh-my-pi/pi-mnemopi` component and Bun. Neither is installed by default; a tool failure message shows the exact install command. The database is `<agent dir>/smart-compact-memory/mnemopi/<project>/memory.sqlite`; `<agent dir>` is `~/.pi/agent` or `$PI_CODING_AGENT_DIR` when set, and `mnemopiDataDir` overrides the base directory. Hindsight needs no component.
+The local Mnemopi backend needs the optional `@oh-my-pi/pi-mnemopi` component and Bun. Neither is installed by default; a tool failure message shows the exact install command. The database is `<agent dir>/smart-compact-memory/mnemopi/<project>/memory.sqlite`; `<agent dir>` is `~/.pi/agent` or `$PI_CODING_AGENT_DIR` when set, and `mnemopiDataDir` overrides the base directory. Hindsight needs no component: set an existing server URL and an explicit bank (`hindsightApiKeyEnv` is optional). Configuration present does not prove the server is reachable, and there is no fallback to the other store. Existing memories, refs and settings are kept when you add or remove this package.
 
-## Without Smart Compact
+## With and without the other packages
 
-Session handoff recall is part of Smart Compact and is not available here. Settings are read from the same Smart Compact settings file; this package has no settings screen, so edit that file by hand.
+Handoff recall happens only when this package and `pi-smart-session` are both loaded. Without Smart Compact there is no settings screen: settings are read from the same Smart Compact settings file, so edit it by hand. With it, `/smart-compact extensions` shows whether this package is not loaded, needs settings or is ready. `toolLoading: "off"` hides the tools from the agent, not the package's tracking or human commands.

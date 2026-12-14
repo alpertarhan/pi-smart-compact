@@ -18,9 +18,11 @@ and keeps evidence, decisions and unfinished work within reach.
 
 ## Get started
 
-Requires Pi 1.6.1+ and Node.js 22.19+. Compaction, cleanup, navigation and
-handoff run without extra components. Memory tools and the memory part of a
-handoff need Mnemopi (an optional component) or your Hindsight server.
+Requires Pi 1.6.1+ and Node.js 22.19+. `pi-smart-compact` covers compaction,
+cleanup, archive retrieval and undo, with no extra components. Session
+navigation (anchors, pivots, handoff) and project memory are separate optional
+packages (see [Optional packages](#optional-packages)); the
+`/smart-compact` Extensions page shows which are loaded.
 
 ```bash
 pi install npm:pi-smart-compact
@@ -35,9 +37,9 @@ Inside Pi, open the extension:
 /smart-compact
 ```
 
-1. **See the verbs.** The bare command prints five: `run`, `status`,
-   `undo`, `settings` and `handoff`. It compacts nothing.
-2. **Choose how it runs.** `/smart-compact settings` → Presets offers Manual only,
+1. **Open Home.** The menu starts on Status (Anchors and Handoff appear when
+   the Session package is loaded). Press Enter to inspect it or Esc to close. Opening Home never starts a compaction.
+2. **Choose how it runs.** Settings → Compaction → Mode preset offers Manual only,
    Manual + agent, Cleanup only and Fully automatic. The default is
    pressure-first: recoverable cleanup under pressure, then compaction when
    idle at 80% context.
@@ -46,9 +48,9 @@ Inside Pi, open the extension:
 
 Review is on by default (`requireApproval`); turning it off also removes the
 other confirmations it controls ([Configuration](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/configuration.md)).
-Without a UI, the bare command prints the same menu; compact with `run`.
+Without a UI, the bare command prints command help; compact with `run`.
 Upgrading from 10.x: read [Migrating to v11](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/MIGRATING_TO_V11.md); the
-default memory store changed. Other installs and updates:
+default memory store changed, and session and memory features now live in their own packages. Other installs and updates:
 [Install and first run](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#install-and-first-run) ·
 [Update an existing installation](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#update-an-existing-installation).
 
@@ -103,7 +105,9 @@ and unknown prices leave history unchanged. Hits still depend on provider cachin
 
 ### Navigate and hand off
 
-- **Anchors** name milestones; a committed compaction records one too.
+These need the optional `pi-smart-session` package; `pi-smart-compact` alone has no anchors, pivots or handoff.
+
+- **Anchors** name milestones; with Session loaded, a committed compaction records one too.
 - **Checkpoint and rewind** run a read-only investigation and return a findings report.
 - **Pivot** revisits an anchor on a new branch with required carryover.
 - **Handoff** opens a fresh session seeded from recorded state; no model writes it.
@@ -117,19 +121,24 @@ These operations move conversation context, not files or processes.
 
 ### Remember project facts deliberately
 
-One selected store: Mnemopi (default, local, optional component) or your
-existing Hindsight server (set its URL and a bank in Settings). Memory is
-project-scoped and never falls back from one store to the other. Explicit saves
-follow the approval policy; nothing is saved automatically from compactions. A
-handoff recalls from the selected store.
+Provided by the optional `pi-smart-memory` package; `pi-smart-compact` alone
+does no recall, receipt tracking or memory warnings. One selected store: Mnemopi
+(default, local, optional component) or your existing Hindsight server (URL plus
+an explicit bank). Memory is project-scoped and never falls back from one store
+to the other. Explicit saves follow the approval policy; nothing is saved
+automatically from compactions. A handoff recalls from the selected store only
+when Memory is loaded; otherwise it works locally from notes, anchors, the
+ledger and pinned paths.
 [Memory](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#memory-what-is-stored-where) ·
 [Hindsight](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/hindsight-memory.md)
 
 ### Let the agent use it
 
-Six tools ([below](#agent-tools)). `toolLoading` chooses `eager` (default: permitted
-tools present from the start), `lazy` (`smart_tools` loads a group on demand) or
-`off`; `agentToolAccess` (`inherit`, `enabled`, `disabled`) controls whether the
+Up to six tools across the packages ([below](#agent-tools)); `pi-smart-compact`
+alone exposes `smart_compact` and `smart_context`. `toolLoading` chooses `eager`
+(default: permitted tools present from the start), `lazy` (`smart_tools` loads a
+group on demand; it exists only in this mode) or `off` (hides agent tools; human
+commands keep working); `agentToolAccess` (`inherit`, `enabled`, `disabled`) controls whether the
 agent may compact. The package ships a context guide
 (`assets/skills/context-management`) that is read only on request and never
 added to the system prompt.
@@ -144,18 +153,19 @@ every Pi message.
 
 ## Commands
 
-`/smart-compact` prints the five-verb menu and compacts nothing. Subcommands and options:
+`/smart-compact` opens Home in the TUI. You can also go straight to an action:
 
 | Command | What it does |
 | --- | --- |
 | `run [auto\|fast\|balanced\|thorough] [model]` | Compact now; with no arguments, with the configured defaults |
-| `status` | One list: state, agent tool, open issues, recent issues, last runs, storage (text report without a UI) |
+| `status` | State, issues and recent runs. `m` opens metrics, `s` scans storage. Full text report without a UI |
 | `undo` | List backups; restore one into a new session or view it |
 | `trim` | Queue recoverable cleanup; no model call |
-| `context` | Session navigation: anchors, search, return (TUI only) |
-| `settings` | One list of every setting (TUI only; otherwise edit `settings.json`) |
-| `handoff [-- note]` | Open a new session seeded from recorded state |
-| `handoff dry-run [-- note]` | Preview the seed; opens nothing |
+| `context` | Browse, search or return to anchors (TUI, Session required) |
+| `settings` | Grouped settings (TUI only; otherwise edit `settings.json`) |
+| `extensions` | Which optional packages are loaded, and what each needs |
+| `handoff [-- note]` | Open a new session seeded from recorded state (Session) |
+| `handoff dry-run [-- note]` | Preview the seed; opens nothing (Session) |
 | `[provider/model] [auto\|fast\|balanced\|thorough] [dry-run] [verbose\|debug]` | Compact directly, with the given model and mode |
 | `--focus=` `--max-calls=` `--max-input-tokens=` `--max-latency=` `--note=` or `-- text` | Per-run options for direct compaction |
 
@@ -167,31 +177,41 @@ Details: [command reference](https://github.com/alpertarhan/pi-smart-compact/blo
 | --- | --- | --- |
 | `smart_context` | `status`, `plan`, `checkpoint`, `rewind`, `trim`, `read`, `search` | `pi-smart-compact` |
 | `smart_compact` | Prepare and stage a summary for the next compaction (`mode`, `dry_run`, `report`, `focus`, `verbose`) | `pi-smart-compact` |
-| `smart_tools` | `load`, `unload`, `guide`, `status` for the groups `navigation`, `history`, `memory`, `compaction` | `pi-smart-compact` |
-| `smart_navigation` | `view`, `recall`, `anchor`, `pivot` | `pi-smart-compact`, `pi-smart-session` |
-| `smart_recall` | Search this project's memory | `pi-smart-compact`, `pi-smart-memory` |
-| `smart_save_memory` | Save or resolve one fact by ref | `pi-smart-compact`, `pi-smart-memory` |
+| `smart_tools` | `load`, `unload`, `guide`, `status` for the groups of loaded packages; registered only with `toolLoading: "lazy"` | `pi-smart-compact` |
+| `smart_navigation` | `view`, `recall`, `anchor`, `pivot` | `pi-smart-session` |
+| `smart_recall` | Search this project's memory | `pi-smart-memory` |
+| `smart_save_memory` | Save or resolve one fact by ref | `pi-smart-memory` |
 
 Permissions apply to every action. The context-pressure check gates only
 `smart_context` trims, an early `smart_navigation` anchor and compaction; status,
 plan, read, search, checkpoint, view and recall are never gated.
 
-## Install only part of it
+## Optional packages
 
-`pi-smart-compact` includes everything. Two standalone packages carry one feature each:
+`pi-smart-compact` is the compaction package. Two optional packages add one
+feature each; installing one is the opt-in, with no extra enabled flag:
 
 ```bash
-pi install npm:pi-smart-session   # smart_navigation: anchors, views, recall, pivots
-pi install npm:pi-smart-memory    # smart_recall and smart_save_memory (needs a store)
+pi install npm:pi-smart-session   # smart_navigation, /smart-session: anchors, pivots, handoff
+pi install npm:pi-smart-memory    # smart_recall, smart_save_memory, receipt tracking
 ```
 
-Install the root package **or** the standalones; both together is not supported.
-Neither standalone has the `/smart-compact` command or a settings UI, so edit
-`settings.json`. Session uses `/smart-session` internally to apply queued pivots.
-It records anchors but runs no cleanup or compaction. Memory has no handoff
-recall. Standalones keep their own version; each is published only after the root
+These two packages are not on public npm yet, so the commands above do not work
+until they are published. Each package registers only its own feature and
+connects to the others loaded in the same Pi session over Pi's event bus, in
+either load order (reload after installing). Open `/smart-compact extensions`
+to see what is loaded. Select a missing package for installation and `/reload`
+instructions, or a loaded package to review its settings. This never installs
+packages or contacts the backend.
+Handoff works without Memory, from notes, anchors, the ledger and pinned paths,
+and makes no recall. Settings for an absent package are hidden; stored values
+stay. Standalones keep their own version; each is published only after the root
 version it ships with is on npm
 ([release checklist](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/RELEASE.md)).
+
+Coming from a 10.9 or older install, or an earlier 11.0 release candidate that
+bundled these features in the root package? Update the root first and do not
+run old and new together; see [Migrating to v11](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/MIGRATING_TO_V11.md).
 
 ## Optional components
 
@@ -199,10 +219,10 @@ Nothing installs a memory server or downloads a model for you.
 
 | Feature | Install only when needed |
 | --- | --- |
-| Default memory store (Mnemopi) | `@oh-my-pi/pi-mnemopi@19.2.0` |
+| Default memory store (Mnemopi), with `pi-smart-memory` | `@oh-my-pi/pi-mnemopi@19.2.0` |
 | Mnemopi without Bun 1.3.14+ on `PATH` | `bun@1.4.5` |
 
-`/smart-compact status` gives the exact command for your Pi
+The Memory package's status gives the exact command for your Pi
 package directory. [Memory store setup](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#memory-store-memorybackend)
 
 ## Boundaries worth knowing

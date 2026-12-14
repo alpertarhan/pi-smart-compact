@@ -14,6 +14,8 @@ Contents: [Set up](#set-up) · [Configuration](#configuration) ·
 [Consent](#consent) · [Identity, refs, and lifecycle](#identity-refs-and-lifecycle) ·
 [Readiness](#readiness) · [Troubleshooting](#troubleshooting) · [Tests](#tests)
 
+This is part of the optional `pi-smart-memory` package; without it no Hindsight request is made.
+
 The extension can send explicitly requested project memories, subject to your
 `requireApproval` policy, to
 an existing [Hindsight](https://hindsight.vectorize.io) server, and include a
@@ -229,9 +231,11 @@ Status checks are bounded:
   snapshot; the later status message is the update. Status envelopes are excluded
   from goal/constraint extraction. Late responses cannot overwrite a receipt that
   another operation already completed or deleted.
-- `smart_recall` refreshes at most 3 open receipts per call — including
-  `unknown` ones, which also count against the ledger cap — and lists
-  documents that are not yet searchable. An `unknown` receipt stays `unknown`
+- `smart_recall` queries memory while checking up to 3 open receipts in parallel.
+  Recall waits at most one second for these checks, then returns their last
+  known states. Each pending request may still update the ledger until its
+  configured timeout or session shutdown. Only open receipts from this project, server and bank
+  are listed as not yet searchable. `unknown` counts against the ledger cap. An `unknown` receipt stays `unknown`
   on `not_found` (delayed acceptance or pruned status record); a definitive
   terminal status (`completed`/`failed`) frees it. A receipt whose operation
   the server has reported missing for 24 hours since its last state change is
@@ -260,12 +264,12 @@ fallback. The tool text and `details.remote` always carry the remote state;
 
 ## Readiness
 
-`/smart-compact status` reports memory readiness
-for the selected store only. It is read-only and sends nothing:
+`/smart-compact status` and the Extensions page report memory readiness
+for the selected store only (or "not loaded" without `pi-smart-memory`). It is read-only and sends nothing:
 
 - **Hindsight:** checks that the server URL and an explicit bank are
-  configured and, when `hindsightApiKeyEnv` is set, that the variable is
-  present. Server reachability, authentication and server-side models are
+  configured and, when the optional `hindsightApiKeyEnv` is set, that the variable is
+  present. Configuration presence does not prove the server works. Server reachability, authentication and server-side models are
   **not** verified, and no server is installed, started, or configured.
 - **Mnemopi:** checks the optional component, the worker file, and a usable
   Bun executable: first the optional `bun` component installed beside the
