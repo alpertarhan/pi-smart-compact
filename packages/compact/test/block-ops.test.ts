@@ -126,6 +126,15 @@ describe("applyOps: add", () => {
     expect(block.entries[1]).toMatchObject({ id: "d2", rejected: "Require a global install" });
   });
 
+  it("keeps both source ids for a repeated literal decision without explicit citations", () => {
+    const block = emptyBlock();
+    const context = ctx();
+    const literals = new Map(context.literals);
+    literals.set("L8", { ...literals.get("L6")!, entryId: "e4" });
+    run(block, [{ op: "add", kind: "decision", lit: "L6" }, { op: "add", kind: "decision", lit: "L8" }], { ...context, literals });
+    expect(block.entries.map(entry => entry.ev)).toEqual([["e1", "e4"]]);
+  });
+
   it("ignores a duplicate of an open constraint", () => {
     const block = seeded();
     const counters = run(block, [{ op: "add", kind: "constraint", lit: "L1" }]);
@@ -203,6 +212,21 @@ describe("applyOps: update, close, supersede", () => {
     expect(close(["o1"]).opsRejected).toBe(1);
     expect(close(["m1", "m4"]).opsApplied).toBe(1);
     expect(block.entries[2].status).toBe("closed");
+  });
+
+  it("uses evidence order, not op order, for a repeated unsigned issue and its closure", () => {
+    for (const closeFirst of [true, false]) {
+      for (const newer of [true, false]) {
+        const block = seeded();
+        const issue = block.entries[2];
+        const ops: BlockOp[] = [
+          { op: "close", id: issue.id, ev: ["m2"] },
+          { op: "add", kind: "issue", text: issue.text, ev: [newer ? "m4" : "m1"] },
+        ];
+        run(block, closeFirst ? ops : ops.reverse());
+        expect(block.entries.filter(entry => entry.kind === "issue" && entry.status === "open")).toHaveLength(newer ? 1 : 0);
+      }
+    }
   });
 
   it("closes an issue on any evidence in the window and appends it", () => {
