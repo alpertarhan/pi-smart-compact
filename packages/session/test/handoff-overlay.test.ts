@@ -159,7 +159,7 @@ describe("handoff on Pi's dialogs", () => {
     const title = "Add a note for the next session (optional)";
     const nothing = harness({ prepare: async (note) => prepareHandoff({ cwd, sessionManager: session(false) }, note) }, { notes: ["  ", undefined] });
     expect(await nothing.run).toBeUndefined();
-    expect(nothing.log.notices).toEqual([["Nothing to hand off yet. Write a note, or mark this point first (/smart-compact context).", "warning"]]);
+    expect(nothing.log.notices).toEqual([["Nothing to hand off yet. Write a note, or mark this point first (/smart-session).", "warning"]]);
     expect(nothing.log.opens).toBe(0);
     expect(nothing.log.selects).toEqual([["Collecting the seed…", "Cancel"]]);
     expect(nothing.log.signals[0]?.aborted).toBe(true);

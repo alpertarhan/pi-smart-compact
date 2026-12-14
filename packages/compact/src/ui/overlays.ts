@@ -83,9 +83,9 @@ export function clearCompactProgress(ctx: ExtensionContext): void {
  }
 }
 
-/** List keys follow the keybindings SelectList itself reads (remapped up/down/confirm/cancel); anything else types. */
+/** Route the list’s own keybindings to SelectList, everything else to search. */
 export function isSelectKey(data: string): boolean {
- return (["tui.select.up", "tui.select.down", "tui.select.confirm", "tui.select.cancel"] as const).some(id => getKeybindings().matches(data, id));
+ return (["tui.select.up", "tui.select.down", "tui.select.pageUp", "tui.select.pageDown", "tui.select.confirm", "tui.select.cancel"] as const).some(id => getKeybindings().matches(data, id));
 }
 
 /** The receipt of an applied run. It reports estimates, never the measured context. */

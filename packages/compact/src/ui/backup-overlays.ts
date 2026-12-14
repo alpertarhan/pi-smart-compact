@@ -1,99 +1,46 @@
-import {
-  DynamicBorder,
-  type ExtensionCommandContext,
-} from "@earendil-works/pi-coding-agent";
-import {
-  Container,
-  SelectList,
-  Text,
-  truncateToWidth,
-  type SelectItem,
-} from "@earendil-works/pi-tui";
+import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { truncateToWidth } from "@earendil-works/pi-tui";
+import { SmartSettingsList } from "../../../shared/src/ui/settings-list.ts";
 import { TRUNC } from "../../../shared/src/constants.ts";
 import { rangeText, ScrollState } from "../../../shared/src/ui/scroll.ts";
 import { rule } from "../../../shared/src/ui/rule.ts";
 import { sanitizeVisible } from "../../../shared/src/ui/tool-rows.ts";
 import type { BackupEntry } from "../utils/backups.ts";
 
-function pickOne<T extends string>(
-  ctx: ExtensionCommandContext,
-  title: string,
-  subtitle: string,
-  items: SelectItem[],
-  hint: string,
-  /** A key beside Enter and Esc: a defined result closes the list with it. */
-  onKey?: (data: string, selected: SelectItem | undefined) => T | undefined,
-): Promise<T | null> {
-  return ctx.ui.custom<T | null>((tui, theme, _keybindings, done) => {
-    const border = () => new DynamicBorder((value: string) => theme.fg("accent", value));
-    const select = new SelectList(items, Math.min(items.length, 12), {
-      selectedPrefix: (value) => theme.fg("accent", value),
-      selectedText: (value) => theme.fg("accent", value),
-      description: (value) => theme.fg("muted", value),
-      scrollInfo: (value) => theme.fg("dim", value),
-      noMatch: (value) => theme.fg("warning", value),
-    });
-    select.onSelect = (item) => done(item.value as T);
-    select.onCancel = () => done(null);
-    const container = new Container();
-    for (const child of [
-      border(),
-      new Text(theme.fg("accent", theme.bold(title)), 0, 0),
-      new Text(theme.fg("dim", subtitle), 0, 0),
-      new Text("", 0, 0),
-      select,
-      new Text("", 0, 0),
-      new Text(theme.fg("dim", hint), 0, 0),
-      border(),
-    ])
-      container.addChild(child);
-    return {
-      // Pi gives page and prompt-jump keys to the transcript unless the focused component claims them.
-      capturesViewportInput: true,
-      render: (width: number) => container.render(width),
-      invalidate: () => container.invalidate(),
-      handleInput(data: string) {
-        const result = onKey?.(data, select.getSelectedItem() ?? undefined);
-        if (result !== undefined) return done(result);
-        select.handleInput(data);
-        tui.requestRender();
-      },
-    };
-  });
-}
-
-function backupItems(backups: BackupEntry[]): SelectItem[] {
-  return backups.map((backup) => ({
-    value: backup.path,
-    // Backups live fourteen days, and the list gives this column two fifths of the width.
-    label:
-      new Date(backup.date).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" }) +
-      "  ·  " +
-      Math.max(1, Math.round(backup.sizeBytes / 1_024)) +
-      "KB",
-    description: backup.sessionId.slice(0, TRUNC.SESSION_ID_DISPLAY),
-  }));
-}
-
-/** The `/smart-compact undo` list: Enter restores the selected backup, v views its content. */
 export async function showUndoList(
   ctx: ExtensionCommandContext,
   backups: BackupEntry[],
 ): Promise<{ path: string; action: "restore" | "view" } | null> {
-  let action: "restore" | "view" = "restore";
-  const path = await pickOne(
-    ctx,
-    "  Smart compact undo",
-    "  Restore a backup into a new session",
-    backupItems(backups),
-    "  ↑↓ move · Enter restore · v view · Esc close",
-    (data, selected) => {
-      if (data !== "v" || !selected) return undefined;
-      action = "view";
-      return selected.value;
-    },
-  );
-  return path ? { path, action } : null;
+  return ctx.ui.custom<{ path: string; action: "restore" | "view" } | null>((tui, theme, keys, done) => {
+    const items = backups.map(backup => ({
+      id: backup.path,
+      label: new Date(backup.date).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" }) +
+        "  ·  " + Math.max(1, Math.round(backup.sizeBytes / 1_024)) + "KB",
+      currentValue: sanitizeVisible(backup.sessionId.slice(0, TRUNC.SESSION_ID_DISPLAY)),
+    }));
+    const list = new SmartSettingsList(items, 12, () => {}, () => done(null));
+    list.hint = "↑↓ move · Enter restore · v view · Esc close";
+    return {
+      capturesViewportInput: true,
+      render(width: number) {
+        list.setMaxVisible(Math.min(12, tui.terminal.rows - 11), Math.max(4, tui.terminal.rows - 7));
+        return [
+          truncateToWidth(theme.fg("accent", theme.bold("  Smart compact undo")), width),
+          truncateToWidth(theme.fg("dim", "  Restore a backup into a new session"), width),
+          "",
+          ...list.render(width),
+        ];
+      },
+      invalidate: () => list.invalidate(),
+      handleInput(input: string) {
+        const path = list.selectedId();
+        if (path && input === "v") return done({ path, action: "view" });
+        if (path && keys.matches(input, "tui.select.confirm")) return done({ path, action: "restore" });
+        list.handleInput(input);
+        tui.requestRender();
+      },
+    };
+  });
 }
 
 /** Scrollable viewer for a restored backup's content. */
@@ -105,11 +52,12 @@ export async function showBackupViewer(
   await ctx.ui.custom<void>(
     (tui, theme, keybindings, done) => {
       const lines = sanitizeVisible(content).split("\n");
-      const pageSize = Math.max(6, Math.min(40, tui.terminal.rows - 10));
       const scroll = new ScrollState();
-      const maxScroll = Math.max(0, lines.length - pageSize);
+      let pageSize = 1;
       return {
+        capturesViewportInput: true,
         render(width: number) {
+          pageSize = Math.max(1, Math.min(40, tui.terminal.rows - 9));
           const output: string[] = [
             truncateToWidth(
               theme.fg("accent", theme.bold("  Backup content")) +
@@ -159,7 +107,7 @@ export async function showBackupViewer(
             done(undefined);
             return;
           }
-          scroll.handle(data, keybindings, maxScroll, pageSize);
+          scroll.handle(data, keybindings, Math.max(0, lines.length - pageSize), pageSize);
           tui.requestRender();
         },
       };
