@@ -114,7 +114,7 @@ const CUSTOM_OUT_RE = /^(?:ad-process:notification|subagent-notification|subagen
 
 const firstLine = (text: string, max: number): string => {
  const line = text.split(NL).find((candidate) => candidate.trim()) ?? "";
- return line.length > max ? line.slice(0, max - 1).trimEnd() + "…" : line;
+ return clipText(line, max);
 };
 
 /** True when the map does not see this message at all; the caller counts it. */
@@ -141,18 +141,22 @@ export function renderForMap(message: LlmMessage): string {
   const head = lines.find(payload) ?? "";
   const risk = lines.find(line => line !== head && TRIM_RISK_LINE_RE.test(line));
   const tail = lines.findLast(payload);
-  const preview = [clipText(head, 120)];
-  if (risk) preview.push(clipText(risk, 160));
-  if (tail && tail !== head && tail !== risk) preview.push(clipText(tail, risk ? 64 : 120));
+  const last = tail && tail !== head && tail !== risk ? tail.trim() : "";
+  // Share the successful output allowance; a warning keeps its own space.
+  const first = clipText(head.trim(), TRIM_RISK_LINE_RE.test(head) ? 120 : Math.max(60, 120 - last.length));
+  const preview = [first];
+  if (risk) preview.push(clipText(risk.trim(), 160));
+  if (last) preview.push(clipText(last, Math.max(60, 120 - first.length)));
   return "[toolResult codemode] " + preview.join(NL) + " [" + text.length + " chars]";
  }
  const calls = toolCallsOf(message).map((call) => {
   const args = call.arguments ?? {};
   if (call.name === CODEMODE_TOOL && typeof args.code === "string") {
-   return "codemode " + JSON.stringify(firstLine(args.code, 100)) + " [script " + args.code.length + " chars]";
+   return "codemode " + JSON.stringify(firstLine(args.code, 80)) + " [script " + args.code.length + " chars]";
   }
   return call.name + " " + JSON.stringify(boundedJsonPreview(args, TOOL_ARGS_LIMITS)).slice(0, TRUNC.DETAIL);
  }).join("; ");
+ if (!custom && message.role === "assistant" && calls && !text) return "[assistant calls] " + calls;
  const cap = custom === AGENT_MESH_TYPE ? 800 : message.role === "user" ? 2_000 : TRUNC.PREVIEW_XL;
  const omitted = text.length - cap;
  // User and peer offsets must still address the original text for literal extraction.

@@ -81,6 +81,16 @@ describe("renderForMap (map input rules, case 53)", () => {
     expect(ok.length).toBeLessThan(400);
   });
 
+  it("does not spend a separate empty message on script-only turns", () => {
+    const call = makeToolCallMessage("c", "codemode", { code: "return await tools.read(" + "x".repeat(400) + ")" });
+    const preview = renderForMap(call);
+    expect(preview).not.toContain("\n");
+    expect(preview).toContain("assistant");
+    expect(preview).toContain("codemode");
+    expect(preview).toContain("tools.read(");
+    expect(preview.length).toBeLessThan(135);
+  });
+
   it("shows the first and last results of a codemode batch, not its output counters", () => {
     const body = [
       "Script completed", "Output:", "==> text 1/3 <==", "Checked package: " + "x".repeat(800),
@@ -92,6 +102,20 @@ describe("renderForMap (map input rules, case 53)", () => {
     expect(preview).toContain("Warning: slow mirror");
     expect(preview).toContain("Local install verified");
     expect(preview.length).toBeLessThan(400);
+  });
+
+  it("shares one success preview between the first and last payload without clipping out a warning", () => {
+    const start = "Artifacts checked: " + "a".repeat(200);
+    const end = "Local install verified: " + "b".repeat(200);
+    const preview = (middle: string) => renderForMap(makeToolResultMessage("c", "codemode",
+      ["Output:", "==> text 1/2 <==", start, middle, "==> text 2/2 <==", end].join("\n")));
+    const clean = preview("");
+    expect(clean).toContain("Artifacts checked:");
+    expect(clean).toContain("Local install verified:");
+    expect(clean.length).toBeLessThanOrEqual(160);
+    const warning = "Warning: mirror returned a different manifest for the previous installation.";
+    expect(preview(warning)).toContain(warning);
+    expect(preview(warning)).toContain("Local install verified:");
   });
 
   it("keeps an error result's render and its error line verbatim", () => {

@@ -946,6 +946,20 @@ describe("runBlockEngine", () => {
   for (const text of texts) expect(rc.finalSummary).toContain(text);
  });
 
+ it("rejects grouping by matching short previews but accepts complete recent notes", async () => {
+  const prefix = "Do not replace the active backend or delete its local records without approval from ";
+  const names = ["Alice", "Bob", ...Array.from({ length: 14 }, (_, i) => "team " + i), "the owner", "its owner"];
+  const block: ContinuityBlock = { ...emptyBlock(), gen: 1, seq: 19, entries: names.map((name, i) => ({
+   id: "c" + (i + 1), kind: "constraint", status: "open", origin: "model", text: prefix + name, gen: 1, born: 1, ev: [],
+  })) };
+  const { rc } = await runOn([makeUserMessage("Review the migration.")],
+   [{ id: "base", type: "compaction", details: { engine: "block/1", block } }],
+   JSON.stringify({ next: ["Verify"], duplicates: [["c1", "c2"], ["c17", "c18"]] }));
+  for (const name of ["Alice", "Bob", "the owner"]) expect(rc.finalSummary).toContain(prefix + name);
+  expect(rc.finalSummary).not.toContain(prefix + "its owner");
+  expect(rc.details.block!.entries).toHaveLength(18);
+ });
+
  it("groups equivalent model notes for display without merging instructions, issues or rejected choices", async () => {
   const base: ContinuityBlock = { ...emptyBlock(), seq: 9, gen: 3, entries: [] };
   const common = { status: "open" as const, origin: "model" as const, gen: 1, born: 1, ev: [] };

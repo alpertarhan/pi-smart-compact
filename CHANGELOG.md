@@ -7,7 +7,7 @@
 ### Fixed
 
 - Repeating a decision preserves its evidence without taking another slot. Repeated model notes no longer crowd out distinct rules as easily. Direct user instructions come first, and the stored records stay separate.
-- Codemode previews include the final result of a batch instead of showing only its output counter.
+- Codemode batches show the first and last results within a shared preview budget. Older model rules keep short previews and cannot be grouped based on a clipped prefix.
 - A handoff now checks blockers against open issues, removes superseded plans and shows the newest cited results first. Earlier assistant proposals overtaken by a confirmed result and a new plan stay available in the record rather than prompting another request. A successful retry no longer leaves the original failure as a new issue.
 
 ## [11.0.0-rc.3] - 2026-12-14

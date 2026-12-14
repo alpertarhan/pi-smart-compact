@@ -564,9 +564,10 @@ and issues. There is no other engine and no switch for one.
    from previous summaries and peer requests. Within an assistant preview,
    a `[repeat]` marker can stand for an exact sentence defined earlier in
    that preview. This does not change the stored messages or literal offsets.
-   Codemode previews skip output counters and show the first and last
-   payload lines alongside a warning or error. The reducer keeps the latest
-   results by message index when its fact table is full.
+   Codemode previews skip output counters. The first and last payload
+   lines share a success preview; a warning or error has separate room.
+   The reducer keeps the latest results by message index when its fact
+   table is full.
    A later success for the same command can close an unpinned issue before
    the model runs. The reducer sees a bounded list of these closures because
    an earlier batch can still describe the work as pending.
@@ -589,10 +590,11 @@ and issues. There is no other engine and no switch for one.
    unknown, not done. Open issues and multiple assignments in the same
    report stay active.
    An identical decision keeps its ID and adds the new evidence. The reducer
-   can also group equivalent model notes for display. Only complete, unchanged
-   model rules or decisions of the same kind with matching file and commit
-   references qualify. User and peer quotes, pinned entries, issues and
-   choices with rejected alternatives stay separate.
+   can also group equivalent model notes for display. Older entries keep
+   their short previews. A group requires complete, unchanged model rules
+   or decisions of one kind with matching file and commit references.
+   User and peer quotes, pinned entries, issues and choices with rejected
+   alternatives stay separate.
    The original entries remain in `details.block`.
 4. **Render and commit.** `engine/render.ts` prices the handoff for the
    model that will read it. It keeps pinned issues first, makes room for

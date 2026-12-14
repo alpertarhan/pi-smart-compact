@@ -356,7 +356,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  options.signal?.throwIfAborted();
  const output: ReducerOutput | null = ladder.output;
  const duplicates = output?.duplicates ?? [];
- const candidates = duplicates.length ? groupingCandidates(imported) : undefined;
+ const candidates = duplicates.length ? groupingCandidates(imported, options.budgetTokens) : undefined;
  const ops = output ? applyOps(imported, output, ctx) : null;
  // The goal is bounded once, to its share of the handoff budget; one that scrubs to nothing clears it instead of resurrecting the carried one.
  const goal = output?.goal;
