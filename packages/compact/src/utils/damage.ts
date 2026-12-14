@@ -226,7 +226,7 @@ export function logDamageReport(
     runId: details.runId,
     sessionId,
     projectId,
-    method: details.method,
+    method: details.engine ?? details.method,
     profile: details.profile,
     mode: details.mode,
     version: details.version,

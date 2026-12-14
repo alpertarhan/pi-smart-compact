@@ -243,8 +243,9 @@ counted once per window. User and peer text matches were unchanged at
 
 ### Reading block results
 
-Use `engine: "block/1"`, not `method: "eesv"` (kept for compatibility),
-to identify these records. The metrics report's **Engine** section counts
+Use `engine: "block/1"` to identify these records. Only the saved compaction
+entry retains `method: "eesv"` so that 10.9.0 and rc.1 can read the session.
+New metrics and tool results report `block/1`. The metrics report's **Engine** section counts
 successful updates on the summary model (rung 1), successful retries on a
 different map model (rung 2), and fallback without a usable reducer result
 (rung 3). Check map fallbacks separately: a successful reducer can still

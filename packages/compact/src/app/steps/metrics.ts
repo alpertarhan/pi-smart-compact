@@ -79,8 +79,8 @@ export function buildSuccessMetrics(
   hardBoundaryAdjusted: details.hardBoundaryAdjusted,
   pruneSavedTokens: rc.pruning?.prunedTokenSaving,
   chunkCount: rc.chunkCount || 1,
-  method: rc.methodForMetrics,
-  summarySource: summarySourceOf({ method: rc.methodForMetrics, summarySource: details.summarySource }),
+  method: details.engine ?? details.method,
+  summarySource: summarySourceOf(details),
   ...(rc.failureKind ? { failureKind: rc.failureKind } : {}),
   generationFallbacks: rc.generationFallbacks?.length ? [...rc.generationFallbacks] : undefined,
   runType: runType(rc),
@@ -143,7 +143,6 @@ interface FailureSummaryFields {
  contextPercent?: number;
  toolPercent?: number;
  totalTokens?: number;
- methodForMetrics?: string;
  profile: string;
  mode?: CompactionMode;
 }
@@ -197,7 +196,7 @@ export async function recordFailureMetrics(
     typeof gate?.hardBoundaryAdjusted === "boolean"
      ? gate.hardBoundaryAdjusted
      : undefined,
-   method: fields.methodForMetrics,
+   method: "details" in rc ? rc.details.engine ?? rc.details.method : undefined,
    runType: runType(rc),
    status: rc.cancellation.timedOut ? "timeout" : failureKind === "cancelled" ? "cancelled" : "error",
    fallbackReason: "failure:" + failureKind,
