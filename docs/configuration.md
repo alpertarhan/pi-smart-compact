@@ -449,7 +449,7 @@ Needs `pi-smart-memory`; without it these keys are hidden in the TUI, kept in `s
 
 | Key | TUI label | Default | Notes |
 | --- | --- | --- | --- |
-| `memoryBackend` | `Memory store` | `mnemopi` | `mnemopi` (`Mnemopi (local SQLite)`, default; needs the optional `@oh-my-pi/pi-mnemopi` component and Bun 1.3.14+ on `PATH` or the optional `bun` component — `/smart-compact status` shows the install command, see [Optional components](../README.md#optional-components)) |
+| `memoryBackend` | `Memory store` | `mnemopi` | `mnemopi` (`Mnemopi (local SQLite)`, default; needs the optional `@oh-my-pi/pi-mnemopi` component and either Bun 1.4.4+ on `PATH` or the optional `bun` component — `/smart-compact status` shows the install command, see [Optional components](../README.md#optional-components)) |
 | `hindsightBaseUrl` | `Server URL` | `null` | HTTPS, no credentials, query or fragment; plain HTTP only for loopback |
 | `hindsightBankId` | `Memory bank` | `null` | Required; 1–128 letters, digits, `.`, `_`, `-`, starting with a letter or digit; never guessed |
 | `hindsightApiKeyEnv` | `API key variable` | `null` | Name of the environment variable holding the key, not the key: 1–128 uppercase letters, digits and `_`, not starting with a digit |

@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Update the optional Mnemopi engine to 19.6.1. Use the install command from your installed version of Memory. Compact and Hindsight do not require this component.
+
 ## [11.0.0] - 2026-12-14
 
 Smart Compact 11 brings the rc.4 compaction engine to npm `latest`.

@@ -91,21 +91,21 @@
 		"typebox": "*"
 	},
 	"overrides": {
-		"undici": "8.12.3",
+		"undici": "8.14.1",
 		"cross-spawn": "7.1.2",
-		"minimatch": "11.0.10",
-		"ws": "8.23.1"
+		"minimatch": "11.0.13",
+		"ws": "8.23.2"
 	},
 	"devDependencies": {
-		"@earendil-works/pi-ai": "1.6.1",
-		"@earendil-works/pi-coding-agent": "1.6.1",
-		"@earendil-works/pi-tui": "1.6.1",
-		"@oh-my-pi/pi-mnemopi": "19.2.0",
+		"@earendil-works/pi-ai": "1.10.0",
+		"@earendil-works/pi-coding-agent": "1.10.0",
+		"@earendil-works/pi-tui": "1.10.0",
+		"@oh-my-pi/pi-mnemopi": "19.6.1",
 		"@resvg/resvg-js": "2.6.2",
 		"@types/bun": "1.4.5",
-		"@types/node": "^26.6.10",
+		"@types/node": "^26.6.12",
 		"bun": "1.4.5",
-		"typebox": "1.4.7",
+		"typebox": "1.4.9",
 		"typescript": "^7.0.2"
 	},
 	"publishConfig": {

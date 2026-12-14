@@ -66,6 +66,9 @@ jobs:
       - name: Packed artifact and frozen-install audit
         run: bun run audit:all
 
+      - name: Check minimum supported Pi
+        run: bun run compat:pi 1.6.1
+
   pi-latest:
     name: pi latest compatibility
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

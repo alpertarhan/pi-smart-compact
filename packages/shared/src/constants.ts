@@ -22,7 +22,7 @@ export const BLOCK_ENGINE_ID = "block/1";
  * exercises. The audit fails if these drift from the manifest.
  */
 export const OPTIONAL_COMPONENTS = {
- mnemopi: { name: "@oh-my-pi/pi-mnemopi", version: "19.2.0", enables: "Mnemopi memory store" },
+ mnemopi: { name: "@oh-my-pi/pi-mnemopi", version: "19.6.1", enables: "Mnemopi memory store" },
  bun: { name: "bun", version: "1.4.5", enables: "Mnemopi worker runtime when no Bun 1.3.14+ is on PATH" },
 } as const;
 export const CHARS_PER_TOKEN = 3.8;
