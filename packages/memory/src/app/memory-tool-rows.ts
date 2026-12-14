@@ -166,7 +166,7 @@ export function renderSaveRow(
   } else if (state === "not-found") {
    lines.push(statusLabel(theme, "skipped") + " " + theme.fg("muted", "already absent — nothing deleted"));
   } else if (state === "pending") {
-   lines.push(statusLabel(theme, "pending") + " " + theme.fg("muted", "delete pending remotely"));
+   lines.push(statusLabel(theme, "pending") + " " + theme.fg("muted", "not deleted — retry when the save has finished"));
   } else {
    lines.push(statusLabel(theme, "pending") + " " + theme.fg("muted", "outcome unknown"));
   }

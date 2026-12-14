@@ -33,8 +33,8 @@ export interface MemoryBackendReadiness {
  * never reads a key beyond the named environment variable's presence, never
  * creates or opens a store, and never probes an unselected backend (Mnemopi
  * stays unprobed unless it is the selection). Server installation is never
- * performed or implied: an existing URL, explicit bank and env key are
- * required configuration.
+ * performed or implied. An existing URL and explicit bank are required;
+ * a named key must be present only if configured.
  */
 export async function describeMemoryBackendReadiness(
  config: Pick<
@@ -50,13 +50,21 @@ export async function describeMemoryBackendReadiness(
  switch (config.memoryBackend) {
   case "hindsight": {
    const target = resolveHindsightTarget(config, env);
-   const ok = "ok" in target && target.ok;
+   if ("ok" in target && target.ok) {
+    const key = config.hindsightApiKeyEnv
+     ? "key environment variable " + config.hindsightApiKeyEnv + " present"
+     : "no API key configured (optional)";
+    return {
+     backend: "hindsight",
+     ready: true,
+     reason: "configuration complete (server URL, explicit bank, " + key + "); server reachability, authentication and server-side models NOT verified",
+    };
+   }
+   const missing = "reason" in target ? target.reason : "not configured";
    return {
     backend: "hindsight",
-    ready: ok,
-    reason: ok
-     ? "configuration complete (server URL, explicit bank, named key environment variable present); server reachability, authentication and server-side models NOT verified"
-     : "unavailable — check the existing Hindsight URL, explicit bank and configured key environment variable; no local fallback exists and none is started",
+    ready: false,
+    reason: "unavailable — " + missing + ". Set hindsightBaseUrl and hindsightBankId; hindsightApiKeyEnv is optional. No local fallback exists and none is started",
    };
   }
   case "mnemopi":
