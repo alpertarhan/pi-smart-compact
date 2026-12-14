@@ -1,6 +1,6 @@
 {
 	"name": "pi-smart-compact",
-	"version": "11.0.0-rc.2",
+	"version": "11.0.0-rc.3",
 	"description": "Smart Compact — recoverable context cleanup and block-based compaction for Pi Coding Agent.",
 	"type": "module",
 	"packageManager": "bun@1.4.5",
