@@ -1,7 +1,7 @@
 {
   "name": "pi-smart-session",
   "version": "0.1.0",
-  "description": "Session navigation and anchors for Pi Coding Agent: smart_navigation, anchored pivots and handoff, standalone from Smart Compact.",
+  "description": "Session navigation for Pi Coding Agent. Bookmark milestones, return to an earlier branch and hand off work to a fresh session. Works with or without Smart Compact.",
   "type": "module",
   "license": "MIT",
   "main": "./dist/extension.js",

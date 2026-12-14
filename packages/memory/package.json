@@ -1,7 +1,7 @@
 {
   "name": "pi-smart-memory",
   "version": "0.1.0",
-  "description": "Project memory for Pi Coding Agent: smart_recall and smart_save_memory over Mnemopi or Hindsight, standalone from Smart Compact.",
+  "description": "Project memory for Pi Coding Agent. Save and recall decisions across sessions with local Mnemopi or your Hindsight server. Works with or without Smart Compact.",
   "type": "module",
   "license": "MIT",
   "main": "./dist/extension.js",
