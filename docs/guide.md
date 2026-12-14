@@ -1071,7 +1071,7 @@ What is not covered:
 | Cleanup did nothing on the next reply | Expected: the next request is sent untrimmed; cleanup applies at the next completed turn. |
 | Automatic cleanup or offload never happens | Both need `smart_context` reachable: **Agent tools** must not be **Off**, and `smart_context` must not be hidden with `/tools`. Offload also needs **Offload huge outputs** on and applies only to read-only text results above the window-relative floor. |
 | Agent says a summary is staged, but context did not shrink | Run `/compact` within 5 minutes. With automatic compaction off, nothing else consumes it. |
-| `smart_recall`, `smart_save_memory` or `smart_navigation` missing | The package that provides it is not loaded: see `/smart-compact extensions`, install it, then `/reload`. |
+| `smart_recall`, `smart_save_memory` or `smart_navigation` missing | Check `/smart-compact extensions`. Install the package if missing. After installation, run `/reload` even if the package shows as loaded: Pi can restore an older tool selection when you resume a session. Check `/tools`. |
 | `smart_context` or another loaded tool missing | With **On demand**, the agent loads a group through `smart_tools`; with **Off**, no context tool is shown; see [agent tools](#agent-tools). Check `/tools`. |
 | Memory tools say they "must run from a project directory" | Start Pi from inside a project, not from your home directory or `/`. |
 | Compaction inbox stays paused | After cancellation, continue the conversation or retry compaction. Do not reload a nonempty queue: it is not durable. Only participating senders can defer messages. |
