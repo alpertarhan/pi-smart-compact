@@ -112,7 +112,7 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.block?.entries.map((entry) => entry.id + ":" + entry.text)).toEqual(["c1:Never push to main.", "d2:Use the block engine"]);
   expect(out.rc.finalSummary).toContain("Never push to main. [c1]");
   expect(out.rc.finalSummary).toContain("1. Open the PR");
-  expect(out.rc.method).toBe("eesv");
+  expect(out.rc.details).toMatchObject({ engine: "block/1", method: "eesv" });
   expect(out.rc.details.summarySource).toBe("llm");
   expect(out.rc.stage).toBe("reduced");
  });

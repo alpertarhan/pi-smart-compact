@@ -207,7 +207,7 @@ export function registerSmartCompactTool(
               runId: staged.details.runId,
               display: {
                 state: "staged",
-                method: staged.details.method,
+                method: staged.details.engine ?? staged.details.method,
                 mode: staged.details.mode ?? staged.details.profile ?? resolvedMode,
                 tokens: staged.tokensBefore ?? 0,
                 ttlMinutes: config.pendingTtlMs / 60_000,

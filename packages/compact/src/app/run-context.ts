@@ -214,8 +214,6 @@ export type ExtractedRc = RcBase & ExtractedExt;
 export interface ReducedRc extends ExtractedRc {
   readonly stage: "reduced";
   finalSummary: string;
-  method: SmartCompactDetails["method"];
-  methodForMetrics: string;
   generationFallbacks: string[];
   llmCalls: number;
   chunkCount: number;
@@ -249,7 +247,7 @@ const STAGE_REQUIRED_FIELDS: Record<StageName, readonly string[]> = {
   recovered: ["llmMessages", "llmEntryIds"],
   tiered: ["tier"],
   extracted: ["pruning", "currentKeptEntryIds", "continuityScope", "loopOverrides"],
-  reduced: ["finalSummary", "method", "methodForMetrics", "generationFallbacks", "llmCalls", "chunkCount", "compactionState", "details", "tokensSaved"],
+  reduced: ["finalSummary", "generationFallbacks", "llmCalls", "chunkCount", "compactionState", "details", "tokensSaved"],
 };
 
 /** Runtime-checked, in-place transition between adjacent pipeline stages. */

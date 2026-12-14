@@ -67,12 +67,12 @@ describe("summary fallback in metrics and telemetry", () => {
       phaseTimings: [], pipelineStart: Date.now(),
       summaryModel: { provider: "minimax", id: "M3" }, modelLabel: "minimax/M3", profile: "balanced", mode: "thorough",
       tier: "full", contextPercent: 80, toolPercent: 60, totalTokens: 1_000, tokensSaved: 500, chunkCount: 2,
-      methodForMetrics: "heuristic", generationFallbacks: ["assembly generation failed"], details: {},
+      generationFallbacks: ["assembly generation failed"], details: { method: "heuristic" },
     } as any;
     expect(buildSuccessMetrics(rc, "success")).toMatchObject({
       method: "heuristic", summarySource: "fallback", generationFallbacks: ["assembly generation failed"],
     });
-    expect(buildSuccessMetrics({ ...rc, methodForMetrics: "zero-call", generationFallbacks: [] }, "success")).toMatchObject({
+    expect(buildSuccessMetrics({ ...rc, details: { method: "zero-call" }, generationFallbacks: [] }, "success")).toMatchObject({
       summarySource: "zero-call", generationFallbacks: undefined,
     });
   });
@@ -83,7 +83,7 @@ describe("summary fallback in metrics and telemetry", () => {
       phaseTimings: [], pipelineStart: Date.now(),
       summaryModel: { provider: "minimax", id: "M3" }, modelLabel: "minimax/M3", profile: "balanced", mode: "fast",
       tier: "full", contextPercent: 80, toolPercent: 60, totalTokens: 1_000, tokensSaved: 500, chunkCount: 1,
-      methodForMetrics: "eesv", generationFallbacks: ["notes only"],
+      generationFallbacks: ["notes only"],
       details: { engine: "block/1", method: "eesv", summarySource: "fallback" },
     } as any;
     const notesOnly = buildSuccessMetrics(rc, "success");

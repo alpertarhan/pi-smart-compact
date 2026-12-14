@@ -416,6 +416,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  // uses: a previous handoff or an injected message in the window is not conversation and is not counted.
  const identifiers = [...new Set([...scan.quotes.map((quote) => quote.text), ...rc.llmMessages.filter((message) => message.role === "assistant").map(textOf)].flatMap(quotableLiterals))];
  const details: SmartCompactDetails = {
+  // 10.9.0 and rc.1 validate this session field against a fixed set of methods.
   runId: rc.runId, method: "eesv", generationFallbacks, summarySource: notesOnly ? "fallback" : "llm",
   chunkCount: scan.batches.length,
   // Topics are the goal and the open entries (5.2): they feed the damage signal, not the batch layout.
@@ -440,7 +441,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  }
  const compactionState = paddedOverrideState(rc.continuityScope, overrides);
  Object.assign(rc, {
-  finalSummary: summary, method: "eesv", methodForMetrics: "eesv", generationFallbacks, llmCalls: details.llmCalls,
+  finalSummary: summary, generationFallbacks, llmCalls: details.llmCalls,
   chunkCount: scan.batches.length, compactionState, details: safe.details, tokensSaved: yieldEstimate.estimatedSavedTokens,
  });
  const counters = { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls: calls.batch, mapFallbacks, mapsSkipped, basesSkipped: found.basesSkipped, rung: ladder.rung, parseFailures: ladder.parseFailures,

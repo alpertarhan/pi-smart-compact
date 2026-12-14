@@ -254,7 +254,7 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
  let runError: unknown;
  let failureSummaryFields: {
   sessionId?: string; tier?: string; contextPercent?: number; toolPercent?: number;
-  totalTokens?: number; methodForMetrics?: string; profile: string; mode?: CompactionMode;
+  totalTokens?: number; profile: string; mode?: CompactionMode;
  } = { sessionId: runSessionId, profile: base.profile, mode: base.mode };
 
  if (opts.cancellationOut) {
@@ -408,7 +408,6 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
   const reduced = await runBlockStep(extracted);
   failureSummaryFields = {
    ...failureSummaryFields,
-   methodForMetrics: reduced.methodForMetrics,
    mode: reduced.mode,
    profile: reduced.profile,
   };

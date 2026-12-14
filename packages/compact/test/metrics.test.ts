@@ -137,8 +137,8 @@ describe("metrics reporting", () => {
         totalTokens: 1_000,
         tokensSaved: 500,
         chunkCount: 1,
-        methodForMetrics: "eesv",
         details: {
+          method: "eesv",
           plannedAfterTokens: 600,
           plannedSavedTokens: 400,
           plannedYield: 0.4,
@@ -403,11 +403,12 @@ describe("metrics reporting", () => {
 
     it("keeps engine and the counters a failed run has", async () => {
       await recordFailureMetrics(run({}, {}), new Error("boom"), { sessionId: "f1", profile: "balanced" });
-      await recordFailureMetrics(run({}, { counters }), new Error("boom"), { sessionId: "f2", profile: "balanced" });
+      const reduced = { ...run({}, { counters }), details: { engine: "block/1", method: "eesv" } };
+      await recordFailureMetrics(reduced, new Error("boom"), { sessionId: "f2", profile: "balanced" });
       const [early, late] = cache.readMetricsLog().slice(-2);
       expect(early).toMatchObject({ engine: "block/1", mapCalls: 1, costUsd: 2 });
       expect(early.engineRung).toBeUndefined();
-      expect(late).toMatchObject({ engine: "block/1", engineRung: 2, opsApplied: 4, mapFallbacks: 1 });
+      expect(late).toMatchObject({ engine: "block/1", method: "block/1", engineRung: 2, opsApplied: 4, mapFallbacks: 1 });
       expect(late.status).toBe("error");
     });
 

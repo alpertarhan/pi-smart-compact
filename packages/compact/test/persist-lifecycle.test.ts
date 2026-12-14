@@ -66,7 +66,7 @@ function makeRC(behaviour: "complete" | "error"): RunContext {
   firstKeptEntryId: "id",
   originBranchHeadId: "id",
   tokensBefore: 0,
-  details: { runId: "persist-lifecycle-run" } as any,
+  details: { runId: "persist-lifecycle-run", engine: "block/1", method: "eesv" } as any,
   sessionId: "test-session",
  };
  slot.set(stagedPayload);
@@ -99,7 +99,7 @@ function makeRC(behaviour: "complete" | "error"): RunContext {
   totalTokens: 1000,
   tokensSaved: 500,
   chunkCount: 1,
-  method: "eesv",
+  details: stagedPayload.details,
   modelLabel: "test/model",
   summaryModel: { provider: "test", id: "model" } as any,
   cancellation: { timedOut: false } as any,

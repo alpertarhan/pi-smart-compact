@@ -92,6 +92,7 @@ const compact = (ctx: ExtensionContext) => runSmartCompact({
 
 function stagedDetails(outcome: Awaited<ReturnType<typeof runSmartCompact>>) {
   if (outcome.kind !== "staged") throw new Error("the run did not stage: " + JSON.stringify(outcome));
+  expect(outcome.pending.metricsSnapshot).toMatchObject({ engine: "block/1", method: "block/1" });
   return outcome.pending.details;
 }
 

@@ -209,7 +209,6 @@ export function applyCompaction(rc: ReducedRc): void {
           contextPercent: rc.contextPercent,
           toolPercent: rc.toolPercent,
           totalTokens: rc.totalTokens,
-          methodForMetrics: rc.method,
           profile: rc.profile,
           mode: rc.mode,
         });
