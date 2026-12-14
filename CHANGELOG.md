@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [11.0.0-rc.2] - 2026-12-14
+
+Release candidate for npm `next` only. The independent replay, the live
+soak on two machines and live downgrade checks are required before stable,
+not completed checks for this candidate. See the
+[release checklist](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/RELEASE.md#4-roll-out-the-rc).
+
 ### Changed
 
 - The [block engine](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md#block-engine) replaces the old summarization pipeline. It carries rules, decisions and open issues on the active branch, keeps peer requests separate from user instructions and reports when it has to fall back to notes. It does not score coverage.
@@ -26,6 +33,7 @@
 
 ### Fixed
 
+- Metrics and staged tool results identify the block engine. Saved compaction entries keep the old method field for readers in 10.9.0 and rc.1.
 - Compaction respects dismissed issues, pins and priority changes, including choices saved after a summary was prepared.
 - A previous summary no longer counts as a new user decision. Standalone progress checks such as “What are we waiting for?” no longer replace the goal or become blockers.
 - Compaction keeps answered `ask_user` questions separately when Pi records structured answers. A skipped question no longer replaces a previous answer.
