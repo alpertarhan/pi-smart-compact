@@ -70,6 +70,16 @@ function storedFile(artifact: { owner: string; hash: string }) { return path.joi
 const responseJson = (response: any) => JSON.parse(response.content[0].text.split("\n").slice(1).join("\n"));
 
 describe("automatic tool artifacts", () => {
+  it("passes the full result to a calling script because nested artifact details are not persisted", async () => {
+    const { handlers, ctx } = harness();
+    const result = await handlers.get("tool_result")![0]({
+      type: "tool_result", toolName: "grep", toolCallId: "script/1", parentToolCallId: "script",
+      input: { pattern: "auth" }, isError: false, content: [{ type: "text", text: payload() }],
+    }, ctx);
+    expect(result).toBeUndefined();
+    expect(fs.existsSync(toolArtifactsDir())).toBe(false);
+  });
+
   it.each(["read", "functions.read", "read_symbol", "read_enclosing", "get_code_snippet", "functions.get_code_snippet"])("keeps %s delivery intact for read-before-edit guards", async toolName => {
     const h = harness();
     const captured = await h.capture(payload(), { toolName, details: { truncation: { truncated: false, outputLines: 1203 } } });

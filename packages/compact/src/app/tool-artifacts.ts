@@ -126,7 +126,8 @@ async function saveArtifact(artifact: ToolArtifact, text: string, signal?: Abort
 }
 
 function eligible(event: ToolResultEvent): boolean {
-  if (event.isError || !event.content.length || event.content.some(block => block.type !== "text") || Array.isArray(event.details)
+  // A script needs the actual bytes; Pi does not persist a nested result’s recovery details.
+  if (event.parentToolCallId !== undefined || event.isError || !event.content.length || event.content.some(block => block.type !== "text") || Array.isArray(event.details)
     || (event.details !== undefined && event.details !== null && !isRecord(event.details))
     || (isRecord(event.details) && Object.hasOwn(event.details, ARTIFACT_DETAILS_KEY))) return false;
   const tool = normalizeToolName(event.toolName);
