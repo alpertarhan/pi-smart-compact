@@ -935,6 +935,85 @@ describe("runBlockEngine", () => {
   }
  });
 
+ it("does not recreate a just-closed issue from an older note but accepts a fresh failure", async () => {
+  const text = "Package unavailable";
+  const base: ContinuityBlock = { ...emptyBlock(), gen: 1, seq: 2, entries: [
+   { id: "i1", kind: "issue", text, status: "open", origin: "model", ev: [], gen: 1, born: 1 },
+  ] };
+  for (const again of [false, true]) {
+   const { rc } = await runOn([
+    makeUserMessage("Check availability."), makeUserMessage("It is available now."),
+    makeUserMessage("Check the other registry."),
+    makeToolCallMessage("a", "bash", { command: "lookup" }), makeToolResultMessage("a", "bash", "not found", true),
+   ], [{ id: "b", type: "compaction", details: { engine: "block/1", block: base } }], JSON.stringify({
+    ops: [{ op: "close", id: "i1", ev: ["m1"] }, { op: "add", kind: "issue", text, ev: [again ? "m4" : "m0"] }],
+    blocker: text, next: ["Check replication"],
+   }));
+   expect(rc.details.openLoops).toHaveLength(again ? 1 : 0);
+   expect(rc.finalSummary.includes("### Blocked\n- " + text)).toBe(again);
+  }
+ });
+
+ it("reconciles earlier plans against applied closures, leaving the current blocker and later work intact", async () => {
+  const request = "Ask for registry access";
+  const base: ContinuityBlock = { ...emptyBlock(), gen: 1, seq: 3, entries: [request, "Wait for build"].map((text, i) => ({
+   id: "i" + (i + 1), kind: "issue", text, status: "open", origin: "model", ev: [], gen: 1, born: 1,
+  })) };
+  const { rc } = await runOn([makeUserMessage("Access is approved.")], [
+   { id: "b", type: "compaction", details: { engine: "block/1", block: base } },
+  ], JSON.stringify({
+   ops: [{ op: "close", id: "i1", ev: ["m0"] }],
+   done: [{ t: "Registry access approved", s: "observed", ev: ["m0"] }],
+   inFlight: [{ t: request, s: "planned" }], blocker: "i2", next: [request, "Check build status"],
+  }));
+  expect(rc.details.openLoops?.map(issue => issue.id)).toEqual(["i2"]);
+  expect(rc.finalSummary).not.toContain(request);
+  expect(rc.finalSummary).toContain("### Blocked\n- Wait for build");
+  expect(rc.finalSummary).toContain("1. Check build status");
+ });
+
+ it("uses evidence order for repeated tasks and fits the latest result before routine steps", async () => {
+  const { rc } = await runOn([
+   makeUserMessage("Run both checks."), makeUserMessage("The local install is ready."),
+   makeUserMessage("Run the smoke test again."),
+  ], [], JSON.stringify({
+   done: [
+    { t: "Verified " + "sample outputs ".repeat(120), s: "observed", ev: ["m0"] },
+    { t: "Run the smoke test", s: "observed", ev: ["m1"] },
+    { t: "Install locally", s: "observed", ev: ["m1"] },
+   ],
+   inFlight: [
+    { t: "Run the smoke test", s: "planned", ev: ["m2"] },
+    { t: "Install locally", s: "planned", ev: ["m0"] },
+   ],
+   next: ["Install locally", "Run the smoke test"],
+  }));
+  const progress = rc.finalSummary.split("## Progress")[1].split("### Blocked")[0];
+  expect(progress).toContain("- Install locally\n");
+  expect(progress).not.toContain("Install locally (planned)");
+  expect(progress).toContain("Run the smoke test (planned)");
+  expect(rc.finalSummary).toContain("1. Run the smoke test");
+ });
+
+ it("a stale batch cannot turn a successful retry back into an issue, a blocker or pending work", async () => {
+  const messages = [
+   makeUserMessage("Verify the release and install it locally."),
+   makeToolCallMessage("a", "bash", { command: "verify-release" }), makeToolResultMessage("a", "bash", "Login required", true),
+   makeToolCallMessage("b", "bash", { command: "verify-release" }), makeToolResultMessage("b", "bash", "Verified"),
+  ];
+  const response = {
+   ops: [{ op: "add", kind: "issue", text: "Registry needs login", ev: ["m2"] }],
+   done: [{ t: "Registry verified", s: "observed", ev: ["m4"] }],
+   inFlight: [{ t: "Request access", s: "planned", ev: ["m2"] }, { t: "Install locally", s: "planned" }],
+   blocker: "Waiting for login", next: ["Install locally"],
+  };
+  const { rc } = await runOn(messages, [], JSON.stringify(response));
+  expect(rc.details.openLoops).toEqual([]);
+  expect(rc.finalSummary).not.toMatch(/Waiting for login|Request access|Registry needs login/);
+  expect(rc.finalSummary).toContain("Registry verified");
+  expect(rc.finalSummary).toContain("Install locally (planned)");
+ });
+
  it("an issue opened from a failing run closes by code when the same command passes, and reopens when it fails again (cases 17 and 35, end to end)", async () => {
   const session = (outcome: string, failed: boolean) => [makeUserMessage("Fix the build."), makeToolCallMessage("c1", "bash", { command: "bun test" }), makeToolResultMessage("c1", "bash", outcome, failed)];
   const nothing = JSON.stringify({ ops: [], done: [], inFlight: [], next: [] });

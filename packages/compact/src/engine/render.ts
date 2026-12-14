@@ -198,7 +198,10 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  const done = fitLines(labelItems(input.done, known), SECTION_SHARE * B, cost);
  const inFlight = fitLines(labelItems(input.inFlight, known), SECTION_SHARE * B, cost);
  const next = fitLines(input.next.map((line, index) => (index + 1) + ". " + markUnverified(line, known).line), 0.06 * B, cost);
- const blocker = input.blocker ? markUnverified(clipText(oneLine(input.blocker), Math.min(BLOCKER_CHARS, Math.floor(ONE_LINE_SHARE * B))), known) : null;
+ // The reducer can name a blocker, but only the final issue state can confirm it.
+ const issue = input.blocker && block.entries.find(entry => entry.kind === "issue" && entry.status === "open"
+  && (entry.id === input.blocker || entry.text === input.blocker));
+ const blocker = issue ? markUnverified(clipText(oneLine(issue.text), Math.min(BLOCKER_CHARS, Math.floor(ONE_LINE_SHARE * B))), known) : null;
  const proseUnverified = [...done, ...inFlight, ...next].reduce((n, line) => n + line.split(UNVERIFIED).length - 1, blocker?.added ?? 0);
 
  const anchorLines = input.anchors.map((anchor) => "Anchor (unverified): " + clipText(oneLine(anchor.name), 160) + " [" + clipText(anchor.id, 80) + "]");

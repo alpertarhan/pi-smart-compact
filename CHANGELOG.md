@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A handoff now checks blockers against open issues, removes superseded plans and shows the newest cited results first. A successful retry no longer leaves the original failure as a new issue.
+
 ## [11.0.0-rc.3] - 2026-12-14
 
 Prerelease only. Independent replay, live use on two machines and downgrade checks are still required before stable.

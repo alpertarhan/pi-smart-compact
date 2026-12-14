@@ -18,7 +18,7 @@ import { estimateTokens, outputCeiling } from "../../../shared/src/utils/tokens.
 import { extractText } from "../utils/extraction.ts";
 import { applyLoopOverrides, isCompactionStateRecord, loadScopedLoopOverrides, paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
-import { appendRecent, applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, quotableLiterals, isBlockRecord, readableRecent, resolveLiteral, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
+import { appendRecent, applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, quotableLiterals, isBlockRecord, readableRecent, resolveLiteral, currentProgress, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { renderHandoff } from "./render.ts";
 import { literalKey, mapBatchInput, meshReplies, scanWindow, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, projectedReducerInput, promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, renderReducerInput, type ReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
@@ -401,8 +401,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   budgetTokens: options.budgetTokens, pinned, pinnedPaths: options.pinnedPaths, knownPaths: scan.paths, knownCommands: scan.commands,
   backup: rc.backupPath, anchors: options.anchors.filter((anchor) => branchIds.has(anchor.id)),
   files: { modified: scan.fileOps.modified.map((file) => file.path), read: scan.fileOps.read, deleted: scan.fileOps.deleted },
-  done: narrative.done, inFlight: narrative.inFlight, next: narrative.next, blocker: narrative.blocker,
-  unreduced,
+  ...currentProgress(imported, narrative, ctx), unreduced,
  }, text => rc.readerEstimator.text(banner + text));
  const summary = scrub(banner + rendered.summary);
  const yieldEstimate = verifyCompactionYield(rc.totalTokens, rc.readerEstimator.text(summary), rc.compactionPlan);
