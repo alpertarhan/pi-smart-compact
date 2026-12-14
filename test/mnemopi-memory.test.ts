@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { hostContext, registerHost, startSession } from "./helpers/memory-host.ts";
 import { formatMnemopiOutcome, mnemopiTarget, runMnemopi } from "../packages/memory/src/app/mnemopi-memory.ts";
+import { handoffRecall } from "../packages/memory/src/index.ts";
 import { resolveBunExecutable } from "../packages/memory/src/app/memory-backend.ts";
 import { OPTIONAL_COMPONENTS } from "../packages/shared/src/constants.ts";
 import { installRoot } from "../packages/shared/src/infra/optional-components.ts";
@@ -152,6 +153,22 @@ describe("Mnemopi confirmed project memory", () => {
     harness.ctx.cwd = path.join(home, "project-b");
     expect((await harness.recall({ query: "violet quartz" })).details.mnemopi.facts.map((fact) => fact.id)).toEqual([other.details.mnemopi.id]);
   // Ten worker spawns; a CI runner exceeded bun's 5 s default once (run 36352834061).
+  }, 30_000);
+
+  it("does not apply the Hindsight timeout to a Mnemopi handoff recall", async () => {
+    const harness = setup();
+    await harness.save({ content: FACT });
+    fs.writeFileSync(path.join(home, ".pi", "agent", "settings.json"), JSON.stringify({
+      smartCompact: { toolLoading: "eager", memoryBackend: "mnemopi", hindsightTimeoutMs: 1_000 },
+    }));
+    resetConfigCache();
+    const original = AbortSignal.timeout;
+    // A real 1 s deadline races worker start-up; shrink every deadline so a leaked Hindsight timeout always fires.
+    AbortSignal.timeout = ((ms: number) => original.call(AbortSignal, Math.min(ms, 1))) as typeof AbortSignal.timeout;
+    try {
+      const text = await handoffRecall(harness.ctx as unknown as ExtensionContext)("violet quartz");
+      expect(text).toContain('source="mnemopi"');
+    } finally { AbortSignal.timeout = original; }
   }, 30_000);
 
   it("serializes concurrent normalized duplicate saves from separate workers", async () => {

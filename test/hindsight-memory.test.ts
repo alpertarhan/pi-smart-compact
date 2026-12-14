@@ -9,7 +9,7 @@ import {
   MAX_HINDSIGHT_RECEIPTS,
   upsertReceipt,
 } from "../packages/memory/src/infra/hindsight-receipts.ts";
-import { resolveHindsightTarget } from "../packages/memory/src/app/hindsight-memory.ts";
+import { projectTag, resolveHindsightTarget } from "../packages/memory/src/app/hindsight-memory.ts";
 import { handoffRecall } from "../packages/memory/src/index.ts";
 import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint.ts";
@@ -71,6 +71,9 @@ function setup(settings: Record<string, unknown>) {
     active,
     ctx,
     confirmations,
+    shutdown: async () => {
+      for (const handler of host.handlers.get("session_shutdown") ?? []) await handler({}, ctx);
+    },
     setApprove: (value: boolean) => {
       approve = value;
     },
@@ -408,6 +411,122 @@ describe("hindsight memory backend", () => {
     fs.writeFileSync(path.join(hindsightReceiptsFile() + ".lock", "owner"), process.pid + ":busy");
     const again = await harness.save({ content: FACT });
     expect(again.details.remote.state).toBe("completed");
+  });
+
+  describe("recall priority and receipt scoping", () => {
+    const seedOpen = (origin: string, projectId: string, key: string, extra: object = {}) =>
+      upsertReceipt({ key, baseUrl: origin, bankId: "bank-a", projectId, documentId: "psc-cg-" + key,
+        revision: "r", operationId: "op-" + key, kind: "decision", title: "t", state: "accepted", createdAt: 1, updatedAt: 1, ...extra } as never);
+    const slowStatusProxy = (delayMs: number) => Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      async fetch(request) {
+        const url = new URL(request.url);
+        if (request.method === "GET" && url.pathname.includes("/operations/") && !url.pathname.endsWith("/op-ready")) await Bun.sleep(delayMs);
+        return fetch(fake.url + url.pathname, {
+          method: request.method,
+          headers: { authorization: request.headers.get("authorization") ?? "", "content-type": "application/json" },
+          body: request.method === "GET" ? undefined : await request.text(),
+        });
+      },
+    });
+
+    it("answers the query within one timeout when every status check is slow, in recall and in a handoff", async () => {
+      const slow = slowStatusProxy(5_000);
+      try {
+        const harness = setup(hindsightSettings({ hindsightBaseUrl: slow.url.origin, hindsightTimeoutMs: 1_000 }));
+        const projectId = deriveProjectIdFromCwd(harness.ctx.cwd)!;
+        for (let i = 0; i < 3; i++) seedOpen(slow.url.origin, projectId, "slow" + i, { updatedAt: 1 + i });
+        const started = Date.now();
+        const recalled = await harness.recall({ query: "anything" });
+        expect(recalled.content[0].text).toContain("Hindsight Recall");
+        expect(Date.now() - started).toBeLessThan(1_600);
+        // An unchecked receipt stays open and is reported as such.
+        expect(recalled.details.remote.receipts.every((receipt: any) => receipt.state === "accepted")).toBe(true);
+        expect(recalled.content[0].text).toContain("Not yet searchable remotely");
+
+        const handoffStarted = Date.now();
+        const text = await handoffRecall(harness.ctx)("anything");
+        expect(text).toContain("Hindsight Recall");
+        expect(text).not.toContain("recall FAILED");
+        expect(Date.now() - handoffStarted).toBeLessThan(1_600);
+      } finally { slow.stop(true); }
+    }, 15_000);
+
+    it("does not spend the default 12 s on slow receipt checks or starve the next ready receipt", async () => {
+      const slow = slowStatusProxy(3_000);
+      try {
+        const harness = setup(hindsightSettings({ hindsightBaseUrl: slow.url.origin, hindsightTimeoutMs: 12_000 }));
+        const projectId = deriveProjectIdFromCwd(harness.ctx.cwd)!;
+        seedOpen(slow.url.origin, projectId, "slow");
+        seedOpen(slow.url.origin, projectId, "ready", { updatedAt: 2 });
+        fake.operations.set("op-ready", "completed");
+        const start = Date.now();
+        const result = await harness.recall({ query: "anything" });
+        expect(Date.now() - start).toBeLessThan(1_600);
+        expect(result.details.remote.receipts.map((r: { state: string }) => r.state)).toEqual(["accepted", "completed"]);
+      } finally { slow.stop(true); }
+    });
+
+    it("records a slow terminal response after returning the last known state to recall", async () => {
+      const slow = slowStatusProxy(1_800);
+      try {
+        const harness = setup(hindsightSettings({ hindsightBaseUrl: slow.url.origin, hindsightTimeoutMs: 4_000 }));
+        seedOpen(slow.url.origin, deriveProjectIdFromCwd(harness.ctx.cwd)!, "late");
+        fake.operations.set("op-late", "completed");
+        const result = await harness.recall({ query: "anything" });
+        expect(result.details.remote.receipts[0].state).toBe("accepted");
+        const deadline = Date.now() + 2_500;
+        while (readLedger().receipts[0].state === "accepted" && Date.now() < deadline) await Bun.sleep(25);
+        expect(readLedger().receipts[0].state).toBe("completed");
+        expect(result.details.remote.receipts[0].state).toBe("accepted");
+      } finally { slow.stop(true); }
+    });
+
+    it("cancels late receipt checks when the session shuts down", async () => {
+      const slow = slowStatusProxy(1_500);
+      try {
+        const harness = setup(hindsightSettings({ hindsightBaseUrl: slow.url.origin, hindsightTimeoutMs: 4_000 }));
+        seedOpen(slow.url.origin, deriveProjectIdFromCwd(harness.ctx.cwd)!, "closing");
+        fake.operations.set("op-closing", "completed");
+        await harness.recall({ query: "anything" });
+        await harness.shutdown();
+        await Bun.sleep(700);
+        expect(readLedger().receipts[0].state).toBe("accepted");
+      } finally { slow.stop(true); }
+    });
+
+    it("reports only this project's open receipts and leaves other targets' housekeeping out of the answer", async () => {
+      const harness = setup(hindsightSettings());
+      const projectId = deriveProjectIdFromCwd(harness.ctx.cwd)!;
+      seedOpen("https://old-server.test", "proj-old", "oldtarget");
+      seedOpen(fake.url, projectId, "failing");
+      fake.operations.set("op-failing", "failed");
+      const recalled = await harness.recall({ query: "anything" });
+      const text = recalled.content[0].text;
+      expect(text).not.toContain("oldtarget");
+      expect(text).not.toContain("Not yet searchable remotely");
+      expect(text).toContain("1 failed");
+      expect(recalled.details.remote.receipts.map((receipt: any) => receipt.documentId)).toEqual(["psc-cg-failing"]);
+      const old = readLedger().receipts.find((receipt) => receipt.key === "oldtarget");
+      expect(old.state).toBe("failed");
+    });
+
+    it("filters strictly by kind when asked and keeps untyped memories in unfiltered recall", async () => {
+      const harness = setup(hindsightSettings());
+      await harness.save({ content: FACT });
+      const projectId = deriveProjectIdFromCwd(harness.ctx.cwd)!;
+      fake.docs.set("bank-a/psc-legacy", { documentId: "psc-legacy", content: "legacy untyped note about tags", tags: [projectTag(projectId)], metadata: {}, operationId: "op-legacy" });
+      fake.operations.set("op-legacy", "completed");
+      const all = (await harness.recall({ query: "tags" })).content[0].text;
+      expect(all).toContain("legacy untyped note");
+      expect(all).toContain("strict project tags");
+      const decisions = (await harness.recall({ query: "tags", kinds: ["decision"] })).content[0].text;
+      expect(decisions).toContain("strict project tags");
+      expect(decisions).not.toContain("legacy untyped note");
+      const warnings = (await harness.recall({ query: "tags", kinds: ["warning"] })).content[0].text;
+      expect(warnings).not.toContain("strict project tags");
+      expect(warnings).not.toContain("legacy untyped note");
+    });
   });
 
   it("bounds a handoff recall to one request timeout when the server hangs on every call", async () => {

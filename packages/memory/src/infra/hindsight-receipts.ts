@@ -193,7 +193,7 @@ export function documentLedger(
   return { receipts, generation: deleted + ":" + failed };
 }
 
-function sameScope(receipt: HindsightReceipt, scope: HindsightReceiptScope): boolean {
+export function sameScope(receipt: HindsightReceipt, scope: HindsightReceiptScope): boolean {
   return (
     receipt.baseUrl === scope.baseUrl &&
     receipt.bankId === scope.bankId &&
