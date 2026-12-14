@@ -380,21 +380,21 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   }
   // An issue opened from an observed failing run carries that run's signature.
   const sig = op.kind === "issue" ? failureSignature(op) : undefined;
-  if (op.kind === "issue" && block.entries.some(entry =>
-   entry.kind === "issue" && entry.closedGen === block.gen && entry.text === text
-    && entry.origin === source.origin && entry.from === source.from && (!sig || !entry.sig || sig === entry.sig)
-    && lastCitationIndex(op, ctx) <= lastStoredIndex(entry, ctx))) return bump("opsSkipped");
   const rejected = op.rejected ? storedText(op.rejected, "rejected", ctx.scrub) : undefined;
   let twin = sig ? openEntries("issue").find(entry => entry.sig === sig) : undefined;
   // Identical clipped prefixes can conceal different choices or exceptions.
-  if (op.kind === "decision" && !text.endsWith("…") && !rejected?.endsWith("…")) {
-   twin = openEntries("decision").find(entry => entry.origin === source.origin && entry.text === text && entry.rejected === rejected);
+  if (!twin && op.kind !== "constraint" && !text.endsWith("…") && !rejected?.endsWith("…")) {
+   const same = (entry: BlockEntry) => entry.kind === op.kind && entry.origin === source.origin
+    && entry.from === source.from && entry.messageId === source.messageId && entry.text === text && entry.rejected === rejected;
+   if (op.kind === "issue" && block.entries.some(entry => entry.closedGen === block.gen && same(entry)
+     && (!sig || !entry.sig || sig === entry.sig) && lastCitationIndex(op, ctx) <= lastStoredIndex(entry, ctx))) return bump("opsSkipped");
+   if (!sig) twin = block.entries.find(entry => entry.status === "open" && !entry.sig && same(entry));
   }
   if (twin) {
    bump("opsSkipped");
    twin.text = text;
    twin.gen = block.gen;
-   appendEv(twin, op);
+   appendEv(twin, op, source);
    return;
   }
   const entry: BlockEntry = {
@@ -434,9 +434,10 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    bump("opsRejected");
    return null;
   }
-  if (entry.kind === "issue" && entry.sig) {
-   const failure = ctx.facts.findLast((fact) => fact.kind === "open" && fact.sig === entry.sig);
-   if (failure && !indexes.some((index) => index > failure.m)) {
+  if (entry.kind === "issue") {
+   const failure = entry.sig ? ctx.facts.findLast(fact => fact.kind === "open" && fact.sig === entry.sig) : undefined;
+   const last = entry.sig ? failure?.m ?? -1 : lastStoredIndex(entry, ctx);
+   if (!indexes.some(index => failure ? index > last : index >= last)) {
     bump("opsRejected");
     return null;
    }
