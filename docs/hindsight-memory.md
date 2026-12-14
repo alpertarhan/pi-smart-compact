@@ -274,8 +274,9 @@ for the selected store only (or "not loaded" without `pi-smart-memory`). It is r
 - **Mnemopi:** checks the optional component, the worker file, and a usable
   Bun executable: first the optional `bun` component installed beside the
   extension (resolved from package metadata and the installed layout, never
-  downloaded or self-installed at runtime), then a supported Bun (>= 1.3.14)
-  on `PATH`. A missing component is reported with its install command.
+  downloaded or self-installed at runtime), then Bun on `PATH`. The worker
+  accepts 1.3.14+; use 1.4.4+ to meet Mnemopi's declared minimum. A missing
+  component is reported with its install command.
 
 ## Troubleshooting
 

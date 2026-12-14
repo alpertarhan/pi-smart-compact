@@ -791,7 +791,7 @@ prefix is refused.
   `resolveBunExecutable()` resolves the worker runtime read-only: the
   optional `bun` component installed beside the extension first (manifest bin
   plus a real-file check that rejects the postinstall placeholder), then the
-  platform `@oven/*` package, then a supported PATH Bun (>=1.3.14). No shell,
+  platform `@oven/*` package, then Bun on PATH (worker accepts 1.3.14+, engine declares 1.4.4+). No shell,
   download or self-install is involved, so missing components fail before a memory
   request; interrupted submitted writes remain uncertain. TypeBox validates both
   IPC directions and persisted engine metadata. Project-isolated files,
@@ -1138,7 +1138,7 @@ only each other and external packages.
 ## Host dependency boundary
 
 Pi core modules are host-supplied peers requiring 1.6.1+; `typebox` is a
-wildcard peer. Neither is bundled. Development dependencies pin Pi 1.6.1;
+wildcard peer. Neither is bundled. Development dependencies pin Pi 1.10.0;
 `bun run compat:pi latest` and `bun run compat:pi 1.6.1` check the current
 release and the minimum supported API in isolated workspaces. The optional Mnemopi engine stays external to
 the bundles.

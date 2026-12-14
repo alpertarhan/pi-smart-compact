@@ -830,14 +830,15 @@ are left on disk (see [Migrating from the local graph](#migrating-from-the-local
   produces one short status summary, not one message per record. Nothing is resubmitted
   automatically and no transcript is uploaded.
 - Mnemopi runs in a bounded `bun --no-install` worker. The engine
-  (`@oh-my-pi/pi-mnemopi` 19.2.0) is an optional component you install into
+  (`@oh-my-pi/pi-mnemopi` 19.6.1) is an optional component you install into
   Pi's package directory. Use Bun 1.4.4 or newer on `PATH` to meet the
   engine's declared minimum, or install the optional `bun` (1.4.5) component. Nothing is
   downloaded with the extension; `/smart-compact status` shows the install
-  command for your Pi package directory. For a standard npm-managed installation:
+  command for your Pi package directory. Use the version shown there: Memory
+  0.1.0 uses 19.2.0. For this checkout with a standard npm-managed installation:
 
   ```bash
-  npm install @oh-my-pi/pi-mnemopi@19.2.0 bun@1.4.5 --prefix ~/.pi/agent/npm --legacy-peer-deps
+  npm install @oh-my-pi/pi-mnemopi@19.6.1 bun@1.4.5 --prefix ~/.pi/agent/npm --legacy-peer-deps
   ```
 
   The worker can detect older Bun versions down to 1.3.14, but the engine does
