@@ -255,8 +255,8 @@ issues and next action against the source before drawing conclusions.
 
 ## Paired continuation and memory evaluation
 
-`task-eval` runs the same synthetic coding
-task through four real stock-Pi `AgentSession` arms:
+`task-eval` loads Compact and Memory explicitly for the paired task, without Session.
+It runs the same synthetic coding task through four real stock-Pi `AgentSession` arms:
 
 | Arm | Meaning |
 | --- | --- |
@@ -316,8 +316,8 @@ These scripted cases show no benefit, not equivalence for every history.
 
 ## Telemetry report
 
-Open `/smart-compact status` and press `m` to write the local metrics report
-into the transcript. Without a UI, `status` prints it directly.
+Open `/smart-compact status` and press `m` to view the local metrics report
+without writing to the transcript. Without a UI, `status` prints it directly.
 
 Failures use a stable content-free taxonomy (cancelled, timeout, rate limit,
 authentication, budget, output limit, provider, persistence, validation,

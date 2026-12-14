@@ -7,9 +7,17 @@
 
 - Pi 1.6.1 or newer is required.
 - Nothing needs editing in `settings.json`: removed keys are ignored.
-- Memory tools need Mnemopi or Hindsight whether or not `memoryBackend` is stored.
-- Update `pi-smart-compact` before you add `pi-smart-session` or `pi-smart-memory`:
-  an older root next to a standalone registers the same tools twice.
+- With `pi-smart-memory` loaded, memory tools need Mnemopi or Hindsight whether or not `memoryBackend` is stored.
+- `pi-smart-compact` is now compaction only. Session navigation (`smart_navigation`,
+  anchors, pivots, handoff) comes from `pi-smart-session` and project memory
+  (`smart_recall`, `smart_save_memory`) from `pi-smart-memory`. Both are optional,
+  not on public npm yet, and never installed for you; loading one is the opt-in and needs
+  no new setting. Tool and command names, stored data and shared settings are unchanged.
+- Update `pi-smart-compact` before you add either package. Never run them next to 10.9
+  or older, or an earlier 11.0 release candidate that bundled these features: the same tools can register twice.
+- Without Session, there are no new anchors and no handoff command. With Session but
+  without Memory, handoff uses only the note, anchors, ledger and `pinPaths`. Compact
+  makes no memory calls or backend checks. See `/smart-compact extensions` for setup.
 
 ## Removed settings
 
@@ -40,7 +48,7 @@ lists every key with its old default.
 | Image snapshots, `@resvg/resvg-js` | Nothing; summaries are text only. |
 | Anthropic server cleanup, prompt cache routing | Nothing. |
 | Damage feedback and monitor | Nothing; lost details are still checked at the next compaction. |
-| HTML metrics dashboard, `dashboard` tool parameter | Use `/smart-compact status`; `m` there writes the metrics report into the transcript. |
+| HTML metrics dashboard, `dashboard` tool parameter | Use `/smart-compact status`; `m` opens metrics and `s` scans storage. |
 | pi-toolkit context-hook support | Do not run that hook alongside Smart Compact. |
 
 ## Changed behavior

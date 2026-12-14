@@ -8,10 +8,16 @@ Session navigation for [Pi](https://github.com/earendil-works/pi): the `smart_na
 pi install npm:pi-smart-session
 ```
 
-Install the root package `pi-smart-compact` **or** the standalone packages. Installing both is safe (the extension loaded first provides the session surface and the other registers nothing) but not a supported combination. A pre-guard root (10.9 and older) next to this package registers the tools twice: update the root first.
+Not published to public npm yet; the command above works once it is. Installing the package is the opt-in: no extra enabled setting. It registers only its own feature and connects to `pi-smart-compact` and `pi-smart-memory` over Pi's event bus when they are loaded, in either order (`/reload` after installing). Do not run it next to 10.9 or older, or an earlier 11.0 release candidate that bundled session in the root: the tools register twice. Update `pi-smart-compact` first; nothing is installed for you.
+
+## Commands and handoff
+
+- `/smart-session` opens the anchor list in the TUI.
+- `/smart-session handoff [dry-run] [-- note]` prepares a new session. Use `dry-run` to preview the seed without opening it.
+- With Compact, `/smart-compact context` and `/smart-compact handoff` open the same actions.
+
+Without Memory, handoff uses the note, anchor, pinned paths and Compact’s ledger when available. No memory query runs. With Memory, a human handoff can request recall even if agent tools are off.
 
 ## Without Smart Compact
 
-Pi uses `/smart-session` internally to apply a pivot queued by `smart_navigation` after the turn settles. You do not need to run it yourself.
-
-This package has no compaction controller: anchors are recorded, but no context cleanup follows them, and the context-pressure badge is not shown. Settings are read from the same Smart Compact settings file.
+Without `pi-smart-compact` there is no compaction controller: anchors are recorded, but no context cleanup follows them, and the context-pressure badge is not shown. Settings are read from the same Smart Compact settings file; existing anchors and settings are kept. `toolLoading: "off"` hides `smart_navigation` from the agent, not the human commands.

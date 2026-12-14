@@ -37,18 +37,21 @@ replaces `~/.pi/agent` here and in the default backup and Mnemopi folders below.
 
 | Way to change | Notes |
 | --- | --- |
-| `/smart-compact settings` | One list over every setting (TUI only) |
+| `/smart-compact settings` | Grouped by scope and task (TUI only) |
 | Edit `settings.json` | Any key; read on the next operation |
 
-The settings list starts with this session's own overrides (`This session`),
-then `Presets`, `Models`, `Compaction`, `Agent`, `Session`, `Output`, `Memory`,
-`Privacy`, `Backups`, `Thinking` and the three `Mode budgets` rows. Enter or Space
-opens or cycles a row; Esc closes the list. Labels are for reading; stored keys
-and values are unchanged.
+`This session` changes only the current branch. The other groups apply to
+all projects: `Compaction`, `Models & budgets`, `Agent`, `Context` (`Context & navigation`
+with Session), `Memory` (with Memory) and `Privacy & storage`. Rows and groups for a package that is not loaded
+(`pi-smart-session`, `pi-smart-memory`) are hidden; their stored values are kept
+and work again once the package loads. There is no `enabled` flag: loading a package
+is the opt-in. `/smart-compact extensions` shows what each package needs. Find the mode preset under `Compaction` and
+model routing under `Models & budgets`. Enter or Space opens or cycles a row;
+Esc goes back one level. Stored keys and values are unchanged.
 
 Settings list behavior:
 
-- `•` marks a setting that differs from its default.
+- `•` marks an explicitly saved value, even if it equals the current default.
 - `r` resets the selected row: the key is removed from `settings.json` so the
   built-in default applies again. On a `This session` row, `r` goes back to
   `inherits`.
@@ -426,21 +429,23 @@ does not invalidate an append-only background snapshot.
 
 ## Agent tools and session navigation
 
-The `Agent` and `Session` groups of `/smart-compact settings`.
+The `Agent` and `Session` groups of `/smart-compact settings`. Session rows need `pi-smart-session`; `pi-smart-compact` alone exposes `smart_compact` and `smart_context`.
 
 | Key | TUI label | Default | Effect |
 | --- | --- | --- | --- |
-| `toolLoading` | `Agent tools` | `eager` | `eager` (Always available): permitted tools are present from the start, keeping their prefix stable; the `smart_tools` loader itself stays hidden, since every group is already loaded. `lazy` (On demand): load groups through `smart_tools`; late loading can rebuild the cache. Loaded groups reset at session start/branch change, not compaction. `off`: no agent context tools; human commands and navigation keep working. |
+| `toolLoading` | `Agent tools` | `eager` | `eager` (Always available): permitted tools are present from the start, keeping their prefix stable; the `smart_tools` loader itself stays hidden, since every group is already loaded. `lazy` (On demand): Compact loads groups through `smart_tools`; late loading can rebuild the cache. When Compact is absent there is no loader, so standalone tools stay available unless set to `off`. Loaded groups reset at session start/branch change, not compaction. `off`: no agent context tools; human commands and navigation keep working. |
 | `contextNavigationEnabled` | `Session navigation` | `true` | Anchors, search and returning to an anchor. Off hides the anchors list and `smart_navigation`; recorded anchors and the keys below are kept. |
 | `contextRecallEnabled` | `Search other sessions` | `true` | Read-only search of anchors saved by earlier sessions. The agent's recall stays in this project; the anchors list searches all. |
 | `contextPivotEnabled` | `Return to an anchor` | `true` | Returning to an anchor on a new branch with a required carryover. |
 The navigation guide opens on request from `smart_tools guide`; it is never injected automatically. Context fullness is never reported to the agent: pressure is acted on by the host (automatic cleanup/compaction) and shown to you in the status line and Home.
 
 Group permissions apply in both `lazy` and `eager` modes: `compaction` follows
-`agentToolAccess`, `memory` is always permitted, and `navigation` needs `contextNavigationEnabled`. Tools hidden
+`agentToolAccess`, `memory` (when `pi-smart-memory` is loaded) is always permitted, and `navigation` needs `contextNavigationEnabled`. Tools hidden
 with Pi's `/tools` stay hidden until you show them again.
 
 ## Memory
+
+Needs `pi-smart-memory`; without it these keys are hidden in the TUI, kept in `settings.json` and unused, and nothing contacts a memory store. Hindsight needs an existing server URL and an explicit bank; a stored URL and bank show configuration, not that the server is reachable. `hindsightTimeoutMs` applies to Hindsight only.
 
 | Key | TUI label | Default | Notes |
 | --- | --- | --- | --- |
@@ -448,7 +453,7 @@ with Pi's `/tools` stay hidden until you show them again.
 | `hindsightBaseUrl` | `Server URL` | `null` | HTTPS, no credentials, query or fragment; plain HTTP only for loopback |
 | `hindsightBankId` | `Memory bank` | `null` | Required; 1–128 letters, digits, `.`, `_`, `-`, starting with a letter or digit; never guessed |
 | `hindsightApiKeyEnv` | `API key variable` | `null` | Name of the environment variable holding the key, not the key: 1–128 uppercase letters, digits and `_`, not starting with a digit |
-| `hindsightTimeoutMs` | `Request timeout (ms)` | `12000` | 1,000–60,000 |
+| `hindsightTimeoutMs` | `Request timeout (ms)` | `12000` | 1,000–60,000; Hindsight only (Mnemopi has its own bound) |
 | `mnemopiDataDir` | `Mnemopi data folder` | `null` | Absolute or `~/` path; relative paths rejected. Default `~/.pi/agent/smart-compact-memory/mnemopi/<projectId>/` |
 
 Selection rules:

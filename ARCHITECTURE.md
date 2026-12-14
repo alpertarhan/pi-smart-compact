@@ -76,20 +76,26 @@ replaces; see [measurements](./docs/evaluation.md#block-engine-comparison).
 ## Integration surfaces
 
 The published package root holds only two entries. [`src/index.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/src/index.ts)
-is the 26-line composition entry: it calls `registerCompact` from `packages/compact` and passes it the
-session and memory register functions, so every surface below registers in one fixed order (compact, session, memory).
-`src/rtk.ts` is the public `./rtk` export. The application lives in `packages/compact`, `packages/session`,
-`packages/memory` and `packages/shared`.
+is the compaction entry (`packages/compact`); `src/rtk.ts` is the public `./rtk` export.
+Session (`packages/session`) and memory (`packages/memory`) are separate packages, `pi-smart-session` and
+`pi-smart-memory`, with their own extension entries; `packages/shared` holds code all three use.
+These two are not on public npm yet. The surfaces below that belong to them say so.
 
-**Co-install claims.** Each surface (`compact`, `session`, `memory`) is registered by exactly one
-extension: every entry claims surfaces via `smart-compact.claim` on `pi.events`
-(`packages/shared/src/infra/co-install.ts`), and the first loader wins. The root claims `compact`
-before `session` and `memory`. `bun run release:audit:co-install` loads the extensions in every
-order and checks each surface is registered once.
+**Package ownership and connection.** Each package registers only its own tools, commands and handlers; none
+registers another's. The root exposes `smart_compact` and `smart_context` (and `smart_tools` only in lazy mode)
+and does no session or memory work on its own: no anchors, recall, receipt tracking or backend checks. Packages
+loaded in the same Pi session find each other over Pi's event bus (`pi.events`) and connect only the capabilities
+they selected, in either load order, at startup and after `/reload`. Install folders are never scanned and a visible
+tool name is not evidence of a loaded package. Loading a package is the opt-in; there is no additional enabled setting.
+Handoff without Memory is built locally from the note, anchor, ledger and `pinPaths`. `/smart-compact extensions`
+reports each package as not loaded, needing settings, or ready, and never installs or tests a connection.
+`bun run release:audit:co-install` loads the extensions in every order and checks that each registers the same
+set as when installed alone. A 10.9 or older root, or an earlier release candidate that bundled these features,
+must not run next to them.
 
 | Surface | Lifecycle |
 | --- | --- |
-| `/smart-compact` | Manual command: prints the five-verb menu (`run`, `status`, `undo`, `settings`, `handoff`); `run` compacts; see the [command reference](docs/guide.md#command-reference). Bypasses the adaptive pressure gate, not the yield check. |
+| `/smart-compact` | Manual command: opens Home in the TUI, prints help otherwise; `run` compacts; see the [command reference](docs/guide.md#command-reference). Bypasses the adaptive pressure gate, not the yield check. |
 | `session_before_compact` | Auto hook. Returns or stages a pending summary, or runs under pressure; the durable commit waits for the matching `session_compact`. |
 | `session_compact_failed` | Clears extension-owned staged state and records one error or cancellation outcome. |
 | `turn_end` | Commits queued local context edits first; background mode tries bounded trimming before non-blocking speculative preparation. |
@@ -99,12 +105,12 @@ order and checks each surface is registered once.
 | `tool_result` | Opt-in early spill of large safe read-only text: verify persistence, then replace content with a preview and reference; errors leave the original result intact. |
 | `before_provider_request` | `packages/session/src/app/anchor-cache.ts`: on Anthropic Messages routes, moves one `cache_control` marker to the newest anchor on the branch so the prefix before it stays cacheable while later turns change; inactive when `contextNavigationEnabled` is off. |
 | `session_before_tree` / `session_tree` | Own pivots supply the branch summary (carryover) for the exact prepared target; a foreign navigation cancels a queued pivot. Boundaries re-decide lazy tool exposure and refresh the anchor footer. |
-| `smart_tools` tool | Agent-callable loader (`packages/compact/src/app/lazy-tools.ts`): `load`/`unload` one tool group (`navigation`, `history`, `memory`, `compaction`), `status`, or `guide` (reads `assets/skills/context-management/SKILL.md` on demand; never injected). |
-| `smart_navigation` tool | `view`/`recall` anchors, `anchor` this point, or `pivot` to an anchor with required carryover; a pivot terminates the turn and is applied by the host only after the batch settles and revalidation passes. |
+| `smart_tools` tool | Registered only with `toolLoading: "lazy"`. Agent-callable loader (`packages/compact/src/app/lazy-tools.ts`): `load`/`unload` one tool group (`navigation`, `history`, `memory`, `compaction`), `status`, or `guide` (reads `assets/skills/context-management/SKILL.md` on demand; never injected). |
+| `smart_navigation` tool (`pi-smart-session`) | `view`/`recall` anchors, `anchor` this point, or `pivot` to an anchor with required carryover; a pivot terminates the turn and is applied by the host only after the batch settles and revalidation passes. |
 | `smart_compact` tool | Agent-callable. Prepares a pending summary; never compacts mid-turn. |
 | `smart_context` tool | Session-local checkpoint/rewind, safe trimming, and bounded original-output retrieval via native boundary drafts. |
-| `smart_recall` tool | Searches the selected memory backend for this project only. |
-| `smart_save_memory` tool | Saves a host-confirmed scrubbed fact through the selected backend, or resolves the exact store named by a target-bound ref. |
+| `smart_recall` tool (`pi-smart-memory`) | Searches the selected memory backend for this project only. |
+| `smart_save_memory` tool (`pi-smart-memory`) | Saves a host-confirmed scrubbed fact through the selected backend, or resolves the exact store named by a target-bound ref. |
 
 `packages/compact/src/app/compaction-delivery.ts` coordinates participating notification extensions
 through the optional synchronous `smart-compact:defer-delivery` event. It holds
@@ -140,6 +146,13 @@ hidden tools are never re-shown by a loader request. Artifact offload runs
 only while `smart_context` is reachable (active or loadable), so an archived
 output can always be read back by the agent that lost it.
 
+At `session_start`, `packages/shared/src/app/direct-actions.ts` changes the
+exposure of `smart_context` and `smart_navigation` to `model-only` in Pi's
+codemode `only` mode without activating either tool. Otherwise they remain
+script-callable. The `tool_call` hook rejects nested anchor, pivot, checkpoint,
+rewind and trim requests before execution: Pi retains only the outer result's
+details, call ID and turn termination behavior.
+
 `packages/compact/src/app/smart-compact-policy.ts` keeps agent-tool visibility separate from
 automatic compaction. The tool remains registered for immediate re-enable, but
 Pi's active-tool set controls whether its schema and guidance reach the agent.
@@ -151,7 +164,9 @@ never gated.
 
 ### Presets and readiness
 
-A bare `/smart-compact` prints the five-verb menu and starts nothing; `run` compacts with the configured defaults. `status` is one list over state, open issues, recent runs and storage.
+A bare `/smart-compact` starts on Status in the Home menu. Only an explicit action starts a run.
+Status loads local state, issues and recent runs first. Metrics defers model capacity planning until requested;
+Storage scans session files only on demand. The headless report includes both.
 
 `packages/compact/src/ui/profiles.ts` derives presets from exact persisted flags. Behavior presets
 are **Manual only**, **Manual + agent**, **Cleanup only** and **Fully
@@ -203,7 +218,8 @@ Compact artifacts and are not covered by its scrubbing.
 
 `artifactOffloadEnabled` defaults to false. `packages/compact/src/app/tool-artifacts.ts` handles
 `tool_result` before the next model request, using the shared conservative
-read-only allowlist. Errors, images, commands, mutations, unknown tools,
+read-only allowlist. Nested calls must deliver full results to their caller:
+Pi does not retain their recovery details. Errors, images, commands, mutations, unknown tools,
 instruction/skill reads, file/symbol read deliveries (`read`, `read_symbol`,
 `read_enclosing`, `get_code_snippet`) and the extension's own recovery tool stay inline. File reads
 are excluded until read guards can honor actual delivered coverage rather than
@@ -244,6 +260,13 @@ mutation and returns drafts from `turn_end`, only after a successful
 originating tool result, on the same branch, with no competing drafts or
 pending user input. The native host owns persistence; there are no mid-tool
 session mutations, tree-navigation hacks, or summarizer calls.
+
+For `codemode`, the group check uses the result's `nestedCalls`, not the
+script source. Each recorded call must belong to the script, have complete
+arguments, succeed and qualify for archival and the requested operation.
+Nested shell commands require the stricter read-only rewind check even for
+trim. Pi stores no child outputs, so the only retrieval ID is the outer
+result's entry ID. An unsafe script keeps the whole group.
 
 `requestManualTrim` on that controller backs both `/smart-compact trim` and the
 `trim` verb. Queueing performs no model call and forces
@@ -363,7 +386,7 @@ stored preview; full files are retrieved only on explicit agent calls.
 
 ### Storage inventory
 
-`packages/compact/src/app/artifact-storage.ts` backs the storage inventory in the `m` report of `/smart-compact status` with a strictly
+`packages/compact/src/app/artifact-storage.ts` backs the Storage (`s`) view of `/smart-compact status` with a strictly
 read-only inventory of the spill store. It streams every `*.jsonl` under the
 native sessions root with bounded memory and classifies each origin directory
 against two lineage anchors that only Pi maintains: session headers
@@ -719,6 +742,8 @@ damage detection.
 
 ## 4. Optional cross-session memory
 
+This layer is the optional `pi-smart-memory` package. Without it the other packages make no memory request, and handoff stays local.
+
 Memory is exactly one selected backend at a time (`packages/memory/src/app/memory-backend.ts`):
 `mnemopi` (default) or `hindsight`. The selected backend is the only store read
 or written; no local copy exists and inactive stores are preserved untouched. Hindsight means the user's existing
@@ -938,7 +963,7 @@ stores by default.
 
 | File | Responsibility |
 | --- | --- |
-| `src/index.ts` | extension composition root: claims and registers the compact, session and memory packages |
+| `src/index.ts` | claims and registers Compact only; each optional extension owns its own entry point |
 | `packages/compact/src/index.ts` | host lifecycle hooks (`registerCompact`) |
 | `src/rtk.ts` | optional RTK companion entry point (not in `pi.extensions`) |
 
@@ -1042,7 +1067,9 @@ All external-world interaction.
 | `packages/session/src/ui/anchor-list.ts` | anchors list: browse, return with carryover and consent, mark a point, search all projects |
 | `packages/compact/src/ui/backup-overlays.ts` | undo list and backup viewer |
 | `packages/session/src/ui/handoff-overlay.ts` | handoff on Pi's dialogs: optional note, the whole seed in the viewer, Go back or open |
-| `packages/compact/src/ui/settings-overlay.ts` | the settings list: one list over every key, named values, dependency rules, branch overrides, presets, read-only retention rows; `Exp ·` prefixes experimental rows |
+| `packages/compact/src/ui/home.ts` | TUI menu and context usage |
+| `packages/compact/src/ui/status-list.ts` | status, editable open issues and on-demand metrics and storage viewers |
+| `packages/compact/src/ui/settings-overlay.ts` | grouped settings, named values, dependency rules, branch overrides, presets, read-only retention rows; `Exp ·` prefixes experimental rows |
 | `packages/compact/src/ui/settings-complex.ts` | input, model and profile-budget rows with inline validation |
 | `packages/compact/src/ui/error-format.ts` | one-line failure text with the scrubbed first provider error line |
 | `packages/compact/src/ui/dashboard-insights.ts` | Data Confidence, quality/provider drilldowns |
@@ -1070,6 +1097,7 @@ only each other and external packages.
 | `infra/paths.ts` | canonical cache/session/backup paths |
 | `infra/git.ts` | cached git-root discovery |
 | `infra/co-install.ts` | surface claims between co-installed extensions |
+| `app/extensions.ts` | links the currently loaded packages over the host event bus |
 | `infra/string-enum.ts` | string-enum schema helper typed with TypeBox |
 | `infra/session-identity.ts` | session-ID resolution with opaque `unresolved:` fallback |
 | `utils/config.ts` | validated config loading and mtime-keyed cache |

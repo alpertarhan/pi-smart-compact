@@ -25,7 +25,7 @@ For evidence and measurement limits, see [evaluation](./evaluation.md).
 - [Install and first run](#install-and-first-run)
 - [Update an existing installation](#update-an-existing-installation)
 - [Upgrade from 9.x](#upgrade-from-9x)
-- [The five verbs](#the-five-verbs)
+- [Home and commands](#home-and-commands)
 - [Clean up tool output](#clean-up-tool-output)
 - [Compact now](#compact-now)
 - [Let it run automatically](#let-it-run-automatically)
@@ -43,7 +43,7 @@ For evidence and measurement limits, see [evaluation](./evaluation.md).
 
 ## How it works in one minute
 
-Smart Compact works in four layers. Prefer the cheaper, recoverable ones
+Smart Compact works in four layers; layers 2 (navigation, hand-off) and 4 need the optional Session and Memory packages. Prefer the cheaper, recoverable ones
 before a lossy compaction when they fit the task; each can be used on its own.
 
 | Layer | What you use | Model call? |
@@ -51,7 +51,7 @@ before a lossy compaction when they fit the task; each can be used on its own.
 | 1. Context hygiene | [Clean up tool output](#clean-up-tool-output), [offload of huge outputs](#automatic-offload-of-large-outputs), the [RTK companion](#rtk-companion-optional-experimental) | No |
 | 2. Recoverable continuity | [Retrieve archived output](#retrieve-archived-output), [checkpoint and rewind](#checkpoint-and-rewind), [session navigation](#session-navigation), [hand-off](#hand-off-to-a-new-session) | No |
 | 3. Compaction | [Compact now](#compact-now) or [automatic compaction](#let-it-run-automatically): older history becomes a structured summary; recent turns stay raw within budget | Yes |
-| 4. Cross-session memory | [Project memory](#memory-what-is-stored-where): facts `smart_recall` finds in later sessions | No (a Hindsight server runs its own models) |
+| 4. Cross-session memory (`pi-smart-memory`) | [Project memory](#memory-what-is-stored-where): facts `smart_recall` finds in later sessions | No (a Hindsight server runs its own models) |
 
 Layers 1 and 2 are recoverable: the original output stays in Pi's session file
 or in a private artifact file, and the agent can search and read it back.
@@ -63,7 +63,7 @@ replaced text is written by default.
 
 | Status | Features |
 | --- | --- |
-| On by default | Pressure-gated batched cleanup, idle compaction at 80%, stable permitted agent tools, **Compact now**, `/smart-compact trim`, session navigation, Mnemopi project memory, backups, secret scrubbing |
+| On by default | Pressure-gated batched cleanup, idle compaction at 80%, stable permitted agent tools, **Compact now**, `/smart-compact trim`, backups, secret scrubbing. Session navigation and Mnemopi project memory run only when their packages are loaded |
 | Optional, off until selected | **Offload huge outputs**, `Prepare in background`, the Hindsight memory store, personal-data scrubbing |
 | Experimental | The [RTK companion](#rtk-companion-optional-experimental) |
 
@@ -87,31 +87,27 @@ Then, inside Pi:
 /smart-compact
 ```
 
-The bare command only prints the menu and changes nothing. With the new defaults, batched cleanup starts
+Opening the menu changes nothing. With the new defaults, batched cleanup starts
 under early pressure and compaction starts at an idle 80% boundary. A 400k
 policy window means 288k cleanup / 320k compaction. Offload and speculative
 background preparation remain optional; no extra model calls run while roomy.
 
 ### Install only part of it
 
-`pi-smart-compact` includes everything. Two standalone packages carry one feature each:
+`pi-smart-compact` is compaction only: it exposes `smart_compact` and `smart_context` (plus `smart_tools` in On demand mode), records no anchors and does no memory recall, tracking or warnings. Two optional packages add one feature each. Loading a package is the opt-in; there is no extra enabled setting:
 
 ```bash
-pi install npm:pi-smart-session   # smart_navigation: anchors, views, recall, pivots
-pi install npm:pi-smart-memory    # smart_recall and smart_save_memory
+pi install npm:pi-smart-session   # smart_navigation, /smart-session: anchors, pivots, handoff
+pi install npm:pi-smart-memory    # smart_recall, smart_save_memory, Hindsight receipt tracking
 ```
 
-Install the root package **or** the standalones. Installing both is safe: the extension Pi loads first provides the surface and the other registers nothing. It is not a supported combination.
+These two are not published to public npm yet; do not rely on these commands until they are. Each registers only its own feature. They connect to the packages loaded in the same Pi session over Pi's event bus, so load order does not matter; run `/reload` after installing. Nothing scans install folders, and a visible tool name is not taken as proof that a package is loaded.
 
-Without the rest of Smart Compact, session has no compaction controller (anchors are recorded, but no cleanup follows them, and no context-pressure badge is shown) and memory has no session handoff recall. Both read the same Smart Compact settings file.
+Open `/smart-compact extensions` (Home → Extensions) for each package's state: **not loaded** (how to install and `/reload`), **needs setup** (what is missing) or **ready** (configuration only). Enter opens the installation guide or the loaded package’s settings. Agent tools off is shown separately. The page never installs, tests a connection or changes a backend. Home shows Anchors and Handoff only when Session is loaded, and settings for absent packages are hidden (stored values are kept). `toolLoading: "off"` hides agent tools but not human commands.
 
-The standalone session package uses `/smart-session` internally to apply a
-queued pivot. Neither standalone provides `/smart-compact` or a settings
-screen. Change their settings in the `smartCompact` section of `settings.json`.
-They also lack the formatted transcript lines for anchors and Hindsight saves
-and the footer status segment.
+Without Memory, handoff works from the note, anchors, ledger and `pinPaths` and makes no recall. Session without Compact records anchors but cannot request cleanup or show context pressure. Use `/smart-session` for anchors and `/smart-session handoff` to start a new session. With both Session and Memory loaded, handoff can query the selected backend even without Compact. All three packages read the same `smartCompact` settings section.
 
-Existing 10.x users updating `pi-smart-compact` to 11.0.0: follow [Update an existing installation](#update-an-existing-installation). A standalone next to an older 10.9 root registers its tools twice, so update the root first.
+**Upgrading from a bundled install.** Do not run 10.9 or older, or an earlier 11.0 release candidate that bundled session and memory in the root, next to these packages: the same tools register twice. Update `pi-smart-compact` first, then add a package yourself if you used its feature; nothing is installed for you. Tool and command names, stored data and shared settings are unchanged. Follow [Update an existing installation](#update-an-existing-installation).
 
 ## Update an existing installation
 
@@ -145,8 +141,10 @@ Version 11.0.0 removes several settings and features; see
   as a settings issue: a notice once per session, also listed by
   `/smart-compact status`. The [removed settings table](./configuration.md#legacy-and-removed-keys)
   lists each key.
-- Update `pi-smart-compact` before you add a standalone package. An older root
-  next to a standalone registers the same tools twice.
+- Update `pi-smart-compact` before you add a standalone package. It no longer bundles
+  session navigation or memory; add `pi-smart-session` or `pi-smart-memory`
+  once published if you use those features. An older root next to a standalone
+  registers the same tools twice.
 
 Claude OAuth adapters are installed and updated separately; Smart Compact does
 not bundle or require a specific adapter. If you use `pi-claude-oauth-adapter`,
@@ -156,7 +154,7 @@ not included in the Smart Compact package.
 
 Optional components need a separate, deliberate update. If you use Mnemopi, follow
 [Memory store](#memory-store-memorybackend) and use `/smart-compact status` for the command
-targeting your Pi package directory. If you only use compaction, cleanup and navigation, you need
+targeting your Pi package directory. If you only use compaction and cleanup, you need
 none of them.
 
 ## Upgrade from 9.x
@@ -169,7 +167,7 @@ and stored paths keep their names; do not rename existing data directories.
    `pi install npm:pi-smart-compact`, then reload or restart Pi. Release
    candidates use `npm:pi-smart-compact@next` instead.
 2. Run `/smart-compact run`. The bare command no longer compacts in any host,
-   including hosts without a UI; it prints the verb menu. Review requires **A**
+   including hosts without a UI. Review requires **A**
    to apply, not Enter.
 3. Current releases use the pressure-first default: **Always available** tool exposure
    to keep tool definitions stable. Existing explicit `toolLoading: "lazy"`
@@ -184,27 +182,31 @@ offload, background preparation remain opt-in. Existing compaction permissions
 are preserved. Claude subscription routes still need a compatible separate
 adapter; see [Claude subscription routes](#claude-subscription-routes).
 
-## The five verbs
+## Home and commands
 
-A bare `/smart-compact` prints a menu of five verbs in every mode: a notice in
-the TUI, text without a UI. It never compacts; the first word names the intent.
+`/smart-compact` opens Home with Status selected. Choose Status, Compact now,
+Clean up, Undo, Extensions or Settings. With Session loaded, Anchors and
+Handoff are also available. Esc from Status, Extensions or Settings returns
+to your selection on Home. Esc on Home closes it. Outside the TUI the
+bare command prints help. Opening the menu never starts compaction.
 
 | Verb | What it does |
 | --- | --- |
 | `run [auto\|fast\|balanced\|thorough] [model] [flags]` | Compacts now. With no arguments it uses your configured defaults; with `Ask before applying` on and nobody to approve, the run is cancelled before it applies. |
-| `status` | One list: state (mode, trigger, blocked, warnings), Agent tool, Open issues, Recent issues, Last runs, Storage. On an open issue, `p` pins it, `d` dismisses it and `r` cycles its priority; each is saved at once. `m` writes the metrics report and the full storage inventory into the transcript. `Esc` closes. Without a UI it prints one text report that ends with the metrics report and the storage inventory. |
+| `status` | State, blockers, warnings, agent access, issues and recent runs. Enter shows details. `i` opens issues when present (`p` toggles pin, `d` dismisses or reopens, `r` cycles priority). `m` opens metrics. Only Storage (`s`) scans session files; Esc cancels the scan. Without a UI the report includes metrics and storage. |
 | `undo` | One list of backups, newest first. `Enter` restores into a new session, `v` shows the backup, `Esc` closes. |
-| `settings` | One list over every setting (TUI only); see [Settings](./configuration.md#where-settings-live). |
-| `handoff [dry-run] [-- note]` | Starts a new session from this one; bare `handoff` in the TUI asks for an optional note and shows the seed before you decide. |
+| `extensions` | Loaded packages, setup instructions and links to settings. |
+| `settings` | Groups for loaded features (TUI only); see [Settings](./configuration.md#where-settings-live). |
+| `handoff [dry-run] [-- note]` | Requires Session. Starts a new session from this one; bare `handoff` in the TUI asks for an optional note and shows the seed before you decide. |
 
 `trim` queues the manual cleanup (see [Clean up tool output](#clean-up-tool-output))
-and `context` opens the anchors list. `metrics`, `dashboard`,
+and `context` opens the anchors list with Session loaded. `metrics`, `dashboard`,
 `loops` and `storage` answer with one line that points at `status` until
 11.1.0; `restore` answers "restore is now undo". None of them forwards.
 
-Keys on every list: `↑`/`↓` choose, `Enter` select, `Esc` close. Long help and
+Keys on every list: `↑`/`↓` choose, `Enter` select, `Esc` back or close. Long help and
 result screens also scroll with `PgUp`/`PgDn` and `Home`/`End`. When a label or
-value is truncated, the selected row shows it in full below the list. In the
+value is truncated, look below the list for the selected row’s details. In the
 settings list, `r` resets the selected row; `r` typed into an open text field is
 just text.
 
@@ -244,6 +246,21 @@ It:
 Trimmed output stays retrievable with
 [`smart_context`](#retrieve-archived-output). Trimming is not secure deletion:
 the raw history remains in Pi's session JSONL.
+
+**Pi codemode:** Call `smart_context` (`checkpoint`, `rewind`, `trim`) and
+`smart_navigation` (`anchor`, `pivot`) directly. Pi records only the outer
+result, so nested requests for these actions are rejected before execution.
+Scripts can still query both tools in `on` mode. In `codemode.mode: "only"`,
+Pi exposes these two tools directly to the model instead of to scripts,
+including for queries. Tool permissions, loading and `/tools` still apply.
+
+Trim can archive a script's combined text as **one result**. Rewind can
+remove the complete exchange after a checkpoint. Both require Pi's complete
+record of successful calls with arguments. Every call must qualify for the
+operation, and shell commands must pass the read-only check. Errors, images,
+writes, instruction reads and unknown or incomplete calls keep the group
+intact. The archive contains what the script returned, not intermediate data
+it discarded.
 
 A digest marker has at most 6 lines and 400 characters and is derived only
 from the recorded call and output:
@@ -325,9 +342,9 @@ threshold.
 2. Review the summary and choose **Apply** or **Cancel**.
 
 After an applied compaction the run's receipt stays in the transcript (`Smart compact
-applied — …`: estimates, never the measured context), and the `m` key in `/smart-compact status` prints the metrics
-report there too. Both are display-only entries, not sent to the model. In print mode the
-report goes to stdout.
+applied — …`: estimates, never the measured context). The receipt is not sent to the model.
+Press `m` in `/smart-compact status` to view metrics without adding a transcript entry.
+In print mode the report goes to stdout.
 
 Review keys: `A` applies. `C` or `Esc` cancels. `Enter` never applies. `D`
 toggles details; arrows, `PgUp`/`PgDn` and `Home`/`End` scroll. The review is
@@ -450,7 +467,7 @@ successful, known read-only text results above a window-relative floor (2% of th
 saved before their first model request. The model sees the tool/source label,
 size, an `artifact-<hash>` ID and short first/last excerpts.
 
-- Not offloaded: errors, images, shell commands, writes, unknown tools,
+- Not offloaded: nested calls, errors, images, shell commands, writes, unknown tools,
   `read`/`read_symbol`/`read_enclosing`/`get_code_snippet` deliveries, instruction/skill-file
   reads and `smart_context` itself. File reads stay inline on first delivery,
   so read-before-edit guards see what was actually read.
@@ -499,11 +516,13 @@ Example inputs (one JSON object per call; explore between checkpoint and rewind)
   detour, leaving one handoff.
   Unrelated extension messages stay. Errors, instruction reads, incomplete exchanges, images, writes
   and unknown tools stay. Shell commands stay unless every line and pipeline segment only reads:
-  `rg`, `grep`/`egrep`/`fgrep`, `cat`, `head`, `tail`, `wc`, `nl`, `ls`, `pwd`, `cd`, `echo`, `printf`, `cut`, `tr`,
-  `jq`, `diff`, `stat`, `du`, `which`, `sha256sum` and similar, `sort`/`uniq` without output files, `sed -n`
+  `rg`, `grep`/`egrep`/`fgrep`, `cat`, `head`, `tail`, `wc`, `nl`, `ls`, `pwd`, `cd`, `echo`, `printf`, `seq`, `cut`, `tr`,
+  `jq`, `diff`, `stat`, `du`, `which`, `sha256sum` and similar, `file` without `-C`/`--compile`,
+  `sort`/`uniq` without output files, `sed -n`
   line ranges (`40,75p`), `find` without `-exec`/`-delete`/`-fprint*`, and `git status/diff/log/show/grep/blame/ls-files/rev-parse`
-  (`-C` and `--no-pager` are allowed; `-c`, `--ext-diff`, `--textconv`, `--output` and `-O` keep the command). Variables, globs, substitutions, heredocs and redirects other
-  than `/dev/null` keep the command.
+  (`-C` and `--no-pager` are allowed; `-c`, `--ext-diff`, `--textconv`, `--output` and `-O`/`--open-files-in-pager` keep the command).
+  Abbreviations such as `sort --o` and `git grep --op` also keep the command, as do variables, globs, substitutions,
+  heredocs and redirects other than `/dev/null`.
 - With signed Anthropic thinking, rewind applies only when nothing it keeps follows what it removes:
   a writing tool in the detour blocks it, and the refusal names the kept batches.
   That signed-thinking guard, for trim and rewind both, steps aside on Claude models
@@ -524,6 +543,8 @@ Example inputs (one JSON object per call; explore between checkpoint and rewind)
   characters appear only in the tool row.
 
 ## Session navigation
+
+Needs the optional `pi-smart-session` package; `pi-smart-compact` alone records no anchors. Cleanup after an anchor needs both packages.
 
 An anchor is a named point in this conversation with a summary of what was
 true there: the goal, decisions and the state of the work. Anchors are stored
@@ -570,8 +591,8 @@ path changes settings or needs an extra summarizer request. The model cannot gra
 
 `/smart-compact context` opens one list of this session's anchors, newest
 first, each with its time and `other branch` for an anchor of another branch.
-The selected row shows the anchor's summary. The dim hint reads
-`↑↓ move · Enter return · v view · n mark · s search this project · Esc close`.
+The selected row shows the anchor's summary. The hint lists the actions
+available on this screen. With no anchors, press `n` to mark this point.
 
 - **Enter** returns to the anchor: write what to carry over (required), then
   choose **Go back** or **Return to this anchor**. The choice starts on **Go
@@ -637,7 +658,7 @@ Compacting is accent, a failure error, due and cancelled warning, cleanup and
 navigation dim, a fresh result success. A narrow terminal drops the notes from the
 right and keeps the dot and the key words. Pi orders the statuses by key and cuts
 their line from its end, so on a narrow terminal this segment may lose its tail first.
-This part needs the root package and a UI; the standalone packages write no segment.
+This part needs `pi-smart-compact` and a UI. Anchor and return notes need Session as well.
 
 Legacy `context` tool anchors recorded in earlier sessions stay readable in
 browse and search.
@@ -648,11 +669,11 @@ browse and search.
 /smart-compact handoff [dry-run] [-- note]
 ```
 
-Opens a new Pi session seeded with one handoff message assembled from what
+Needs the optional `pi-smart-session` package. It opens a new Pi session seeded with one handoff message assembled from what
 this session already recorded, in this order: your note, the latest anchor on
 the branch, the continuity ledger (from the last Smart Compact compaction, else
 the saved state for this branch), always-kept files (`pinPaths`), a memory
-recall through the selected store (up to 5 results; the query is the note,
+recall through the selected store (only when `pi-smart-memory` is loaded; up to 5 results; the query is the note,
 else the anchor, else the ledger goal), and pointers back to this session. No
 model writes it. It is scrubbed and capped at 16,000 characters; recall is cut
 first, then always-kept files, the ledger, the anchor and the note, each marked
@@ -681,20 +702,20 @@ does nothing.
 
 ## Agent tools
 
-`/smart-compact settings` → **Agent tools** (`toolLoading`)
+`/smart-compact settings` → Agent → **Agent tools** (`toolLoading`)
 decides what the agent sees:
 
 | Choice | What the agent sees |
 | --- | --- |
 | **Always available** (default) | Every permitted tool from the start, keeping tool definitions stable. |
 | **On demand** | `smart_tools` loads a missing group. Late loading can rebuild the provider cache. Loaded groups reset at session start/branch change, not compaction. |
-| **Off** | No context tools. The human UI keeps working. |
+| **Off** | No agent tools are shown or callable. Human commands keep working. |
 
 In On demand mode, `smart_tools` also answers `status`, `unload` and `guide`;
 it stays hidden under Always available (every group is already loaded) unless
 you show it with `/tools`. The guide is the context workflow text; it is
 returned only when asked for and is never added to the system prompt. Loading a group adds only that group's tool declarations.
-Each group still needs its own permission: `compaction` follows **Agent can
+Only groups of loaded packages exist. Each group still needs its own permission: `compaction` follows **Agent can
 compact**, `memory` is permitted unless **Agent tools** is **Off**, and
 `navigation` needs **Session navigation**. Choices you make with `/tools` win
 over the loader. Pi may keep previously loaded declarations in cached history;
@@ -767,7 +788,8 @@ Limits you may hit when asking the agent to use these tools:
 ## Memory: what is stored where
 
 Smart Compact keeps several kinds of state. Only one of them is cross-session
-project memory.
+project memory, and it needs the optional `pi-smart-memory` package. Without it
+nothing is recalled or saved, and Compact makes no memory request.
 
 | State | Purpose | Scope | Removed by |
 | --- | --- | --- | --- |
@@ -975,7 +997,7 @@ Adapter-specific results remain scoped to the builds used in the
 | --- | --- |
 | Get back the conversation from before a compaction | `/smart-compact undo` → pick a backup → `Enter` restores into a new session, `v` views it |
 | Review tasks carried across compactions | `/smart-compact status` → Open issues: pin, dismiss, set priority |
-| See what artifact storage holds | `/smart-compact status` → Storage; `m` writes the full inventory (read-only) |
+| See what artifact storage holds | `/smart-compact status` → Storage (`s`); Esc cancels the read-only scan |
 | Continue in a fresh session with the recorded state | `/smart-compact handoff [-- note]` (see [Hand off to a new session](#hand-off-to-a-new-session)) |
 | See what went wrong recently | `/smart-compact status` → Recent issues |
 
@@ -1049,7 +1071,8 @@ What is not covered:
 | Cleanup did nothing on the next reply | Expected: the next request is sent untrimmed; cleanup applies at the next completed turn. |
 | Automatic cleanup or offload never happens | Both need `smart_context` reachable: **Agent tools** must not be **Off**, and `smart_context` must not be hidden with `/tools`. Offload also needs **Offload huge outputs** on and applies only to read-only text results above the window-relative floor. |
 | Agent says a summary is staged, but context did not shrink | Run `/compact` within 5 minutes. With automatic compaction off, nothing else consumes it. |
-| `smart_context`, `smart_recall`, `smart_save_memory` or `smart_navigation` missing | With **On demand**, the agent loads a group through `smart_tools`; with **Off**, no context tool is shown; see [agent tools](#agent-tools). Check `/tools`. |
+| `smart_recall`, `smart_save_memory` or `smart_navigation` missing | The package that provides it is not loaded: see `/smart-compact extensions`, install it, then `/reload`. |
+| `smart_context` or another loaded tool missing | With **On demand**, the agent loads a group through `smart_tools`; with **Off**, no context tool is shown; see [agent tools](#agent-tools). Check `/tools`. |
 | Memory tools say they "must run from a project directory" | Start Pi from inside a project, not from your home directory or `/`. |
 | Compaction inbox stays paused | After cancellation, continue the conversation or retry compaction. Do not reload a nonempty queue: it is not durable. Only participating senders can defer messages. |
 | Hindsight remains accepted | Watch for a separate background status update. Tracking stops after two minutes; `smart_recall` can refresh the receipt again. Acceptance is not completion. |
@@ -1068,15 +1091,17 @@ Without a UI, warnings and errors go to stderr.
 ## Command reference
 
 ```text
-/smart-compact                         the five-verb menu; compacts nothing
+/smart-compact                         open Home (command help without a UI); compacts nothing
+/smart-compact extensions              which optional packages are loaded, and what each needs
 /smart-compact run [mode] [model]      compact now; with no arguments, with the configured defaults
 /smart-compact status                  state, open issues, recent runs, storage (text report without a UI)
 /smart-compact undo                    list backups; restore or view one
 /smart-compact settings                one list of every setting (TUI only)
 /smart-compact trim                    queue local cleanup; no model call
-/smart-compact context                 session navigation: anchors, search, return (TUI only)
-/smart-compact handoff [-- note]       new session seeded with anchor, ledger, pinned files, recall
+/smart-compact context                 anchors, search, return (TUI only; anchors need pi-smart-session)
+/smart-compact handoff [-- note]       new session seeded with anchor, ledger, pinned files, recall (pi-smart-session; recall needs pi-smart-memory)
 /smart-compact handoff dry-run [-- note]   preview the seed; opens nothing
+/smart-session                         pi-smart-session: apply a queued pivot, anchors, handoff
 ```
 
 A direct compaction starts with `run`, or directly with a model
