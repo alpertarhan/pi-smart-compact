@@ -58,7 +58,7 @@ import { contextPressure, createBackgroundPreparation } from "./app/background-p
 import { createHostCacheLedger, formatCacheLedgerSummary } from "./app/host-cache-ledger.ts";
 import { compactionUsage } from "./domain/compaction-usage.ts";
 import { registerArtifactOffload } from "./app/tool-artifacts.ts";
-import type { handoffRecall, registerMemory } from "../../memory/src/index.ts";
+import { compactConfig, extensionLinks, type NavigationHooks } from "../../shared/src/app/extensions.ts";
 import { resolveModels } from "./app/model-routing.ts";
 import { registerSmartCompactTool } from "./app/register-smart-compact-tool.ts";
 import { registerSmartContextTool } from "./app/register-smart-context-tool.ts";
@@ -68,7 +68,6 @@ import { observeThinkingBinding } from "./app/thinking-binding.ts";
 import { createFooterState } from "./app/footer-status.ts";
 import { type FooterSegment, createFooterStatus } from "../../shared/src/ui/footer-status.ts";
 import { createContextToolExposure, registerContextToolLoader } from "./app/lazy-tools.ts";
-import type { NavigationController, registerAnchorCache, registerSession } from "../../session/src/index.ts";
 import { buildSummaryAnchor } from "./app/summary-anchor.ts";
 export { findModelById, resolveModels } from "./app/model-routing.ts";
 
@@ -123,22 +122,14 @@ function unwrapConsumed(
  }
 }
 
-/**
- * The session and memory packages register in the middle of this composition
- * (their handlers and tools share this registration order), so the root entry
- * hands their entry points in instead of this package importing their code.
- */
-export interface CompactDeps {
- registerAnchorCache: typeof registerAnchorCache;
- registerMemory: typeof registerMemory;
- /** Absent controller: the session surface lives in another extension, so compact runs without navigation. */
- registerSession: (...args: Parameters<typeof registerSession>) => NavigationController | undefined;
- handoffRecall: typeof handoffRecall;
-}
-
-export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
+export function registerCompact(pi: ExtensionAPI): void {
+ const extensions = extensionLinks(pi);
  bindIssueHost(pi.events);
- ownIssues(pi.events);
+ ownIssues(pi.events, key => {
+  if (!extensions.memory && /^config\.(memoryBackend|mnemopi|hindsight)/.test(key)) return false;
+  if (!extensions.session && /^config\.context(Navigation|Recall|Pivot|Anchor)/.test(key)) return false;
+  return true;
+ });
  registerMessageRenderers(pi);
  let readFooter: (ctx: ExtensionContext) => FooterSegment | undefined = () => undefined;
  const footerStatus = createFooterStatus(ctx => readFooter(ctx));
@@ -148,15 +139,14 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   ttlMs: () => loadConfig().pendingTtlMs,
  });
  const isRunning = createSessionRunLock();
- let navigation: NavigationController | undefined;
- const pivotQueued = (ctx: ExtensionContext) => navigation?.isPending(ctx) ?? false;
+ const pivotQueued = (ctx: ExtensionContext) => extensions.session?.isPending(ctx) ?? false;
  let preparationGeneration = 0;
  const settledAutoTrigger = createSettledAutoTrigger({ compact: delivery.compact });
  const hostCache = createHostCacheLedger();
  const policy = createSmartCompactPolicy(pi, () => toolExposure.apply(), ctx => footerStatus.refresh(ctx));
- const toolExposure = createContextToolExposure(pi, { compactionAccess: () => policy.snapshot().agentToolAccess });
+ const toolExposure = createContextToolExposure(pi, { extensions, compactionAccess: () => policy.snapshot().agentToolAccess });
  const automaticConfig = () => {
-  const config = loadConfig();
+  const config = compactConfig(extensions);
   return {
    ...config, autoTrigger: policy.isAutoTriggerEnabled(),
    showStatus: policy.branchOverrides().showStatus ?? config.showStatus
@@ -202,7 +192,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  // Filesystem-backed, one-shot handoff survives extension reloads/process
  // restarts while project/session/branch scope prevents sibling leakage.
  const nativeContinuity = createNativeContinuityBridge();
- deps.registerAnchorCache(pi, { config: loadConfig });
  const applyFailureWrites = new Map<string, Promise<boolean>>();
  const recordApplyFailure = (
   pending: PendingCompaction,
@@ -301,9 +290,9 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   }
  };
 
- deps.registerMemory(pi);
  registerContextToolLoader(pi, toolExposure);
- navigation = deps.registerSession(pi, {
+ extensions.compact = { branchBlockState, loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord };
+ Object.assign(extensions.hooks, {
   config: automaticConfig,
   mutationBlocked: ctx => isRunning.isSessionActive(resolveSessionId(ctx)) ? "Compaction is running; wait for it to finish." : undefined,
   contextPressure: ctx => contextPressure(ctx, automaticConfig()),
@@ -315,10 +304,10 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   onContextChange: ctx => invalidatePreparation(ctx, "branch"),
   onContextEdit: (_ctx, kind) => hostCache.noteContextEdit(kind),
   onFooterRefresh: ctx => footerStatus.refresh(ctx),
- });
+ } satisfies NavigationHooks);
  // The state is read again on each refresh: navigation, the policy and the delivery ask for one when their facts change.
  const footerState = createFooterState({
-  config: automaticConfig, policy, gate: ctx => delivery.gate(ctx), navigation: () => navigation,
+  config: automaticConfig, policy, gate: ctx => delivery.gate(ctx), navigation: () => extensions.session,
  });
  readFooter = ctx => footerState.read(ctx);
  onRunOutcome(outcome => footerState.noteRun(outcome));
@@ -347,9 +336,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   onNativeApplyError,
   policy,
   requestManualTrim: ctx => smartContext.requestManualTrim(ctx),
-  navigation,
-  recall: deps.handoffRecall,
-  compactState: { branchBlockState, loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord },
+  extensions,
   getRuntimeState: ctx => ({
    running: isRunning.isSessionActive(resolveSessionId(ctx)),
    preparation: background.status(resolveSessionId(ctx)),
@@ -362,7 +349,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
     const policyPaths: readonly GlobalConfigPath[] = ["agentToolAccess", "autoTrigger", "showStatus", "toolLoading"];
     if (paths.some(path => policyPaths.includes(path))) policy.restore(ctx);
     else toolExposure.apply();
-    navigation?.refresh(ctx);
+    extensions.session?.refresh(ctx);
    } catch (error) {
     reportIssue({
      key: "settings.apply:" + paths.join(","),
@@ -380,14 +367,14 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
   hostCache.reset(resolveSessionId(ctx));
   toolExposure.atBoundary();
   policy.restore(ctx);
-  navigation?.refresh(ctx);
+  extensions.session?.refresh(ctx);
  });
 
  pi.on("session_tree", (_event, ctx) => {
   invalidatePreparation(ctx);
   toolExposure.atBoundary();
   policy.restore(ctx);
-  navigation?.refresh(ctx);
+  extensions.session?.refresh(ctx);
  });
  pi.on("session_before_switch", (_event, ctx) => { invalidatePreparation(ctx); });
  pi.on("session_before_tree", (_event, ctx) => { invalidatePreparation(ctx); });
@@ -505,7 +492,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
 
     try {
      await runSmartCompact({
-      ctx,
+      ctx, config,
       summaryModel: sumModel,
       segModel: segModel ?? sumModel,
       mode: config.mode,
@@ -593,7 +580,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
     // Summary pseudo-anchor (best-effort): recall surface + pivot target for
     // the post-compaction branch. Bookkeeping failures must not fail the commit.
     try {
-     if (loadConfig().contextNavigationEnabled) {
+     if (compactConfig(extensions).contextNavigationEnabled) {
       const entry = buildSummaryAnchor(ctx.sessionManager, { summary: candidate.summary }, { timestamp: new Date().toISOString() });
       if (entry) {
        void pi.sendMessage({ customType: entry.customType, content: entry.content, display: entry.display, details: entry.details }, { triggerTurn: false });
@@ -723,6 +710,7 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  });
 
  registerSmartCompactTool(pi, {
+  extensions,
   pendingRef,
   runLock: isRunning,
   onNativeApplyError,
@@ -733,6 +721,6 @@ export function registerCompact(pi: ExtensionAPI, deps: CompactDeps): void {
  // can still bind the original system/tools, even after the messages were compacted.
  pi.on("session_compact", (_event, ctx) => {
   policy.restore(ctx);
-  navigation?.refresh(ctx);
+  extensions.session?.refresh(ctx);
  });
 }

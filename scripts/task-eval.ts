@@ -30,6 +30,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import * as host from "@earendil-works/pi-coding-agent";
 import smartCompact from "../src/index.ts";
+import smartMemory from "../packages/memory/src/extension.ts";
 import { resetLlmClient, setLlmClient } from "../packages/compact/src/infra/llm-client.ts";
 import { loadConfig, resetConfigCache } from "../packages/shared/src/utils/config.ts";
 import { readMetricsLog } from "../packages/compact/src/utils/cache.ts";
@@ -413,7 +414,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
  const toolRuns: Record<string, number> = {};
  const extensionErrors: unknown[] = [];
  const handlerMs: ArmReport["handlerMs"] = {};
- const timedSmartCompact = (pi: ExtensionAPI) => smartCompact(new Proxy(pi, {
+ const timed = (extension: typeof smartCompact) => (pi: ExtensionAPI) => extension(new Proxy(pi, {
   get: (target, key) => {
    if (key !== "on") return Reflect.get(target, key);
    return (event: string, handler: (...args: unknown[]) => unknown) => (target.on as (e: string, h: unknown) => void)(event, (...args: unknown[]) => {
@@ -481,13 +482,13 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
     noContextFiles: true,
     systemPrompt:
      "Task evaluation session over synthetic files. Use the selected tools. Follow the file contract exactly.",
-    extensionFactories: [timedSmartCompact],
+    extensionFactories: [timed(smartCompact), timed(smartMemory)],
    });
    await loader.reload();
    assert.deepEqual(
     loader.getExtensions().errors,
     [],
-    "Smart Compact extension failed to load",
+    "Compact or Memory failed to load",
    );
    return loader;
   };

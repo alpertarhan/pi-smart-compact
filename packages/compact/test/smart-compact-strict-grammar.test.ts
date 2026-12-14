@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { getKeybindings, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { initTheme } from "@earendil-works/pi-coding-agent";
+import { showAnchorList } from "../../session/src/index.ts";
 import { registerSmartCompactCommand } from "../src/app/register-smart-compact-command.ts";
 import { parseSmartCompactCommand } from "../src/app/smart-compact-input.ts";
 import { resetConfigCache } from "../../shared/src/utils/config.ts";
@@ -183,16 +184,15 @@ describe("/smart-compact at the command", () => {
   it("opens the anchors list from context in the TUI", async () => {
     const empty = { anchors: [], total: 0, nextOffset: null };
     const { run, shown } = command({
-      navigation: {
-        handleCommand: async () => false,
-        panel: () => ({
+      extensions: { session: {
+        openAnchors: (ctx: Parameters<typeof showAnchorList>[0]) => showAnchorList(ctx, {
           availability: () => ({ enabled: true, recall: true, pivot: true }),
           list: () => empty,
           recall: async () => empty,
           create: async () => ({ ok: true, message: "Anchor saved." }),
           pivot: async () => ({ ok: true, message: "Returned." }),
         }),
-      },
+      } },
     });
     await run("context");
     expect(shown).toHaveLength(1);
@@ -221,6 +221,8 @@ describe("/smart-compact at the command", () => {
     expect(text).not.toContain("Unknown:");
     // This harness attaches no navigation, so the context screen answers in its own words.
     expect(text).toContain("Context navigation");
+    expect(text).toContain("pi-smart-session");
+    expect(text).not.toContain("internal");
   });
 
   it("run starts one compaction, with no note taken from the verb", async () => {

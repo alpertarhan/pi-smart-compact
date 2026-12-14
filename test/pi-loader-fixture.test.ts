@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import os from "node:os";
 import { join, resolve, sep } from "node:path";
 import { createEventBus, discoverAndLoadExtensions, getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -14,12 +14,11 @@ const ENTRIES = {
 } as const;
 type Name = keyof typeof ENTRIES;
 
-/** Surface -> who can provide it, and the tools/commands that surface registers. */
-type Surface = { providers: readonly string[]; names: readonly string[]; /** Registered only when the standalone package wins the surface. */ standaloneNames?: readonly string[] };
-const SURFACES: Record<string, Surface> = {
-  compact: { providers: ["root"], names: ["smart_compact", "smart_context", "smart_tools", "smart-compact"] },
-  session: { providers: ["root", "session"], names: ["smart_navigation"], standaloneNames: ["smart-session"] },
-  memory: { providers: ["root", "memory"], names: ["smart_recall", "smart_save_memory"] },
+/** Package -> the tools and commands only it registers; no name is shared between packages. */
+const OWNED: Record<Name, readonly string[]> = {
+  root: ["smart_compact", "smart_context", "smart_tools", "smart-compact"],
+  session: ["smart_navigation", "smart-session"],
+  memory: ["smart_recall", "smart_save_memory"],
 };
 
 const realHome = os.userInfo().homedir;
@@ -63,9 +62,16 @@ async function load(order: Name[]) {
   expect(piAgentDir()).toBe(agentDir);
   expect(inside(agentDir, tmp) && !inside(agentDir, realHome)).toBe(true);
   expect(inside(cwd, tmp)).toBe(true);
-  const result = await discoverAndLoadExtensions(order.map(name => ENTRIES[name]), cwd, agentDir, createEventBus());
+  // Pi deduplicates paths before calling factories. A second installation must be a separate file.
+  const paths = order.map((name, index) => {
+    if (order.indexOf(name) === index) return ENTRIES[name];
+    const copy = join(tmp, name + "-" + index + ".js");
+    copyFileSync(ENTRIES[name], copy);
+    return copy;
+  });
+  const result = await discoverAndLoadExtensions(paths, cwd, agentDir, createEventBus());
   expect(result.errors).toEqual([]);
-  expect(result.extensions.map(extension => extension.resolvedPath)).toEqual(order.map(name => ENTRIES[name]));
+  expect(result.extensions.map(extension => extension.resolvedPath)).toEqual(paths);
   return order.map((name, index) => {
     const extension = result.extensions[index]!;
     const handlers = Object.fromEntries([...extension.handlers].map(([event, list]) => [event, list.length]));
@@ -88,14 +94,11 @@ function totals(loaded: Loaded): Record<string, number> {
   return sum;
 }
 
-function expectedOwners(order: Name[]): Record<string, Name> {
-  const owners: Record<string, Name> = {};
-  for (const surface of Object.values(SURFACES)) {
-    const winner = order.find(name => (surface.providers as readonly string[]).includes(name))!;
-    for (const name of surface.names) owners[name] = winner;
-    if (winner === "session") for (const name of surface.standaloneNames ?? []) owners[name] = winner;
-  }
-  return owners;
+/** Handler counts of each package loaded alone, cached: additive loads must sum to these. */
+const soloHandlers = new Map<Name, Record<string, number>>();
+async function solo(name: Name): Promise<Record<string, number>> {
+  if (!soloHandlers.has(name)) soloHandlers.set(name, totals(await load([name])));
+  return soloHandlers.get(name)!;
 }
 
 const fixture = readFileSync(join(repo, "test/fixtures/root-registration.txt"), "utf8").trimEnd().split("\n");
@@ -106,11 +109,11 @@ const fixtureHandlers = (): Record<string, number> => {
   return counts;
 };
 
-const COMBINATIONS: Name[][] = [
-  ["root"], ["session"], ["memory"],
-  ["root", "session"], ["session", "root"],
-  ["root", "session", "memory"], ["session", "memory", "root"], ["memory", "session", "root"],
-];
+const permutations = (items: Name[]): Name[][] =>
+  items.length <= 1 ? [items] : items.flatMap((item, i) => permutations([...items.slice(0, i), ...items.slice(i + 1)]).map(rest => [item, ...rest]));
+const SETS: Name[][] = [["root"], ["session"], ["memory"], ["root", "session"], ["root", "memory"], ["session", "memory"], ["root", "session", "memory"]];
+const REPEATS: Name[][] = [["root", "root"], ["session", "session"], ["memory", "memory"], ["root", "session", "root", "memory", "session", "memory"]];
+const COMBINATIONS: Name[][] = [...SETS.flatMap(permutations), ...REPEATS];
 
 describe("real Pi loader over the built extensions", () => {
   it("runs under an isolated home", () => {
@@ -130,31 +133,37 @@ describe("real Pi loader over the built extensions", () => {
   });
 
   for (const order of COMBINATIONS) {
-    it("loads " + order.join(" + ") + ": each tool and command once, first loaded owns the surface", async () => {
+    it("loads " + order.join(" + ") + ": each package registers its own names once, a repeated copy registers nothing", async () => {
       const loaded = await load(order);
-      const owners = expectedOwners(order);
-      const present = new Set<string>();
-      const names = loaded.flatMap(surfaceNames);
-      for (const name of names) present.add(name);
-      expect(names.length).toBe(present.size);
+      const seen = new Set<Name>();
       for (const item of loaded) {
-        for (const name of surfaceNames(item)) expect({ name, owner: item.name }).toEqual({ name, owner: owners[name] });
+        const first = !seen.has(item.name);
+        seen.add(item.name);
+        expect({ name: item.name, names: surfaceNames(item).sort() }).toEqual({ name: item.name, names: first ? [...OWNED[item.name]].sort() : [] });
       }
-      // Every surface a loaded package can provide is provided by someone.
-      const wanted = Object.values(SURFACES).filter(surface => order.some(name => (surface.providers as readonly string[]).includes(name))).flatMap(surface => [...surface.names, ...(owners[surface.names[0]!] === "session" ? surface.standaloneNames ?? [] : [])]);
-      expect([...present].sort()).toEqual([...wanted].sort());
-      // No duplicate renderer, and handler totals equal what a single install of the same surfaces registers.
       const renderers = loaded.flatMap(item => item.renderers);
       expect(renderers.length).toBe(new Set(renderers).size);
-      if (order.includes("root")) {
-        expect(totals(loaded)).toEqual(fixtureHandlers());
-      } else {
-        const sums: Record<string, number> = {};
-        for (const name of order) for (const [event, count] of Object.entries(totals(await load([name])))) sums[event] = (sums[event] ?? 0) + count;
-        expect(totals(loaded)).toEqual(sums);
-      }
+      if (order.includes("root")) expect(loaded.find(item => item.name === "root")!.renderers.sort()).toEqual(["smart-compact-memory-status", "smart-context-anchor"]);
+      // Handler totals equal the sum of each distinct package loaded alone.
+      const sums: Record<string, number> = {};
+      for (const name of seen) for (const [event, count] of Object.entries(await solo(name))) sums[event] = (sums[event] ?? 0) + count;
+      expect(totals(loaded)).toEqual(sums);
     });
   }
+
+  it("updates Compact commands on reload when Session is added or removed", async () => {
+    const bus = createEventBus();
+    for (const order of [["root"], ["session", "root"], ["root", "session"], ["root"]] as const) {
+      const result = await discoverAndLoadExtensions(order.map(name => ENTRIES[name]), cwd, agentDir, bus);
+      expect(result.errors).toEqual([]);
+      const root = result.extensions.find(extension => extension.resolvedPath === ENTRIES.root)!;
+      const names = (await root.commands.get("smart-compact")!.getArgumentCompletions!(""))!.map(item => item.value);
+      expect(names).toContain("extensions");
+      expect(names.includes("context")).toBe(order.length === 2);
+      expect(names.includes("handoff")).toBe(order.length === 2);
+      result.runtime.invalidate();
+    }
+  });
 
   it("a reload on one bus registers the root again: invalidating the old runtime drops its claim", async () => {
     const bus = createEventBus();

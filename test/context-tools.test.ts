@@ -46,6 +46,65 @@ function started(host: ReturnType<typeof registeredTools>) {
 
 const context = (approved = true, cwd = process.cwd()) => hostContext({ cwd, approve: () => approved });
 
+describe("installed package selection", () => {
+  it("limits lazy groups to installed packages without disturbing other tools", async () => {
+    writeSmartCompactSettings({ toolLoading: "lazy" });
+    const host = started(registerHost({ packages: ["compact"], active: ["read"], activateRegistered: true }));
+    expect([...host.active]).toEqual(["read", "smart_tools"]);
+    const loader = host.tools.get("smart_tools");
+    const status = await loader.execute("status", { action: "status" }, undefined, undefined, context());
+    expect(status.details.status.groups.map((row: { group: string }) => row.group)).toEqual(["history", "compaction"]);
+    for (const group of ["navigation", "memory"]) {
+      await expect(loader.execute("load", { action: "load", group }, undefined, undefined, context())).rejects.toThrow("not loaded");
+    }
+  });
+
+  it.each(["session", "memory"] as const)("standalone %s honors toolLoading off without Compact", name => {
+    writeSmartCompactSettings({ toolLoading: "off" });
+    const host = started(registerHost({ packages: [name], active: ["read"], activateRegistered: true }));
+    expect([...host.active]).toEqual(["read"]);
+  });
+
+  it("keeps standalone navigation out of the model when disabled", () => {
+    writeSmartCompactSettings({ contextNavigationEnabled: false });
+    const host = started(registerHost({ packages: ["session"], active: ["read"], activateRegistered: true }));
+    expect([...host.active]).toEqual(["read"]);
+  });
+
+  it("updates standalone visibility before a new prompt and restores only tools it hid", async () => {
+    const host = started(registerHost({ packages: ["memory", "session"], active: ["read", "smart_recall", "smart_navigation"] }));
+    const prompt = async (settings: Record<string, unknown>) => {
+      writeSmartCompactSettings(settings);
+      for (const handler of host.handlers.get("before_agent_start") ?? []) await handler({}, context());
+      return [...host.active].sort();
+    };
+    expect(await prompt({ toolLoading: "off" })).toEqual(["read"]);
+    expect(await prompt({ contextNavigationEnabled: false })).toEqual(["read", "smart_recall"]);
+    expect(await prompt({})).toEqual(["read", "smart_navigation", "smart_recall"]);
+  });
+
+  it.each(["session", "memory"] as const)("surfaces an invalid config once with standalone %s", name => {
+    writeSmartCompactSettings({ toolLoading: "invalid" });
+    const host = registerHost({ packages: [name] });
+    const notices: string[] = [];
+    const ctx = context();
+    const sink = { ...ctx, ui: { ...ctx.ui, notify: (message: string) => notices.push(message) } };
+    startSession(host, sink);
+    startSession(host, sink);
+    expect(notices.filter(message => message.includes("toolLoading"))).toHaveLength(1);
+  });
+
+  it("lets Compact own lazy activation even when installed last", async () => {
+    writeSmartCompactSettings({ toolLoading: "lazy" });
+    const host = started(registerHost({ packages: ["memory", "session", "compact"], active: ["read"], activateRegistered: true }));
+    expect([...host.active]).toEqual(["read", "smart_tools"]);
+    for (const group of ["navigation", "memory"]) {
+      await host.tools.get("smart_tools").execute("load", { action: "load", group }, undefined, undefined, context());
+    }
+    expect([...host.active].sort()).toEqual(["read", "smart_navigation", "smart_recall", "smart_save_memory", "smart_tools"]);
+  });
+});
+
 describe("Pi codemode calls", () => {
   it("keeps only the two session controls directly visible in only mode without changing tool selection", () => {
     const options = { active: ["codemode", "smart_context", "smart_recall"], codemode: "only" as "only" | "on" };

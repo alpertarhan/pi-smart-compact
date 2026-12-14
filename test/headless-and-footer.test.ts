@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { initTheme } from "@earendil-works/pi-coding-agent";
+import { getKeybindings, stripTerminalSequences, type Component } from "@earendil-works/pi-tui";
 import smartCompactExtension from "../src/index.ts";
 import { notifyUser, resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
@@ -191,24 +193,94 @@ describe("no-UI modes", () => {
     const { out: report } = await captureStdout(() => commands.get("smart-compact").handler("status", context(false).ctx));
     expect(report).toContain("Smart compact status");
     expect(report).toContain("Agent tool");
+    expect(report).not.toMatch(/Mnemopi|Memory readiness|Memory selected|Hindsight/);
     expect(report).toContain("Smart Compact storage — read-only");
   });
 
-  const MENU_VERBS = ["run", "status", "undo", "settings", "handoff"];
+  const MENU_VERBS = ["run", "status", "undo", "settings", "extensions"];
   const expectMenu = (text: string) => {
     expect(text).toContain("Smart compact");
     for (const verb of MENU_VERBS) expect(text).toMatch(new RegExp("^\\s+" + verb + "\\s", "m"));
   };
 
-  it("answers a bare /smart-compact in the TUI with the menu notice, no screen and no run", async () => {
+  it("opens Home with Status selected and cancels without reading the branch or running", async () => {
     const { commands } = extension();
     const harness = context(true);
     await commands.get("smart-compact").handler("", harness.ctx);
-    expect(harness.notices).toHaveLength(1);
-    expectMenu(harness.notices[0]);
-    expect(harness.customCalls).toHaveLength(0);
+    expect(harness.customCalls).toHaveLength(1);
+    expect(harness.notices).toEqual([]);
     expect(harness.branchReads()).toBe(0);
     expect(stderr).toEqual([]);
+  });
+
+  it("points users with saved add-on settings to Extensions once on Home, without changing settings", async () => {
+    const file = path.join(home, ".pi", "agent", "settings.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const data = JSON.stringify({ smartCompact: { memoryBackend: "hindsight", hindsightBankId: "old-bank" } });
+    fs.writeFileSync(file, data);
+    initTheme("dark", false);
+    const { commands } = extension();
+    const { ctx, notices } = context(true);
+    const screens: string[] = [];
+    const theme = { fg: (_: string, text: string) => text, bold: (text: string) => text };
+    ctx.ui.custom = async (factory: (...args: unknown[]) => Component) => {
+      const screen = factory({ terminal: { rows: 24 }, requestRender() {} }, theme, getKeybindings(), () => {});
+      screens.push(stripTerminalSequences(screen.render(96).join("\n")));
+    };
+    await commands.get("smart-compact").handler("", ctx);
+    await commands.get("smart-compact").handler("", ctx);
+    expect(screens[0]).toMatch(/Extensions.*Saved settings: Memory/);
+    expect(screens[0]).not.toContain("old-bank");
+    expect(screens[1]).not.toContain("Saved settings:");
+    expect(notices).toEqual([]);
+    expect(fs.readFileSync(file, "utf8")).toBe(data);
+  });
+
+  it("opens Status on Enter, returns to Home, then runs only on an explicit selection", async () => {
+    initTheme("dark", false);
+    const { commands } = extension();
+    const harness = context(true);
+    const keys = [["\r"], ["\x1b"], ["\x1b[B", "\r"]];
+    const screens: string[] = [];
+    const theme = { fg: (_: string, text: string) => text, bold: (text: string) => text };
+    harness.ctx.ui.custom = (factory: (...args: unknown[]) => Component) => new Promise((resolve, reject) => {
+      const screen = factory({ terminal: { rows: 24 }, requestRender() {} }, theme, getKeybindings(), resolve);
+      screens.push(stripTerminalSequences(screen.render(80).join("\n")));
+      const input = keys.shift();
+      if (!input) return reject(new Error("unexpected screen"));
+      for (const key of input) screen.handleInput?.(key);
+    });
+    await commands.get("smart-compact").handler("", harness.ctx);
+    expect(screens).toHaveLength(3);
+    expect(screens[0]).toContain("→ Status");
+    expect(screens[0]).toContain("Compact now");
+    expect(screens[0]).toContain("Extensions");
+    expect(screens[0]).not.toMatch(/Anchors|Handoff/);
+    expect(screens[0]).toContain("Context");
+    expect(screens[1]).toContain("Smart compact status");
+    expect(screens[1]).toContain("Esc back");
+    expect(screens[2]).toContain("→ Status");
+    expect(harness.notices.join(" ")).toContain("fewer than 3 active messages");
+  });
+
+  it("offers live verbs first and accepts, but does not suggest, retired ones", () => {
+    const command = extension().commands.get("smart-compact");
+    const names = command.getArgumentCompletions("").map((item: { value: string }) => item.value);
+    for (const verb of [...MENU_VERBS, "trim"]) expect(names.slice(0, 6)).toContain(verb);
+    for (const verb of ["handoff", "context"]) expect(names).not.toContain(verb);
+    for (const [verb] of MOVED_VERBS) expect(names).not.toContain(verb);
+  });
+
+  it("gives install guidance without attempting a run or changing the session", async () => {
+    const { commands } = extension();
+    for (const verb of ["context", "handoff -- local note", "extensions"]) {
+      const harness = context(false);
+      const { out } = await captureStdout(() => commands.get("smart-compact").handler(verb, harness.ctx));
+      expect(out).toContain("pi install npm:pi-smart-session");
+      if (verb === "extensions") expect(out).toContain("pi install npm:pi-smart-memory");
+      expect(out).not.toContain("internal");
+      expect(harness.branchReads()).toBe(0);
+    }
   });
 
   it("answers a bare /smart-compact in print mode with the menu on stdout and no run", async () => {

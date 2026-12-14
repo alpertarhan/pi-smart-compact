@@ -65,8 +65,15 @@ describe("workspace package boundaries", () => {
     expect(outside).toEqual([]);
   });
 
-  it("the compact package imports only itself, shared and the session and memory indexes", () => {
-    const outside = relativeImports(["packages/compact/src", "packages/compact/test"])
+  it("the compact package source imports only itself and shared, type imports included", () => {
+    const outside = relativeImports(["packages/compact/src"])
+      .filter(({ target }) => !/^packages\/(compact|shared)\//.test(target))
+      .map(({ file, spec }) => file + " -> " + spec);
+    expect(outside).toEqual([]);
+  });
+
+  it("the compact package tests import only itself, shared and the session and memory indexes", () => {
+    const outside = relativeImports(["packages/compact/test"])
       .filter(({ target }) => !/^packages\/(compact|shared)\//.test(target) && !isIndex("session", target) && !isIndex("memory", target))
       .map(({ file, spec }) => file + " -> " + spec);
     expect(outside).toEqual([]);
@@ -80,10 +87,9 @@ describe("workspace package boundaries", () => {
     expect(deepImports(["src"])).toEqual([]);
   });
 
-  it("the root src tree imports only itself, shared and the three package indexes", () => {
+  it("the root src tree imports only itself, shared and the compact index, type imports included", () => {
     const outside = relativeImports(["src"])
-      .filter(({ target }) => !target.startsWith("src/") && !target.startsWith("packages/shared/")
-        && !isIndex("session", target) && !isIndex("memory", target) && !isIndex("compact", target))
+      .filter(({ target }) => !target.startsWith("src/") && !target.startsWith("packages/shared/") && !isIndex("compact", target))
       .map(({ file, spec }) => file + " -> " + spec);
     expect(outside).toEqual([]);
   });

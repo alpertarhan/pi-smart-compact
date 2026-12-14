@@ -1,29 +1,20 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
 import smartCompactExtension from "../src/index.ts";
-import { registerMemory } from "../packages/memory/src/index.ts";
-import { registerAnchorCache, registerSession } from "../packages/session/src/index.ts";
-import { loadConfig } from "../packages/shared/src/utils/config.ts";
+import memoryExtension from "../packages/memory/src/extension.ts";
+import sessionExtension from "../packages/session/src/extension.ts";
 import { claimSurface } from "../packages/shared/src/infra/co-install.ts";
 import { createEventBus, recordingHost } from "./helpers/registration-recorder.ts";
 
-const rootBaseline = readFileSync(new URL("./fixtures/root-registration.txt", import.meta.url), "utf8").trimEnd().split("\n");
+type Extension = (pi: any) => void;
+const root = smartCompactExtension as Extension;
+const session = sessionExtension as Extension;
+const memory = memoryExtension as Extension;
+const PACKAGES = { root, session, memory } as const;
 
-/** What the standalone pi-smart-session entry will be: claim, then register only if it won. */
-function standaloneSession(pi: any): void {
-  if (!claimSurface(pi, "session")) return;
-  registerAnchorCache(pi, { config: loadConfig });
-  registerSession(pi, {});
-}
+const names = (calls: string[], kind: "registerTool" | "registerCommand" | "registerMessageRenderer") =>
+  calls.flatMap(call => call.match(new RegExp("^pi\\." + kind + "\\(([^,)]+)"))?.[1] ?? []);
 
-function standaloneMemory(pi: any): void {
-  if (!claimSurface(pi, "memory")) return;
-  registerMemory(pi);
-}
-
-const root = (pi: any) => (smartCompactExtension as (pi: unknown) => void)(pi);
-
-function load(...extensions: Array<(pi: any) => void>): string[][] {
+function load(...extensions: Extension[]): string[][] {
   const bus = createEventBus();
   return extensions.map(extension => {
     const host = recordingHost(bus);
@@ -31,6 +22,33 @@ function load(...extensions: Array<(pi: any) => void>): string[][] {
     return host.calls;
   });
 }
+
+/** Each package's registration when it is the only extension on its bus. */
+const solo = Object.fromEntries(Object.entries(PACKAGES).map(([name, extension]) => [name, load(extension)[0]!])) as Record<keyof typeof PACKAGES, string[]>;
+
+describe("package ownership", () => {
+  it("compact registers exactly its tools and command, both historical renderers and its hooks", () => {
+    expect(names(solo.root, "registerTool").sort()).toEqual(["smart_compact", "smart_context", "smart_tools"]);
+    expect(names(solo.root, "registerCommand")).toEqual(["smart-compact"]);
+    expect(names(solo.root, "registerMessageRenderer").sort()).toEqual(["smart-compact-memory-status", "smart-context-anchor"]);
+    expect(solo.root.some(call => call.startsWith("pi.on("))).toBe(true);
+  });
+
+  it("session registers smart_navigation and the /smart-session command", () => {
+    expect(names(solo.session, "registerTool")).toEqual(["smart_navigation"]);
+    expect(names(solo.session, "registerCommand")).toEqual(["smart-session"]);
+  });
+
+  it("memory registers its two tools and no command", () => {
+    expect(names(solo.memory, "registerTool").sort()).toEqual(["smart_recall", "smart_save_memory"]);
+    expect(names(solo.memory, "registerCommand")).toEqual([]);
+  });
+
+  it("no tool or command name is shared between packages", () => {
+    const all = Object.values(solo).flatMap(calls => [...names(calls, "registerTool"), ...names(calls, "registerCommand")]);
+    expect(all.length).toBe(new Set(all).size);
+  });
+});
 
 describe("co-install surface claims", () => {
   it("claims a surface once per bus, first loaded wins", () => {
@@ -50,51 +68,34 @@ describe("co-install surface claims", () => {
   it("claims for a host without an event bus", () => {
     expect(claimSurface({}, "session")).toBe(true);
   });
+});
 
-  it("a lone root registers exactly the single-install sequence", () => {
-    const [calls] = load(root);
-    expect(calls).toEqual(rootBaseline);
+const orders = (items: (keyof typeof PACKAGES)[]): (keyof typeof PACKAGES)[][] =>
+  items.length <= 1 ? [items] : items.flatMap((item, index) => orders([...items.slice(0, index), ...items.slice(index + 1)]).map(rest => [item, ...rest]));
+const subsets: (keyof typeof PACKAGES)[][] = [
+  ["root"], ["session"], ["memory"],
+  ["root", "session"], ["root", "memory"], ["session", "memory"],
+  ["root", "session", "memory"],
+];
+const everyOrder = subsets.flatMap(orders);
+
+describe("additive registration over the real entrypoints and bus", () => {
+  it.each(everyOrder.map(order => [order.join(" + "), order] as const))("%s: each package registers what it registers alone", (_label, order) => {
+    const loaded = load(...order.map(name => PACKAGES[name]));
+    order.forEach((name, index) => expect([...loaded[index]!].sort()).toEqual([...solo[name]].sort()));
   });
 
-  it("root after a standalone session skips the session surface and keeps compact and memory", () => {
-    const [session, rootCalls] = load(standaloneSession, root);
-    expect(session.length).toBeGreaterThan(0);
-    expect(rootCalls.some(call => call.includes("smart_navigation"))).toBe(false);
-    expect(rootCalls.some(call => call.includes("smart_compact"))).toBe(true);
-    expect(rootCalls.some(call => call.includes("smart_recall"))).toBe(true);
-    expect(rootCalls.length).toBe(rootBaseline.length - session.length);
-    // together they register exactly the single-install multiset
-    expect([...session, ...rootCalls].sort()).toEqual([...rootBaseline].sort());
-  });
-
-  it("a standalone session after root registers nothing", () => {
-    const [, second] = load(root, standaloneSession);
-    expect(second).toEqual([]);
-  });
-
-  it("root after a standalone memory skips the memory surface", () => {
-    const [memory, rootCalls] = load(standaloneMemory, root);
-    expect(memory.length).toBeGreaterThan(0);
-    expect(rootCalls.some(call => call.includes("smart_recall"))).toBe(false);
-    expect([...memory, ...rootCalls].sort()).toEqual([...rootBaseline].sort());
-  });
-
-  it("root after both standalones registers compact only, with no duplicate names", () => {
-    const [session, memory, rootCalls] = load(standaloneSession, standaloneMemory, root);
-    expect(rootCalls.length).toBeGreaterThan(0);
-    expect([...session, ...memory, ...rootCalls].sort()).toEqual([...rootBaseline].sort());
-  });
-
-  it("a second root registers nothing", () => {
-    const [, second] = load(root, root);
-    expect(second).toEqual([]);
-  });
-
-  it("two standalones on different surfaces do not interfere", () => {
-    const [session, memory] = load(standaloneSession, standaloneMemory);
-    expect(session.length).toBeGreaterThan(0);
-    expect(memory.length).toBeGreaterThan(0);
-    expect(memory.some(call => call.includes("smart_navigation"))).toBe(false);
-    expect(session.some(call => call.includes("smart_recall"))).toBe(false);
+  it.each([
+    ["root + root", ["root", "root"]],
+    ["session + session", ["session", "session"]],
+    ["memory + memory", ["memory", "memory"]],
+    ["root + session + root + memory + session + memory", ["root", "session", "root", "memory", "session", "memory"]],
+  ] as const)("repeated copies %s: only the first copy of a package registers", (_label, order) => {
+    const loaded = load(...order.map(name => PACKAGES[name]));
+    const seen = new Set<string>();
+    order.forEach((name, index) => {
+      expect([...loaded[index]!].sort()).toEqual(seen.has(name) ? [] : [...solo[name]].sort());
+      seen.add(name);
+    });
   });
 });

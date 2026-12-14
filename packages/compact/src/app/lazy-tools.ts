@@ -11,6 +11,7 @@ import {
  tryRow,
 } from "../../../shared/src/ui/tool-rows.ts";
 import { Type } from "typebox";
+import type { SmartExtensions } from "../../../shared/src/app/extensions.ts";
 import type { CompactConfig } from "../../../shared/src/types.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
 import { readContextGuide } from "../../../shared/src/app/context-guide.ts";
@@ -40,6 +41,7 @@ export interface ContextToolExposure {
 
 /** The sole owner of our tool visibility. Never scans memory or session files. */
 export function createContextToolExposure(pi: Pick<ExtensionAPI, "getActiveTools" | "setActiveTools">, options: {
+ extensions?: SmartExtensions;
  config?: () => CompactConfig;
  compactionAccess: () => CompactConfig["agentToolAccess"];
 }): ContextToolExposure {
@@ -49,7 +51,14 @@ export function createContextToolExposure(pi: Pick<ExtensionAPI, "getActiveTools
  let userHidden = new Set<string>();
  let userShown = new Set<string>();
  let previous: Set<string> | undefined;
+ const installed = (group: ContextToolGroup): boolean => {
+  if (!options.extensions) return true;
+  if (group === "navigation") return !!options.extensions.session;
+  if (group === "memory") return !!options.extensions.memory;
+  return true;
+ };
  const permitted = (group: ContextToolGroup, settings: CompactConfig): boolean => {
+  if (!installed(group)) return false;
   if (settings.toolLoading === "off") return false;
   if (group === "navigation") return settings.contextNavigationEnabled;
   if (group === "compaction") return options.compactionAccess() !== "disabled";
@@ -81,6 +90,7 @@ export function createContextToolExposure(pi: Pick<ExtensionAPI, "getActiveTools
   // (lazy), or when the user explicitly showed it in /tools; off hides it like every group.
   select(LOADER, settings.toolLoading === "lazy" || (settings.toolLoading === "eager" && nextUserShown.has(LOADER)));
   for (const group of GROUP_NAMES) {
+   if (!installed(group)) continue;
    for (const name of GROUPS[group]) {
     select(name, permitted(group, settings) && (settings.toolLoading === "eager" || loaded.has(group) || nextUserShown.has(name)));
    }
@@ -98,13 +108,14 @@ export function createContextToolExposure(pi: Pick<ExtensionAPI, "getActiveTools
   const active = new Set(pi.getActiveTools());
   return {
    mode: settings.toolLoading,
-   groups: GROUP_NAMES.map(group => ({ group, available: permitted(group, settings), active: GROUPS[group].filter(name => active.has(name)) })),
+   groups: GROUP_NAMES.filter(installed).map(group => ({ group, available: permitted(group, settings), active: GROUPS[group].filter(name => active.has(name)) })),
   };
  };
  return {
   apply,
   atBoundary() { loaded.clear(); },
   load(group) {
+   if (!installed(group)) throw new Error(`${group} is not loaded. See /smart-compact extensions.`);
    if (!permitted(group, config())) throw new Error(`${group} tools are disabled in Smart Compact settings or branch policy.`);
    const had = loaded.has(group);
    loaded.add(group);
@@ -125,6 +136,7 @@ export function createContextToolExposure(pi: Pick<ExtensionAPI, "getActiveTools
    return active.has(LOADER) && names.some(name => hidden.has(name) && !userHidden.has(name));
   },
   unload(group) {
+   if (!installed(group)) throw new Error(`${group} is not loaded. See /smart-compact extensions.`);
    const had = loaded.delete(group);
    const shownBefore = userShown;
    userShown = new Set(userShown);
