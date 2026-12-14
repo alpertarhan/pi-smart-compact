@@ -17,6 +17,7 @@ import { loadConfig } from "../../../shared/src/utils/config.ts";
 import { boundText } from "../../../shared/src/utils/text.ts";
 import { compactionDue, contextPressure } from "./background-preparation.ts";
 import { contextEvidence, evidencePage, MAX_READ_CHARS, noteArchivedReads } from "./context-evidence.ts";
+import { registerSessionTool } from "../../../shared/src/app/direct-actions.ts";
 import { loadLineage } from "../../../shared/src/app/session-lineage.ts";
 import { cacheLifetimeMs, cacheWriteTierMs } from "./host-cache-ledger.ts";
 import {
@@ -137,10 +138,10 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
   };
   const reply = (text: string, details: unknown = undefined) => ({ content: [{ type: "text" as const, text }], details });
 
-  pi.registerTool({
+  registerSessionTool(pi, ["checkpoint", "rewind", "trim"], {
     name: TOOL_NAME,
     label: "Session Context",
-    description: "Bounded read-only research: checkpoint before exploring, then rewind(report) with findings and evidence paths before implementation or your final answer; one active checkpoint. trim reclaims old tool output when cleanup is allowed; status shows whether it is. search and read recover archived evidence (scope=lineage also searches parent sessions). Changes apply after the tool batch; safety guards apply and files/processes are never rolled back.",
+    description: "Bounded read-only research: checkpoint before exploring, then rewind(report) with findings and evidence paths before implementation or your final answer; one active checkpoint. trim reclaims old tool output when cleanup is allowed; status shows whether it is. search and read recover archived evidence (scope=lineage also searches parent sessions). Call checkpoint, rewind and trim directly, outside codemode. Changes apply after the batch; files/processes are never rolled back.",
     parameters: Type.Object({
       action: StringEnum(["status", "plan", "checkpoint", "rewind", "trim", "read", "search"] as const),
       label: Type.Optional(Type.String({ maxLength: 120, description: "Checkpoint label." })),

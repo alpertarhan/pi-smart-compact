@@ -6,12 +6,12 @@ import { Type } from "typebox";
 import { sessionsDir } from "../../../shared/src/infra/paths.ts";
 import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
 import { resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
-import type { CompactConfig } from "../../../shared/src/types.ts";
+import type { NavigationController, NavigationHooks, NavigationSignal } from "../../../shared/src/app/extensions.ts";
+export type { NavigationController, NavigationSignal } from "../../../shared/src/app/extensions.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
 import { boundText, stripControlChars } from "../../../shared/src/utils/text.ts";
 import { notifyUser } from "../../../shared/src/utils/issues.ts";
-import type { ContextEditKind } from "../../../shared/src/types.ts";
-import type { ContextPressureProvider } from "../../../shared/src/app/navigation-types.ts";
+import { registerSessionTool } from "../../../shared/src/app/direct-actions.ts";
 import { ANCHOR_CUSTOM_TYPE, NAVIGATION_TOOL_NAME, anchorFromEntry, getAnchors, getEditorInjectionFor, listAnchors, recallAnchors, resolveAnchorTarget } from "../../../shared/src/app/navigation-data.ts";
 import {
  expandHint,
@@ -76,13 +76,6 @@ import { AGENT_TEXT_MAX_CHARS } from "../../../shared/src/constants.ts";
 const APPLY_PREFIX = "context --apply=";
 const PIVOT_MESSAGE_TYPE = "smart-compact-pivot-message";
 
-/** The latest navigation event the footer can name: an anchor, or a rewind with what it landed on. */
-export interface NavigationSignal {
-  kind: "anchor" | "rewound";
-  label: string;
-  /** The entry that recorded the event: a new one is news. */
-  id: string;
-}
 interface Pivot {
  nonce: string;
  sessionId: string;
@@ -97,33 +90,9 @@ interface Pivot {
  readyLeaf?: string;
  dispatched?: boolean;
 }
-export interface NavigationController {
- isPending(ctx: ExtensionContext): boolean;
- refresh(ctx: ExtensionContext): void;
- /** The footer's latest navigation event: the latest anchor, or the latest rewind while it is newer. */
- signal(ctx: ExtensionContext): NavigationSignal | undefined;
- panel(ctx: ExtensionCommandContext): NavigationPanelActions;
- handleCommand(args: string, ctx: ExtensionCommandContext): Promise<boolean>;
-}
-
 /** Navigation uses public Pi command dispatch, never patches ExtensionRunner. */
-export function registerNavigation(pi: ExtensionAPI, options: {
- config?: () => CompactConfig;
- mutationBlocked?: (ctx: ExtensionContext) => string | undefined;
- /** Anchor creation may request one safe consolidation, without invalidating prepared compaction. */
- /** Absent: no ctx badge, and the early-anchor gate treats pressure as unavailable (fails closed). */
- contextPressure?: ContextPressureProvider;
- onAnchor?: (ctx: ExtensionContext, originId: string, callId?: string, signal?: AbortSignal, userConfirmed?: boolean) => string;
- /** Staging-time signal: queued and about-to-apply pivots, never append-only anchors. */
- /** The footer line's owner redraws it; called wherever navigation's facts on the line may have changed. */
- onFooterRefresh?: (ctx: ExtensionContext) => void;
- onContextChange?: (ctx: ExtensionContext) => void;
- /** Commit-time signal: fires only after Pi applied a pivot's tree navigation. */
- onContextEdit?: (ctx: ExtensionContext, kind: ContextEditKind) => void;
- /** Slash command (without the slash) whose handler calls handleCommand; the owner of navigation must register it. */
- applyCommand?: string;
-} = {}): NavigationController {
- const config = options.config ?? loadConfig;
+export function registerNavigation(pi: ExtensionAPI, options: NavigationHooks = {}): NavigationController {
+ const config = () => (options.config ?? loadConfig)();
  const applyCommand = "/" + (options.applyCommand ?? "smart-compact");
  let queued: Pivot | undefined;
  let applying: Pivot | undefined;
@@ -253,10 +222,10 @@ export function registerNavigation(pi: ExtensionAPI, options: {
   return recallAnchors({ ...query, sessionsDir: sessionsDir(), cwd: ctx.cwd });
  };
 
- pi.registerTool({
+ registerSessionTool(pi, ["anchor", "pivot"], {
   name: NAVIGATION_TOOL_NAME,
   label: "Context Navigation",
-  description: "Session anchors. When you finish a unit of work, anchor it with a short handoff (done, in progress, next step) so it can be returned to. view lists this session's anchors, or opens one by name or entry ID (target). recall lists this project's anchors from earlier sessions. pivot returns to an anchor (target) with a carryover and ends the turn; files and processes are never rolled back. A requested cleanup may need the user's confirmation: never claim approval and never retry a refusal.",
+  description: "Call anchor and pivot directly, outside codemode. When you finish a unit of work, anchor it with a short handoff (done, in progress, next step) so it can be returned to. view lists this session's anchors, or opens one by name or entry ID (target). recall lists this project's anchors from earlier sessions. pivot returns to an anchor (target) with a carryover and ends the turn; files and processes are never rolled back. A requested cleanup may need the user's confirmation: never claim approval and never retry a refusal.",
   parameters: Type.Object({
    action: StringEnum(["view", "recall", "anchor", "pivot"] as const),
    target: Type.Optional(Type.String({ minLength: 1, maxLength: 128, description: "Anchor name or entry ID (for view/pivot)." })),

@@ -18,6 +18,7 @@ type SmartCompactHost = Pick<
   | "on"
   | "events"
   | "getActiveTools"
+  | "getSettings"
   | "setActiveTools"
   | "appendEntry"
   | "registerMessageRenderer"
@@ -78,7 +79,7 @@ export interface SmartCompactToolTestDependencies {
   onNativeApplyError: (runId: string) => boolean;
   policy: SmartCompactPolicy;
 }
-/** Test host: records the eight touched members; anything else throws by name through the Proxy. */
+/** Test host: unstubbed members throw by name through the Proxy. */
 export function fakePi(options?: { active?: string[] }): {
   pi: ExtensionAPI;
   tools: Map<string, unknown>;
@@ -112,6 +113,7 @@ export function fakePi(options?: { active?: string[] }): {
       return () => {};
     },
     events: createEventBus(),
+    getSettings: () => ({}),
     getActiveTools(): string[] {
       return [...active];
     },
