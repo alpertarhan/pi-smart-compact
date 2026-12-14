@@ -399,13 +399,17 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   .map((candidate) => "user message, not a constraint: " + clipText(scrub(textOf(rc.llmMessages[candidate.m])), 240));
  const unreduced = notesOnly ? { lines: [...noteLines, ...userLines].flatMap((line) => line.split(NL)), prose } : null;
  const banner = notesOnly ? "⚠ Handoff not updated by the model; previous state carried, notes below." + NL + NL : "";
+ const { earlier, ...progress } = currentProgress(imported, narrative, ctx, rc.llmMessages);
+ if (earlier.size) (imported.notes ??= []).push("Earlier assistant proposals, status unknown: " + earlier.size + " in details.block.notes");
  const view = candidates ? groupForDisplay(imported, duplicates, candidates, pinned) : imported;
  const rendered = renderHandoff(view, {
   budgetTokens: options.budgetTokens, pinned, pinnedPaths: options.pinnedPaths, knownPaths: scan.paths, knownCommands: scan.commands,
   backup: rc.backupPath, anchors: options.anchors.filter((anchor) => branchIds.has(anchor.id)),
   files: { modified: scan.fileOps.modified.map((file) => file.path), read: scan.fileOps.read, deleted: scan.fileOps.deleted },
-  ...currentProgress(imported, narrative, ctx), unreduced,
+  ...progress, unreduced,
  }, text => rc.readerEstimator.text(banner + text));
+ // Keep unconfirmed proposals inspectable without putting them back into the next prompt.
+ for (const text of earlier) (imported.notes ??= []).push("Earlier assistant proposal (status unknown): " + clipText(scrub(text), 300));
  const summary = scrub(banner + rendered.summary);
  const yieldEstimate = verifyCompactionYield(rc.totalTokens, rc.readerEstimator.text(summary), rc.compactionPlan);
  const generationFallbacks = noSummary ? ["summary credentials unavailable"] : [

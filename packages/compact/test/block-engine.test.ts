@@ -1067,6 +1067,66 @@ describe("runBlockEngine", () => {
   expect(rc.finalSummary).toContain("1. Run the smoke test");
  });
 
+ it("keeps an overtaken assistant proposal out of pending work, not out of the record", async () => {
+  const request = "Approve registry access in the terminal";
+  const messages = [
+   makeUserMessage("Send me the archive too."),
+   makeAssistantMessage("Local install complete. Please approve registry access in the terminal."),
+   makeToolCallMessage("check", "bash", { command: "check-registry" }),
+   makeToolResultMessage("check", "bash", "Both packages registered"),
+   makeAssistantMessage("Check both release jobs."),
+  ];
+  const { rc } = await runOn(messages, [], JSON.stringify({
+   done: [
+    { t: "Installation verified", s: "observed", ev: ["m1"] },
+    { t: "Both packages registered", s: "observed", ev: ["m3"] },
+   ],
+   inFlight: [
+    { t: request, s: "planned", ev: ["m1"] },
+    { t: "Send the archive", s: "planned", ev: ["m0"] },
+    { t: "Check release jobs", s: "planned", ev: ["m4"] },
+   ],
+   next: [request, "Check release jobs"],
+  }));
+  expect(rc.finalSummary).not.toContain(request);
+  expect(rc.details.block!.notes?.join(" ")).toContain(request);
+  expect(rc.finalSummary).toContain("Send the archive (planned)");
+  expect(rc.finalSummary).toContain("Check release jobs (planned)");
+  expect(rc.finalSummary).toContain("1. Check release jobs");
+ });
+
+ it.each([false, true])("does not guess which independent assignments a later success replaced (siblings: %s)", async siblings => {
+  const { rc } = await runOn([
+   makeAssistantMessage("Installed. Check the docs and audit the build."),
+   makeToolCallMessage("t", "bash", { command: "check-registry" }),
+   makeToolResultMessage("t", "bash", "Published"),
+   makeAssistantMessage("Monitor release."),
+  ], [], JSON.stringify({
+   done: [{ t: "Installed", s: "observed", ev: ["m0"] }, { t: "Published", s: "observed", ev: ["m2"] }],
+   inFlight: [
+    { t: "Check the docs", s: "planned", ev: ["m0"] },
+    ...(siblings ? [{ t: "Audit the build", s: "planned", ev: ["m0"] }, { t: "Monitor release", s: "planned", ev: ["m3"] }] : []),
+   ],
+   next: ["Check the docs"],
+  }));
+  expect(rc.finalSummary).toContain("Check the docs (planned)");
+  expect(rc.finalSummary).toContain("1. Check the docs");
+  if (siblings) expect(rc.finalSummary).toContain("Audit the build (planned)");
+ });
+
+ it("does not retire a proposal on a failed command that the reducer mistook for confirmation", async () => {
+  const { rc } = await runOn([
+   makeAssistantMessage("Built the package. Ask for access."),
+   makeToolCallMessage("t", "bash", { command: "verify" }),
+   makeToolResultMessage("t", "bash", "Permission denied\nCommand exited with code 2"),
+   makeAssistantMessage("Inspect the logs."),
+  ], [], JSON.stringify({
+   done: [{ t: "Built", s: "observed", ev: ["m0"] }, { t: "Verified", s: "observed", ev: ["m2"] }],
+   inFlight: [{ t: "Ask for access", s: "planned", ev: ["m0"] }, { t: "Inspect logs", s: "planned", ev: ["m3"] }],
+  }));
+  expect(rc.finalSummary).toContain("Ask for access (planned)");
+ });
+
  it("a stale batch cannot turn a successful retry back into an issue, a blocker or pending work", async () => {
   const messages = [
    makeUserMessage("Verify the release and install it locally."),

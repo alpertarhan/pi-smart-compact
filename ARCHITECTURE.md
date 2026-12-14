@@ -583,6 +583,11 @@ and issues. There is no other engine and no switch for one.
    results lead the progress section. An exact task name drops out of pending
    work on closure, not replacement, unless newer evidence or an open issue
    keeps it live. A plan alone cannot undo a user dismissal.
+   If an assistant report is the only source for a proposed next step and
+   also describes completed work, a later confirmed result **and** a newer
+   plan can move that proposal to `details.block.notes`. Its status is
+   unknown, not done. Open issues and multiple assignments in the same
+   report stay active.
    An identical decision keeps its ID and adds the new evidence. The reducer
    can also group equivalent model notes for display. Only complete, unchanged
    model rules or decisions of the same kind with matching file and commit

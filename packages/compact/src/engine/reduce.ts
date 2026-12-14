@@ -248,7 +248,7 @@ export const REDUCER_PROMPT = [
  "An outcome that produced a file or artifact names it with its key counts (steps, findings, tests).",
  "Only outcomes confirmed by a tool result or the user go in done. Dispatch is not completion. Set s to observed for confirmed progress, planned otherwise.",
  "Record each new blocker as an issue in ops. Give one next action. Set blocker only to a still-open issue id or the exact text of a new issue.",
- "Reconcile batches newest first: put confirmed results that unblock earlier work in done, close the issue, and remove stale requests from inFlight, blocker and next. A later failure can block again.",
+ "Reconcile newest first. Drop fulfilled prerequisites from inFlight, blocker and next even when worded differently. Cite the latest evidence for pending work. Keep unrelated assignments. A later failure can block again.",
  "quotes names at most 4 entries of the QUOTES list by q<n>: the peer and user messages a resumed agent needs verbatim (rules, assignments, identifiers). In [user L<n>] the literal holds the text. Indexes only; code copies the text.",
  "Output one JSON object matching {goal?: {lit}|{text}, ops: [...], done: [{t, s, ev?}], inFlight: [{t, s, ev?}], next: string[], blocker?: string, \"quotes\": [\"q<n>\"], duplicates?: string[][]}; no prose outside it.",
  "Ops: {op: add, kind: \"constraint\"|\"decision\"|\"issue\", lit?, text?, rejected?, ev?} | {op: update, id, lit?, text?, rejected?, ev?} | {op: close, id, ev} | {op: reopen, id, ev} | {op: supersede, id, kind?: \"constraint\"|\"decision\"|\"issue\", lit?, text?, ev}. ids are c<n>, d<n>, i<n>; never invent one.",
@@ -435,7 +435,9 @@ export function validateReducerOutput(parsed: unknown): ReducerOutput | null {
  const droppedOps = rawOps.filter((op) => !op || typeof op !== "object").length;
  const ops = rawOps.filter((op): op is Record<string, unknown> => Boolean(op) && typeof op === "object").map(normalizeOp);
  const done: ReducerOutput["done"] = [];
- const inFlight = Array.isArray(raw.inFlight) ? raw.inFlight.filter(isItem) : [];
+ const inFlight: ReducerOutput["inFlight"] = Array.isArray(raw.inFlight)
+  ? raw.inFlight.filter(isItem).map(item => item.s === "observed" ? item : { ...item, s: "planned" })
+  : [];
  // Only the done list survives as history, where the progress status is no longer present.
  for (const item of Array.isArray(raw.done) ? raw.done : []) {
   if (!isItem(item)) continue;

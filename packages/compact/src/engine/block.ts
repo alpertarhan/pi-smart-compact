@@ -8,7 +8,7 @@ import type { ObservedFact, SaidCandidate } from "./scan-window.ts";
  * token budget); everything else labels or degrades.
  */
 
-import type { BlockEntry, BlockKind, BlockLiteral, BlockOp, BlockOrigin, BlockRecentItem, ContinuityBlock, ReducerOutput } from "../../../shared/src/types.ts";
+import type { BlockEntry, BlockKind, BlockLiteral, BlockOp, BlockOrigin, BlockRecentItem, ContinuityBlock, LlmMessage, ProgressItem, ReducerOutput } from "../../../shared/src/types.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { isNonLiveConstraintText } from "../utils/extraction.ts";
@@ -237,9 +237,23 @@ function lastStoredIndex(entry: BlockEntry, ctx: EvidenceContext): number {
  return last;
 }
 
-/** Reconcile exact task names only. A later request can legitimately repeat a completed task. */
-export function currentProgress(block: ContinuityBlock, output: ReducerOutput, ctx: EvidenceContext) {
- const done = output.done.map(item => ({ item, at: lastCitationIndex(item, ctx) })).sort((a, b) => b.at - a.at);
+/** A later request can legitimately repeat a completed task. */
+export function currentProgress(block: ContinuityBlock, output: ReducerOutput, ctx: EvidenceContext, messages: readonly LlmMessage[]) {
+ const reports = new Set<number>();
+ let confirmedAt = -1;
+ const done = output.done.map(item => {
+  let at = -1;
+  for (const i of evIndexesOf(item, ctx)) {
+   at = Math.max(at, i);
+   const message = messages[i];
+   if (message?.role === "assistant") reports.add(i);
+   else if (message?.role === "toolResult") {
+    const failed = message.isError || ctx.facts.some(f => f.from === i || (f.m === i && (f.kind === "open" || f.ok === false)));
+    if (!failed) confirmedAt = Math.max(confirmedAt, i);
+   } else if (ctx.isUser(i)) confirmedAt = Math.max(confirmedAt, i);
+  }
+  return { item, at };
+ }).sort((a, b) => b.at - a.at);
  const resolved = new Map<string, number>();
  const active = new Set<string>();
  const record = (text: string, at: number) => {
@@ -257,15 +271,40 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
   }
  }
  for (const item of output.inFlight) if (onlyResolvedFailures(item.ev, ctx.facts)) record(item.t, lastCitationIndex(item, ctx));
- const inFlight = output.inFlight.filter(item => {
+ const pending = output.inFlight.filter(item => {
   const key = oneLine(item.t);
   const at = resolved.get(key);
-  if (at === undefined || active.has(key)) return true;
-  return lastCitationIndex(item, ctx) > at;
+  return at === undefined || active.has(key) || lastCitationIndex(item, ctx) > at;
  });
- for (const item of inFlight) active.add(oneLine(item.t));
- const next = output.next.filter(step => !resolved.has(oneLine(step)) || active.has(oneLine(step)));
- return { done: done.map(({ item }) => item), inFlight, next, blocker: output.blocker };
+ // A newer result alone cannot retire a proposal. Require a subsequent plan and never guess between siblings.
+ const proposals = new Map<number, ProgressItem | null>();
+ let movedOn = false;
+ if (reports.size && confirmedAt >= 0) {
+  for (const item of pending) {
+   for (const index of evIndexesOf(item, ctx)) {
+    if (index > confirmedAt) movedOn = true;
+    if (index >= confirmedAt || !reports.has(index)) continue;
+    const sole = item.s === "planned" && item.ev?.length === 1 && !proposals.has(index);
+    proposals.set(index, sole ? item : null);
+   }
+  }
+ }
+ const earlier = new Set<string>();
+ const inFlight = pending.filter(item => {
+  if (!movedOn || proposals.get(lastCitationIndex(item, ctx)) !== item || active.has(oneLine(item.t))) return true;
+  earlier.add(oneLine(item.t));
+  return false;
+ });
+ for (const item of inFlight) {
+  const key = oneLine(item.t);
+  active.add(key);
+  earlier.delete(key);
+ }
+ const next = output.next.filter(step => {
+  const key = oneLine(step);
+  return active.has(key) || (!resolved.has(key) && !earlier.has(key));
+ });
+ return { done: done.map(({ item }) => item), inFlight, next, blocker: output.blocker, earlier };
 }
 
 type Sourced = { text: string; origin: BlockOrigin; entryId?: string; from?: string; messageId?: string; role?: BlockLiteral["role"] };
