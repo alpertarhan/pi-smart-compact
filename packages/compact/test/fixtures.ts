@@ -157,9 +157,6 @@ export function makeCompactionEntry(id: string, overrides: Partial<CompactionEnt
 	};
 }
 
-// Run context for the extract -> synthesize stages, with the fields they read and the earlier stages' flags set.
-// The defaults match the pipeline-integration fixture; the synthesis-call-coverage fixture passes its own model,
-// session prefix and no reader estimator.
 export function makeTieredRc(
 	messages: LlmMessage[],
 	{

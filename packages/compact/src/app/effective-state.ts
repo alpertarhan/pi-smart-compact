@@ -99,7 +99,7 @@ export async function describeEffectiveState(
   const sessionId = resolveSessionId(ctx);
   const projectId = deriveProjectIdFromCwd(ctx.cwd);
   const lines = ["Effective state — local evidence only", route("Reader", ctx.model)];
-  lines.push(route("Summary", sumModel, config.summaryModel), route("Segmentation", segModel, config.segmentationModel));
+  lines.push(route("Summary", sumModel, config.summaryModel), route("Map", segModel, config.segmentationModel));
   const codex = [sumModel, segModel].some(model => model && isChatGptCodex(model));
   lines.push(codex
     ? "Summary output: ChatGPT/Codex has no provider hard cap; watchdog auto (15–90 s) is client-side only"

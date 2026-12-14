@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dir, "..");
-const removed = /SMART_COMPACT_ENGINE|blockEngineEnabled|runOldEngine|runEesvEngine|verification|Verification|verifyModel|verifySummary|verifyAndPatch|VerifiedRc|llmPatched|allowLlmPatch|repairSummaryDeterministically|shouldExplore|EXPLORER|\bexplore\b|qualityFloorUsed|deterministicPatchCount|qualityBasis|extractionCache|minChunkTokens|maxChunkTokens|MAX_EXPLORATION|ASSEMBLY_PROMPT|zeroCallEnabled|Previously tracked goal|\b_(?:prepared|windowed|recovered|tiered|extracted|synthesized|verified|stated)\b/;
+const removed = /Topic split|repairing summaries|SMART_COMPACT_ENGINE|blockEngineEnabled|runOldEngine|runEesvEngine|verification|Verification|verifyModel|verifySummary|verifyAndPatch|VerifiedRc|llmPatched|allowLlmPatch|repairSummaryDeterministically|shouldExplore|EXPLORER|\bexplore\b|qualityFloorUsed|deterministicPatchCount|qualityBasis|extractionCache|minChunkTokens|maxChunkTokens|MAX_EXPLORATION|ASSEMBLY_PROMPT|zeroCallEnabled|Previously tracked goal|\b_(?:prepared|windowed|recovered|tiered|extracted|synthesized|verified|stated)\b/;
 const migrations = new Set(["packages/shared/src/utils/config-validate.ts", "packages/compact/test/config-loading.test.ts"]);
 
 it("keeps the retired pipeline out of the extension, tests and tooling", () => {

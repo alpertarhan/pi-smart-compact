@@ -268,13 +268,13 @@ const GROUPS: readonly Group[] = [
       choice({
         id: "summaryThinkingLevel",
         label: "Summary thinking",
-        description: "Reasoning effort for writing and repairing summaries. Higher is slower and costs more.",
+        description: "Reasoning effort for writing the final summary. Higher is slower and costs more.",
         values: THINKING_VALUES,
       }),
       choice({
         id: "segmentationThinkingLevel",
-        label: "Topic split thinking",
-        description: "Reasoning effort for splitting long conversations into topics.",
+        label: "Map thinking",
+        description: "Reasoning effort for writing batch notes.",
         values: THINKING_VALUES,
       }),
     ],

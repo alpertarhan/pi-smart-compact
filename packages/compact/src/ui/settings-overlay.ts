@@ -286,7 +286,7 @@ function modelPicker(
       label: model.provider + "/" + model.id,
       currentValue: check.selectable ? "" : "unavailable",
       description: check.selectable
-        ? model.name + ". Segmentation uses it too."
+        ? model.name + ". Also writes batch notes."
         : "Cannot be used for the summary: " + (check.reason ?? "not eligible.").replace(/([^.])$/, "$1."),
     };
   });
@@ -578,7 +578,7 @@ function routingList(
       id: "summary",
       label: "Choose summary model",
       currentValue: now.id === "summary" ? String(loadConfig().summaryModel) : "",
-      description: "One model writes the summary; segmentation inherits it.",
+      description: "One model writes the batch notes and the final summary.",
       // Picking closes both lists; Esc goes back one level without writing.
       submenu: (_current, back) =>
         modelPicker(ctx, feasibility, apply, (label) => (label === undefined ? back() : close()), onError),

@@ -115,14 +115,9 @@ type ModelProfileId = "chat" | "summary";
 
 type ModelFlags = Pick<CompactConfig, "summaryModel" | "segmentationModel">;
 
-/**
- * chat: every stage uses the chat model. summary: one chosen model for the
- * summary; segmentation inherits it. Anything else is a
- * per-stage override.
- */
 export function deriveModelProfile(config: ModelFlags): DerivedProfile<ModelProfileId> {
   if (config.segmentationModel !== null) {
-    return { id: "custom", label: "Custom per step", detail: "Topic split uses its own model." };
+    return { id: "custom", label: "Custom per step", detail: "Batch notes use a separate model setting." };
   }
   return config.summaryModel === null
     ? { id: "chat", label: "Chat model" }
