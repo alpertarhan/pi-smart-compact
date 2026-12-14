@@ -4,6 +4,22 @@
 
 ## [Unreleased]
 
+## [11.0.0-rc.3] - 2026-12-14
+
+Prerelease only. Independent replay, live use on two machines and downgrade checks are still required before stable.
+See the [release checklist](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/RELEASE.md#4-roll-out-the-rc).
+
+### Upgrading from a bundled version
+
+- Update `pi-smart-compact` first. It now provides compaction and context cleanup only. For anchors, pivots and handoff, add `pi-smart-session`; for Hindsight or Mnemopi, add `pi-smart-memory`. Do not load the add-ons alongside rc.2 or an older bundled version.
+- Existing settings, anchors and memory records need no conversion. Load the corresponding package and run `/reload` to use them again. Until the add-ons are available, stay on the bundled version if you need those tools. See the [migration guide](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/MIGRATING_TO_V11.md).
+
+### Changed
+
+- `/smart-compact` opens Home in the TUI. `/smart-compact extensions` shows which packages are loaded and how to set them up. Settings groups and lazy tool selection follow the loaded packages.
+- Status opens without scanning session files. Open Storage for the inventory or Metrics for the detailed report. Lists keep their selection on resize.
+- Read-only codemode scripts can be cleaned up and recovered as a single result when the recorded calls are complete. Use direct calls for checkpoint, rewind, trim, anchor and pivot.
+
 ## [11.0.0-rc.2] - 2026-12-14
 
 Release candidate for npm `next` only. The independent replay, the live
