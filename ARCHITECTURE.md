@@ -582,14 +582,19 @@ and issues. There is no other engine and no switch for one.
    changes, only an open issue can supply the blocker. The newest cited
    results lead the progress section. An exact task name drops out of pending
    work when resolved, unless newer evidence or an open issue keeps it live.
+   An identical decision keeps its ID and adds the new evidence. The reducer
+   can also group equivalent model notes for display. Only complete, unchanged
+   model rules or decisions of the same kind qualify. User and peer quotes,
+   pinned entries, issues and choices with rejected alternatives stay separate.
+   The original entries remain in `details.block`.
 4. **Render and commit.** `engine/render.ts` prices the handoff for the
    model that will read it. It keeps pinned issues first, makes room for
-   the newest issue and decision, then fits whole active rules. Remaining
-   issues and decisions take turns. The renderer counts omissions without
-   deleting the stored entries. History uses spare space. Only then can the
-   modified file list expand, and only if the complete list fits. File lists
-   describe the current window. A staged result cannot be reused after its
-   base block changes.
+   the newest issue and decision, then fits whole user rules. Remaining
+   issues, decisions and older model rules take turns. The renderer counts
+   omissions without deleting the stored entries. History uses spare space.
+   Only then can the modified file list expand, and only if the complete list
+   fits. File lists describe the current window. A staged result cannot be
+   reused after its base block changes.
 
 The engine assigns no coverage score, and its prose can disagree with stored
 state; see [measurements and fallback behavior](./docs/evaluation.md#block-engine-comparison).

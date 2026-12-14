@@ -3,10 +3,28 @@ import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
 import { clipText, foldRepeatedSentences, goalBound, oneLine, ONE_LINE_SHARE, SECTION_SHARE } from "./block.ts";
 
+/** A suggestion never changes stored entries or hides a rule edited since the reducer saw it. */
+export function groupForDisplay(block: ContinuityBlock, groups: string[][], candidates: ReadonlyMap<string, string>, pinned: ReadonlySet<string>): ContinuityBlock {
+ const eligible = new Map(block.entries.filter(entry => entry.status === "open" && entry.origin === "model"
+  && !entry.rejected && !pinned.has(entry.id) && candidates.get(entry.id) === oneLine(entry.text)).map(entry => [entry.id, entry.kind]));
+ const hidden = new Set<string>();
+ for (const ids of groups) {
+  const kind = eligible.get(ids[0]);
+  if (!kind || ids.some(id => eligible.get(id) !== kind)) continue;
+  for (const id of ids) {
+   eligible.delete(id);
+   if (id !== ids[0]) hidden.add(id);
+  }
+ }
+ if (!hidden.size) return block;
+ return { ...block, entries: block.entries.filter(entry => !hidden.has(entry.id)),
+  notes: [...(block.notes ?? []), "Equivalent wording in details.block: " + [...hidden].join(", ")] };
+}
+
 /** The open entries of a kind, newest first. */
 function newestFirst(block: ContinuityBlock, kind: BlockKind): BlockEntry[] {
  return block.entries.filter((entry) => entry.kind === kind && entry.status === "open")
-  .sort((a, b) => a.born - b.born).reverse();
+  .sort((a, b) => a.gen - b.gen || a.born - b.born).reverse();
 }
 
 /** Up to the cap by whole sentences; longer text ends with a marked elision, never a bare clip. */
@@ -150,19 +168,25 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  const rules: string[] = [];
  const missing: BlockEntry[] = [];
  // A clipped instruction can mean the opposite of its missing exception. A shorter one may still fit.
- for (const entry of constraints) {
-  if (entry.origin === "peer") continue;
+ const addRule = (entry: BlockEntry) => {
   const origin = entry.origin === "model" ? " (carried from an earlier version, not a user quote)" : "";
   if (room <= 0 || !add(rules, "- " + entry.text + origin + " [" + entry.id + "]")) missing.push(entry);
+ };
+ const carried: BlockEntry[] = [];
+ for (const entry of constraints) {
+  if (entry.origin === "model") carried.push(entry);
+  else if (entry.origin !== "peer") addRule(entry);
+ }
+
+ // Old model notes share the remaining room with open work, not with the user's instructions.
+ let index = 0;
+ while (moreIssues || moreDecisions || index < carried.length) {
+  moreIssues = moreIssues && nextIssue();
+  moreDecisions = moreDecisions && nextDecision();
+  if (index < carried.length) addRule(carried[index++]);
  }
  if (missing.length) rules.push(omission(missing, "constraint"));
  if (!rules.length) rules.push("- None recorded.");
-
- // Alternate while both lists have work; either can use the other's spare room.
- while (moreIssues || moreDecisions) {
-  moreIssues = moreIssues && nextIssue();
-  moreDecisions = moreDecisions && nextDecision();
- }
  const left = unpinned.slice(loops.length - pinned.length);
  if (left.length) loops.push(omission(left, "issue"));
  if (choices.length < decisions.length) choices.push((decisions.length - choices.length) + " more decisions in details.block");

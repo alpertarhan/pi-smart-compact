@@ -227,6 +227,25 @@ describe("renderHandoff", () => {
     expect(block).toEqual(before);
   });
 
+  it("gives user rules and current work room before older model wording", () => {
+    const block = emptyBlock();
+    block.gen = 6;
+    block.entries = [
+      entry("c1", "constraint", { text: "Only publish after explicit approval.".repeat(4) }),
+      ...Array.from({ length: 16 }, (_, i) => entry("c" + (i + 2), "constraint", {
+        origin: "model", text: ("Earlier note " + i + ": ").padEnd(200, "x"), born: 2,
+      })),
+      ...["i18", "i19"].map(id => entry(id, "issue", { gen: 6, born: 6, text: "Check " + id })),
+      ...["d20", "d21"].map(id => entry(id, "decision", { gen: 6, born: 6, text: "Decision " + id })),
+    ];
+    const result = renderHandoff(block, input({ budgetTokens: 800 }), text => Math.ceil(text.length / 3));
+    expect(result.tokens).toBeLessThanOrEqual(800);
+    expect(result.summary).toContain(block.entries[0].text + " [c1]");
+    for (const id of ["i18", "i19", "d20", "d21"]) expect(result.summary).toContain("[" + id + "]");
+    expect(result.summary).toContain("open constraints omitted");
+    expect(block.entries).toHaveLength(21);
+  });
+
   it("omits an unaffordable rule by id instead of turning its prefix into permission", () => {
     const block = emptyBlock();
     block.entries = [

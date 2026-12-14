@@ -632,6 +632,8 @@ export interface ReducerOutput {
  blocker?: string;
  /** q<n> of at most four QUOTES entries: the peer and user messages to carry verbatim */
  quotes?: string[];
+ /** Display-only groups of equivalent model entries, representative first. */
+ duplicates?: string[][];
 }
 
 /** A contained literal of the scan's index: { m, s, role } from a map note, resolved by code. */
