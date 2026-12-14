@@ -10,10 +10,11 @@
 - With `pi-smart-memory` loaded, memory tools need Mnemopi or Hindsight whether or not `memoryBackend` is stored.
 - `pi-smart-compact` is now compaction only. Session navigation (`smart_navigation`,
   anchors, pivots, handoff) comes from `pi-smart-session` and project memory
-  (`smart_recall`, `smart_save_memory`) from `pi-smart-memory`. Both are optional,
-  not on public npm yet, and never installed for you; loading one is the opt-in and needs
+  (`smart_recall`, `smart_save_memory`) from `pi-smart-memory`. Both are optional
+  and never installed for you; loading one is the opt-in and needs
   no new setting. Tool and command names, stored data and shared settings are unchanged.
-- Update `pi-smart-compact` before you add either package. Never run them next to 10.9
+- Update `pi-smart-compact` to 11.0.0-rc.3 or newer (`pi install npm:pi-smart-compact@next`)
+  before you add either package. Never run them next to 10.9
   or older, or an earlier 11.0 release candidate that bundled these features: the same tools can register twice.
 - Run `/reload` after adding a package. If you resumed a bundled session with Compact
   alone, Pi can remember the missing tools as inactive even after the package loads.

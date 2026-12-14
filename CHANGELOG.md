@@ -12,7 +12,7 @@ See the [release checklist](https://github.com/alpertarhan/pi-smart-compact/blob
 ### Upgrading from a bundled version
 
 - Update `pi-smart-compact` first. It now provides compaction and context cleanup only. For anchors, pivots and handoff, add `pi-smart-session`; for Hindsight or Mnemopi, add `pi-smart-memory`. Do not load the add-ons alongside rc.2 or an older bundled version.
-- Existing settings, anchors and memory records need no conversion. Load the corresponding package and run `/reload` to use them again. Until the add-ons are available, stay on the bundled version if you need those tools. See the [migration guide](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/MIGRATING_TO_V11.md).
+- Existing settings, anchors and memory records need no conversion. Load the corresponding package and run `/reload` to use them again. If a required add-on is unavailable, stay on the bundled version until you can install both together. See the [migration guide](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/MIGRATING_TO_V11.md).
 
 ### Changed
 
