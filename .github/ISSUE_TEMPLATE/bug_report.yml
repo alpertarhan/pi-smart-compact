@@ -34,16 +34,16 @@ body:
     attributes:
       label: Integration surface
       options:
-        - /smart-compact Home or subcommand
+        - /smart-compact menu or subcommand
         - automatic compaction (native-hook, settled or background)
         - smart_compact tool
         - smart_context tool, cleanup or archived output
-        - smart_navigation tool or navigation panel
+        - smart_navigation tool or anchors list
         - smart_tools loader
         - memory (smart_recall, smart_save_memory, backend)
-        - provider-native compaction engine
+        - block engine and summary contents
         - RTK companion
-        - metrics/dashboard/storage report
+        - status, metrics or storage report
         - install/build/optional components
         - other
     validations:

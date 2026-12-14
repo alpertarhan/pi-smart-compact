@@ -9,7 +9,7 @@ Less context noise. More room for the work.
 
 Smart Compact is a context-management extension for
 [Pi Coding Agent](https://github.com/earendil-works/pi). It clears recoverable
-tool-output noise, turns long conversations into checked working summaries,
+tool-output noise, turns long conversations into working summaries,
 and keeps evidence, decisions and unfinished work within reach.
 
 [Get started](#get-started) · [User guide](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md) ·

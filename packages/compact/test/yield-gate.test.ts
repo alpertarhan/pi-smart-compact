@@ -14,7 +14,7 @@ function plan(patch: Partial<CompactionWindowPlan> = {}): CompactionWindowPlan {
 }
 
 describe("post-summary yield gate", () => {
-  it("fails closed when the verified summary misses the planned target", () => {
+  it("fails closed when the final summary misses the planned target", () => {
     expect(() => verifyCompactionYield(1_000, 116, plan())).toThrow(YieldGateError);
     try { verifyCompactionYield(1_000, 116, plan()); } catch (error) {
       expect(error).toMatchObject({ name: "YieldGateError", reason: "target-miss", estimatedAfterTokens: 316 });
