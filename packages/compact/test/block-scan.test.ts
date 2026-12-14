@@ -81,6 +81,19 @@ describe("renderForMap (map input rules, case 53)", () => {
     expect(ok.length).toBeLessThan(400);
   });
 
+  it("shows the first and last results of a codemode batch, not its output counters", () => {
+    const body = [
+      "Script completed", "Output:", "==> text 1/3 <==", "Checked package: " + "x".repeat(800),
+      "==> text 2/3 <==", "Warning: slow mirror", "==> text 3/3 <==", "Local install verified", "",
+    ].join("\n");
+    const preview = renderForMap(makeToolResultMessage("c", "codemode", body));
+    expect(preview).not.toContain("==> text");
+    expect(preview).toContain("Checked package:");
+    expect(preview).toContain("Warning: slow mirror");
+    expect(preview).toContain("Local install verified");
+    expect(preview.length).toBeLessThan(400);
+  });
+
   it("keeps an error result's render and its error line verbatim", () => {
     const body = "Script error:\nSyntaxError: unexpected end of string\n    at codemode.js:5:45\n\nNo tool calls were made.";
     expect(renderForMap(makeToolResultMessage("c1", "codemode", body, true))).toContain("SyntaxError: unexpected end of string");
@@ -315,6 +328,15 @@ describe("observedFacts (case 17)", () => {
     expect(promptFacts.map(f => [f.id, f.kind, f.m])).toEqual(
       Array.from({ length: 22 }, (_, i) => ["o" + i, "open", 41 + 2 * i]),
     );
+  });
+
+  it("uses the latest free-form result in the prompt without charging for every invocation", () => {
+    const { facts, promptFacts } = scan(["start", "check", "local install verified"].flatMap((result, i) => [
+      makeToolCallMessage("c" + i, "codemode", { code: "inspect()" }),
+      makeToolResultMessage("c" + i, "codemode", result),
+    ]));
+    expect(promptFacts.map(f => f.m)).toEqual([5]);
+    expect(facts.map(f => f.m)).toEqual([1, 5]);
   });
 
   it("records a free-form tool's first success as a run fact keyed by tool, and failure text in a success opens nothing", () => {

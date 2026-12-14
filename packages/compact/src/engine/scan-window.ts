@@ -9,7 +9,7 @@ import {
  isNonLiveConstraintText, toolCallForResult, type ToolCallIndex, HISTORY_SUMMARY_RE,
 } from "../utils/extraction.ts";
 import { BASH_TOOL, CODEMODE_TOOL, normalizeToolName, toolOperationSignature, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
-import { foldRepeatedSentences } from "./block.ts";
+import { clipText, foldRepeatedSentences } from "./block.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";
 
 const TOOL_ARGS_LIMITS = { string: TRUNC.DETAIL, array: 8, keys: 12, depth: 2 };
@@ -134,11 +134,17 @@ export function renderForMap(message: LlmMessage): string {
   return "[" + custom + "] " + firstLine(text, 200) + (text.length > 200 ? " [… more chars]" : "");
  }
  if (message.role === "toolResult" && message.toolName === CODEMODE_TOOL && !message.isError) {
-  // The preamble ("Script completed", the timing) is not the result: show the first line of the output.
+  // Output counters can hide the entire result; the final line often confirms a retry.
   const output = text.indexOf("Output:");
-  const head = firstLine(output === -1 ? text : text.slice(output + 7), 120);
-  const risk = text.split(NL).find((line) => TRIM_RISK_LINE_RE.test(line) && line.trim() !== head.trim());
-  return "[toolResult codemode] " + head + (risk ? NL + risk.slice(0, 160) : "") + " [" + text.length + " chars]";
+  const lines = (output === -1 ? text : text.slice(output + 7)).split(NL);
+  const payload = (line: string) => line.trim() && !/^==> text \d+\/\d+ <==\s*$/.test(line);
+  const head = lines.find(payload) ?? "";
+  const risk = lines.find(line => line !== head && TRIM_RISK_LINE_RE.test(line));
+  const tail = lines.findLast(payload);
+  const preview = [clipText(head, 120)];
+  if (risk) preview.push(clipText(risk, 160));
+  if (tail && tail !== head && tail !== risk) preview.push(clipText(tail, risk ? 64 : 120));
+  return "[toolResult codemode] " + preview.join(NL) + " [" + text.length + " chars]";
  }
  const calls = toolCallsOf(message).map((call) => {
   const args = call.arguments ?? {};
@@ -367,7 +373,7 @@ export function peerBlocks(text: string): PeerBlock[] {
 const RUN_PREFERRED_RE = /test|build|lint|tsc|check/;
 const FACT_CAP = 20;
 
-/** All errors, the last run per command, and the first free-form success per tool. Later successes still decide carried issues. */
+/** All errors, the last run per command, and the latest free-form success per tool. */
 function observedFacts(messages: LlmMessage[], errors: ToolEvidence["errors"], tcIdx: ToolCallIndex) {
  const facts: ObservedFact[] = [];
  const push = (fact: Omit<ObservedFact, "id">) => facts.push({ id: "o" + facts.length, ...fact });
@@ -399,8 +405,8 @@ function observedFacts(messages: LlmMessage[], errors: ToolEvidence["errors"], t
   const ok = message.isError ? isCleanCommandExitOne(text, command) : !hasCommandFailureSignal(text, command);
   lastRun.set(toolOperationSignature(call.name, call.arguments), { m: i, ok, tool: call.name, nonReplyCommand: !!command && !AGM_REPLY.test(command) });
  }
- for (const [tool, { first: m }] of freeSuccess) {
-  push({ kind: "run", tool, sig: "free" + NUL + tool, text: "first success", m, ok: true });
+ for (const [tool, { first, last }] of freeSuccess) {
+  push({ kind: "run", tool, sig: "free" + NUL + tool, text: first === last ? "first success" : "last success", m: last, ok: true });
  }
  const runs = [...lastRun.entries()].sort((a, b) => Number(RUN_PREFERRED_RE.test(b[0])) - Number(RUN_PREFERRED_RE.test(a[0])));
  for (const [sig, run] of runs) {
@@ -408,8 +414,8 @@ function observedFacts(messages: LlmMessage[], errors: ToolEvidence["errors"], t
  }
  // Only the prompt is capped. A later run still decides the issue even if no run fits.
  const promptFacts = facts.slice(0, Math.max(errors.length, FACT_CAP));
- for (const [tool, { first, last: m }] of freeSuccess) {
-  if (m !== first) push({ kind: "run", tool, sig: "free" + NUL + tool, text: "last success", m, ok: true });
+ for (const [tool, { first, last }] of freeSuccess) {
+  if (first !== last) push({ kind: "run", tool, sig: "free" + NUL + tool, text: "first success", m: first, ok: true });
  }
  return { promptFacts, facts: facts.sort((a, b) => a.m - b.m) };
 }

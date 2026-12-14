@@ -305,6 +305,19 @@ describe("renderReducerInput", () => {
   expect(prompt).toMatch(/Resolved this window.*rewrite goal/i);
  });
 
+ it("keeps late resolutions under the reducer fact cap without renumbering the evidence", () => {
+  const facts = Array.from({ length: REDUCER_FACT_CAP + 1 }, (_, i) => ({
+   id: "o" + i, kind: "open" as const, tool: "bash", text: "failure", m: i + 1,
+  }));
+  const text = renderReducerInput({ block: emptyBlock(), notes: [], literals: new Map(), facts: [
+   { id: "retry", kind: "closed", tool: "bash", text: "retry succeeded", from: 0, m: 100 }, ...facts,
+  ], lastUserMessage: null, focus: null, userNote: null, budgetTokens: 3_000, pinned: new Set() });
+  expect(text).toContain("retry closed bash retry succeeded at m100");
+  expect(text).toContain("o" + REDUCER_FACT_CAP + " open bash");
+  expect(text).not.toContain("o0 open bash");
+  expect(text.match(/ at m\d+/g)).toHaveLength(REDUCER_FACT_CAP);
+ });
+
  it("bounds resolved previews and keeps previous closures out of current work", () => {
   const block = longBlock(0, 0, REDUCER_FACT_CAP + 2);
   block.gen = 2;
