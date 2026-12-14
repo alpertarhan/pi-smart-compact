@@ -180,7 +180,7 @@ See [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/).
 
 No `NPM_TOKEN` or `NODE_AUTH_TOKEN` secret is needed.
 [`publish.yml`](https://github.com/alpertarhan/pi-smart-compact/blob/main/.github/workflows/publish.yml)
-uses a GitHub-hosted runner, `id-token: write`, Node 26.12.0, npm 12.2.1 and
+uses a GitHub-hosted runner, `id-token: write`, Node 26.15.0, npm 12.2.3 and
 the Bun version pinned in `package.json`. npm obtains short-lived OIDC
 credentials and automatically attaches provenance for this public repository.
 Keep these versions and the workflow filename aligned when changing tooling.

@@ -27,7 +27,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26.12.0"
+          node-version: "26.15.0"
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
@@ -79,7 +79,7 @@ jobs:
           bun-version: "1.4.5"
 
       - name: Setup npm with OIDC support
-        run: npm install --global npm@12.2.1
+        run: npm install --global npm@12.2.3
 
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
