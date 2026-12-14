@@ -4,16 +4,20 @@ import os from "node:os";
 import path from "node:path";
 import { hostContext, registerHost, startSession } from "./helpers/memory-host.ts";
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
+import { resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
+import { isRecord } from "../packages/shared/src/utils/type-guards.ts";
 
 const originalHome = process.env.HOME;
 let home = "";
 
 beforeEach(() => {
+  resetIssuesForTests();
   home = fs.mkdtempSync(path.join(os.tmpdir(), "psc-context-tools-"));
   process.env.HOME = home;
 });
 
 afterEach(() => {
+  resetIssuesForTests();
   process.env.HOME = originalHome;
   fs.rmSync(home, { recursive: true, force: true });
 });
@@ -41,6 +45,56 @@ function started(host: ReturnType<typeof registeredTools>) {
 }
 
 const context = (approved = true, cwd = process.cwd()) => hostContext({ cwd, approve: () => approved });
+
+describe("Pi codemode calls", () => {
+  it("keeps only the two session controls directly visible in only mode without changing tool selection", () => {
+    const options = { active: ["codemode", "smart_context", "smart_recall"], codemode: "only" as "only" | "on" };
+    const host = registerHost(options);
+    const modelOnly = () => [...host.tools].filter(([, tool]) => tool.exposure === "model-only").map(([name]) => name).sort();
+    startSession(host, context());
+    expect(modelOnly()).toEqual(["smart_context", "smart_navigation"]);
+    expect([...host.active]).toEqual(options.active);
+    options.codemode = "on";
+    startSession(host, context());
+    expect(modelOnly()).toEqual([]);
+    expect([...host.active]).toEqual(options.active);
+  });
+
+  it.each(["off", "lazy"])("respects %s tool loading in only mode", toolLoading => {
+    writeSmartCompactSettings({ toolLoading });
+    const host = registerHost({ active: ["codemode", "smart_tools", "smart_context", "smart_navigation"], codemode: "only" });
+    startSession(host, context());
+    expect(host.active.has("smart_context")).toBe(false);
+    expect(host.active.has("smart_navigation")).toBe(false);
+    expect(host.active.has("smart_tools")).toBe(toolLoading === "lazy");
+  });
+
+  const nested = (toolName: string, action: string, parentToolCallId?: string) => {
+    const host = registeredTools({ activeTools: ["smart_context", "smart_navigation"] });
+    const event = { type: "tool_call", toolName, toolCallId: "opaque/1", parentToolCallId, input: { action } };
+    return host.handlers.get("tool_call")?.map(fn => fn(event, context())).find(Boolean);
+  };
+
+  it.each([
+    ["smart_navigation", "anchor"], ["smart_navigation", "pivot"],
+    ["smart_context", "checkpoint"], ["smart_context", "rewind"], ["smart_context", "trim"],
+  ])("blocks nested %s %s before execution but allows a direct call with the same id", (name, action) => {
+    const refusal = nested(name, action, "opaque");
+    if (!isRecord(refusal) || typeof refusal.reason !== "string") throw new Error("Expected Pi to refuse the nested action");
+    expect(refusal.block).toBe(true);
+    expect(refusal.reason).toContain(name);
+    expect(refusal.reason).toContain(action);
+    expect(refusal.reason).toContain("direct");
+    expect(refusal.reason).not.toMatch(/saved|queued/i);
+    expect(nested(name, action)).toBeUndefined();
+  });
+
+  it("leaves queries and unrelated tools available in scripts", () => {
+    for (const action of ["view", "recall"]) expect(nested("smart_navigation", action, "outer")).toBeUndefined();
+    for (const action of ["status", "plan", "search", "read"]) expect(nested("smart_context", action, "outer")).toBeUndefined();
+    expect(nested("another_tool", "trim", "outer")).toBeUndefined();
+  });
+});
 
 describe("terminal control characters in model text", () => {
   const PAYLOAD = "benign line\u001b[2K\u001b[1Ghidden-from-dialog";
