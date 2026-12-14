@@ -574,7 +574,11 @@ and issues. There is no other engine and no switch for one.
    skipped or failed batch gets a marker, not an invented summary.
    `engine/block.ts` checks each proposed change against its sources. Quoting a
    rule in the history does not make it active. A peer reply is not evidence
-   that a reported technical problem was fixed.
+   that a reported technical problem was fixed. A failed attempt that a
+   later retry resolved cannot open a new issue on its own. After applying
+   changes, only an open issue can supply the blocker. The newest cited
+   results lead the progress section. An exact task name drops out of pending
+   work when resolved, unless newer evidence or an open issue keeps it live.
 4. **Render and commit.** `engine/render.ts` prices the handoff for the
    model that will read it. It keeps pinned issues first, makes room for
    the newest issue and decision, then fits whole active rules. Remaining

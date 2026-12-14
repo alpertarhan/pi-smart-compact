@@ -213,11 +213,55 @@ function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number[] {
  const refs = Array.isArray(op.ev) ? op.ev : [];
  const out: number[] = [];
  for (const ref of refs) {
+  if (typeof ref !== "string") continue;
   // A fact is cited by its id in the input and resolves to the message that carries it.
   const index = messageIndex(ref) ?? ctx.facts.find((fact) => fact.id === ref)?.m ?? null;
   if (index !== null && index < ctx.entryIds.length) out.push(index);
  }
  return out;
+}
+
+/** A closed fact names the successful retry at m, but the failure it replaced at from. */
+function onlyResolvedFailures(ev: string[] | undefined, facts: readonly ObservedFact[]): boolean {
+ return Array.isArray(ev) && ev.length > 0 && ev.every(ref => facts.some(fact =>
+  fact.kind === "closed" && (ref === fact.id || (fact.from !== undefined && ref === "m" + fact.from))));
+}
+
+function lastCitationIndex(item: { ev?: string[] }, ctx: EvidenceContext): number {
+ return evIndexesOf(item, ctx).reduce((last, index) => Math.max(last, index), -1);
+}
+
+function lastStoredIndex(entry: BlockEntry, ctx: EvidenceContext): number {
+ let last = -1;
+ for (const id of entry.ev) last = Math.max(last, ctx.entryIds.indexOf(id));
+ return last;
+}
+
+/** Reconcile exact task names only. A later request can legitimately repeat a completed task. */
+export function currentProgress(block: ContinuityBlock, output: ReducerOutput, ctx: EvidenceContext) {
+ const done = output.done.map(item => ({ item, at: lastCitationIndex(item, ctx) })).sort((a, b) => b.at - a.at);
+ const resolved = new Map<string, number>();
+ const active = new Set<string>();
+ const record = (text: string, at: number) => {
+  const key = oneLine(text);
+  resolved.set(key, Math.max(at, resolved.get(key) ?? -1));
+ };
+ for (const { item, at } of done) if (at >= 0) record(item.t, at);
+ for (const entry of block.entries) {
+  if (entry.kind !== "issue") continue;
+  if (entry.status === "open") active.add(oneLine(entry.text));
+  else if (entry.closedGen === block.gen) record(entry.text, lastStoredIndex(entry, ctx));
+ }
+ for (const item of output.inFlight) if (onlyResolvedFailures(item.ev, ctx.facts)) record(item.t, lastCitationIndex(item, ctx));
+ const inFlight = output.inFlight.filter(item => {
+  const key = oneLine(item.t);
+  const at = resolved.get(key);
+  if (at === undefined || active.has(key)) return true;
+  return lastCitationIndex(item, ctx) > at;
+ });
+ for (const item of inFlight) active.add(oneLine(item.t));
+ const next = output.next.filter(step => !resolved.has(oneLine(step)) || active.has(oneLine(step)));
+ return { done: done.map(({ item }) => item), inFlight, next, blocker: output.blocker };
 }
 
 type Sourced = { text: string; origin: BlockOrigin; entryId?: string; from?: string; messageId?: string; role?: BlockLiteral["role"] };
@@ -278,17 +322,9 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  counters.opsInvalid += out.droppedOps ?? 0;
  const ops = Array.isArray(out.ops) ? out.ops : [];
  const byId = new Map(block.entries.map((entry) => [entry.id, entry]));
- const lastIndex = (entry: BlockEntry) => {
-  let last = -1;
-  for (const id of entry.ev) {
-   const index = ctx.entryIds.indexOf(id);
-   if (index > last) last = index;
-  }
-  return last;
- };
  /** H4: one cited message must be both later than the entry's last evidence and have the authority over it (H5). */
  const laterAuthority = (entry: BlockEntry, indexes: number[]) => {
-  const last = lastIndex(entry);
+  const last = lastStoredIndex(entry, ctx);
   return indexes.some((index) => {
    if (index <= last) return false;
    if (ctx.isUser(index)) return true;
@@ -341,6 +377,10 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   }
   // An issue opened from an observed failing run carries that run's signature.
   const sig = op.kind === "issue" ? failureSignature(op) : undefined;
+  if (op.kind === "issue" && block.entries.some(entry =>
+   entry.kind === "issue" && entry.closedGen === block.gen && entry.text === text
+    && entry.origin === source.origin && entry.from === source.from && (!sig || !entry.sig || sig === entry.sig)
+    && lastCitationIndex(op, ctx) <= lastStoredIndex(entry, ctx))) return bump("opsSkipped");
   const twin = sig ? openEntries("issue").find((entry) => entry.sig === sig) : undefined;
   if (twin) {
    // The same problem seen again keeps the open issue's id and takes the newer text and evidence.
@@ -397,7 +437,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   // A passing run can resolve a reported issue without releasing the peer's instructions.
   const fixed = verb === "close" && entry.kind === "issue" && entry.origin === "peer" &&
    ctx.facts.some(fact => (fact.ok || fact.kind === "closed") && (entry.sig ? fact.sig === entry.sig : fact.nonReplyCommand) &&
-    indexes.includes(fact.m) && fact.m > lastIndex(entry));
+    indexes.includes(fact.m) && fact.m > lastStoredIndex(entry, ctx));
   if (entry.kind === "constraint" || (entry.origin === "peer" && !fixed)) {
    if (!laterAuthority(entry, indexes)) {
     bump("supersedeOpsRejected");
@@ -507,6 +547,11 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   const kind = (op as { kind?: unknown }).kind;
   if ((op.op === "add" || (op.op === "supersede" && kind !== undefined)) && !KINDS.has(kind)) {
    bump("opsInvalid");
+   continue;
+  }
+  if ((op.op === "add" || op.op === "supersede") && (op.kind ?? byId.get(op.id)?.kind) === "issue"
+    && onlyResolvedFailures(op.ev, ctx.facts)) {
+   bump("opsSkipped");
    continue;
   }
   if (op.op === "add") add(op);
