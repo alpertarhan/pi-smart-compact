@@ -10,6 +10,7 @@ candidates and unpublished work.
 
 | Your next action | Read |
 | --- | --- |
+| Help a user choose a setup | [For coding agents](../README.md#for-coding-agents) |
 | Install, update or choose how it runs | [Get started](../README.md#get-started) · [Update an existing installation](./guide.md#update-an-existing-installation) |
 | Upgrade from 10.x | [Migrating to v11](./MIGRATING_TO_V11.md) |
 | Reduce noise or compact a long conversation | [User guide](./guide.md) |
@@ -24,6 +25,7 @@ candidates and unpublished work.
 | What changes when context is cleaned or compacted? | [Architecture](../ARCHITECTURE.md) |
 | Where does data live, and what leaves the machine? | [Storage and privacy](./guide.md#storage-and-privacy) · [Security](../SECURITY.md) |
 | What happens to incoming notifications during compaction? | [Message delivery](./message-delivery.md) |
+| How much input did native Pi, EESV and Block prepare? | [Three-engine replay](./evaluation.md#native-pi-eesv-and-block) · [Local timings](../README.md#benchmarks) |
 | How does the block engine work, and what are its limits? | [Design](../ARCHITECTURE.md#block-engine) · [Measurements](./evaluation.md#block-engine-comparison) |
 | What do tests, scores and cost estimates actually prove? | [Evaluation and evidence](./evaluation.md) |
 | Something did not work—what should I inspect? | [Troubleshooting](./guide.md#troubleshooting) · [Support](../SUPPORT.md) |

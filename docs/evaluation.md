@@ -5,9 +5,9 @@ which commands exist, and what each kind of evidence can and cannot support.
 
 This page is for maintainers and evaluators working from a **development
 checkout**. The evaluation and report CLIs run directly from source with Bun;
-no build is needed. The installed npm package contains only the extension, the
-optional RTK entry, the Mnemopi worker and declarations in `dist/`, not these
-tools.
+no build is needed. The Compact npm package contains the extension, the optional RTK entry and
+declarations in `dist/`. The Mnemopi worker ships with Memory. Neither package
+includes these evaluation tools.
 
 Related pages: [user guide](./guide.md) · [configuration](./configuration.md) ·
 [architecture](../ARCHITECTURE.md) · [release checklist](./RELEASE.md) ·
@@ -16,6 +16,7 @@ Related pages: [user guide](./guide.md) · [configuration](./configuration.md) �
 **Contents:** [evidence classes](#offline-and-live-evidence) ·
 [release gates](#deterministic-release-gates) ·
 [provider routing](#provider-routing-evidence) ·
+[three-engine replay](#native-pi-eesv-and-block) ·
 [block engine comparison](#block-engine-comparison) ·
 [paired task evaluation](#paired-continuation-and-memory-evaluation) ·
 [telemetry report](#telemetry-report) ·
@@ -110,9 +111,83 @@ from carried state and notes. `generationFallbacks` records the reasons.
 Older records can also say `zero-call` for a planned deterministic summary;
 the current engine never chooses that mode.
 
+## Native Pi, EESV and Block
+
+**14 December 2026 · offline diagnostic.** The question was how much input
+each engine prepares for a compaction. We measured calls and the UTF-8 byte
+length of `JSON.stringify(context)` at the model client, summed across every
+call for a single compaction point. These are not provider tokens, wire
+bytes, output sizes, prices or quality scores.
+
+### Matched boundaries
+
+The first message kept verbatim was identical for all three engines at
+**53 points across 13 sessions**. We changed only Pi's `keepRecentTokens`
+for this comparison, targeting the boundary already shared by Block and
+EESV. This selected all 13 first compactions and favored smaller inputs:
+with Pi's default budget, its mean input was 439,114 bytes for those
+53 points and 540,502 bytes for the other 50. The next table includes both.
+
+| Engine | Calls | Total bytes | Median bytes per point | p95 bytes per point |
+| --- | ---: | ---: | ---: | ---: |
+| Native Pi | 102 | 23,017,915 | 395,454 | 740,882 |
+| EESV | 155 | 8,704,818 | 151,177 | 365,680 |
+| Block | 67 | 4,885,782 | 83,099 | 200,376 |
+
+Block used 78.8% fewer bytes than native Pi and 43.9% fewer than EESV,
+computed from totals. It used fewer bytes at 53/53 and 51/53 individual
+points respectively. Calls fell by 34.3% and 56.8% respectively. Matching
+the boundary does not imply equivalent coverage of the older history.
+
+### All completed points
+
+With native Pi's default tail of 20,000 estimated tokens and the extensions'
+usual boundary planners, **103 of 104 points** produced all three summaries.
+EESV rejected one scripted summary during verification. We counted that
+refusal separately and excluded the entire point from both tables. Another
+EESV result used a fallback and remains in this table. Different retained
+tails make this a comparison of whole policies, not equal amounts of history.
+
+| Engine | Calls | Total bytes | Median bytes per point | p95 bytes per point |
+| --- | ---: | ---: | ---: | ---: |
+| Native Pi | 201 | 50,298,150 | 471,377 | 822,705 |
+| EESV | 307 | 20,183,549 | 168,311 | 384,184 |
+| Block | 158 | 11,434,873 | 97,753 | 233,066 |
+
+### How we measured
+
+- **Builds.** Bun 1.4.5 and Pi 1.6.1 throughout. Native Pi used its own
+  `prepareCompaction` and `compact`. EESV (Extract, Explore, Synthesize,
+  Verify) used [the earlier main revision](https://github.com/alpertarhan/pi-smart-compact/commit/1337e03defc932f7afafa78c59ea89cf4d975f98).
+  Block used [11.0.0-rc.4](https://github.com/alpertarhan/pi-smart-compact/tree/v11.0.0-rc.4).
+  Both extensions ran `runSmartCompact` through staging. These are different
+  source revisions, not a toggle in one build.
+- **Inputs.** The first eight compaction points in each of 13 previously
+  studied sessions. Each attempt started from the recorded branch immediately
+  before that point, including any earlier recorded summary. No arm fed its
+  generated summary into the next point. This differs from the chained
+  experiments below. No private transcript or request is published.
+- **Controls.** Network disabled. The same simulated 500,000-token context
+  window and 128,000-token output limit, recorded usage and recorded Smart
+  Compact mode (balanced for native triggers). Fixed responses in each
+  engine's expected format replaced remote calls. Native Pi can issue a
+  separate request for a split turn; we counted both. EESV received short
+  chunk summaries and Block received empty lists of batch facts. Those
+  scripted replies can make later requests smaller than with a live model.
+  Native Pi does not pass a generated summary into its split-turn request.
+- **Matching.** For the second native pass, sum Pi's message estimates from
+  Block's first kept entry through the end of the projected branch. Use that
+  as Pi's tail budget. Include a point only if the three resulting first-kept
+  entry IDs agree. The p95 is the nearest rank across point totals.
+- **Limits.** This measures input preparation on historical branches. It
+  does not test a live model's judgment or whether the next turn succeeds.
+  The sessions are not an independent holdout. The synthetic local timings
+  in the [README](../README.md#benchmarks) come from the separate rc.4
+  `bun run bench` run, not from this replay.
+
 ## Block engine comparison
 
-This candidate runs only `block/1`. In two live runs of one repetitive scenario,
+Smart Compact 11 runs only `block/1`. In two live runs of one repetitive scenario,
 the [block engine](../ARCHITECTURE.md#block-engine) at
 `914ec0b` used fewer calls and tokens than the earlier block revision
 `a182bf4`. There was no live EESV control. These local probes
