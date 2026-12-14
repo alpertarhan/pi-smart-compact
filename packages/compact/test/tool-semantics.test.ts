@@ -421,6 +421,8 @@ describe("isReadOnlyShellCommand", () => {
     "cd /repo; wc -l src/a.ts src/b.ts | sort -n | tail -5",
     "sed -n 40,75p src/x.ts; sed -n '$p' notes.md",
     "git -C repo --no-pager diff --stat && git log --oneline -5",
+    "git grep --text --extended-regexp hello",
+    "file -b notes.txt | sort --unique",
     "find src -name '*.ts' -type f | wc -l",
     "rg -c foo src 2>/dev/null || echo none",
     "ls src/app | tr '\\n' ' '",
@@ -437,6 +439,11 @@ describe("isReadOnlyShellCommand", () => {
     ["git config overrides", "git -c core.pager=sh log"],
     ["git external diff", "git diff --ext-diff"],
     ["git diff output files", "git diff --output=out.patch"],
+    ["abbreviated git pager", "git grep --op=less hello"],
+    ["bundled git pager", "git grep -nOless hello"],
+    ["abbreviated git text conversion", "git grep --textc hello"],
+    ["abbreviated external diff", "git log --ext"],
+    ["abbreviated git output", "git diff --out=changes.patch"],
     ["git writes", "git branch new-name"],
     ["find actions", "find . -name x -execdir rm {} +"],
     ["find file printers", "find . -fprintf out.txt '%p'"],
@@ -462,6 +469,10 @@ describe("isReadOnlyShellCommand", () => {
     ["paths as commands", "./rg foo"],
     ["assignments", "LC_ALL=C sort a.txt"],
     ["sort output files", "sort -o out.txt a.txt"],
+    ["abbreviated sort output", "sort --o out.txt a.txt"],
+    ["compiled magic database", "file -C -m rules"],
+    ["bundled file compile flag", "file -bC -m rules"],
+    ["abbreviated file compile flag", "file --co -m rules"],
     ["uniq output operands", "uniq in.txt out.txt"],
   ])("rejects %s", (_label, command) => {
     expect(isReadOnlyShellCommand(command)).toBe(false);
@@ -616,7 +627,8 @@ describe("extractShellFileOperations unknownWrite", () => {
     "git clean -f", "git clean -fd", "git clean -xfd", "git clean --force", "git clean -i", "git clean --interactive", "git stash", "git stash push -m x",
     "git stash -q pop", "git stash -m list", "git stash --message list", "git stash -m x list", "git stash branch b", "git stash -u", "git checkout feature", "git checkout -", "git checkout -b new main", "git checkout -B new origin/main", "git switch main", "git switch -",
     "git switch -c new main", "git stash pop", "git stash apply", "git stash pop stash@{1}", "git apply fix.patch", "git apply --index fix.patch",
-    "git reset --hard", "git reset --hard HEAD~1", "git merge topic", "git pull", "git pull --rebase origin main",
+    "git reset --hard", "git reset --hard HEAD~1", "git reset --keep HEAD~1", "git reset --merge",
+    "git merge topic", "git pull", "git pull --rebase origin main",
     "git -C repo --no-pager switch main", "git -c core.x=1 reset --hard",
   ])("flags %s without inventing a path", command => {
     expect(flag(command)).toEqual({ modified: [], deleted: [], unknownWrite: true });

@@ -28,7 +28,7 @@ export function gitUnknownWrite(subcommand: string | undefined, rest: string[]):
       return !dryRun && rest.some(word => word === "--force" || word === "--interactive" || /^-[A-Za-z]*[fi]/.test(word) && !word.startsWith("--"));
     }
     case "apply": return !rest.some(word => GIT_APPLY_NO_WORKTREE.has(word));
-    case "reset": return rest.includes("--hard");
+    case "reset": return rest.some(arg => arg === "--hard" || arg === "--merge" || arg === "--keep");
     case "merge":
     case "pull": return true;
     default: return false;
@@ -46,7 +46,7 @@ export function gitPathspecOperations(words: string[], start: number): ShellFile
 
 // Commands whose plain use only reads. Anything else (interpreters, xargs, tee, awk, wrappers) stays unknown.
 const READ_ONLY_SHELL_COMMANDS = new Set([
-  "rg", "grep", "egrep", "fgrep", "cat", "head", "tail", "wc", "nl", "ls", "pwd", "cd", "echo", "printf", "true",
+  "rg", "grep", "egrep", "fgrep", "cat", "head", "tail", "wc", "nl", "ls", "pwd", "cd", "echo", "printf", "seq", "true",
   "cut", "tr", "column", "jq", "diff", "cmp", "comm", "stat", "file", "du", "basename", "dirname", "realpath",
   "readlink", "which", "shasum", "sha256sum", "md5", "sort", "uniq", "find", "git", "sed",
 ]);
@@ -99,7 +99,9 @@ function readOnlyGitArgs(args: string[]): boolean {
   while (args[index] === "-C" || args[index] === "--no-pager") index += args[index] === "-C" ? 2 : 1;
   // `-c` can set core.pager or diff.external, so any other global option is unknown.
   if (!READ_ONLY_GIT_SUBCOMMANDS.has(args[index] ?? "")) return false;
-  return args.slice(index + 1).every(arg => !/^(?:--ext-diff|--textconv|--output|-O|--open-files-in-pager)/.test(arg));
+  // Git accepts abbreviated options such as --op for --open-files-in-pager.
+  return args.slice(index + 1).every(arg => !/^(?:-O|--ext(?:-|$)|--textc|--out|--op)/.test(arg)
+    && (args[index] !== "grep" || !/^-[A-Za-z]*O/.test(arg)));
 }
 
 export function readOnlyShellSegment(words: string[]): boolean {
@@ -110,7 +112,8 @@ export function readOnlyShellSegment(words: string[]): boolean {
   switch (head) {
     case "find": return !args.some(arg => FIND_UNSAFE_RE.test(arg));
     case "rg": return !args.some(arg => arg.startsWith("--pre"));
-    case "sort": return !args.some(arg => /^-[A-Za-z]*o/.test(arg) || arg.startsWith("--output") || arg.startsWith("--co"));
+    case "sort": return !args.some(arg => /^-[A-Za-z]*o/.test(arg) || arg.startsWith("--o") || arg.startsWith("--co"));
+    case "file": return !args.some(arg => /^-[A-Za-z]*C/.test(arg) || arg.startsWith("--co"));
     case "uniq": return args.filter(arg => !arg.startsWith("-")).length < 2; // a second operand is an output file
     case "sed": return readOnlySedArgs(args);
     case "git": return readOnlyGitArgs(args);
