@@ -75,11 +75,11 @@ Settings and defaults are listed in the
 Requirements: Pi Coding Agent 1.6.1 or newer, Node.js 22.19 or newer.
 
 ```bash
-pi install npm:pi-smart-compact@next
+pi install npm:pi-smart-compact
 ```
 
-This guide covers 11.0.0-rc.4. The untagged command installs `latest`.
-Use rc.3 or newer if you also install Session or Memory.
+This guide covers 11.0.0. The command installs npm `latest`.
+Install Compact before adding Session or Memory to a bundled installation.
 
 Then, inside Pi:
 
@@ -111,18 +111,21 @@ Without Memory, handoff works from the note, anchors, ledger and `pinPaths` and 
 
 ## Update an existing installation
 
-To switch a 10.x or bundled 11.x installation to this release candidate:
+To move from 10.x or a prerelease to 11.0.0:
 
 1. Let the active turn and any compaction finish, and let queued notifications
    arrive before restarting. The notification queue is in memory, not persistent.
 2. Update Smart Compact:
    ```bash
-   pi install npm:pi-smart-compact@next
+   pi install npm:pi-smart-compact
    ```
-3. Install the [optional packages](#install-only-part-of-it) you used before.
-4. Run `/reload` in Pi and check `/smart-compact extensions` and `/smart-compact status`.
+3. Run `pi list` to check the source. Use `npm:pi-smart-compact` for stable
+   updates, not `npm:pi-smart-compact@next` or a pinned release candidate.
+4. Install any missing [optional packages](#install-only-part-of-it) you used
+   before. Keep the ones already installed alongside rc.3 or rc.4.
+5. Run `/reload` in Pi and check `/smart-compact extensions` and `/smart-compact status`.
 
-The command selects npm `next`; it does not upgrade Pi itself or your global
+The command selects npm `latest`; it does not upgrade Pi itself or your global
 Node.js, Bun or npm. Pi `1.6.1+` and Node.js `22.19+` still apply. The
 `/smart-compact` command, `smart_*` tools and the settings namespace keep their names.
 
@@ -144,7 +147,7 @@ Version 11.0.0 removes several settings and features; see
   lists each key.
 - Update `pi-smart-compact` before you add a standalone package. It no longer bundles
   session navigation or memory; add `pi-smart-session` or `pi-smart-memory`
-  once published if you use those features. An older root next to a standalone
+  if you use those features. An older root next to a standalone
   registers the same tools twice.
 
 Claude OAuth adapters are installed and updated separately; Smart Compact does
@@ -828,8 +831,8 @@ are left on disk (see [Migrating from the local graph](#migrating-from-the-local
   automatically and no transcript is uploaded.
 - Mnemopi runs in a bounded `bun --no-install` worker. The engine
   (`@oh-my-pi/pi-mnemopi` 19.2.0) is an optional component you install into
-  Pi's package directory; the worker runs on a Bun 1.3.14 or newer from `PATH`,
-  or on the optional `bun` (1.4.5) component installed the same way. Nothing is
+  Pi's package directory. Use Bun 1.4.4 or newer on `PATH` to meet the
+  engine's declared minimum, or install the optional `bun` (1.4.5) component. Nothing is
   downloaded with the extension; `/smart-compact status` shows the install
   command for your Pi package directory. For a standard npm-managed installation:
 
@@ -837,7 +840,8 @@ are left on disk (see [Migrating from the local graph](#migrating-from-the-local
   npm install @oh-my-pi/pi-mnemopi@19.2.0 bun@1.4.5 --prefix ~/.pi/agent/npm --legacy-peer-deps
   ```
 
-  `bun@1.4.5` is needed only without Bun 1.3.14+ on `PATH`. Components you add yourself
+  The worker can detect older Bun versions down to 1.3.14, but the engine does
+  not declare support for them. Components you add yourself
   are not synchronized with these versions: rerun the command to refresh them.
   Missing pieces fail before any request is sent. Embeddings, model calls,
   automatic consolidation and model downloads are off. It never opens the

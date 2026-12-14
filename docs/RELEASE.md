@@ -124,9 +124,14 @@ follows from a passing offline report.
 
 The release owner separately approved [11.0.0-rc.2](https://github.com/alpertarhan/pi-smart-compact/issues/313),
 11.0.0-rc.3 and 11.0.0-rc.4 for `next` before the independent replay,
-live soak and live downgrade checks. These checks are still required
-before promoting 11.0.0 to `latest`. A scripted session replay or offline
-round trip does not count as a pass.
+live soak and live downgrade checks.
+
+**11.0.0 only:** the release owner approved promoting the rc.4 runtime
+to `latest` without completing the independent four-session replay,
+the two-machine live observation period, live downgrade and return checks,
+or verification of Data Confidence ≥85. These are unverified, not passes.
+The [historical replay](./evaluation.md#native-pi-eesv-and-block) and scripted
+tests do not replace them. This exception does not apply to future releases.
 
 After explicit approval to publish an RC, use the npm `next` tag rather than
 `latest`. Keep `summaryModel` and `segmentationModel` null unless a separate routing decision
@@ -136,7 +141,7 @@ comparison](./evaluation.md#block-engine-comparison) does not replace this
 evidence. Runs without a recorded engine outcome alone cannot meet the current
 [Data Confidence threshold](./evaluation.md#data-confidence).
 
-Before promoting 11.0.0 to stable:
+Normal evidence required for stable promotion:
 
 - [ ] Pass the frozen replay on four previously unused sessions from at
       least two repositories, with eight compactions per session.

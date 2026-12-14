@@ -4,6 +4,25 @@
 
 ## [Unreleased]
 
+## [11.0.0] - 2026-12-14
+
+Smart Compact 11 brings the rc.4 compaction engine to npm `latest`.
+Upgrading from rc.4 requires no configuration or data migration.
+
+### Upgrading from 10.x
+
+- Install `pi-smart-compact` first. Add `pi-smart-session` for anchors, pivots and handoff or `pi-smart-memory` for project memory, then run `/reload`. Do not load the add-ons alongside a bundled version.
+- The local graph is no longer read. The Memory package uses Mnemopi by default or your existing Hindsight configuration. See the [migration guide](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/MIGRATING_TO_V11.md) before updating.
+
+### Changed
+
+- Block replaces the previous four-stage engine. It tracks rules, decisions and issues across compactions and gives direct instructions priority over repeated notes.
+- Cleanup keeps old tool output retrievable without a model call. Use `/smart-compact extensions` to check which optional tools are available.
+
+### Validation limits
+
+The release owner approved 11.0.0 before independent replay, live use on two machines, live downgrade checks and verification of Data Confidence ≥85. The [offline comparison](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/evaluation.md#native-pi-eesv-and-block) measures request size, not live quality or cost.
+
 ## [11.0.0-rc.4] - 2026-12-14
 
 Prerelease for npm `next`. Upgrading from rc.3 does not require reinstalling Session or Memory.
