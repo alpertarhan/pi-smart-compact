@@ -25,11 +25,11 @@ packages (see [Optional packages](#optional-packages)); the
 `/smart-compact` Extensions page shows which are loaded.
 
 ```bash
-pi install npm:pi-smart-compact
+pi install npm:pi-smart-compact@next
 ```
 
-Release candidates are published under the npm tag `next`, for example
-`pi install npm:pi-smart-compact@next`.
+This guide covers 11.0.0-rc.3. The untagged command installs npm `latest`,
+which may still bundle session and memory. Use rc.3 or newer with the separate packages.
 
 Inside Pi, open the extension:
 
@@ -196,8 +196,7 @@ pi install npm:pi-smart-session   # smart_navigation, /smart-session: anchors, p
 pi install npm:pi-smart-memory    # smart_recall, smart_save_memory, receipt tracking
 ```
 
-These two packages are not on public npm yet, so the commands above do not work
-until they are published. Each package registers only its own feature and
+Each package registers only its own feature and
 connects to the others loaded in the same Pi session over Pi's event bus, in
 either load order (reload after installing). Open `/smart-compact extensions`
 to see what is loaded. Select a missing package for installation and `/reload`

@@ -75,11 +75,11 @@ Settings and defaults are listed in the
 Requirements: Pi Coding Agent 1.6.1 or newer, Node.js 22.19 or newer.
 
 ```bash
-pi install npm:pi-smart-compact
+pi install npm:pi-smart-compact@next
 ```
 
-Release channels: this command installs npm `latest`. A release candidate is
-installed explicitly with `pi install npm:pi-smart-compact@next`.
+This guide covers 11.0.0-rc.3. The untagged command installs `latest`.
+Use rc.3 or newer if you also install Session or Memory.
 
 Then, inside Pi:
 
@@ -101,7 +101,7 @@ pi install npm:pi-smart-session   # smart_navigation, /smart-session: anchors, p
 pi install npm:pi-smart-memory    # smart_recall, smart_save_memory, Hindsight receipt tracking
 ```
 
-These two are not published to public npm yet; do not rely on these commands until they are. Each registers only its own feature. They connect to the packages loaded in the same Pi session over Pi's event bus, so load order does not matter; run `/reload` after installing. Nothing scans install folders, and a visible tool name is not taken as proof that a package is loaded.
+Each registers only its own feature. They connect to the packages loaded in the same Pi session over Pi's event bus, so load order does not matter; run `/reload` after installing. Nothing scans install folders, and a visible tool name is not taken as proof that a package is loaded.
 
 Open `/smart-compact extensions` (Home → Extensions) for each package's state: **not loaded** (how to install and `/reload`), **needs setup** (what is missing) or **ready** (configuration only). Enter opens the installation guide or the loaded package’s settings. Agent tools off is shown separately. The page never installs, tests a connection or changes a backend. Home shows Anchors and Handoff only when Session is loaded, and settings for absent packages are hidden (stored values are kept). `toolLoading: "off"` hides agent tools but not human commands.
 
@@ -111,17 +111,18 @@ Without Memory, handoff works from the note, anchors, ledger and `pinPaths` and 
 
 ## Update an existing installation
 
-For an existing 10.x installation on the stable npm channel, updating to 11.0.0:
+To switch a 10.x or bundled 11.x installation to this release candidate:
 
 1. Let the active turn and any compaction finish, and let queued notifications
    arrive before restarting. The notification queue is in memory, not persistent.
 2. Update Smart Compact:
    ```bash
-   pi install npm:pi-smart-compact
+   pi install npm:pi-smart-compact@next
    ```
-3. Restart Pi and run `/smart-compact status` to check state and warnings.
+3. Install the [optional packages](#install-only-part-of-it) you used before.
+4. Run `/reload` in Pi and check `/smart-compact extensions` and `/smart-compact status`.
 
-The command selects npm `latest`; it does not upgrade Pi itself or your global
+The command selects npm `next`; it does not upgrade Pi itself or your global
 Node.js, Bun or npm. Pi `1.6.1+` and Node.js `22.19+` still apply. The
 `/smart-compact` command, `smart_*` tools and the settings namespace keep their names.
 

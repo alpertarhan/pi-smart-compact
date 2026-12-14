@@ -123,7 +123,7 @@ follows from a passing offline report.
 ## 4. Roll out the RC
 
 For [11.0.0-rc.2](https://github.com/alpertarhan/pi-smart-compact/issues/313)
-only, the release owner approved shipping to `next` before the independent
+and separately for 11.0.0-rc.3, the release owner approved shipping to `next` before the independent
 replay, live soak and live downgrade checks. These checks are still required
 before promoting 11.0.0 to `latest`. A scripted session replay or offline
 round trip does not count as a pass.

@@ -8,7 +8,7 @@ Project memory for [Pi](https://github.com/earendil-works/pi): the `smart_recall
 pi install npm:pi-smart-memory
 ```
 
-Not published to public npm yet; the command above works once it is. Installing the package is the opt-in: no extra enabled setting. It registers only its own feature and connects to `pi-smart-compact` and `pi-smart-session` over Pi's event bus when they are loaded, in either order (`/reload` after installing). Do not run it next to 10.9 or older, or an earlier 11.0 release candidate that bundled memory in the root: the tools register twice. Update `pi-smart-compact` first; nothing is installed for you.
+Installing the package is the opt-in: no extra enabled setting. It registers only its own feature and connects to `pi-smart-compact` and `pi-smart-session` over Pi's event bus when they are loaded, in either order (`/reload` after installing). Do not run it next to 10.9 or older, or an earlier 11.0 release candidate that bundled memory in the root: the tools register twice. If you use `pi-smart-compact`, update it to 11.0.0-rc.3 or newer first (`pi install npm:pi-smart-compact@next`).
 
 ## Mnemopi
 

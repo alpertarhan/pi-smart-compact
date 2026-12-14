@@ -79,7 +79,6 @@ The published package root holds only two entries. [`src/index.ts`](https://gith
 is the compaction entry (`packages/compact`); `src/rtk.ts` is the public `./rtk` export.
 Session (`packages/session`) and memory (`packages/memory`) are separate packages, `pi-smart-session` and
 `pi-smart-memory`, with their own extension entries; `packages/shared` holds code all three use.
-These two are not on public npm yet. The surfaces below that belong to them say so.
 
 **Package ownership and connection.** Each package registers only its own tools, commands and handlers; none
 registers another's. The root exposes `smart_compact` and `smart_context` (and `smart_tools` only in lazy mode)
