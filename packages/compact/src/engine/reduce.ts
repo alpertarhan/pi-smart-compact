@@ -160,7 +160,7 @@ export function promptContext(prompt: string, input: string): Context {
 export const MAP_PROMPT = [
  "Report only this session slice, no advice. Messages are m<i>; observed facts o<n> are ground truth.",
  "done: outcomes confirmed by a tool result or the user (cite m<i>). inFlight: pending tasks with owners if known (omit if empty). decided: durable choices, never assignments. Split mixed messages. Include any rejected alternative.",
- "List files touched and cite both ids for each fail-to-fix pair. Never invent ids or treat extension, tool or anchor text as the user. Anchors are titles only.",
+ "Prioritize the latest confirmations over routine steps. Keep fail-to-fix pairs in fixes with both ids. List files touched. Never invent ids or treat extension, tool or anchor text as the user. Anchors are titles only.",
  "Never quote text yourself: identify literal candidates by message id and span. Only [user] and agent_mesh messages can supply lits; [context] is not new evidence.",
  "Output one JSON object of at most about 250 tokens; empty arrays are fine; when the size cap bites, drop done items first, never lits.",
  "Shape: {\"done\": string[], \"inFlight\": [{t, m: \"m<i>\"}], \"decided\": [{t, rejected?, m: \"m<i>\"}], \"fixes\": [{err, fix, failM: \"m<i>\", okM: \"m<i>\"}], \"files\": string[], \"lits\": [{m: \"m<i>\", role: \"constraint\"|\"path\"|\"command\"|\"error\", q: string, s?: [charFrom, charTo]}]}",
@@ -340,6 +340,9 @@ export function renderReducerInput(input: ReducerInput): string {
   const sender = candidate.origin === "user" ? "user" : "peer " + candidate.from;
   return prefix + " [" + sender + "] " + clipText(text, QUOTE_HEAD);
  };
+ // A retry updates the original failure in place, so the last rows need not be the latest results.
+ const facts = input.facts.length > REDUCER_FACT_CAP
+  ? [...input.facts].sort((a, b) => a.m - b.m).slice(-REDUCER_FACT_CAP) : input.facts;
  const last = input.lastUserMessage;
  const lastId = last && transcript.has(last) ? userLiterals.get(last) : undefined;
  const sections = [
@@ -358,7 +361,7 @@ export function renderReducerInput(input: ReducerInput): string {
    return id + " [" + literal.role + "/" + literal.origin + (literal.from ? "/" + literal.from : "") + "] " + (m === undefined ? text : "m" + m);
   }),
   "OBSERVED FACTS (o<n>; ground truth):",
-  ...input.facts.slice(0, REDUCER_FACT_CAP).map((fact) => fact.id + " " + fact.kind + " " + fact.tool + " " + fact.text + (fact.ok === undefined ? "" : fact.ok ? " ok" : " failed") + " at m" + fact.m),
+  ...facts.map((fact) => fact.id + " " + fact.kind + " " + fact.tool + " " + fact.text + (fact.ok === undefined ? "" : fact.ok ? " ok" : " failed") + " at m" + fact.m),
   input.quotes?.length ? "QUOTES (q<n>; name at most 4 in quotes):" : "",
   ...Array.from(visible).sort((a, b) => a - b).map(index => quoteLine(quotes[index], index)),
   input.quotes && input.quotes.length > 40 ? input.quotes.length - 40 + " more not listed" : "",

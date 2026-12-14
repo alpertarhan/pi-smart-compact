@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Codemode previews include the final result of a batch instead of showing only its output counter.
 - A handoff now checks blockers against open issues, removes superseded plans and shows the newest cited results first. A successful retry no longer leaves the original failure as a new issue.
 
 ## [11.0.0-rc.3] - 2026-12-14

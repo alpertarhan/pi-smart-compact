@@ -564,6 +564,9 @@ and issues. There is no other engine and no switch for one.
    from previous summaries and peer requests. Within an assistant preview,
    a `[repeat]` marker can stand for an exact sentence defined earlier in
    that preview. This does not change the stored messages or literal offsets.
+   Codemode previews skip output counters and show the first and last
+   payload lines alongside a warning or error. The reducer keeps the latest
+   results by message index when its fact table is full.
    A later success for the same command can close an unpinned issue before
    the model runs. The reducer sees a bounded list of these closures because
    an earlier batch can still describe the work as pending.
