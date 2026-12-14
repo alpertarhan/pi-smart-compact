@@ -1,7 +1,7 @@
 {
 	"name": "pi-smart-compact",
 	"version": "11.0.0-rc.2",
-	"description": "Smart Compact — recoverable context cleanup, block-based compaction, session navigation and project memory for Pi Coding Agent.",
+	"description": "Smart Compact — recoverable context cleanup and block-based compaction for Pi Coding Agent.",
 	"type": "module",
 	"packageManager": "bun@1.4.5",
 	"engines": {
@@ -42,9 +42,7 @@
 		"smart-compaction",
 		"context-compression",
 		"conversation-summarization",
-		"llm-context",
-		"project-memory",
-		"session-navigation"
+		"llm-context"
 	],
 	"files": [
 		"dist",
@@ -90,17 +88,7 @@
 		"@earendil-works/pi-ai": ">=1.6.1",
 		"@earendil-works/pi-coding-agent": ">=1.6.1",
 		"@earendil-works/pi-tui": ">=1.6.1",
-		"@oh-my-pi/pi-mnemopi": "19.2.0",
-		"bun": "1.4.5",
 		"typebox": "*"
-	},
-	"peerDependenciesMeta": {
-		"@oh-my-pi/pi-mnemopi": {
-			"optional": true
-		},
-		"bun": {
-			"optional": true
-		}
 	},
 	"overrides": {
 		"undici": "8.12.3",

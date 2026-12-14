@@ -3,7 +3,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { PACKAGE_SPECS, coInstallProblems, engineProblems, getNpmPackFilename, packProblems, type AuditMode } from "./release-audit-lib.ts";
+import { PACKAGE_SPECS, coInstallProblems, engineProblems, getNpmPackFilename, packProblems, surfaceProblems, type AuditMode } from "./release-audit-lib.ts";
 import { FORBIDDEN_MODULES, moduleList, registrations } from "./check-standalone.ts";
 import { OPTIONAL_COMPONENTS } from "../packages/shared/src/constants.ts";
 
@@ -174,14 +174,16 @@ async function packageAudit(): Promise<void> {
 
   const isRoot = spec.mode === "root";
   const companionImport = isRoot ? 'import companion from "pi-smart-compact/rtk";\ncompanion({ on() {} } as never);' : "";
-  // Standalones register exactly their tools; the root also carries the rest of the product.
-  const exactTools = isRoot ? "" : 'if (tools.size !== ' + spec.tools.length + ') throw new Error("unexpected tools: " + [...tools.keys()].join(", "));';
+  // Every package registers exactly its own tools and commands; none carries another package's surface.
+  const exactTools = 'for (const name of tools.keys()) if (!' + JSON.stringify(spec.tools) + '.includes(name)) throw new Error("unexpected tool " + name);\n'
+    + 'if (JSON.stringify([...commands].sort()) !== ' + JSON.stringify(JSON.stringify([...spec.commands].sort())) + ') throw new Error("unexpected commands: " + [...commands].join(", "));';
   writeFileSync(join(workspace, "smoke.ts"), `
 import extension from "${spec.name}";
 ${companionImport}
 const tools = new Map<string, unknown>();
+const commands = new Set<string>();
 // Stock hosts expose every registered tool as active; the fakes below do the same.
-extension({ registerTool: (tool: { name: string }) => tools.set(tool.name, tool), registerCommand() {}, on() {}, getActiveTools: () => [...tools.keys()], setActiveTools() {} } as never);
+extension({ registerTool: (tool: { name: string }) => tools.set(tool.name, tool), registerCommand: (name: string) => commands.add(name), on() {}, getActiveTools: () => [...tools.keys()], setActiveTools() {} } as never);
 for (const name of ${JSON.stringify(spec.tools)}) {
   if (!tools.has(name)) throw new Error("missing tool " + name);
 }
@@ -189,7 +191,7 @@ ${exactTools}
 console.log("installed extension smoke passed");
 `);
   run(["bun", "run", "smoke.ts"]);
-  if (!isRoot) await standaloneProofs();
+  await packageProofs();
 
   if (spec.mode === "root") {
     // Source-checkout evaluator (not packed): all four offline arms under the
@@ -281,6 +283,29 @@ console.log("installed extension smoke passed");
     });
     if (!packageBunPath) {
       throw new Error("the user install provided no runnable bun component (wrapper or " + bunPlatformPackage() + ")");
+    }
+    // The worker is its own Bun process, outside Pi's module aliases. Prove it from an install root that has the
+    // engine and bun but none of the host peers, so a bare "typebox" import left in the bundle fails here.
+    mkdirSync(join(workspace, "clean-peer"), { recursive: true });
+    const cleanRoot = realpathSync(join(workspace, "clean-peer"));
+    writeFileSync(join(cleanRoot, "package.json"), JSON.stringify({ name: "pi-extensions", private: true }) + "\n");
+    run(["npm", "install", tarball, OPTIONAL_COMPONENTS.mnemopi.name + "@" + mnemopiPin, "bun@" + bunPin, "--prefix", cleanRoot, "--legacy-peer-deps"], cleanRoot);
+    for (const peer of hostPeers) if (existsSync(componentDir(cleanRoot, peer))) throw new Error("clean-peer root unexpectedly provides host peer " + peer);
+    const cleanWorker = join(componentDir(cleanRoot, spec.name), "dist", "mnemopi-worker.js");
+    const cleanHome = join(workspace, "home-clean-peer");
+    mkdirSync(cleanHome, { recursive: true });
+    const workerCall = (request: object): { state: string; facts?: Array<{ memoryId: string }> } => {
+      const out = spawnSync(packageBunPath, ["--no-install", cleanWorker], {
+        cwd: cleanRoot, input: JSON.stringify(request), encoding: "utf8", env: { PATH: bunFreePath(), HOME: cleanHome },
+      });
+      if (out.status !== 0) throw new Error("packaged worker failed from the clean-peer root: " + out.stderr + out.stdout);
+      return JSON.parse(out.stdout.trim().split("\n").pop()!);
+    };
+    const cleanTarget = { dbPath: join(cleanHome, "worker.sqlite"), projectId: "clean-peer" };
+    const cleanSave = workerCall({ ...cleanTarget, operation: "save", memoryId: "m1", kind: "decision", title: "Clean peer", content: "Violet quartz clean-peer worker fact", relatedPaths: [] });
+    const cleanRecall = workerCall({ ...cleanTarget, operation: "recall", query: "violet quartz", limit: 5 });
+    if (cleanSave.state !== "saved" || cleanRecall.facts?.[0]?.memoryId !== "m1") {
+      throw new Error("packaged worker save and recall failed from the clean-peer root: " + JSON.stringify([cleanSave, cleanRecall]));
     }
     writeFileSync(join(piRoot, "smoke-mnemopi.mjs"), `
   import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -462,18 +487,17 @@ console.log("installed extension smoke passed");
   }
 
   if (spec.mode !== "root") {
-    console.log("Release artifact audit passed: " + sourceManifest.name + "@" + sourceManifest.version + " (" + files.length + " packed files, exact allowed list; frozen install registers exactly " + spec.tools.join(", ") + (spec.mode === "session" ? " and /smart-session" : "") + "; dist registrations equal source and sit inside the root fixture" +
+    console.log("Release artifact audit passed: " + sourceManifest.name + "@" + sourceManifest.version + " (" + files.length + " packed files, exact allowed list; frozen install registers exactly " + spec.tools.join(", ") + (spec.mode === "session" ? " and /smart-session" : "") + "; dist registrations equal source and are exactly the package's own surface" +
       (spec.mnemopi ? "; Node Mnemopi worker on the user-installed bun " + OPTIONAL_COMPONENTS.bun.version + " component with no Bun on PATH, install-command, missing-engine and missing-Bun negatives verified" : "") + ")");
     return;
   }
 
   console.log("Release artifact audit passed: " + sourceManifest.name + "@" + sourceManifest.version +
-    " (" + files.length + " packed files, runtime-only dist; frozen install without optional components, source eval CLIs, Node Mnemopi worker on the user-installed bun " +
-    OPTIONAL_COMPONENTS.bun.version + " component under a Pi-style npm root with no Bun on PATH, install-command, missing-engine and missing-Bun negatives verified)");
+    " (" + files.length + " packed files, runtime-only dist without Mnemopi worker or optional peers; frozen install registers only " + spec.tools.join(", ") + " and /smart-compact; no session or memory module in the bundle; source eval CLIs)");
 }
 
-// Standalone proofs on the installed package: bundle modules, and registrations equal to the source entry and inside the root fixture.
-async function standaloneProofs(): Promise<void> {
+// Proofs on the installed package: bundle modules, registrations equal to the source entry, and exactly the package's own surface.
+async function packageProofs(): Promise<void> {
   const forbiddenModules = FORBIDDEN_MODULES[spec.mode];
   if (forbiddenModules) {
     const bad = (await moduleList(spec.mode)).filter(path => forbiddenModules.test(path));
@@ -481,20 +505,14 @@ async function standaloneProofs(): Promise<void> {
   }
   writeRegistrationScript();
   const [installed] = JSON.parse(run(["bun", "run", "reg.ts", spec.name])) as string[][];
-  const source = await registrations((await import(resolve(root, spec.dir, "src/extension.ts"))).default);
+  const source = await registrations((await import(resolve(root, spec.dir, spec.mode === "root" ? "src/index.ts" : "src/extension.ts"))).default);
   if (JSON.stringify(installed) !== JSON.stringify(source)) throw new Error("installed registrations differ from source:\n" + installed.join("\n") + "\n---\n" + source.join("\n"));
+  const problems = surfaceProblems(spec.mode, installed);
+  if (problems.length) throw new Error(problems.join("\n"));
   if (spec.mode === "session") {
     const surface = installed.filter(call => /^pi\.register(Tool|Command)\(/.test(call));
     const expected = ["pi.registerTool(smart_navigation)", "pi.registerCommand(smart-session,object)"];
     if (JSON.stringify(surface) !== JSON.stringify(expected)) throw new Error("pi-smart-session must register exactly smart_navigation then /smart-session, got: " + surface.join(", "));
-  }
-  const rest = readFileSync(join(root, "test/fixtures/root-registration.txt"), "utf8").trimEnd().split("\n");
-  for (const call of installed) {
-    // Checked above; the root applies pivots through /smart-compact instead.
-    if (spec.mode === "session" && call === "pi.registerCommand(smart-session,object)") continue;
-    const at = rest.indexOf(call);
-    if (at < 0) throw new Error("not in the root registration fixture: " + call);
-    rest.splice(at, 1);
   }
 }
 
@@ -527,17 +545,18 @@ async function coInstallAudit(): Promise<void> {
   const load = (names: string[]) => JSON.parse(run(["bun", "run", "reg.ts", ...names])) as string[][];
   const names = specs.map(item => item.name);
   const alone = Object.fromEntries(names.map(name => [name, load([name])[0]!]));
-  // Every ordered selection of two or three packages: the first loaded owns each surface.
+  // Every ordered selection of two or three packages must match the solo registrations.
   const orders = (rest: string[], chosen: string[] = []): string[][] =>
     rest.flatMap(name => {
       const next = [...chosen, name];
       return [...(next.length > 1 ? [next] : []), ...orders(rest.filter(other => other !== name), next)];
     });
   const failures: string[] = [];
+  for (const item of specs) failures.push(...surfaceProblems(item.mode, alone[item.name]!));
   const all = orders(names);
   for (const order of all) failures.push(...coInstallProblems(order, load(order), alone));
   if (failures.length) throw new Error("co-install problems:\n" + failures.join("\n"));
-  console.log("Co-install audit passed: " + all.length + " load orders over " + names.join(", ") + "; each tool, command and renderer is registered once and event handler totals equal the single-install set");
+  console.log("Co-install audit passed: " + all.length + " load orders over " + names.join(", ") + "; each package registers exactly its own surface, every tool, command and renderer once, and event handler totals add up to the single installs");
 }
 
 try {
