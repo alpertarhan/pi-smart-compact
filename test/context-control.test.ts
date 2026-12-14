@@ -441,6 +441,103 @@ function tampered(session: SessionManager, id: string, text: string) {
       ? { ...entry, message: { ...entry.message, content: [{ type: "text" as const, text }] } } : entry)]);
 }
 
+describe("codemode context edits", () => {
+  const output = "Script completed\nOutput:\n" + "combined evidence\n".repeat(200);
+  const read = { id: "script/1", name: "read", status: "ok" as const, arguments: { path: "src/a.ts" } };
+  const shell = { id: "script/2", name: "bash", status: "ok" as const, arguments: { command: "cat src/b.ts" } };
+  const recorded = { complete: true, calls: [read, shell] };
+
+  function script(session: SessionManager, changes: Partial<ToolResultMessage> = {}, sibling?: ToolCall) {
+    const call = session.appendMessage(assistant([
+      { type: "toolCall", name: "codemode", id: "script", arguments: { code: "return await tools.read({ path: 'src/a.ts' })" } },
+      ...(sibling ? [sibling] : []),
+    ], "toolUse"));
+    const result = session.appendMessage({
+      role: "toolResult", toolName: "codemode", toolCallId: "script", timestamp: 1,
+      content: [{ type: "text", text: output }], isError: false, nestedCalls: recorded, ...changes,
+    });
+    return { call, result };
+  }
+
+  it("archives the composed result once and recovers the outer bytes after trim and rewind", () => {
+    const session = manager();
+    const cp = checkpoint(session);
+    const { call, result } = script(session);
+    expect(planContextTrim(session.getBranch()).references).toEqual([]);
+    tail(session);
+    const branch = session.getBranch();
+    expect(planContextTrim(branch, undefined, { anchorBoundary: result }).references).toEqual([]);
+    const trim = planContextTrim(branch);
+    expect(trim.references).toEqual([result]);
+    expect(trim.archives).toEqual([archiveOf(result, output)]);
+    apply(session, trim.entries);
+    const messages = JSON.stringify(session.buildSessionContext().messages);
+    expect(messages).toContain("Archived codemode output");
+    expect(messages).toContain("action=read id=" + result);
+    expect(messages).not.toContain("combined evidence");
+    expect(ids(session)).toContain(call);
+    expect(readContextReference(session.getBranch(), session.getSessionId(), result)).toBe(output);
+    expect(planContextTrim(session.getBranch()).references).toEqual([]);
+    apply(session, planContextRewind(session.getBranch(), session.getSessionId(), cp, "Checked both sources").entries);
+    expect(ids(session)).not.toContain(call);
+    expect(ids(session)).not.toContain(result);
+    expect(readContextReference(session.getBranch(), session.getSessionId(), result)).toBe(output);
+  });
+
+  it("uses the recorded calls rather than guessing from script text, including for rewind alone", () => {
+    const session = manager();
+    const cp = checkpoint(session);
+    const { result } = script(session, { nestedCalls: { complete: true, calls: [
+      { ...shell, id: read.id, arguments: { command: "seq -f 'payload row %g' 1 400" } },
+    ] } });
+    tail(session);
+    expect(planContextTrim(session.getBranch()).references).toEqual([result]);
+    apply(session, planContextRewind(session.getBranch(), session.getSessionId(), cp, "Read the rows").entries);
+    expect(ids(session)).not.toContain(result);
+    expect(readContextReference(session.getBranch(), session.getSessionId(), result)).toBe(output);
+  });
+
+  it("keeps opaque, failed, mixed, misattributed and instruction-bearing scripts intact", () => {
+    const unsafe: Partial<ToolResultMessage>[] = [
+      { nestedCalls: undefined }, { nestedCalls: { ...recorded, complete: false } },
+      { nestedCalls: { complete: true, calls: [] } }, { toolName: "read" }, { isError: true },
+      { content: [{ type: "text", text: output }, { type: "image", data: "eA==", mimeType: "image/png" }] },
+    ];
+    for (const bad of [
+      { ...shell, status: "error" }, { ...shell, status: "unfinished" }, { ...shell, id: "other/2" },
+      { ...read, id: "script/2", arguments: undefined, argumentsBytes: 9000 },
+      { ...read, id: "script/2", arguments: {} }, { ...read, id: "script/2", arguments: { path: "AGENTS.md" } },
+      { ...shell, arguments: { command: "cat docs/SKILL.md" } }, { ...shell, arguments: { command: "echo change > x" } },
+      { ...shell, name: "edit" }, { ...shell, name: "unknown" }, { ...shell, name: "process", arguments: { action: "start" } },
+      { ...shell, arguments: { command: "sort --o result src/a.ts" } }, { ...shell, arguments: { command: "file -C -m rules" } },
+      { ...shell, name: "smart_context", arguments: { action: "rewind" } }, null,
+    ]) unsafe.push({ nestedCalls: { complete: true, calls: [read, bad] } as ToolResultMessage["nestedCalls"] });
+    for (const changes of unsafe) {
+      const session = manager();
+      const cp = checkpoint(session);
+      const { call, result } = script(session, changes);
+      tail(session);
+      expect(planContextTrim(session.getBranch()).references).toEqual([]);
+      const rewind = planContextRewind(session.getBranch(), session.getSessionId(), cp, "Kept script");
+      expect(rewind.entries.some(e => e.type === "context_edit" && (e.targetId === call || e.targetId === result))).toBe(false);
+    }
+  });
+
+  it("retains an otherwise eligible script when a sibling changes a file", () => {
+    const session = manager();
+    const cp = checkpoint(session);
+    const { result } = script(session, { nestedCalls: { complete: true, calls: [read] } },
+      { type: "toolCall", id: "write", name: "write", arguments: { path: "a", content: "b" } });
+    session.appendMessage({ role: "toolResult", toolName: "write", toolCallId: "write",
+      content: [{ type: "text", text: "done" }], isError: false, timestamp: 1 });
+    tail(session);
+    expect(planContextTrim(session.getBranch()).references).toEqual([]);
+    apply(session, planContextRewind(session.getBranch(), session.getSessionId(), cp, "File changed").entries);
+    expect(ids(session)).toContain(result);
+    expect(JSON.stringify(session.buildSessionContext().messages)).toContain("combined evidence");
+  });
+});
+
 describe("archive integrity", () => {
   it("records a deterministic SHA-256 and length for every trimmed output", () => {
     const session = manager();

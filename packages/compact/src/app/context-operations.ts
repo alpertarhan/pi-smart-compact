@@ -2,10 +2,12 @@
 import {
   buildSessionProjection, type ProjectedSessionEntry, type SessionBoundaryDraft, type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import type { ModelCostRates, ToolCall } from "@earendil-works/pi-ai";
+import type { ModelCostRates, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
+import { isPlainObject } from "../../../shared/src/utils/type-guards.ts";
 import { AGENT_MESH_TYPE, AUTO_TRIM_BREAK_EVEN_REQUESTS, TRIM_MARKER_MAX_CHARS, TRIM_MARKER_MAX_LINES, TRIM_RISK_LINE_RE } from "../../../shared/src/constants.ts";
 import {
-  fileOperationPaths, isArchivableToolResult, isProcessReadTool, isReadOnlyResearchTool, isRemovableResearchCall, isShellTool, normalizeToolName, toolCallSubject,
+  CODEMODE_TOOL, extractToolPath, fileOperationPaths, isArchivableToolResult, isProcessReadTool, isReadOnlyResearchTool,
+  isRemovableResearchCall, isShellTool, normalizeToolName, toolCallSubject,
 } from "../domain/tool-semantics.ts";
 import { contextMessageEntries } from "../infra/ai-messages.ts";
 import { extractText, flattenToolCallBlock, type FlatToolCall } from "../utils/extraction.ts";
@@ -163,6 +165,23 @@ function inspectContextWalk(branch: SessionEntry[], sessionId: string) {
   return { checkpoint: invalidReason ? null : checkpoint, checkpointIndex, invalidReason, references, archives };
 }
 
+/** Pi records executed calls, not their results. A script's output is one indivisible archive. */
+function safeScript(result: ToolResultMessage, admit: (call: FlatToolCall) => boolean): boolean {
+  const nested = result.nestedCalls;
+  if (result.toolName !== CODEMODE_TOOL || nested?.complete !== true || !Array.isArray(nested.calls) || !nested.calls.length) return false;
+  for (const [index, child] of nested.calls.entries()) {
+    if (child?.id !== result.toolCallId + "/" + (index + 1) || child.status !== "ok" || child.argumentsBytes !== undefined
+      || !isPlainObject(child.arguments)) return false;
+    const { name, arguments: args } = child;
+    if (normalizeToolName(name) === "read" && !extractToolPath(args)?.trim()) return false;
+    // A shell child can hide a write or instruction read among otherwise harmless results.
+    if (isShellTool(name)) {
+      if (!isRemovableResearchCall(name, args)) return false;
+    } else if (!isArchivableToolResult(name, args) || !admit({ name, arguments: args })) return false;
+  }
+  return true;
+}
+
 /**
  * Complete call/result groups whose every call passes `admit`, mapped to each result's call
  * block (undefined for the assistant entry). One failing or non-text result keeps the whole group.
@@ -176,7 +195,11 @@ function toolGroups(branch: SessionEntry[], admit: (call: FlatToolCall) => boole
     if (sourceEntry.type !== "message" || message?.role !== "assistant"
       || !["stop", "toolUse"].includes(message.stopReason)) continue;
     const calls = message.content.filter(block => block.type === "toolCall");
-    if (!calls.every(block => { const flat = flattenToolCallBlock(block); return flat.length > 0 && flat.every(admit); })) continue;
+    if (!calls.every(block => {
+      if (block.name === CODEMODE_TOOL) return true; // checked against the matching result below
+      const flat = flattenToolCallBlock(block);
+      return flat.length > 0 && flat.every(admit);
+    })) continue;
     const pending = new Map(calls.map(call => [call.id, call]));
     const results: [string, ToolCall][] = [];
     let unsafe = false;
@@ -186,7 +209,8 @@ function toolGroups(branch: SessionEntry[], admit: (call: FlatToolCall) => boole
       if (msg?.role === "assistant" || msg?.role === "user") break;
       const call = msg?.role === "toolResult" ? pending.get(msg.toolCallId) : undefined;
       if (msg?.role !== "toolResult" || !call) continue;
-      if (msg.isError || msg.content.some(block => block.type !== "text")) unsafe = true;
+      if (msg.isError || msg.content.some(block => block.type !== "text")
+        || (call.name === CODEMODE_TOOL ? !safeScript(msg, admit) : msg.toolName === CODEMODE_TOOL)) unsafe = true;
       pending.delete(msg.toolCallId);
       results.push([candidate.sourceEntry.id, call]);
     }
@@ -258,7 +282,9 @@ function archivableResults(branch: SessionEntry[]): Map<string, ToolCall> {
     || isProcessReadTool(call.name, call.arguments));
   const results = new Map<string, ToolCall>();
   for (const [id, call] of groups) {
-    if (call && flattenToolCallBlock(call).every(flat => isArchivableToolResult(flat.name, flat.arguments))) results.set(id, call);
+    if (call && (call.name === CODEMODE_TOOL || flattenToolCallBlock(call).every(flat => isArchivableToolResult(flat.name, flat.arguments)))) {
+      results.set(id, call);
+    }
   }
   return results;
 }
