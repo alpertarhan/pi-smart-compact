@@ -2,14 +2,16 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { SessionManager, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { createEventBus, SessionManager, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import smartCompactExtension from "../../../src/index.ts";
+import sessionExtension from "../src/extension.ts";
+import memoryExtension from "../../memory/src/extension.ts";
 import { HANDOFF_MAX_CHARS } from "../../shared/src/constants.ts";
 import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
 import { ANCHOR_CUSTOM_TYPE, listAnchors, resolveAnchorTarget } from "../../shared/src/app/navigation-data.ts";
 import { buildHandoff, collectHandoffSources, type CompactStateReader, type HandoffSources } from "../src/app/session-handoff.ts";
 import type { CompactionState } from "../../shared/src/types.ts";
-import { resetConfigCache } from "../../shared/src/utils/config.ts";
+import { resetConfigCache, writeGlobalConfigValue } from "../../shared/src/utils/config.ts";
 import { resetIssuesForTests } from "../../shared/src/utils/issues.ts";
 import { deriveProjectIdFromCwd } from "../../shared/src/utils/fingerprint.ts";
 import { branchBlockState } from "../../compact/src/engine/run.ts";
@@ -23,6 +25,7 @@ beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "psc-handoff-"));
   cwd = path.join(home, "project");
   fs.mkdirSync(cwd, { recursive: true });
+  fs.mkdirSync(path.join(home, ".pi", "agent"), { recursive: true });
   process.env.HOME = home;
   resetConfigCache();
   // The command flushes the process-wide issue queue into ctx.ui.notify.
@@ -213,13 +216,17 @@ describe("collectHandoffSources", () => {
 });
 
 describe("/smart-compact handoff", () => {
-  function command() {
+  function command(name = "smart-compact", memory = true) {
     let registered: { handler(args: string, ctx: ExtensionCommandContext): Promise<void> } | undefined;
-    smartCompactExtension({
-      registerCommand: (name: string, definition: NonNullable<typeof registered>) => { if (name === "smart-compact") registered = definition; },
+    const pi = {
+      events: createEventBus(),
+      registerCommand: (verb: string, definition: NonNullable<typeof registered>) => { if (verb === name) registered = definition; },
       registerTool: () => {},
       on: () => {},
-    } as unknown as ExtensionAPI); // Only registration hooks are reachable.
+    } as unknown as ExtensionAPI;
+    sessionExtension(pi);
+    if (name === "smart-compact") smartCompactExtension(pi);
+    if (memory) memoryExtension(pi);
     return registered!;
   }
 
@@ -268,8 +275,36 @@ describe("/smart-compact handoff", () => {
     ]);
   });
 
+  it.each(["smart-session", "smart-compact"])("%s hands off locally without suggesting unloaded tools", async name => {
+    const sm = SessionManager.create(cwd, path.join(home, "sessions"));
+    withAnchor(sm);
+    const { ctx, opened } = context(sm);
+    await command(name, false).handler("handoff -- local only", ctx);
+    const first = opened[0]!.next.getBranch()[0]!;
+    expect(first.type).toBe("custom_message");
+    if (first.type !== "custom_message") return;
+    expect(first.content).toContain("local only");
+    expect(first.content).toContain("ANCHOR_FACT_913");
+    expect(first.content).not.toContain("smart_recall");
+    if (name === "smart-session") expect(first.content).not.toContain("smart_context");
+    else expect(first.content).toContain("smart_context");
+  });
+
+  it("still hands off when agent tools are off without directing the model to them", async () => {
+    await writeGlobalConfigValue("toolLoading", "off");
+    const sm = SessionManager.create(cwd, path.join(home, "sessions"));
+    withAnchor(sm);
+    const { ctx, opened } = context(sm);
+    await command("smart-compact", false).handler("handoff -- local only", ctx);
+    const first = opened[0]!.next.getBranch()[0]!;
+    expect(first.type).toBe("custom_message");
+    if (first.type !== "custom_message") return;
+    expect(first.content).toContain("ANCHOR_FACT_913");
+    expect(first.content).toContain("Raw history stays in session");
+    expect(first.content).not.toMatch(/smart_(context|navigation|recall)/);
+  });
+
   it("opens a new session seeded with a resolvable handoff anchor", async () => {
-    fs.mkdirSync(path.join(home, ".pi", "agent"), { recursive: true });
     fs.writeFileSync(path.join(home, ".pi", "agent", "settings.json"),
       JSON.stringify({ smartCompact: { memoryBackend: "hindsight", pinPaths: ["src/keep.ts"] } }));
     resetConfigCache();

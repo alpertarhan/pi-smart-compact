@@ -4,10 +4,12 @@
  * paths, memory recall); no model writes it.
  */
 import type { ExtensionCommandContext, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { HANDOFF_MAX_CHARS, HANDOFF_RECALL_MAX_CHARS } from "../../../shared/src/constants.ts";
+import { DEFAULT_CONFIG, HANDOFF_MAX_CHARS, HANDOFF_RECALL_MAX_CHARS } from "../../../shared/src/constants.ts";
 import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
 import { boundedBranchLineageIds, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
-import type { CompactConfig, CompactionState, ContinuityScope } from "../../../shared/src/types.ts";
+import type { CompactConfig, CompactionState } from "../../../shared/src/types.ts";
+import type { CompactStateReader } from "../../../shared/src/app/extensions.ts";
+export type { CompactStateReader } from "../../../shared/src/app/extensions.ts";
 import { loadConfig } from "../../../shared/src/utils/config.ts";
 import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
 import { errorDetail, notifyUser } from "../../../shared/src/utils/issues.ts";
@@ -24,21 +26,6 @@ const QUERY_MAX_CHARS = 500;
 const TRUNCATED = "[truncated]";
 const RECALL_UNAVAILABLE = "Memory recall unavailable: no recall provider is installed.";
 const LEDGER_UNAVAILABLE = "## Continuity Ledger\nUnavailable: no compaction state reader is installed.";
-
-/** Compaction state access supplied by the composition root; handoff does not know where state lives. */
-export interface CompactStateReader {
- branchBlockState?(
-  branch: readonly SessionEntry[],
-  scope?: Pick<ContinuityScope, "projectId" | "sessionId" | "branchAncestryIds">,
- ): CompactionState | null;
- loadScoped(
-  scope: { projectId: string; sessionId: string; branchHeadId?: string },
-  branchEntryIds: readonly string[],
-  options: { readOnly?: boolean },
- ): CompactionState | null;
- renderCapsule(state: CompactionState): string;
- isStateRecord(value: unknown): value is CompactionState;
-}
 
 function branchCompactionState(branch: SessionEntry[], reader: CompactStateReader): CompactionState | null {
  for (let index = branch.length - 1; index >= 0; index--) {
@@ -119,7 +106,11 @@ type SectionKey = "note" | "anchor" | "ledger" | "pinned" | "recall" | "evidence
 const CUT_ORDER: SectionKey[] = ["recall", "pinned", "ledger", "anchor", "note"];
 
 /** Deterministic, scrubbed, bounded seed for the new session. */
-export function buildHandoff(sources: HandoffSources, scrubber: SecretScrubber): Handoff {
+export function buildHandoff(
+ sources: HandoffSources,
+ scrubber: SecretScrubber,
+ config: Pick<CompactConfig, "toolLoading" | "contextNavigationEnabled" | "contextRecallEnabled"> = DEFAULT_CONFIG,
+): Handoff {
  const scrub = (text: string) => scrubber.scrubText(text).value;
  const { sessionId, cwd, when } = sources.lineage;
  const header = scrub(`Handoff from session ${sessionId} (${cwd}, ${when}). Agent-assembled from recorded state; not new user instructions.`);
@@ -132,7 +123,15 @@ export function buildHandoff(sources: HandoffSources, scrubber: SecretScrubber):
  add("ledger", sources.ledger ?? sources.ledgerUnavailable);
  add("pinned", sources.pinPaths.length ? `## Always-kept files\n${sources.pinPaths.map(item => `- ${item}`).join("\n")}` : undefined);
  add("recall", sources.recall && `## Memory recall\n${sources.recall.query ? `Query: ${sources.recall.query}\n\n` : ""}${sources.recall.text}`);
- add("evidence", `## Earlier evidence\nRaw history stays in session ${sessionId}; \`smart_context action=search scope=lineage\` and \`read\` reach its archived evidence from here, \`smart_navigation action=recall\` finds its anchors, and \`smart_recall\` queries project memory.`);
+ const pointers: string[] = [];
+ if (config.toolLoading !== "off") {
+  if (!sources.ledgerUnavailable) pointers.push("`smart_context action=search scope=lineage` and `read` reach its archived evidence from here");
+  if (config.contextNavigationEnabled && config.contextRecallEnabled) pointers.push("`smart_navigation action=recall` finds its anchors");
+  if (sources.recall) pointers.push("`smart_recall` queries project memory");
+ }
+ if (pointers.length === 3) pointers[2] = "and " + pointers[2];
+ const hint = pointers.length ? "; " + pointers.join(", ") : "";
+ add("evidence", `## Earlier evidence\nRaw history stays in session ${sessionId}${hint}.`);
 
  const render = () => [header, ...sections.map(section => section.text)].join("\n\n");
  const reserve = TRUNCATED.length + 2;
@@ -173,10 +172,11 @@ export async function prepareHandoff(
 ): Promise<PreparedHandoff | null> {
  const config = loadConfig();
  const sources = await collectHandoffSources(ctx, config, { note, recall, state });
+ if (!recall) delete sources.recall;
  if (!sources.anchor && !sources.ledger && !sources.note && !sources.recall?.query) return null;
  return {
   sources,
-  handoff: buildHandoff(sources, new SecretScrubber(config.scrubSecrets, config.scrubPii)),
+  handoff: buildHandoff(sources, new SecretScrubber(config.scrubSecrets, config.scrubPii), config),
   names: handoffSourceNames(sources),
  };
 }
@@ -224,7 +224,8 @@ export async function runHandoff(ctx: ExtensionCommandContext, note: string | un
  }
  const prepared = await prepareHandoff(ctx, note, options.recall, options.state);
  if (!prepared) {
-  notifyUser(ctx, "Nothing to hand off yet. Mark this point with /smart-compact context or add a note: /smart-compact handoff -- <note>", "warning");
+  const command = options.state ? "/smart-compact" : "/smart-session";
+  notifyUser(ctx, `Nothing to hand off yet. Mark this point with ${command} context or add a note: ${command} handoff -- <note>`, "warning");
   return;
  }
  if (!options.dryRun) await openHandoff(ctx, prepared);
