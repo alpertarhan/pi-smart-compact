@@ -935,6 +935,17 @@ describe("runBlockEngine", () => {
   }
  });
 
+ it("refuses display groups that would hide distinct paths or commits", async () => {
+  const texts = ["Run src/a.ts", "Run src/b.ts", "Keep commit abc1234", "Keep commit abc1235"];
+  const block: ContinuityBlock = { ...emptyBlock(), gen: 1, seq: 5, entries: texts.map((text, i) => ({
+   id: "d" + (i + 1), kind: "decision", status: "open", origin: "model", text, gen: 1, born: 1, ev: [],
+  })) };
+  const { rc } = await runOn([makeUserMessage("Continue.")],
+   [{ id: "base", type: "compaction", details: { engine: "block/1", block } }],
+   JSON.stringify({ next: ["Verify"], duplicates: [["d1", "d2"], ["d3", "d4"]] }));
+  for (const text of texts) expect(rc.finalSummary).toContain(text);
+ });
+
  it("groups equivalent model notes for display without merging instructions, issues or rejected choices", async () => {
   const base: ContinuityBlock = { ...emptyBlock(), seq: 9, gen: 3, entries: [] };
   const common = { status: "open" as const, origin: "model" as const, gen: 1, born: 1, ev: [] };
@@ -980,6 +991,39 @@ describe("runBlockEngine", () => {
    expect(rc.details.openLoops).toHaveLength(again ? 1 : 0);
    expect(rc.finalSummary.includes("### Blocked\n- " + text)).toBe(again);
   }
+ });
+
+ it("does not retire an uncited plan when a problem is replaced rather than resolved", async () => {
+  const task = "Repair the integration tests";
+  const { rc } = await runOn([makeUserMessage("Run CI."), makeUserMessage("The tests lack fixtures.")], [], JSON.stringify({
+   ops: [
+    { op: "add", kind: "issue", text: task, ev: ["m0"] },
+    { op: "supersede", id: "i1", text: "Missing fixtures", ev: ["m1"] },
+   ],
+   inFlight: [{ t: task, s: "planned" }], next: [task],
+  }));
+  expect(rc.details.openLoops?.map(issue => issue.summary)).toEqual(["Missing fixtures"]);
+  expect(rc.finalSummary).toContain("1. " + task);
+ });
+
+ it.each(["dismissed", "superseded"])("distinguishes %s issues from a confirmed fix in pending plans", async state => {
+  const text = "Repair the integration tests";
+  const block: ContinuityBlock = { ...emptyBlock(), gen: 1, seq: 2, entries: [
+   { id: "i1", kind: "issue", text, status: "open", origin: "model", ev: [], gen: 1, born: 1 },
+  ] };
+  const rc = prepareInput(makeTieredRc([makeUserMessage("Inspect the build.")]));
+  rc.branch = [{ id: "base", type: "compaction", details: { engine: "block/1", block } }, ...rc.branch];
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const replaced = state === "superseded";
+  if (!replaced) rc.loopOverrides = [{ id: "i1", summaryKey: normalizeFactKey(text), status: "resolved" }];
+  const reply = {
+   ops: replaced ? [{ op: "supersede", id: "i1", text: "Missing test fixtures", ev: ["m0"] }] : [],
+   inFlight: [{ t: text, s: "planned", ev: ["m0"] }], next: [text, "Inspect logs"],
+  };
+  const out = await runBlockEngine(rc, options({ complete: async () => makeAssistantMessage(JSON.stringify(reply), { stopReason: "stop" }) }));
+  expect(out.rc.details.openLoops?.map(issue => issue.summary)).toEqual(replaced ? ["Missing test fixtures"] : []);
+  expect(out.rc.finalSummary.includes(text + " (planned)")).toBe(replaced);
+  expect(out.rc.finalSummary.includes("1. " + text)).toBe(replaced);
  });
 
  it("reconciles earlier plans against applied closures, leaving the current blocker and later work intact", async () => {

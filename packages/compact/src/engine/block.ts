@@ -250,7 +250,11 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
  for (const entry of block.entries) {
   if (entry.kind !== "issue") continue;
   if (entry.status === "open") active.add(oneLine(entry.text));
-  else if (entry.closedGen === block.gen) record(entry.text, lastStoredIndex(entry, ctx));
+  else if (entry.status === "closed" && entry.closedGen === block.gen) {
+   // Without a dated closure (e.g. a dismissal), only an open issue establishes a recurrence.
+   const at = lastStoredIndex(entry, ctx);
+   record(entry.text, at < 0 ? ctx.entryIds.length : at);
+  }
  }
  for (const item of output.inFlight) if (onlyResolvedFailures(item.ev, ctx.facts)) record(item.t, lastCitationIndex(item, ctx));
  const inFlight = output.inFlight.filter(item => {

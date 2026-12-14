@@ -1,16 +1,17 @@
 import type { BlockEntry, BlockKind, BlockRecentItem, ContinuityBlock, ProgressItem } from "../../../shared/src/types.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
-import { clipText, foldRepeatedSentences, goalBound, oneLine, ONE_LINE_SHARE, SECTION_SHARE } from "./block.ts";
+import { clipText, foldRepeatedSentences, goalBound, oneLine, ONE_LINE_SHARE, quotableLiterals, SECTION_SHARE } from "./block.ts";
 
 /** A suggestion never changes stored entries or hides a rule edited since the reducer saw it. */
 export function groupForDisplay(block: ContinuityBlock, groups: string[][], candidates: ReadonlyMap<string, string>, pinned: ReadonlySet<string>): ContinuityBlock {
  const eligible = new Map(block.entries.filter(entry => entry.status === "open" && entry.origin === "model"
-  && !entry.rejected && !pinned.has(entry.id) && candidates.get(entry.id) === oneLine(entry.text)).map(entry => [entry.id, entry.kind]));
+  && !entry.rejected && !pinned.has(entry.id) && candidates.get(entry.id) === oneLine(entry.text))
+  .map(entry => [entry.id, [entry.kind, ...quotableLiterals(entry.text)].join("\0")]));
  const hidden = new Set<string>();
  for (const ids of groups) {
-  const kind = eligible.get(ids[0]);
-  if (!kind || ids.some(id => eligible.get(id) !== kind)) continue;
+  const signature = eligible.get(ids[0]);
+  if (!signature || ids.some(id => eligible.get(id) !== signature)) continue;
   for (const id of ids) {
    eligible.delete(id);
    if (id !== ids[0]) hidden.add(id);
