@@ -35,7 +35,7 @@ lists every key with its old default.
 | Removed | What to do |
 | --- | --- |
 | Local context graph and `memoryBackend: "local"` | Memory uses Mnemopi (the default; it needs its optional component and Bun, and `/smart-compact status` shows the install command) or Hindsight. Old facts are not migrated and `~/.pi/agent/.cache/smart-compact/context-graph.sqlite` stays on disk; delete it when you no longer need it. `/smart-compact forget` is gone. |
-| Old Extract → Explore → Synthesize → Verify engine, its synthesis cache and coverage score | Nothing; `block/1` is the only engine and assigns no coverage score. Earlier summaries are not rewritten and old state is still read. Old project fingerprint files under `.cache/smart-compact/projects/` are untouched but no longer used; delete them if you like. Paid rollout gates still apply to this prerelease. |
+| Old Extract → Explore → Synthesize → Verify engine, its synthesis cache and coverage score | Nothing; `block/1` is the only engine and assigns no coverage score. Earlier summaries are not rewritten and old state is still read. Old project fingerprint files under `.cache/smart-compact/projects/` are untouched but no longer used; delete them if you like. See the [release checklist](./RELEASE.md#4-roll-out-the-rc) for the checks required before stable. |
 | Provider-native compaction engine | Nothing; Smart Compact's own engine is used. Pi's `/compact` and the `native-hook` trigger work as before. |
 | Image snapshots, `@resvg/resvg-js` | Nothing; summaries are text only. |
 | Anthropic server cleanup, prompt cache routing | Nothing. |

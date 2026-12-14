@@ -30,12 +30,11 @@ body:
       options:
         - context hygiene (cleanup, tool-output archives, RTK)
         - recovery and session navigation
-        - compaction pipeline (extract, explore, synthesize, verify)
+        - block engine and summary contents
         - automatic compaction strategies
-        - provider-native compaction
         - cross-session memory
-        - Home, settings and other UI
-        - dashboard/metrics
+        - menu, settings and other UI
+        - status and metrics
         - configuration
         - documentation
         - other
