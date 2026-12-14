@@ -83,7 +83,7 @@ interface LineageSink {
 }
 
 /** Stream one session file line-by-line with bounded memory; throw on anything unreadable. */
-async function eachSessionLine(file: string, visit: (line: string) => void): Promise<void> {
+async function eachSessionLine(file: string, visit: (line: string) => void, signal?: AbortSignal): Promise<void> {
   const handle = await fs.open(file, fsConstants.O_RDONLY);
   try {
     const chunk = Buffer.alloc(READ_CHUNK_BYTES);
@@ -96,6 +96,7 @@ async function eachSessionLine(file: string, visit: (line: string) => void): Pro
       pendingBytes = 0;
     };
     for (;;) {
+      signal?.throwIfAborted();
       const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
       if (!bytesRead) break;
       let start = 0;
@@ -119,7 +120,7 @@ async function eachSessionLine(file: string, visit: (line: string) => void): Pro
   }
 }
 
-async function scanSessionFile(file: string, sink: LineageSink): Promise<void> {
+async function scanSessionFile(file: string, sink: LineageSink, signal?: AbortSignal): Promise<void> {
   let first = true;
   await eachSessionLine(file, (line) => {
     if (!line.trim()) return;
@@ -138,11 +139,12 @@ async function scanSessionFile(file: string, sink: LineageSink): Promise<void> {
     const artifact = parseToolArtifact(details[ARTIFACT_DETAILS_KEY]);
     if (!artifact) throw new Error("Corrupt artifact reference in session file");
     sink.referencedOwners.add(artifact.owner);
-  });
+  }, signal);
 }
 
 /** Regular `.jsonl` files under the sessions root; anything unexpected fails the scan. */
-async function listSessionFiles(directory: string, depth: number, out: string[]): Promise<void> {
+async function listSessionFiles(directory: string, depth: number, out: string[], signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
   const dirents = await fs.readdir(directory, { withFileTypes: true });
   for (const entry of dirents) {
     if (SESSION_FILE_RE.test(entry.name)) {
@@ -152,11 +154,11 @@ async function listSessionFiles(directory: string, depth: number, out: string[])
       continue;
     }
     if (!entry.isDirectory() || entry.isSymbolicLink() || depth >= MAX_SESSION_WALK_DEPTH) continue;
-    await listSessionFiles(path.join(directory, entry.name), depth + 1, out);
+    await listSessionFiles(path.join(directory, entry.name), depth + 1, out, signal);
   }
 }
 
-async function inspectOwner(root: string, name: string): Promise<ArtifactOwnerStatus> {
+async function inspectOwner(root: string, name: string, signal?: AbortSignal): Promise<ArtifactOwnerStatus> {
   const directory = path.join(root, name);
   let files = 0;
   let bytes = 0;
@@ -169,6 +171,7 @@ async function inspectOwner(root: string, name: string): Promise<ArtifactOwnerSt
       stray++;
       continue;
     }
+    signal?.throwIfAborted();
     const stat = await fs.lstat(path.join(directory, entry.name));
     files++;
     bytes += stat.size;
@@ -189,7 +192,8 @@ export function storageRetention(): ArtifactStorageReport["retention"] {
 }
 
 /** Readonly, reference-aware inventory of the artifact store and its lineage anchors. */
-export async function inspectArtifactStorage(): Promise<ArtifactStorageReport> {
+export async function inspectArtifactStorage(signal?: AbortSignal): Promise<ArtifactStorageReport> {
+  signal?.throwIfAborted();
   const root = toolArtifactsDir();
   const sessionsRoot = sessionsDir();
   const sink: LineageSink = { headerIds: new Set(), referencedOwners: new Set() };
@@ -208,8 +212,9 @@ export async function inspectArtifactStorage(): Promise<ArtifactStorageReport> {
   if (sessionsRootPresent) {
     let files: string[] = [];
     try {
-      await listSessionFiles(sessionsRoot, 0, (files = []));
+      await listSessionFiles(sessionsRoot, 0, (files = []), signal);
     } catch {
+      signal?.throwIfAborted();
       files = [];
       scanComplete = false;
       sessionFilesUnreadable.push(sessionsRoot);
@@ -217,9 +222,11 @@ export async function inspectArtifactStorage(): Promise<ArtifactStorageReport> {
     files.sort();
     for (const file of files) {
       try {
-        await scanSessionFile(file, sink);
+        signal?.throwIfAborted();
+        await scanSessionFile(file, sink, signal);
         sessionFilesScanned++;
       } catch {
+        signal?.throwIfAborted();
         sessionFilesUnreadable.push(file);
         scanComplete = false;
       }
@@ -241,17 +248,20 @@ export async function inspectArtifactStorage(): Promise<ArtifactStorageReport> {
   if (rootSafe) {
     const dirents = (await fs.readdir(root, { withFileTypes: true })).sort((left, right) => left.name.localeCompare(right.name));
     for (const entry of dirents) {
+      signal?.throwIfAborted();
       if (!OWNER_RE.test(entry.name) || entry.isSymbolicLink() || !entry.isDirectory()) {
         foreign.push({ name: entry.name, kind: entry.isSymbolicLink() ? "symlink" : entry.isDirectory() ? "directory" : "file" });
         continue;
       }
       try {
-        owners.push(await inspectOwner(root, entry.name));
+        owners.push(await inspectOwner(root, entry.name, signal));
       } catch {
+        signal?.throwIfAborted();
         owners.push({ owner: entry.name, files: 0, bytes: 0, oldestMs: null, newestMs: null, stray: 0, status: "unknown", reasons: ["unreadable"] });
       }
     }
   }
+  signal?.throwIfAborted();
   let liveBytes = 0;
   let unreferencedBytes = 0;
   let unknownBytes = 0;

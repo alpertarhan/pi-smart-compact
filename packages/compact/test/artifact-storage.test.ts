@@ -51,6 +51,12 @@ function writeArtifactFiles(owner: string, sizes: number[]): string[] {
 }
 
 describe("artifact storage inventory", () => {
+  it("stops a cancelled inventory instead of reporting a partial success", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error("Stop scanning"));
+    await expect(inspectArtifactStorage(controller.signal)).rejects.toThrow("Stop scanning");
+  });
+
   it("classifies owners from session headers and artifact references, unreferenced only on complete scans", async () => {
     const sessionId = "11111111-1111-1111-1111-111111111111";
     const referenced = hex(0xa1, "a");

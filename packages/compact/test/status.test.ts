@@ -1,10 +1,11 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import fs from "node:fs";
+import * as files from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { buildStatus, formatStatusText, fullReport } from "../src/app/status-data.ts";
+import { buildStatus, formatStatusText } from "../src/app/status-data.ts";
 import { deriveProjectIdFromCwd } from "../../shared/src/utils/fingerprint.ts";
-import { scopedCompactionStateFile, settingsFile } from "../../shared/src/infra/paths.ts";
+import { scopedCompactionStateFile, sessionsDir, settingsFile } from "../../shared/src/infra/paths.ts";
 import { resetConfigCache, writeGlobalConfigValue } from "../../shared/src/utils/config.ts";
 import { VERSION } from "../../shared/src/constants.ts";
 import { appendMetricsSnapshot } from "../src/utils/metrics-log.ts";
@@ -82,7 +83,7 @@ describe("status data", () => {
 
   it("names the mode and the trigger, then the agent tool in its three states", async () => {
     const on = await buildStatus(context("s-state"), deps());
-    expect(rowsOf(on, "State")[0]?.value).toBe("auto · automatic on pressure");
+    expect(rowsOf(on, "State")[0]?.value).toBe("auto · When idle");
     expect(rowsOf(on, "Agent tool")).toEqual([{ label: "Agent tool", value: "available" }]);
 
     const off = await buildStatus(context("s-state"), deps({ autoTrigger: false, agentToolEnabled: false, agentToolAccess: "disabled" }));
@@ -152,8 +153,28 @@ describe("status data", () => {
     expect(rows.every((row) => !row.value.startsWith("error"))).toBe(true);
   });
 
+  it("does not open session files for Status or Metrics; only Storage scans them", async () => {
+    const file = path.join(sessionsDir(), "status-probe.jsonl");
+    fs.mkdirSync(sessionsDir(), { recursive: true });
+    fs.writeFileSync(file, '{"type":"session","id":"probe"}\n');
+    const open = spyOn(files, "open");
+    const scans = () => open.mock.calls.filter(([name]) => name === file).length;
+    try {
+      const data = await buildStatus(context("s-lazy"), deps());
+      expect(scans()).toBe(0);
+      await data.metrics();
+      expect(scans()).toBe(0);
+      expect((await data.storage()).text).toContain("1 session file");
+      expect(scans()).toBe(1);
+    } finally {
+      open.mockRestore();
+      fs.unlinkSync(file);
+    }
+  });
+
   it("reads backups with their retention, the cache and the session files as rows", async () => {
-    const rows = rowsOf(await buildStatus(context("s-storage"), deps()), "Storage");
+    const data = await buildStatus(context("s-storage"), deps());
+    const { rows } = await data.storage();
     expect(rows.map((row) => row.label)).toEqual(["Backups", "Cache", "Session files"]);
     expect(rows[0]?.value).toBe("0 · keeps up to 20 files for 14 days");
     expect(rows[1]?.value).toBe("pruned after 7 days");
@@ -161,7 +182,7 @@ describe("status data", () => {
 
   it("prints every section as text, then the metrics report and the storage inventory", async () => {
     const data = await buildStatus(context("s-text"), deps());
-    const text = formatStatusText(data);
+    const text = await formatStatusText(data);
     for (const title of ["State", "Agent tool", "Open issues", "Recent issues", "Last runs", "Storage"]) {
       expect(text).toContain(title);
     }
@@ -172,11 +193,12 @@ describe("status data", () => {
     resetIssuesForTests();
     for (let index = 1; index <= 7; index++) recordIssue({ key: "k" + index, message: "issue number " + index });
     const data = await buildStatus(context("s-report"), deps());
-    const report = fullReport(data);
+    const report = await data.metrics();
     expect(report).toContain("Effective state — local evidence only");
     expect(report).toContain("Summary output:");
     expect(report).toContain("issue number 2");
-    expect(report).toContain("Smart Compact storage — read-only");
+    expect(report).not.toContain("Smart Compact storage — read-only");
+    expect((await data.storage()).text).toContain("Smart Compact storage — read-only");
     expect(rowsOf(data, "Recent issues")).toHaveLength(5);
     resetIssuesForTests();
   });

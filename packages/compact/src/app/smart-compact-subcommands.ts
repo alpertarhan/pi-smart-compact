@@ -15,7 +15,7 @@ import * as log from "../../../shared/src/utils/logger.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { showBackupViewer, showUndoList } from "../ui/backup-overlays.ts";
 import { showStatusList } from "../ui/status-list.ts";
-import { buildStatus, formatStatusText, fullReport } from "./status-data.ts";
+import { buildStatus, formatStatusText } from "./status-data.ts";
 import type { EffectiveRuntimeState } from "./effective-state.ts";
 import type { ManualTrimRequest } from "./context-trim-queue.ts";
 import type { PendingSlot } from "./pending-slot.ts";
@@ -194,11 +194,9 @@ export async function showStatus(
  pi: ReportSink,
  ctx: ExtensionCommandContext,
  dependencies: SmartCompactCommandDependencies,
+ esc: "close" | "back" = "close",
 ): Promise<void> {
  const data = await buildStatus(ctx, dependencies);
- if (ctx.hasUI && ctx.mode === "tui") {
-  await showStatusList(ctx, data, () => showReport(pi, ctx, fullReport(data)));
-  return;
- }
- showReport(pi, ctx, formatStatusText(data));
+ if (ctx.hasUI && ctx.mode === "tui") return showStatusList(ctx, data, esc);
+ showReport(pi, ctx, await formatStatusText(data));
 }
