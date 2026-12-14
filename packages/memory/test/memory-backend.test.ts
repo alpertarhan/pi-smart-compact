@@ -122,6 +122,27 @@ describe("describeMemoryBackendReadiness", () => {
     expect(missing.ready).toBe(false);
   });
 
+  it("names the exact missing Hindsight setting and treats the API key as optional", async () => {
+    const base = {
+      memoryBackend: "hindsight" as const,
+      hindsightBaseUrl: "https://h.example.com",
+      hindsightBankId: "bank",
+      hindsightApiKeyEnv: "KEY_ENV",
+      hindsightTimeoutMs: 12_000,
+    };
+    const missingKey = await describeMemoryBackendReadiness(base, {});
+    expect(missingKey.ready).toBe(false);
+    expect(missingKey.reason).toContain("KEY_ENV");
+    expect(missingKey.reason).toContain("hindsightApiKeyEnv");
+    expect((await describeMemoryBackendReadiness({ ...base, hindsightBankId: "" }, {})).reason).toContain("hindsightBankId");
+    expect((await describeMemoryBackendReadiness({ ...base, hindsightBaseUrl: "" }, {})).ready).toBe(false);
+    const noKey = await describeMemoryBackendReadiness({ ...base, hindsightApiKeyEnv: "" }, {});
+    expect(noKey.ready).toBe(true);
+    expect(noKey.reason).toContain("no API key configured (optional)");
+    expect(noKey.reason).not.toContain("present");
+    expect((await describeMemoryBackendReadiness(base, { KEY_ENV: "secret" })).reason).toContain("KEY_ENV present");
+  });
+
   it("derives Mnemopi readiness from the runtime probe and never claims worker verification", async () => {
     const selected = await describeMemoryBackendReadiness({ ...DEFAULT_CONFIG, memoryBackend: "mnemopi" }, {});
     expect(selected).toMatchObject({ backend: "mnemopi", ready: true });
