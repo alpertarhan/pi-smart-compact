@@ -50,11 +50,12 @@ describe("settings screen", () => {
     return fake.component!;
   }
 
-  it("is one list: no tab header, the session rows first, the footer hint says close", () => {
+  it("is one list of groups: no tab header, This session first, the footer hint says close", () => {
     const shown = stripTerminalSequences(open().render(100).join("\n"));
     expect(shown).not.toContain("[Compaction]");
     expect(shown).not.toContain("Tab tab");
-    expect(shown).toContain("This session · Agent can compact");
+    expect(shown).toMatch(/→ This session\s+inherits/);
+    expect(shown.indexOf("This session")).toBeLessThan(shown.indexOf("Compaction"));
     expect(shown).toContain("Esc close");
   });
 
@@ -78,11 +79,25 @@ describe("settings rows", () => {
     expect(new Set(ids).size).toBe(ids.length);
     const labels = items.map((item) => item.label.replace(/ •$/, ""));
     const groups = labels.flatMap((label) => (label.includes(" · ") ? [label.split(" · ")[0]!] : []));
-    expect(groups).toEqual(["This session", "Presets", "Models", "Compaction", "Agent", "Session", "Output", "Memory", "Privacy", "Backups", "Thinking", "Mode budgets"]);
+    expect(groups).toEqual(["This session", "Presets", "Models", "Compaction", "Agent", "Session", "Cleanup", "Output", "Memory", "Privacy", "Backups", "Thinking", "Mode budgets"]);
     expect(labels.slice(-3)).toEqual(["Thorough budgets", "Balanced budgets", "Fast budgets"].map((label, index) => index ? label : "Mode budgets · " + label));
   });
 
-  it("reaches all 18 profile paths through the three budget rows", () => {
+  it("hides Memory and only the Session rows of Context when those packages are absent, keeping cleanup", () => {
+    const ids = (extensions: object) => itemsOf(overlay.createSettingsList(env({ extensions } as never), () => { })).map((item) => item.id);
+    const none = ids({});
+    for (const id of ["memoryBackend", "hindsightBaseUrl", "mnemopiDataDir", "contextNavigationEnabled", "contextRecallEnabled", "contextPivotEnabled"]) expect(none).not.toContain(id);
+    for (const id of ["contextHygieneEnabled", "artifactOffloadEnabled", "pinPaths", "autoTrigger"]) expect(none).toContain(id);
+    const sessionOnly = ids({ session: {} });
+    expect(sessionOnly).toContain("contextNavigationEnabled");
+    expect(sessionOnly).not.toContain("memoryBackend");
+    const memoryOnly = ids({ memory: {} });
+    expect(memoryOnly).toContain("memoryBackend");
+    expect(memoryOnly).not.toContain("contextPivotEnabled");
+    expect(ids({ session: {}, memory: {} })).toEqual(itemsOf(overlay.createSettingsList(env(), () => { })).map((item) => item.id));
+  });
+
+  it("reaches every profile path through the three budget rows", () => {
     const list = overlay.createSettingsList(env(), () => { });
     const reached: string[] = [];
     for (const mode of ["thorough", "balanced", "fast"]) {

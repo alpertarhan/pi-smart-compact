@@ -390,7 +390,11 @@ function validateLimits(sc: Record<string, unknown>): void {
 const HINDSIGHT_BANK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const ENV_NAME_PATTERN = /^[A-Z_][A-Z0-9_]{0,127}$/;
 
-function validHindsightBaseUrl(value: string): boolean {
+export function validHindsightBankId(value: string): boolean {
+ return HINDSIGHT_BANK_ID_PATTERN.test(value);
+}
+
+export function validHindsightBaseUrl(value: string): boolean {
  try {
   const url = new URL(value);
   if (url.username || url.password || url.search || url.hash) return false;
@@ -462,7 +466,7 @@ function validateMemoryBackend(sc: Record<string, unknown>): void {
   ],
   [
    "hindsightBankId",
-   (value) => HINDSIGHT_BANK_ID_PATTERN.test(value),
+   validHindsightBankId,
    "1–128 characters of letters, digits, '.', '_' or '-'",
   ],
   [
