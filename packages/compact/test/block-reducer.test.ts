@@ -199,6 +199,15 @@ describe("validateReducerOutput and runLadder (cases 7, 14, 30, 48)", () => {
     expect(out.rung).toBe(3);
   });
 
+  it("keeps evidence on unconfirmed in-flight work and marks it as planned", () => {
+    const out = validateReducerOutput({ inFlight: [
+      { t: "Review", ev: ["m1"], s: "pending" }, { t: "Verify" }, { t: "Running", s: "observed" },
+    ] });
+    expect(out?.inFlight).toEqual([
+      { t: "Review", ev: ["m1"], s: "planned" }, { t: "Verify", s: "planned" }, { t: "Running", s: "observed" },
+    ]);
+  });
+
   it("does not count a missing or unknown progress status as observed", () => {
     const out = validateReducerOutput({ done: [{ t: "Deploy" }, { t: "Test", s: "maybe" }] });
     expect(out?.done).toEqual([]);
