@@ -174,10 +174,33 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
   if (room <= 0 || !add(rules, "- " + entry.text + origin + " [" + entry.id + "]")) missing.push(entry);
  };
  const carried: BlockEntry[] = [];
+ const related: BlockEntry[] = [];
+ const wording = new Set<string>();
+ const seen = new Set<string>();
  for (const entry of constraints) {
-  if (entry.origin === "model") carried.push(entry);
-  else if (entry.origin !== "peer") addRule(entry);
+  if (entry.origin !== "model") {
+   if (entry.origin !== "peer") addRule(entry);
+   continue;
+  }
+  if (entry.rejected || input.pinned.has(entry.id)) {
+   carried.push(entry);
+   continue;
+  }
+  const text = entry.text.replace(/^\*\*([\p{L} -]+:)\*\* /u, "$1 ");
+  if (wording.has(text)) {
+   missing.push(entry);
+   continue;
+  }
+  wording.add(text);
+  // Shared wording changes priority only: the rest of a rule may contain a different exception.
+  const sentences = text.split(/(?<=[.!?])\s+/).filter(s => s.length >= 40);
+  if (sentences.some(s => seen.has(s))) related.push(entry);
+  else {
+   carried.push(entry);
+   for (const sentence of sentences) seen.add(sentence);
+  }
  }
+ for (const entry of related) carried.push(entry);
 
  // Old model notes share the remaining room with open work, not with the user's instructions.
  let index = 0;

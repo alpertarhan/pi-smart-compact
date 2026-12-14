@@ -246,6 +246,43 @@ describe("renderHandoff", () => {
     expect(block.entries).toHaveLength(21);
   });
 
+  it("shows an imported rule once even without a grouping suggestion and preserves the original IDs", () => {
+    const priority = "Priority: correctness before speed.";
+    const block = emptyBlock();
+    block.entries = [
+      entry("c1", "constraint", { origin: "model", text: "**Priority:** correctness before speed." }),
+      entry("c2", "constraint", { origin: "model", text: priority }),
+      entry("c3", "constraint", { origin: "model", text: priority + " Except for previews." }),
+      entry("c4", "constraint", { text: priority }),
+    ];
+    const result = renderHandoff(block, input());
+    expect(result.summary).not.toContain("**Priority:**");
+    expect(result.summary).toContain(priority + " [c4]");
+    expect(result.summary).toContain(priority + " (carried from an earlier version, not a user quote) [c2]");
+    expect(result.summary).toContain(priority + " Except for previews.");
+    expect(block.entries.map(rule => rule.id)).toEqual(["c1", "c2", "c3", "c4"]);
+  });
+
+  it("fits distinct carried rules before rewordings without merging their exceptions", () => {
+    const block = emptyBlock();
+    const priority = "Priority: stability first, then reduce code size. All supported hosts must retain the same behavior even on older releases.";
+    const shared = "Keep the existing provider until the user explicitly approves a change.";
+    block.entries = [
+      entry("c1", "constraint", { origin: "model", text: priority }),
+      ...Array.from({ length: 15 }, (_, i) => entry("c" + (i + 2), "constraint", {
+        origin: "model", text: shared + " Also preserve profile " + i + ".",
+      })),
+    ];
+    const before = structuredClone(block);
+    const fast = renderHandoff(block, input({ budgetTokens: 700 }), text => Math.ceil(text.length / 3));
+    expect(fast.summary).toContain(priority);
+    expect(fast.summary).toContain(shared + " Also preserve profile 14.");
+    expect(fast.tokens).toBeLessThanOrEqual(700);
+    const full = renderHandoff(block, input());
+    for (const rule of before.entries) expect(full.summary).toContain(rule.text);
+    expect(block).toEqual(before);
+  });
+
   it("omits an unaffordable rule by id instead of turning its prefix into permission", () => {
     const block = emptyBlock();
     block.entries = [
