@@ -146,6 +146,19 @@ describe("anchors list", () => {
     expect(out).toContain(localClock("2026-09-26T08:30:00.000Z") + " · other branch");
   });
 
+  it("keeps actions usable in a narrow pane and hides return and view with no anchors", () => {
+    const empty = harness({ count: 0, rows: 16 });
+    const out = empty.shown(60);
+    expect(out).not.toContain("Enter return");
+    expect(out).not.toContain("v view");
+    expect(out).toContain("n mark");
+    const h = harness({ count: 40, rows: 16 });
+    const lines = h.shown(60).split("\n");
+    expect(lines.every(line => visibleWidth(line) <= 60)).toBe(true);
+    expect(lines.at(-1)).toContain("Esc close");
+    expect(lines.length).toBeLessThanOrEqual(13);
+  });
+
   it("fetches every page through nextOffset", () => {
     const h = harness({ count: 230 });
     expect(h.log.list.map((query) => query.offset ?? 0)).toEqual([0, 100, 200]);
@@ -168,6 +181,7 @@ describe("anchors list", () => {
     await h.run;
     expect(h.log.opened).toBe(0);
     expect(h.log.notices.map(([message]) => message).join(" ")).toContain("Session navigation is off");
+    expect(h.log.notices[0]?.[0]).toContain("smartCompact.contextNavigationEnabled");
   });
 
   it("never says rewind", () => {

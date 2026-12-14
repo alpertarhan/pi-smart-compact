@@ -1,4 +1,5 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
+import { initTheme } from "@earendil-works/pi-coding-agent";
 import { getKeybindings } from "@earendil-works/pi-tui";
 import {
   showBackupViewer,
@@ -16,7 +17,7 @@ const DOWN = "\x1b[B";
 
 type Component = { render(w: number): string[]; handleInput(d: string): void };
 
-function capture(): { ctx: never; component: () => Component | undefined } {
+function capture(terminal = { rows: 24, columns: 80 }): { ctx: never; component: () => Component | undefined } {
   let component: Component | undefined;
   const ctx: never = {
     ui: {
@@ -24,7 +25,7 @@ function capture(): { ctx: never; component: () => Component | undefined } {
         let resolve: (v: unknown) => void = () => {};
         const done = new Promise<unknown>((res) => { resolve = res; });
         component = factory(
-          { requestRender: () => {}, terminal: { rows: 24, columns: 80 } } as never,
+          { requestRender: () => {}, terminal } as never,
           theme as never,
           getKeybindings() as never,
           resolve,
@@ -43,6 +44,35 @@ const backups: BackupEntry[] = [
 ];
 
 describe("backup overlays characterization", () => {
+  beforeAll(() => initTheme("dark", false));
+
+  it("preserves the highlighted backup and the exit hint on resize", async () => {
+    const terminal = { rows: 38, columns: 80 };
+    const h = capture(terminal);
+    const all = Array.from({ length: 20 }, (_, index) => ({ ...backups[0]!, path: "/b/" + index }));
+    const choice = showUndoList(h.ctx, all);
+    const screen = h.component()!;
+    screen.render(80);
+    for (let index = 0; index < 12; index++) screen.handleInput(DOWN);
+    terminal.rows = 16;
+    const lines = screen.render(60);
+    expect(lines.length).toBeLessThanOrEqual(13);
+    expect(lines.join("\n")).toContain("Esc close");
+    screen.handleInput("v");
+    expect(await choice).toEqual({ path: "/b/12", action: "view" });
+  });
+
+  it("reflows the viewer when the terminal shrinks", () => {
+    const terminal = { rows: 38, columns: 80 };
+    const h = capture(terminal);
+    void showBackupViewer(h.ctx, "text\n".repeat(100), "/b/example");
+    h.component()!.render(80);
+    terminal.rows = 16;
+    const lines = h.component()!.render(60);
+    expect(lines.length).toBeLessThanOrEqual(13);
+    expect(lines.at(-1)).toContain("esc");
+  });
+
   it("undo list shows the date, size and session id, and Enter restores the selected backup", async () => {
     const cap = capture();
     const done = showUndoList(cap.ctx as never, backups);

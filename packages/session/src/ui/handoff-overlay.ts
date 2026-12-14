@@ -1,5 +1,5 @@
 /**
- * Hand off to a new session (/smart-compact handoff) on Pi's own dialogs: an optional
+ * Hand off to a new session (/smart-session handoff) on Pi's own dialogs: an optional
  * note, the whole seed in the scrolling viewer, then the choice. Nothing opens until
  * the choice; the session opens after the dialogs have closed.
  */
@@ -15,13 +15,13 @@ export type HandoffPanelSource =
   | { prepare: (note: string | undefined) => Promise<PreparedHandoff | null> }
   | { preview: PreparedHandoff };
 
-const NOTHING = "Nothing to hand off yet. Write a note, or mark this point first (/smart-compact context).";
+const NOTHING = "Nothing to hand off yet. Write a note, or mark this point first (/smart-session).";
 const BACK = "Go back";
 const OPEN = "Open the new session";
 
 /** The whole seed under its size and sources; Enter or Esc goes on. */
 function showSeed(ctx: ExtensionCommandContext, prepared: PreparedHandoff, readOnly: boolean): Promise<unknown> {
-  return ctx.ui.custom((_tui, theme, _keybindings, done) => {
+  return ctx.ui.custom((tui, theme, _keybindings, done) => {
     const panel = new TextPanel(
       () => [theme.bold(sanitizeVisible(handoffHeader(prepared))), "", ...sanitizeVisible(prepared.handoff.content).split("\n")],
       () => done(undefined),
@@ -30,7 +30,7 @@ function showSeed(ctx: ExtensionCommandContext, prepared: PreparedHandoff, readO
     const component: Component & { capturesViewportInput: boolean } = {
       // Pi gives page and prompt-jump keys to the transcript unless the focused component claims them.
       capturesViewportInput: true,
-      render: (width) => panel.render(width),
+      render: (width) => panel.render(width, tui.terminal.rows),
       handleInput: (data) => panel.handleInput(data),
       invalidate: () => panel.invalidate(),
     };

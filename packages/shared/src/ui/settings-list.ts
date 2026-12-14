@@ -23,6 +23,7 @@ export const CHANGED_MARK = " •";
 interface SettingsListInternals {
  submenuComponent: unknown;
  selectedIndex: number;
+ maxVisible: number;
  items: SettingItem[];
 }
 
@@ -39,11 +40,7 @@ function internalsOf(list: SettingsList): SettingsListInternals | null {
  if (!Array.isArray(raw.items) || typeof raw.selectedIndex !== "number" || !("submenuComponent" in raw)) {
   return null;
  }
- return {
-  items: raw.items as SettingItem[],
-  selectedIndex: raw.selectedIndex,
-  submenuComponent: raw.submenuComponent,
- };
+ return raw as unknown as SettingsListInternals;
 }
 
 function smartTheme(): SettingsListTheme {
@@ -56,6 +53,21 @@ function smartTheme(): SettingsListTheme {
 }
 
 export class SmartSettingsList extends SettingsList {
+ hint?: string | ((id: string | undefined) => string);
+ private lineLimit = Infinity;
+
+ // Pi uses the same page size for rendering and PgUp/PgDn, but has no public resize method.
+ setMaxVisible(count: number, maxLines = Infinity): void {
+  const state = internalsOf(this);
+  if (!state || typeof state.maxVisible !== "number") return;
+  state.maxVisible = Math.max(1, Math.min(count, maxLines - 3));
+  this.lineLimit = maxLines;
+  const child = state.submenuComponent;
+  if (child && typeof child === "object" && "setMaxVisible" in child && typeof child.setMaxVisible === "function") {
+   child.setMaxVisible(count, maxLines);
+  }
+ }
+
  constructor(
   items: SettingItem[],
   maxVisible: number,
@@ -98,11 +110,19 @@ export class SmartSettingsList extends SettingsList {
     }
    });
    const lines = [...super.render(width)];
-   // The native list appends its keyboard hint after the selected-row help.
+   // Replace Pi's hint, reserving space for it even if the selected description wraps.
+   lines.pop();
+   if (lines.at(-1) === "") lines.pop();
    const esc = typeof this.escLabel === "function" ? this.escLabel() : this.escLabel;
-   lines.splice(-1, 1, ...(esc === null ? [] :
-    wrapTextWithAnsi(getSettingsListTheme().hint("  ↑↓ choose · Enter select · Esc " + esc), Math.max(1, width))));
-   return lines;
+   const hint = typeof this.hint === "function" ? this.hint(this.selectedId()) : this.hint;
+   const label = hint ?? (esc === null ? "" : "↑↓ choose · Enter select · Esc " + esc);
+   const keys = label ? wrapTextWithAnsi(getSettingsListTheme().hint("  " + label), Math.max(1, width)) : [];
+   const room = Math.max(1, this.lineLimit - keys.length);
+   if (lines.length > room) {
+    lines.length = room;
+    if (room > internals.maxVisible) lines[room - 1] = truncateToWidth(lines[room - 1] + "…", width, "…");
+   }
+   return [...lines, ...keys];
   } finally {
    internals.items.forEach((item, index) => Object.assign(item, saved[index]));
   }

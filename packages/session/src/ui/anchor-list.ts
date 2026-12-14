@@ -14,9 +14,9 @@ import { errorDetail } from "../../../shared/src/utils/issues.ts";
 const PAGE = 100;
 const MAX_HITS = 200;
 const SUMMARY_CHARS = 600;
-const SETTINGS_HINT = "Return to an anchor is off. Turn it on with /smart-compact settings.";
-const OFF_NOTICE = "Session navigation is off. Turn it on with /smart-compact settings.";
-const RECALL_OFF_NOTICE = "Searching other sessions is off. Turn it on with /smart-compact settings.";
+const SETTINGS_HINT = "Return to an anchor is off. Enable smartCompact.contextPivotEnabled in settings.json.";
+const OFF_NOTICE = "Session navigation is off. Enable smartCompact.contextNavigationEnabled in settings.json.";
+const RECALL_OFF_NOTICE = "Searching other sessions is off. Enable smartCompact.contextRecallEnabled in settings.json.";
 const WARNING =
   "Only the conversation moves. Files, running processes and anything else changed since this anchor stay as they are; nothing is rolled back.\n" +
   "The conversation since then stays saved on its own branch.";
@@ -161,6 +161,9 @@ async function openList(ctx: ExtensionCommandContext, actions: NavigationPanelAc
       },
       null,
     );
+    const searchHint = found ? (found.scope === "all" ? "back to this session" : "all projects") : "search this project";
+    list.hint = (anchors.length ? "↑↓ move · " + (found ? "Enter view · " : (blocked ? "" : "Enter return · ") + "v view · ") : "") +
+      "n mark · " + (found || actions.availability().recall ? "s " + searchHint + " · " : "") + "Esc close";
     if (selectId) {
       const index = anchors.findIndex((anchor) => anchor.id === selectId);
       if (index >= 0) list.selectItem("anchor:" + index);
@@ -170,13 +173,14 @@ async function openList(ctx: ExtensionCommandContext, actions: NavigationPanelAc
       // Pi gives page and prompt-jump keys to the transcript unless the focused component claims them.
       capturesViewportInput: true,
       render(width: number) {
-        if (viewer) return viewer.render(width);
+        const rows = tui.terminal.rows;
+        if (viewer) return viewer.render(width, rows);
+        list.setMaxVisible(Math.max(6, Math.min(20, rows - 16)), Math.max(9, rows - (blocked ? 6 : 5)));
+        const title = "Smart compact anchors · " + (found ? (found.scope === "all" ? "all projects" : "this project") + " · " : "") +
+          anchors.length + (found?.words ? " · “" + sanitizeVisible(found.words) + "”" : "");
         return [
-          theme.fg("accent", theme.bold(
-            "Smart compact anchors · " + (found ? (found.scope === "all" ? "all projects" : "this project") + " · " : "") + anchors.length + (found?.words ? " · “" + sanitizeVisible(found.words) + "”" : ""),
-          )),
-          ...(blocked ? [dim(blocked)] : []),
-          dim("↑↓ move · Enter " + (found ? "view" : "return") + " · v view · n mark · s " + (found ? (found.scope === "all" ? "back to this session" : "all projects") : "search this project") + " · Esc close"),
+          theme.fg("accent", theme.bold(truncateToWidth(title, width, "…"))),
+          ...(blocked ? [dim(truncateToWidth(blocked, width, "…"))] : []),
           ...list.render(width),
         ];
       },
