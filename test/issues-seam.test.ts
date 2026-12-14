@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { createEventBus } from "@earendil-works/pi-coding-agent";
 import smartCompactExtension from "../src/index.ts";
+import memoryExtension from "../packages/memory/src/extension.ts";
+import { fakePi as host } from "./helpers/fake-pi.ts";
 import { registerMemory } from "../packages/memory/src/index.ts";
 import { registerSession } from "../packages/session/src/index.ts";
 import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
@@ -72,6 +74,20 @@ describe("issue event seam", () => {
     expect(ctx.notices).toEqual(["Smart Compact: Only once."]);
     expect(recentIssues()).toHaveLength(1);
     expect(recentIssues()[0]).toMatchObject({ key: "once", count: 1 });
+  });
+
+  it("only shows settings issues for loaded packages without suppressing Compact issues", () => {
+    const { pi } = host();
+    smartCompactExtension(pi);
+    const ctx = sink();
+    reportIssue({ key: "config.memoryBackend", message: "Saved backend needs setup." }, ctx);
+    reportIssue({ key: "config.contextPivotEnabled", message: "Invalid pivot setting." }, ctx);
+    reportIssue({ key: "config.mode", message: "Check mode." }, ctx);
+    expect(ctx.notices).toEqual(["Smart Compact: Check mode."]);
+    expect(recentIssues().map(item => item.key)).toEqual(["config.mode"]);
+    memoryExtension(pi);
+    reportIssue({ key: "config.memoryBackend", message: "Saved backend needs setup." }, ctx);
+    expect(ctx.notices.at(-1)).toBe("Smart Compact: Saved backend needs setup.");
   });
 
   it("is wired by the compact composition: the extension owns issues reported on its host", () => {

@@ -7,7 +7,7 @@ import {
   buildMetricsReport,
 } from "../ui/metrics-report.ts";
 import { formatCompactErrorForUi } from "../ui/error-format.ts";
-import { loadConfig } from "../../../shared/src/utils/config.ts";
+import { compactConfig, type SmartExtensions } from "../../../shared/src/app/extensions.ts";
 import { errorDetail, formatRecentIssues, recordIssue } from "../../../shared/src/utils/issues.ts";
 import { effectiveContextWindow, safeContextPercent } from "../../../shared/src/utils/tokens.ts";
 import { resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
@@ -33,6 +33,7 @@ import type { SmartCompactPolicy } from "./smart-compact-policy.ts";
 const DRY_RUN_COOLDOWN_MS = 5 * 60_000;
 
 interface SmartCompactToolDependencies {
+  extensions?: SmartExtensions;
   pendingRef: PendingSlot;
   runLock: SessionRunLock;
   onNativeApplyError: (runId: string) => boolean;
@@ -93,7 +94,8 @@ export function registerSmartCompactTool(
           "smart_compact is hidden from the agent for this session. The user can still run /smart-compact manually.",
         );
       }
-      if (loadConfig().toolLoading === "off") {
+      const config = compactConfig(dependencies.extensions);
+      if (config.toolLoading === "off") {
         throw new Error("smart_compact is disabled in Pi settings.");
       }
       const parsedInput = parseSmartCompactTool(params);
@@ -114,7 +116,6 @@ export function registerSmartCompactTool(
         return textResult(report, { display: { kind: "metrics" } });
       }
 
-      const config = loadConfig();
       const resolvedMode = mode ?? config.mode;
       const sessionId = resolveSessionId(ctx);
       if (pendingRef.peek(sessionId)) {
@@ -168,6 +169,7 @@ export function registerSmartCompactTool(
       try {
         const outcome = await runSmartCompact({
           ctx,
+          config,
           summaryModel: sumModel,
           segModel: segModel ?? sumModel,
           mode: resolvedMode,

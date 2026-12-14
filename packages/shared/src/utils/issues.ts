@@ -158,13 +158,13 @@ export function bindIssueHost(events: IssueHost | undefined): void {
  * packages); the first to see an issue claims it and the rest skip it.
  * Owners must claim synchronously during emit: reportIssue reads the claim right after emit returns.
  */
-export function ownIssues(events: IssueHost | undefined): () => void {
+export function ownIssues(events: IssueHost | undefined, include?: (key: string) => boolean): () => void {
   if (typeof events?.on !== "function") return () => {};
   return events.on(ISSUE_EVENT, data => {
     const payload = data as IssuePayload | null;
     if (!payload || payload.handled) return;
     payload.handled = true;
-    handleIssue(payload);
+    if (!include || include(payload.key)) handleIssue(payload);
   });
 }
 

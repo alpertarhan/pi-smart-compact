@@ -1,17 +1,20 @@
-/**
- * Standalone pi-smart-memory entry: smart_recall, smart_save_memory and the Hindsight
- * receipt tracking, without the compact application. An earlier-loaded extension that
- * already owns the memory surface keeps it and this one registers nothing.
- *
- * No compact hooks exist for memory (registerMemory takes none). Session handoff recall
- * (handoffRecall) is a compact feature and is not wired here. Issues have no owner:
- * bindIssueHost emits, nobody claims, and shared/utils/issues handles them locally.
- */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { extensionLinks, standaloneTools } from "../../shared/src/app/extensions.ts";
 import { claimSurface } from "../../shared/src/infra/co-install.ts";
-import { registerMemory } from "./index.ts";
+import { describeMemoryBackendReadiness, mnemopiTarget, registerMemory, resolveHindsightTarget } from "./index.ts";
 
 export default function smartMemoryExtension(pi: ExtensionAPI): void {
   if (!claimSurface(pi, "memory")) return;
-  registerMemory(pi);
+  const links = extensionLinks(pi);
+  const recall = registerMemory(pi);
+  standaloneTools(pi, links, ["smart_recall", "smart_save_memory"]);
+  links.memory = {
+    readiness: describeMemoryBackendReadiness,
+    recall,
+    destination(config, projectId) {
+      if (config.memoryBackend === "mnemopi") return projectId ? { dbPath: mnemopiTarget(config, projectId).dbPath } : {};
+      const target = resolveHindsightTarget(config);
+      return target.enabled && target.ok ? { baseUrl: target.target.baseUrl, bankId: target.target.bankId } : {};
+    },
+  };
 }

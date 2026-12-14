@@ -9,13 +9,14 @@ const root = resolve(import.meta.dir, "..");
 
 /** Source prefixes that must not appear in a standalone bundle. */
 export const FORBIDDEN_MODULES: Record<string, RegExp> = {
+  root: /^packages\/(session|memory)\//,
   session: /^packages\/(compact|memory)\/|^src\//,
   memory: /^packages\/(compact|session)\/|^src\//,
 };
 
 export async function moduleList(pkg: string): Promise<string[]> {
   const result = await Bun.build({
-    entrypoints: [resolve(root, "packages", pkg, "src/extension.ts")],
+    entrypoints: [resolve(root, pkg === "root" ? "src/index.ts" : "packages/" + pkg + "/src/extension.ts")],
     target: "bun",
     external: ["@earendil-works/*", "typebox", "@oh-my-pi/pi-mnemopi"],
     metafile: true,

@@ -3,17 +3,18 @@ import type {
  ExtensionCommandContext,
 } from "@earendil-works/pi-coding-agent";
 import { VERSION } from "../../../shared/src/constants.ts";
-import { loadConfig } from "../../../shared/src/utils/config.ts";
+import { compactConfig } from "../../../shared/src/app/extensions.ts";
 import { errorDetail, flushIssues, notifyUser, recordIssue } from "../../../shared/src/utils/issues.ts";
 import {
  GlobalSettingsCoordinator,
  showSmartCompactSettings,
 } from "../ui/settings-overlay.ts";
+import { homeVerbs, showHome } from "../ui/home.ts";
+import { formatExtensions, savedAddons, showExtensions } from "../ui/extensions.ts";
 import { formatCompactErrorForUi } from "../ui/error-format.ts";
 import { findModelById, resolveModels } from "./model-routing.ts";
 import { runSmartCompact } from "./run-smart-compact.ts";
-import { openHandoff, prepareHandoff, runHandoff, showAnchorList, showHandoffPanel } from "../../../session/src/index.ts";
-import { MENU, MOVED, parseSmartCompactCommand } from "./smart-compact-input.ts";
+import { MENU, SESSION_MENU, MOVED, parseSmartCompactCommand } from "./smart-compact-input.ts";
 import {
   NO_USABLE_MODEL,
   type SmartCompactCommandDependencies,
@@ -34,33 +35,34 @@ export function registerSmartCompactCommand(
  pi: ExtensionAPI,
  dependencies: SmartCompactCommandDependencies,
 ): void {
+ const extensions = dependencies.extensions ?? {};
  const settingsCoordinator = new GlobalSettingsCoordinator();
+ let firstHome = true;
+ const settings = (ctx: ExtensionCommandContext, esc: "close" | "back", category?: "context" | "memory") => showSmartCompactSettings(
+  ctx, dependencies.policy, settingsCoordinator,
+  (path) => dependencies.onGlobalSettingsApplied?.([path], ctx), esc, extensions, category,
+ );
+ const addons = (ctx: ExtensionCommandContext, esc: "close" | "back") =>
+  showExtensions(ctx, extensions, category => settings(ctx, "back", category), esc);
+ const missingSession = (ctx: ExtensionCommandContext) => say(ctx, pi,
+  "Context navigation and handoff need pi-smart-session. Run pi install npm:pi-smart-session, then /reload. See /smart-compact extensions.");
  pi.registerCommand("smart-compact", {
   description:
    "Smart compaction v" +
    VERSION +
-   ". Verbs: run | status | undo | settings | handoff. A bare command lists them; an unknown first word prints the usage.",
+   ". Open the menu, compact context, or manage optional extensions.",
   getArgumentCompletions(prefix: string) {
    const matches = [
-    "run",
+    ...homeVerbs(extensions),
     "verbose",
     "debug",
     "dry-run",
-    "status",
-    "undo",
-    "metrics",
-    "dashboard",
-    "restore",
-    "loops",
-    "settings",
-    "storage",
-    "trim",
-    "handoff",
-    "context",
+    "auto",
     "fast",
     "balanced",
     "thorough",
     "--focus=",
+    "--note=",
     "--max-calls=",
     "--max-input-tokens=",
     "--max-latency=",
@@ -73,21 +75,29 @@ export function registerSmartCompactCommand(
    await ctx.waitForIdle();
    flushIssues(ctx);
    try {
-    if (await dependencies.navigation?.handleCommand(args.trim(), ctx)) return;
+    if (!args.trim()) {
+     if (!ctx.hasUI || ctx.mode !== "tui") return say(ctx, pi, extensions.session ? SESSION_MENU : MENU);
+     let selected = "status";
+     for (;;) {
+      const saved = firstHome ? savedAddons(extensions) : [];
+      firstHome = false;
+      const choice = await showHome(ctx, dependencies.policy, selected, extensions, saved);
+      if (!choice) return;
+      if (choice === "status") await showStatus(pi, ctx, dependencies, "back");
+      else if (choice === "settings") await settings(ctx, "back");
+      else if (choice === "extensions") await addons(ctx, "back");
+      else {
+       args = choice;
+       break;
+      }
+      selected = choice;
+     }
+    }
+    if (args.trim().startsWith("context --apply=") && await extensions.session?.handleCommand(args.trim(), ctx)) return;
     // The first word names the intent: extra words after context open its screen too, never a run.
     if (/^context(?:\s|$)/i.test(args.trim())) {
-     if (!dependencies.navigation) throw new Error("Context navigation is not attached.");
-     if (!ctx.hasUI || ctx.mode !== "tui") {
-      notifyUser(ctx, "The anchors list needs TUI mode. Agent workflows can load navigation with smart_tools.", "warning");
-      return;
-     }
-     await showAnchorList(ctx, dependencies.navigation.panel(ctx));
-     return;
-    }
-    if (!args.trim()) {
-     // No word, no action: the menu in every mode.
-     say(ctx, pi, MENU);
-     return;
+     if (!extensions.session) return missingSession(ctx);
+     return await extensions.session.openAnchors(ctx);
     }
     const knownProviders = new Set(
      ctx.modelRegistry.getAvailable().map((model) => model.provider),
@@ -123,13 +133,12 @@ export function registerSmartCompactCommand(
      return;
     }
     if (input.action === "handoff") {
-     if (!input.note && !input.dryRun && ctx.hasUI && ctx.mode === "tui") {
-      const prepared = await showHandoffPanel(ctx, { prepare: note => prepareHandoff(ctx, note, dependencies.recall?.(ctx), dependencies.compactState) });
-      if (prepared) await openHandoff(ctx, prepared);
-      return;
-     }
-     await runHandoff(ctx, input.note, { dryRun: input.dryRun, recall: dependencies.recall?.(ctx), state: dependencies.compactState });
-     return;
+     if (!extensions.session) return missingSession(ctx);
+     return await extensions.session.handoff(ctx, input.note, input.dryRun);
+    }
+    if (input.action === "extensions") {
+     if (ctx.hasUI && ctx.mode === "tui") return await addons(ctx, "close");
+     return showReport(pi, ctx, await formatExtensions(extensions));
     }
     if (input.action === "settings") {
      if (ctx.mode !== "tui") {
@@ -139,15 +148,10 @@ export function registerSmartCompactCommand(
       );
       return;
      }
-     await showSmartCompactSettings(
-      ctx,
-      dependencies.policy,
-      settingsCoordinator,
-      (path) => dependencies.onGlobalSettingsApplied?.([path], ctx),
-     );
+     await settings(ctx, "close");
      return;
     }
-    const config = loadConfig();
+    const config = compactConfig(extensions);
     const explicitModel = input.modelArg
      ? findModelById(ctx, input.modelArg)
      : undefined;
@@ -170,6 +174,7 @@ export function registerSmartCompactCommand(
     }
     await (dependencies.runManualCompaction ?? runSmartCompact)({
      ctx,
+     config,
      summaryModel: sumModel,
      segModel: segModel ?? sumModel,
      mode: input.mode ?? config.mode,

@@ -1,30 +1,46 @@
-/**
- * Standalone pi-smart-session entry: anchor cache, smart_navigation and the session
- * lifecycle handlers, without the compact application. An earlier-loaded extension
- * that already owns the session surface keeps it and this one registers nothing.
- *
- * Absent compact hooks (the options registerCompact passes): no automatic-trigger or
- * status overrides (settings come straight from loadConfig), no compaction run lock
- * (mutationBlocked), no context-pressure badge (the early-anchor gate fails closed),
- * and no cleanup controller (anchors report "no cleanup controller attached"; context
- * edits invalidate nothing). Issues have no owner here: bindIssueHost emits, nobody
- * claims, and shared/utils/issues handles them locally.
- */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { extensionLinks, standaloneTools } from "../../shared/src/app/extensions.ts";
 import { claimSurface } from "../../shared/src/infra/co-install.ts";
 import { loadConfig } from "../../shared/src/utils/config.ts";
-import { registerAnchorCache, registerSession } from "./index.ts";
+import { notifyUser } from "../../shared/src/utils/issues.ts";
+import { openHandoff, prepareHandoff, registerAnchorCache, registerSession, runHandoff, showAnchorList, showHandoffPanel } from "./index.ts";
 
 export default function smartSessionExtension(pi: ExtensionAPI): void {
   if (!claimSurface(pi, "session")) return;
+  const links = extensionLinks(pi);
   registerAnchorCache(pi, { config: loadConfig });
-  // Without the root's /smart-compact, a queued pivot needs its own command to apply.
-  const navigation = registerSession(pi, { config: loadConfig, applyCommand: "smart-session" });
+  links.hooks.applyCommand = "smart-session";
+  const navigation = registerSession(pi, links.hooks);
+  standaloneTools(pi, links, ["smart_navigation"]);
+  const session = links.session = {
+    ...navigation,
+    async openAnchors(ctx) {
+      if (!ctx.hasUI || ctx.mode !== "tui") {
+        notifyUser(ctx, "The anchors list needs TUI mode. Use smart_navigation to view anchors.", "warning");
+        return;
+      }
+      await showAnchorList(ctx, navigation.panel(ctx));
+    },
+    async handoff(ctx, note, dryRun) {
+      const recall = links.memory?.recall(ctx);
+      if (!note && !dryRun && ctx.hasUI && ctx.mode === "tui") {
+        const prepared = await showHandoffPanel(ctx, { prepare: text => prepareHandoff(ctx, text, recall, links.compact) });
+        if (prepared) await openHandoff(ctx, prepared);
+        return;
+      }
+      await runHandoff(ctx, note, { dryRun, recall, state: links.compact });
+    },
+  };
   pi.registerCommand("smart-session", {
-    description: "Smart Session: applies a context pivot queued by smart_navigation.",
+    description: "View anchors or prepare a handoff: /smart-session handoff [dry-run] [-- note]",
     handler: async (args, ctx) => {
       await ctx.waitForIdle();
-      await navigation.handleCommand(args.trim(), ctx);
+      const input = args.trim();
+      if (await navigation.handleCommand(input, ctx)) return;
+      if (!input || input === "context") return session.openAnchors(ctx);
+      const handoff = /^handoff(?:\s+(dry-run))?(?:\s+--(?:\s+([\s\S]*))?)?$/.exec(input);
+      if (handoff) return session.handoff(ctx, handoff[2], !!handoff[1]);
+      notifyUser(ctx, "Use /smart-session or /smart-session handoff [dry-run] [-- note].", "warning");
     },
   });
 }

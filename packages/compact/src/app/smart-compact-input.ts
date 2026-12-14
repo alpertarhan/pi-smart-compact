@@ -15,6 +15,7 @@ interface SmartCompactInput {
     | "restore"
     | "loops"
     | "settings"
+    | "extensions"
     | "storage"
     | "trim"
     | "handoff";
@@ -124,6 +125,7 @@ const ACTIONS: Record<string, SmartCompactInput["action"]> = {
   restore: "restore",
   loops: "loops",
   settings: "settings",
+  extensions: "extensions",
   storage: "storage",
   trim: "trim",
   handoff: "handoff",
@@ -160,20 +162,21 @@ const VERB_LINES = [
   "  status     state, open issues, recent runs, storage",
   "  undo       restore a backup",
   "  settings   mode, models, trigger",
-  "  handoff    start a new session from this one",
+  "  extensions  manage Session and Memory",
 ];
 
 export const USAGE = [
   "Smart compact usage:",
   ...VERB_LINES,
   "  trim · context",
+  "  handoff    start a new session (requires Session)",
   "  flags: verbose · dry-run · --focus=topic · --note=text · --max-calls=N",
   "         --max-input-tokens=N · --max-latency=ms",
   "  a note goes after -- or in --note=text",
 ].join("\n");
 
-/** The answer to a bare command: the five verbs, one line each. */
 export const MENU = ["Smart compact", ...VERB_LINES].join("\n");
+export const SESSION_MENU = MENU + "\n  context    browse anchors\n  handoff    start a new session from this one";
 
 function editDistance(a: string, b: string): number {
   let previous = Array.from({ length: b.length + 1 }, (_value, index) => index);

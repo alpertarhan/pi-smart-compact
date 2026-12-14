@@ -20,11 +20,7 @@ import type { EffectiveRuntimeState } from "./effective-state.ts";
 import type { ManualTrimRequest } from "./context-trim-queue.ts";
 import type { PendingSlot } from "./pending-slot.ts";
 import type { runSmartCompact } from "./run-smart-compact.ts";
-import type {
- CompactStateReader,
- HandoffRecall,
- NavigationController,
-} from "../../../session/src/index.ts";
+import type { SmartExtensions } from "../../../shared/src/app/extensions.ts";
 import type { SessionRunLock } from "../../../shared/src/app/session-run-lock.ts";
 import type { SmartCompactPolicy } from "./smart-compact-policy.ts";
 
@@ -38,11 +34,7 @@ export interface SmartCompactCommandDependencies {
  getRuntimeState?: (ctx: ExtensionContext) => EffectiveRuntimeState;
  /** Queue a zero-LLM local cleanup at the next natural turn boundary (smart_context controller). */
  requestManualTrim?: (ctx: ExtensionContext) => ManualTrimRequest;
- navigation?: NavigationController;
- /** Memory search for /smart-compact handoff; absent when no memory provider is wired. */
- recall?: (ctx: ExtensionContext) => HandoffRecall;
- /** Compaction state for the handoff ledger; absent, the seed says the ledger is unavailable. */
- compactState?: CompactStateReader;
+ extensions?: SmartExtensions;
  /**
   * Runtime refresh after any global settings write, applied once for all
   * written paths (a one-key edit passes [path]).

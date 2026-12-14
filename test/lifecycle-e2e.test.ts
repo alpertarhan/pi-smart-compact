@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
+import sessionExtension from "../packages/session/src/extension.ts";
 import { branchEntryIds } from "../packages/shared/src/infra/session-identity.ts";
 import { resetLlmClient, setLlmClient } from "../packages/compact/src/infra/llm-client.ts";
 import { REDUCER_PROMPT } from "../packages/compact/src/engine/reduce.ts";
@@ -471,6 +472,31 @@ describe("extension lifecycle end to end", () => {
     await dispatch(handlers, "session_shutdown", {}, ctx);
   }, 20_000);
 
+  it.each([
+    ["native", false], ["staged", false], ["native", true], ["staged", true],
+  ] as const)("%s compaction only lists old anchors with Session loaded: %s", async (path, navigation) => {
+    const { pi, handlers, tools } = fakePi({ active: ["smart_compact"] });
+    smartCompactExtension(pi);
+    if (navigation) sessionExtension(pi);
+    const ctx = fallbackContext("old-anchor-" + path, false);
+    const branch = ctx.sessionManager.getBranch();
+    Object.assign(branch[2]!, {
+      type: "custom_message", customType: "smart-context-anchor", content: "Milestone",
+      details: { anchor: { name: "legacy-marker", summary: "Reviewed.", targetId: "entry-1" } },
+    });
+    const signal = new AbortController().signal;
+    let staged: string | undefined;
+    if (path === "staged") {
+      const tool = captureContextTool(tools, "smart_compact");
+      staged = (await tool.execute("stage", { mode: "fast" }, signal, undefined, ctx)).details.runId;
+      expect(staged).toBeString();
+    }
+    const result = await dispatch(handlers, "session_before_compact", { reason: "threshold", signal }, ctx);
+    if (staged) expect(result.compaction.details.runId).toBe(staged);
+    expect(result.compaction.summary.includes("Anchor (unverified): legacy-marker")).toBe(navigation);
+    expect(branch[2]).toMatchObject({ details: { anchor: { name: "legacy-marker" } } });
+  });
+
   it("applies the carried handoff with no model call when the block engine has no credentials", async () => {
     const { pi, handlers } = fakePi();
     smartCompactExtension(pi);
@@ -619,6 +645,7 @@ describe("extension lifecycle end to end", () => {
         return Reflect.get(target, property);
       },
     });
+    sessionExtension(sitePi);
     smartCompactExtension(sitePi);
     pi.setActiveTools([...tools.keys()]); // Pi activates every registered tool until an owner narrows it.
     const smartCompactTool = captureContextTool(tools, "smart_compact");

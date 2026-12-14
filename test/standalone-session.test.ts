@@ -1,11 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
 import { FORBIDDEN_MODULES, moduleList } from "../scripts/check-standalone.ts";
 import smartCompactExtension from "../src/index.ts";
 import sessionExtension from "../packages/session/src/extension.ts";
 import { createEventBus, recordingHost } from "./helpers/registration-recorder.ts";
-
-const rootBaseline = readFileSync(new URL("./fixtures/root-registration.txt", import.meta.url), "utf8").trimEnd().split("\n");
 
 function load(...extensions: Array<(pi: any) => void>): string[][] {
   const bus = createEventBus();
@@ -16,27 +13,31 @@ function load(...extensions: Array<(pi: any) => void>): string[][] {
   });
 }
 
-/** Multiset difference: what a root loaded alone registers beyond a root loaded after the session standalone. */
-function without(all: string[], taken: string[]): string[] {
-  const rest = [...all];
-  for (const call of taken) rest.splice(rest.indexOf(call), 1);
-  return rest;
-}
+const sessionExt = sessionExtension as (pi: any) => void;
+const rootExt = smartCompactExtension as (pi: any) => void;
 
 describe("pi-smart-session standalone entry", () => {
-  it("registers the session subset of the root registration and nothing else", () => {
-    const [sessionCalls, rootAfter] = load(sessionExtension as (pi: any) => void, smartCompactExtension as (pi: any) => void);
-    // The standalone owns exactly one command the root registers differently.
-    const session = sessionCalls.filter(call => call !== "pi.registerCommand(smart-session,object)");
-    // Order within the root is not asserted: identical handler lines cannot be told apart.
-    expect([...rootAfter].sort()).toEqual(without(rootBaseline, session).sort());
+  it("registers smart_navigation and the /smart-session command only", () => {
+    const [session] = load(sessionExt);
     expect(session).toContain("pi.registerTool(smart_navigation)");
-    expect(sessionCalls.filter(call => call.startsWith("pi.registerCommand"))).toEqual(["pi.registerCommand(smart-session,object)"]);
+    expect(session.filter(call => call.startsWith("pi.registerCommand"))).toEqual(["pi.registerCommand(smart-session,object)"]);
     expect(session.some(call => /registerTool\((?!smart_navigation)/.test(call))).toBe(false);
   });
 
+  it("is independent of the compact root in either load order", () => {
+    const [sessionAlone] = load(sessionExt);
+    const [rootAlone] = load(rootExt);
+    const [session, rootAfter] = load(sessionExt, rootExt);
+    const [rootFirst, sessionAfter] = load(rootExt, sessionExt);
+    expect([...session].sort()).toEqual([...sessionAlone!].sort());
+    expect([...rootAfter].sort()).toEqual([...rootAlone!].sort());
+    expect([...rootFirst].sort()).toEqual([...rootAlone!].sort());
+    expect([...sessionAfter].sort()).toEqual([...sessionAlone!].sort());
+    expect(rootAfter.some(call => call.includes("smart_navigation") || call.includes("smart-session"))).toBe(false);
+  });
+
   it("registers nothing when an earlier extension owns the session surface", () => {
-    const [first, second] = load(sessionExtension as (pi: any) => void, sessionExtension as (pi: any) => void);
+    const [first, second] = load(sessionExt, sessionExt);
     expect(first.length).toBeGreaterThan(0);
     expect(second).toEqual([]);
   });
