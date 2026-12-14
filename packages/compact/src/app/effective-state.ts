@@ -11,7 +11,7 @@ import { formatSummarySplit, summarySourceSplit } from "../domain/telemetry.ts";
 import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
 import { effectiveContextWindow } from "../../../shared/src/utils/tokens.ts";
 import { contextPressure } from "./background-preparation.ts";
-import { describeMemoryBackendReadiness, mnemopiTarget, resolveHindsightTarget, type MemoryBackendReadiness } from "../../../memory/src/index.ts";
+import type { SmartExtensions } from "../../../shared/src/app/extensions.ts";
 import { resolveModels } from "./model-routing.ts";
 import type { SmartCompactPolicySnapshot } from "./smart-compact-policy.ts";
 import type { ModelFeasibility } from "./model-feasibility.ts";
@@ -27,7 +27,6 @@ export interface EffectiveReadiness {
   canCompact: boolean;
   blockers: string[];
   warnings: string[];
-  memory: MemoryBackendReadiness;
 }
 
 const hasCredentials = (available: Model<Api>[], model: Model<Api> | undefined): boolean =>
@@ -65,9 +64,7 @@ export async function describeReadiness(
     warnings.push("Model window " + window.toLocaleString("en-US") + " tokens; maxContextTokens is off, so automatic compaction waits for "
       + config.minContextPercent + "% of the full window. Set maxContextTokens to trigger earlier.");
   }
-  const memory = await describeMemoryBackendReadiness(config);
-  if (!memory.ready) warnings.push("Memory: " + memory.reason + " Compaction can still run.");
-  return { canCompact: blockers.length === 0, blockers, warnings, memory };
+  return { canCompact: blockers.length === 0, blockers, warnings };
 }
 
 
@@ -87,6 +84,7 @@ export async function describeEffectiveState(
   config: CompactConfig,
   policy: SmartCompactPolicySnapshot,
   runtime?: EffectiveRuntimeState,
+  memory?: SmartExtensions["memory"],
 ): Promise<string> {
   const available = ctx.modelRegistry.getAvailable();
   const { sumModel, segModel } = resolveModels(ctx, ctx.model, config);
@@ -97,7 +95,6 @@ export async function describeEffectiveState(
       + (configured && configured !== effective ? "; configured " + label(configured) + " not found, using fallback" : "");
   };
   const sessionId = resolveSessionId(ctx);
-  const projectId = deriveProjectIdFromCwd(ctx.cwd);
   const lines = ["Effective state — local evidence only", route("Reader", ctx.model)];
   lines.push(route("Summary", sumModel, config.summaryModel), route("Map", segModel, config.segmentationModel));
   const codex = [sumModel, segModel].some(model => model && isChatGptCodex(model));
@@ -152,15 +149,13 @@ export async function describeEffectiveState(
   lines.push("Context hygiene: " + (config.contextHygieneEnabled ? "on (pressure only, or once the prompt cache is cold; roomy warm history stays unchanged)"
     : backgroundHygiene ? "on (enabled by effective background strategy, pressure-gated)" : "off")
     + ((config.contextHygieneEnabled || backgroundHygiene) && config.toolLoading === "off" ? " — automatic trims inactive: agent tools are off, so archived output could not be read back" : ""));
-  const memory = await describeMemoryBackendReadiness(config);
-  lines.push("Memory selected: " + config.memoryBackend + (projectId ? " (project-bound)" : " — unavailable: no project scope"));
-  lines.push("Memory readiness: " + memory.reason);
-  if (config.memoryBackend === "mnemopi" && projectId) {
-    lines.push("Store: " + displayPath(mnemopiTarget(config, projectId).dbPath));
-  } else if (config.memoryBackend === "hindsight") {
-    const target = resolveHindsightTarget(config);
-    if ("ok" in target && target.ok) lines.push("Existing server: " + label(target.target.baseUrl) + "; bank " + label(target.target.bankId));
-    lines.push("Hindsight only: no Mnemopi access or local fallback; no server is installed.");
+  if (memory) {
+    const projectId = deriveProjectIdFromCwd(ctx.cwd);
+    const store = memory.destination(config, projectId);
+    lines.push("Memory selected: " + config.memoryBackend + (projectId ? " (project-bound)" : " — unavailable: no project scope"));
+    if (store.dbPath) lines.push("Store: " + displayPath(store.dbPath));
+    if (store.baseUrl) lines.push("Existing server: " + label(store.baseUrl) + "; bank " + label(store.bankId));
+    if (config.memoryBackend === "hindsight") lines.push("Hindsight only: no Mnemopi access or local fallback; no server is installed.");
   }
   const sessionRuns = isUnresolvedSessionId(sessionId) ? [] : readMetricsLog(200).filter(entry => entry?.sessionId === sessionId);
   const last = sessionRuns.at(-1);

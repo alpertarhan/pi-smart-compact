@@ -1,6 +1,6 @@
 /** Data of `/smart-compact status`: one builder for the list and the text report. */
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { loadConfig } from "../../../shared/src/utils/config.ts";
+import { compactConfig, type SmartExtensions } from "../../../shared/src/app/extensions.ts";
 import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
 import { formatRecentIssues } from "../../../shared/src/utils/issues.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
@@ -14,6 +14,7 @@ import { metricDuration } from "../ui/dashboard-insights.ts";
 import { buildMetricsReport, metricMs } from "../ui/metrics-report.ts";
 import { formatBytes, formatStorageReport } from "../ui/storage-report.ts";
 import { inspectArtifactStorage } from "./artifact-storage.ts";
+import { START_WHEN } from "../ui/settings-categories.ts";
 import { describeEffectiveState, describeReadiness } from "./effective-state.ts";
 import { createModelFeasibilityResolver } from "./model-feasibility.ts";
 import { agentToolState, type SmartCompactPolicy } from "./smart-compact-policy.ts";
@@ -49,10 +50,8 @@ export interface StatusData {
  before: StatusSection[];
  after: StatusSection[];
  loops: LoopEditor;
- /** The full inventory, for the metrics report key. */
- storageText: string;
- /** Effective state and every recent issue, for the metrics report key. */
- diagnosticsText: string;
+ storage(signal?: AbortSignal): Promise<{ rows: StatusRow[]; text: string }>;
+ metrics(): Promise<string>;
 }
 
 export const OPEN_ISSUES = "Open issues";
@@ -126,19 +125,34 @@ function runRows(ctx: ExtensionCommandContext): StatusRow[] {
   });
 }
 
+async function storage(signal?: AbortSignal) {
+ const report = await inspectArtifactStorage(signal);
+ const { retention, totals } = report;
+ const backups = listBackups(retention.backupMaxFiles).length;
+ const rows = [
+  { label: "Backups", value: backups + " · keeps up to " + retention.backupMaxFiles + " files for " + retention.backupMaxAgeDays + " days" },
+  { label: "Cache", value: "pruned after " + retention.legacyCachePruneDays + " days" },
+  { label: "Session files", value: report.sessionFilesScanned + " scanned" + (report.scanComplete ? "" : " (incomplete)") +
+   " · saved output " + totals.files + " files, " + formatBytes(totals.bytes) },
+ ];
+ return { rows, text: formatStorageReport(report) };
+}
+
 export async function buildStatus(
  ctx: ExtensionCommandContext,
- dependencies: { policy: Pick<SmartCompactPolicy, "snapshot">; getRuntimeState?: (ctx: ExtensionCommandContext) => EffectiveRuntimeState },
+ dependencies: { policy: Pick<SmartCompactPolicy, "snapshot">; extensions?: SmartExtensions; getRuntimeState?: (ctx: ExtensionCommandContext) => EffectiveRuntimeState },
 ): Promise<StatusData> {
- const config = loadConfig();
+ const config = compactConfig(dependencies.extensions);
  const snapshot = dependencies.policy.snapshot();
  const runtime = dependencies.getRuntimeState?.(ctx);
+ const memory = dependencies.extensions?.memory;
  const effectiveConfig = { ...config, autoTrigger: snapshot.autoTrigger };
- const readiness = await describeReadiness(ctx, effectiveConfig, runtime, await createModelFeasibilityResolver(ctx, effectiveConfig));
+ const backend = await memory?.readiness(config);
+ // Planning a full summary reads and prices the branch. Do that only for a detailed report.
+ const interactive = ctx.hasUI && ctx.mode === "tui";
+ const check = async () => describeReadiness(ctx, effectiveConfig, runtime, await createModelFeasibilityResolver(ctx, effectiveConfig));
+ const readiness = interactive ? await describeReadiness(ctx, effectiveConfig, runtime) : await check();
  const tool = agentToolState(snapshot, config.toolLoading);
- const storage = await inspectArtifactStorage();
- const { retention, totals } = storage;
- const backups = listBackups(retention.backupMaxFiles).length;
  const allIssues = formatRecentIssues();
  const issues = allIssues.split("\n").slice(1, 1 + RECENT_LIMIT);
  return {
@@ -146,9 +160,10 @@ export async function buildStatus(
    {
     title: "State",
     rows: [
-     { label: "Mode", value: config.mode + " · " + (snapshot.autoTrigger ? "automatic on pressure" : "trigger off") },
+     { label: "Mode", value: config.mode + " · " + (snapshot.autoTrigger ? START_WHEN[config.autoTriggerStrategy] : "trigger off") },
      ...readiness.blockers.map((value) => ({ label: "Blocked", value })),
      ...readiness.warnings.map((value) => ({ label: "Warning", value })),
+     ...(backend ? [{ label: "Memory readiness", value: backend.reason }] : []),
     ],
    },
    {
@@ -159,27 +174,19 @@ export async function buildStatus(
   after: [
    { title: "Recent issues", rows: issues.map((line) => ({ label: "", value: line.trim() })) },
    { title: "Last runs", rows: runRows(ctx) },
-   {
-    title: "Storage",
-    rows: [
-     { label: "Backups", value: backups + " · keeps up to " + retention.backupMaxFiles + " files for " + retention.backupMaxAgeDays + " days" },
-     { label: "Cache", value: "pruned after " + retention.legacyCachePruneDays + " days" },
-     { label: "Session files", value: storage.sessionFilesScanned + " scanned · saved output " + totals.files + " files, " + formatBytes(totals.bytes) },
-    ],
-   },
   ],
   loops: createLoopEditor(ctx),
-  storageText: formatStorageReport(storage),
-  diagnosticsText: (await describeEffectiveState(ctx, effectiveConfig, snapshot, runtime)) + "\n\n" + allIssues,
+  storage,
+  async metrics() {
+   const details = await describeEffectiveState(ctx, effectiveConfig, snapshot, runtime, memory);
+   const blockers = interactive ? (await check()).blockers : [];
+   return [details, ...blockers, allIssues, buildMetricsReport()].join("\n\n");
+  },
  };
 }
 
-/** Effective state, every recent issue, the metrics report, then the storage inventory: the `m` key, and the tail of the text report. */
-export function fullReport(data: StatusData): string {
- return data.diagnosticsText + "\n\n" + buildMetricsReport() + "\n\n" + data.storageText;
-}
-
-export function formatStatusText(data: StatusData): string {
+export async function formatStatusText(data: StatusData): Promise<string> {
+ const inventory = await data.storage();
  const section = (title: string, rows: StatusRow[]) => [
   title,
   ...(rows.length ? rows.map((row) => "  " + (row.label ? row.label + ": " : "") + row.value) : ["  none"]),
@@ -189,6 +196,8 @@ export function formatStatusText(data: StatusData): string {
   ...data.before.map((item) => section(item.title, item.rows)),
   section(OPEN_ISSUES, data.loops.rows().map((row) => ({ label: row.label, value: row.value || "open" }))),
   ...data.after.map((item) => section(item.title, item.rows)),
-  fullReport(data),
+  section("Storage", inventory.rows),
+  await data.metrics(),
+  inventory.text,
  ].join("\n\n");
 }

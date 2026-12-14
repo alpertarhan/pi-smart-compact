@@ -20,8 +20,8 @@ describe("status list keys", () => {
     const data: StatusData = {
       before: [{ title: "State", rows: [{ label: "Mode", value: "auto · trigger off" }] }],
       after: [],
-      storageText: "",
-      diagnosticsText: "",
+      storage: async () => ({ rows: [], text: "inventory" }),
+      metrics: async () => { reports++; return "report"; },
       loops: {
         rows: () => [{ id: "loop-1", label: loop.summary, value, description: "Files: src/auth.ts", dismissed: value === "dismissed" }],
         change(id, change) {
@@ -43,25 +43,29 @@ describe("status list keys", () => {
       },
     } as never;
     let reports = 0;
-    const closed = showStatusList(ctx, data, () => { reports++; });
+    const closed = showStatusList(ctx, data);
     return { component: () => component!, changes, closed, reports: () => reports, close: () => close() };
   }
 
   it("p, d and r persist at once and update the row in place", () => {
     const screen = open();
     expect(screen.component().render(80).join("\n")).toContain("Smart compact status");
-    screen.component().handleInput("\x1b[B");
+    screen.component().handleInput("i");
     screen.component().handleInput("p");
     expect(screen.component().render(80).join("\n")).toContain("pinned");
     screen.component().handleInput("r");
     screen.component().handleInput("d");
     expect(screen.changes).toEqual([["loop-1", "pin"], ["loop-1", "priority"], ["loop-1", "dismiss"]]);
     expect(screen.component().render(80).join("\n")).toContain("dismissed");
+    expect(screen.component().render(80).join("\n")).toContain("d reopen");
   });
 
-  it("m closes the list and then writes the report; Esc closes without one", async () => {
+  it("m loads metrics on demand; Esc closes without loading a report", async () => {
     const withReport = open();
     withReport.component().handleInput("m");
+    await Promise.resolve();
+    withReport.component().handleInput("\x1b");
+    withReport.component().handleInput("\x1b");
     await withReport.closed;
     expect(withReport.reports()).toBe(1);
 
