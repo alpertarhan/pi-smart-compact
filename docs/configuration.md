@@ -302,7 +302,7 @@ timeout does not start Pi's compactor.
 | Route | Key | TUI label | Default |
 | --- | --- | --- | --- |
 | Summary (reducer and single pass) | `summaryModel` | `Summary model` | The chat model |
-| Map (batch notes) | `segmentationModel` | `Topic split model` | The summary model |
+| Map (batch notes) | `segmentationModel` | `Map model` | The summary model |
 
 Model values are `provider/model` strings. Manual, agent and automatic runs use
 the same routes. Choosing a summary model never switches the chat model.
@@ -310,7 +310,7 @@ the same routes. Choosing a summary model never switches the chat model.
 | Key | TUI label | Default | Values |
 | --- | --- | --- | --- |
 | `summaryThinkingLevel` | `Summary thinking` | `minimal` | `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, or `null` (provider default) |
-| `segmentationThinkingLevel` | `Topic split thinking` | `minimal` | Same, for map calls |
+| `segmentationThinkingLevel` | `Map thinking` | `minimal` | Same, for map calls |
 
 `summaryThinkingLevel` covers the reducer and single-pass calls. Both default to
 `minimal` because reasoning tokens add up over multi-call compaction. An
@@ -483,9 +483,9 @@ settings. Tracking does not retry writes or start an agent turn.
 | `mode` | `auto` \| `fast` \| `balanced` \| `thorough` | `auto` | `Mode` |
 | `profiles` | per-profile numeric overrides | built-in | `› Mode budgets` |
 | `summaryModel` | `provider/model` \| `null` | `null` | `Summary model` |
-| `segmentationModel` | `provider/model` \| `null` | `null` | `Topic split model` |
+| `segmentationModel` | `provider/model` \| `null` | `null` | `Map model` |
 | `summaryThinkingLevel` | level \| `null` | `minimal` | `Summary thinking` |
-| `segmentationThinkingLevel` | level \| `null` | `minimal` | `Topic split thinking` |
+| `segmentationThinkingLevel` | level \| `null` | `minimal` | `Map thinking` |
 | `agentToolAccess` | `inherit` \| `enabled` \| `disabled` | `inherit` | `Agent can compact` |
 | `toolLoading` | `lazy` \| `eager` \| `off` | `eager` | `Agent tools` |
 | `autoTrigger` | boolean | `true` | `Automatic compaction` |
@@ -574,7 +574,7 @@ setting or preset that selects another one, and summaries written by earlier
 releases are not rewritten.
 
 - The summary model writes the final update. When the conversation needs
-  multiple batches, the segmentation model (the map route) first extracts
+  multiple batches, the map model first extracts
   notes. The engine reserves room for the final update and marks unsummarized
   batches. No step assigns a coverage score.
 - Check **Constraints & Preferences** for omitted rules and **Critical Context**

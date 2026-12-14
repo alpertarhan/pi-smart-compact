@@ -66,7 +66,7 @@ function makeRC(behaviour: "complete" | "error"): RunContext {
   firstKeptEntryId: "id",
   originBranchHeadId: "id",
   tokensBefore: 0,
-  details: { runId: "persist-lifecycle-run", engine: "block/1", method: "eesv" } as any,
+  details: { runId: "persist-lifecycle-run", engine: "block/1", method: "eesv" } as PendingCompaction["details"],
   sessionId: "test-session",
  };
  slot.set(stagedPayload);

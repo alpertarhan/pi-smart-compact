@@ -53,8 +53,8 @@ export const MODEL_SETTINGS = [
   },
   {
     id: "segmentationModel",
-    label: "Topic split model",
-    description: "Splits long conversations into topics before summarizing. Default: the summary model.",
+    label: "Map model",
+    description: "Writes notes for each batch before the final summary. Default: the summary model.",
   },
 ] as const satisfies ReadonlyArray<{
   id: GlobalConfigPath;
