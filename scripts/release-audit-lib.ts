@@ -6,6 +6,13 @@ export function getNpmPackFilename(result: unknown): string | null {
   return filename ? (filename as { filename: string }).filename : null;
 }
 
+export const WORKER_SRC = "./packages/memory/src/app/mnemopi-worker.ts";
+
+/** `bun build` arguments for the Mnemopi worker. It runs as its own Bun process outside Pi's module aliases, so only the engine stays external and TypeBox is bundled. */
+export function workerBuildArgs(outfile: string): string[] {
+  return [WORKER_SRC, "--outfile", outfile, "--target", "bun", "--minify", "--external", "@oh-my-pi/pi-mnemopi"];
+}
+
 export type AuditMode = "root" | "session" | "memory";
 
 export interface PackageSpec {
@@ -20,8 +27,10 @@ export interface PackageSpec {
   runtimeJs: string[];
   /** Standalone packs list every allowed file; the root pack keeps its required list and forbidden rules only. */
   allowed?: RegExp[];
-  /** Tools the installed entry must register; standalones must register exactly these. */
+  /** Tools the installed entry must register at load. */
   tools: string[];
+  /** The exact commands the package registers. */
+  commands: string[];
   /** OPTIONAL_COMPONENTS keys this package declares as pinned optional peers. */
   optionalPeers: string[];
   mnemopi: boolean;
@@ -34,15 +43,16 @@ export const PACKAGE_SPECS: Record<AuditMode, PackageSpec> = {
     mode: "root", dir: ".", name: "pi-smart-compact", entry: "dist/index.js",
     required: [
       "package/package.json", "package/dist/index.js", "package/dist/src/index.d.ts",
-      "package/dist/rtk.js", "package/dist/src/rtk.d.ts", "package/dist/mnemopi-worker.js",
+      "package/dist/rtk.js", "package/dist/src/rtk.d.ts",
       "package/README.md", "package/CHANGELOG.md",
       "package/LICENSE", "package/SECURITY.md", "package/SUPPORT.md",
       "package/assets/skills/context-management/SKILL.md",
     ],
-    runtimeJs: ["package/dist/index.js", "package/dist/mnemopi-worker.js", "package/dist/rtk.js"],
-    tools: ["smart_compact", "smart_context", "smart_recall", "smart_save_memory"],
-    optionalPeers: ["mnemopi", "bun"],
-    mnemopi: true,
+    runtimeJs: ["package/dist/index.js", "package/dist/rtk.js"],
+    tools: ["smart_compact", "smart_context", "smart_tools"],
+    commands: ["smart-compact"],
+    optionalPeers: [],
+    mnemopi: false,
   },
   session: {
     mode: "session", dir: "packages/session", name: "pi-smart-session", entry: "dist/extension.js",
@@ -53,6 +63,7 @@ export const PACKAGE_SPECS: Record<AuditMode, PackageSpec> = {
       /^package\/dist\/packages\/(session|shared)\/src\/.*\.d\.ts$/,
     ],
     tools: ["smart_navigation"],
+    commands: ["smart-session"],
     optionalPeers: [],
     mnemopi: false,
   },
@@ -65,6 +76,7 @@ export const PACKAGE_SPECS: Record<AuditMode, PackageSpec> = {
       /^package\/dist\/packages\/(memory|session|shared)\/src\/.*\.d\.ts$/,
     ],
     tools: ["smart_recall", "smart_save_memory"],
+    commands: [],
     optionalPeers: ["mnemopi", "bun"],
     mnemopi: true,
   },
@@ -118,37 +130,56 @@ export function engineProblems(distJs: string): string[] {
 
 const callName = (kind: string, call: string): string | null => call.match(new RegExp("^pi\\." + kind + "\\(([^,)]+)"))?.[1] ?? null;
 
+/** Names registered through one `pi.<kind>(name, ...)` call, in order. */
+const registered = (kind: string, calls: string[]): string[] => calls.flatMap(call => callName(kind, call) ?? []);
+
+/** Check registration, not visibility: even a hidden smart_tools must be registered for lazy mode. */
+export function surfaceProblems(mode: AuditMode, calls: string[]): string[] {
+  const spec = PACKAGE_SPECS[mode];
+  const problems: string[] = [];
+  const tools = registered("registerTool", calls);
+  const commands = registered("registerCommand", calls);
+  for (const tool of spec.tools) if (!tools.includes(tool)) problems.push(spec.name + " must register tool " + tool);
+  for (const tool of tools) if (!spec.tools.includes(tool)) problems.push(spec.name + " must not register tool " + tool);
+  for (const command of spec.commands) if (!commands.includes(command)) problems.push(spec.name + " must register command /" + command);
+  for (const command of commands) if (!spec.commands.includes(command)) problems.push(spec.name + " must not register command /" + command);
+  return problems;
+}
+
 /**
  * Co-install problems for packages loaded in `order` on one host. `runs` holds each extension's registration
- * calls, `alone` the calls each package makes when installed by itself. A tool, command or renderer is
- * registered once; per event the handler total equals the single-install set (the root already covers every
- * surface, otherwise the standalones' own sets add up).
+ * calls, `alone` the calls each package makes when installed by itself. Packages own disjoint surfaces and
+ * add up: each registers exactly its single-install set whatever the order, a tool, command or renderer is
+ * registered once, and per event the handler total is the sum of the single installs.
  */
 export function coInstallProblems(order: string[], runs: string[][], alone: Record<string, string[]>): string[] {
   const problems: string[] = [];
   const names = new Map<string, number>();
   const handlers = new Map<string, number>();
   const count = (map: Map<string, number>, key: string, by = 1) => map.set(key, (map.get(key) ?? 0) + by);
-  for (const calls of runs) {
+  runs.forEach((calls, index) => {
+    const pkg = order[index]!;
+    if (JSON.stringify([...calls].sort()) !== JSON.stringify([...(alone[pkg] ?? [])].sort())) {
+      problems.push(pkg + " registered a different set than when installed alone (" + order.join(" + ") + ")");
+    }
     for (const call of calls) {
-      for (const kind of ["registerTool", "registerCommand", "registerMessageRenderer"]) {
+      for (const kind of ["registerTool", "registerCommand", "registerMessageRenderer", "registerEntryRenderer"]) {
         const name = callName(kind, call);
         if (name) count(names, name);
       }
       const event = callName("on", call);
       if (event) count(handlers, event);
     }
-  }
+  });
   for (const [name, times] of names) if (times > 1) problems.push(name + " registered " + times + " times (" + order.join(" + ") + ")");
   const expected = new Map<string, number>();
-  const baseline = order.includes("pi-smart-compact") ? ["pi-smart-compact"] : order;
-  for (const pkg of baseline) for (const call of alone[pkg] ?? []) {
+  for (const pkg of order) for (const call of alone[pkg] ?? []) {
     const event = callName("on", call);
     if (event) count(expected, event);
   }
   for (const event of new Set([...handlers.keys(), ...expected.keys()])) {
     if ((handlers.get(event) ?? 0) !== (expected.get(event) ?? 0)) {
-      problems.push("event " + event + " has " + (handlers.get(event) ?? 0) + " handlers, single install has " + (expected.get(event) ?? 0) + " (" + order.join(" + ") + ")");
+      problems.push("event " + event + " has " + (handlers.get(event) ?? 0) + " handlers, the single installs add up to " + (expected.get(event) ?? 0) + " (" + order.join(" + ") + ")");
     }
   }
   return problems;

@@ -5,10 +5,9 @@
  */
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { workerBuildArgs } from "./release-audit-lib.ts";
 
 const EXTERNALS = ["--external", "@earendil-works/*", "--external", "typebox"];
-const WORKER_SRC = "./packages/memory/src/app/mnemopi-worker.ts";
-const WORKER_EXTERNALS = ["--external", "@oh-my-pi/pi-mnemopi", "--external", "typebox"];
 
 interface Target {
   dir: string;
@@ -25,7 +24,7 @@ const TARGETS: Record<string, Target> = {
     dir: ".",
     entries: ["./src/index.ts", "./src/rtk.ts"],
     externals: EXTERNALS,
-    worker: true,
+    worker: false,
     tsconfig: "tsconfig.json",
   },
   session: {
@@ -60,9 +59,7 @@ const steps: string[][] = [
   ],
 ];
 if (target.worker) {
-  steps.push([
-    "bun", "build", WORKER_SRC, "--outfile", dist + "/mnemopi-worker.js", "--target", "bun", "--minify", ...WORKER_EXTERNALS,
-  ]);
+  steps.push(["bun", "build", ...workerBuildArgs(dist + "/mnemopi-worker.js")]);
 }
 steps.push(
   ["bun", "x", "tsc", "-p", target.tsconfig, "--emitDeclarationOnly", "--outDir", dist, "--declarationMap", "false"],
