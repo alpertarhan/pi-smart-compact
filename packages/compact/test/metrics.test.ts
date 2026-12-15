@@ -66,6 +66,21 @@ describe("metrics reporting", () => {
     expect(report).toContain("Stage provider/model comparison");
   });
 
+  it("counts discarded calls but not their proposed savings or reliability", () => {
+    const base = { ...cache.getMetricsSummary(services.createServices()), ts: new Date(0).toISOString(),
+      sessionId: "s", provider: "local", totalCalls: 2, tokensSaved: 300, durationMs: 10 };
+    const report = metricsReport.buildMetricsReport([
+      { ...base, status: "success" },
+      { ...base, status: "timeout", tokensSaved: 0 },
+      { ...base, status: "discarded", runType: "tool", preparationDiscardReason: "ttl" },
+    ]);
+    expect(report).toContain("LLM calls: 6");
+    expect(report).toContain("Tokens saved: 300t");
+    expect(report).toContain("local: n=3, avg=10ms, p95=10ms, saved=300t, reliability=50%");
+    expect(report).not.toContain("discarded · saved 300t");
+    expect(report).not.toContain("## Preparation policy");
+  });
+
   it("lists the last 30 runs across sessions and the phase timings of the latest run", () => {
     const run = (index: number, sessionId: string) => ({
       ts: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(), sessionId, status: "success", method: "llm", mode: "balanced",

@@ -102,6 +102,7 @@ export function toolExpiryMetrics(pending: PendingCompaction): MetricsSnapshot |
  return {
   ...snapshot,
   status: "discarded",
+  tokensSaved: 0,
   preparationDiscardReason: "ttl",
   fallbackReason: "tool-stage:ttl",
  };
