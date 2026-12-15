@@ -259,6 +259,16 @@ describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
     expect([...out.literals.values()].map((literal) => literal.text)).toEqual(["Never push to main."]);
   });
 
+  it("keeps an absolute-path user directive live while slash commands stay out", () => {
+    const rule = "/home/dev/AGENTS.md is read-only; never edit it.";
+    const out = scan([makeUserMessage("/compact keep rules"), makeUserMessage(rule), makeUserMessage("/skill:review src"), makeUserMessage("/home/dev/AGENTS.md", { customType: "memory-recall" })]);
+    expect(out.steering).toEqual([{ m: 1, origin: "user" }]);
+    expect(out.quotes.map(quote => quote.text)).toEqual([rule]);
+    expect([...out.literals.values()].map(literal => [literal.origin, literal.text])).toEqual([["user", rule]]);
+    expect(renderForMap(makeUserMessage(rule))).toStartWith("[user] ");
+    expect(renderForMap(makeUserMessage("/compact keep rules"))).toStartWith("[context] ");
+  });
+
   it("does not treat a bare progress check as a new directive or as evidence to override one", () => {
     const request = "Neyi bekliyoruz? Release için onayımı bekle.";
     const out = scan([makeUserMessage(request), makeUserMessage("Neyi bekliyoruz?")]);
