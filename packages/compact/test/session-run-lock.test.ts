@@ -143,16 +143,19 @@ describe("SessionRunLock", () => {
     expect(other.acquire("a")).toBe(false);
   }));
 
-  it("releases the session lease when slot creation throws", () => withLeaseDir(dir => {
+  it.each([0, 1])("releases all leases when opening slot %i throws", slot => withLeaseDir(dir => {
     const open = fs.openSync;
     const spy = spyOn(fs, "openSync").mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
-      if (String(file).endsWith("slot-0.lock")) throw Object.assign(new Error("too many open files"), { code: "EMFILE" });
+      if (String(file).endsWith("slot-" + slot + ".lock")) throw Object.assign(new Error("too many open files"), { code: "EMFILE" });
       return (open as (...args: unknown[]) => number)(file, ...rest);
     }) as typeof fs.openSync);
     try {
-      expect(createSessionRunLock(1, { leaseDir: dir }).acquire("a")).toBe(false);
+      expect(createSessionRunLock(slot + 1, { leaseDir: dir }).acquire("a", slot === 1)).toBe(false);
     } finally { spy.mockRestore(); }
     expect(fs.readdirSync(dir)).toEqual([]);
+    const next = createSessionRunLock(2, { leaseDir: dir });
+    expect(next.acquire("b", true)).toBe(true);
+    next.release("b");
   }));
 
   it("fails closed when the lease directory cannot be created", () => {
