@@ -10,7 +10,7 @@ import {
   setDefaultServices,
 } from "../src/infra/services.ts";
 import { getMetricsSummary, trackedComplete } from "../src/utils/cache.ts";
-import type { Model, Api } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Model, Api } from "@earendil-works/pi-ai";
 
 beforeEach(() => {
   resetDefaultServices();
@@ -169,6 +169,29 @@ describe("run-scoped services", () => {
     expect(getMetricsSummary(b).totalInput).toBe(20);
     // The default container must stay untouched — explicit bags only.
     expect(getMetricsSummary(getDefaultServices()).totalCalls).toBe(0);
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["zero-filled", { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 }],
+    ["cached", { input: 0, output: 10, cacheRead: 6030, cacheWrite: 0, totalTokens: 6040 }],
+  ] as const)("accounts for a nonempty response with %s usage before admitting another call", async (kind, usage) => {
+    const services = createServices({
+      llm: { complete: async () => ({
+        content: [{ type: "text", text: "generated ".repeat(100) }], usage,
+      }) as AssistantMessage },
+    });
+    services.budget.setLimits(0, 10_000);
+    const call = () => trackedComplete("batch", { id: "m", provider: "openai", contextWindow: 128_000 } as Model<Api>,
+      { messages: [{ role: "user", content: "input ".repeat(4000), timestamp: 1 }] }, { maxTokens: 500 }, services);
+    await call();
+    const [metric] = services.metrics.snapshot();
+    expect(metric.usageEstimated).toBe(kind !== "cached");
+    expect(services.budget.inputTokenCount()).toBe(metric.inputTokens + metric.cacheHitTokens);
+    expect(services.budget.inputTokenCount()).toBeGreaterThan(5000);
+    expect(services.budget.outputTokenCount()).toBeGreaterThan(0);
+    if (kind === "cached") expect(metric).toMatchObject({ inputTokens: 0, cacheHitTokens: 6030, outputTokens: 10 });
+    await expect(call()).rejects.toThrow(BudgetExceededError);
   });
 
   it("conservatively estimates missing provider usage for metrics and budgets", async () => {

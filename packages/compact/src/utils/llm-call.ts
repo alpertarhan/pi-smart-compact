@@ -141,10 +141,12 @@ export async function trackedComplete(
   const resp = await svc.llm.complete(model, safeRequest, resolvedOpts);
   const latency = Date.now() - start;
   const usage = resp.usage;
+  // A stream that never received its usage chunk can leave zeroes in every counter.
+  const placeholder = usage?.input === 0 && usage.output === 0 && !usage.cacheRead && !usage.cacheWrite && !usage.totalTokens;
   const hasInputUsage =
-   typeof usage?.input === "number" && Number.isFinite(usage.input);
+   !placeholder && typeof usage?.input === "number" && Number.isFinite(usage.input);
   const hasOutputUsage =
-   typeof usage?.output === "number" && Number.isFinite(usage.output);
+   !placeholder && typeof usage?.output === "number" && Number.isFinite(usage.output);
   const inputT = hasInputUsage ? Math.max(0, usage.input) : estimatedInput;
   const outputT = hasOutputUsage
    ? Math.max(0, usage.output)
