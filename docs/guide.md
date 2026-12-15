@@ -803,8 +803,10 @@ nothing is recalled or saved, and Compact makes no memory request.
 | Artifacts | Archived tool output for retrieval | Per origin session | Only you, by hand |
 
 A project is the Git root, or the working directory when there is no Git root.
-Your home directory and the filesystem root are never projects; memory tools
-fail there.
+Memory tools refuse your home directory and the filesystem root, including
+symlinks to either. If your home directory is itself a Git repository (for
+example, for dotfiles), start Pi in a project with its own Git root. This
+keeps unrelated folders from sharing one project ID. No stored facts are moved.
 
 ### Memory store (`memoryBackend`)
 
@@ -1079,7 +1081,7 @@ What is not covered:
 | Agent says a summary is staged, but context did not shrink | Run `/compact` within 5 minutes. With automatic compaction off, nothing else consumes it. |
 | `smart_recall`, `smart_save_memory` or `smart_navigation` missing | Check `/smart-compact extensions`. Install the package if missing. After installation, run `/reload` even if the package shows as loaded: Pi can restore an older tool selection when you resume a session. Check `/tools`. |
 | `smart_context` or another loaded tool missing | With **On demand**, the agent loads a group through `smart_tools`; with **Off**, no context tool is shown; see [agent tools](#agent-tools). Check `/tools`. |
-| Memory tools say they "must run from a project directory" | Start Pi from inside a project, not from your home directory or `/`. |
+| Memory tools say they "must run from a project directory" | Check `git rev-parse --show-toplevel`. Neither the working directory nor the Git root can be your home directory or `/`. |
 | Compaction inbox stays paused | After cancellation, continue the conversation or retry compaction. Do not reload a nonempty queue: it is not durable. Only participating senders can defer messages. |
 | Hindsight remains accepted | Watch for a separate background status update. Tracking stops after two minutes; `smart_recall` can refresh the receipt again. Acceptance is not completion. |
 | Hindsight save refused, `FAILED` or "outcome unknown" | See [Hindsight troubleshooting](./hindsight-memory.md#troubleshooting). No other store is used as a fallback. |

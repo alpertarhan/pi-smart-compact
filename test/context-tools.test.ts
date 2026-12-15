@@ -263,6 +263,19 @@ describe("context memory tools", () => {
     }
   });
 
+  it.each(["hindsight", "mnemopi"])("refuses %s under a HOME git root before using any store", async memoryBackend => {
+    writeSmartCompactSettings({ memoryBackend, hindsightBaseUrl: "http://127.0.0.1:1", hindsightBankId: "test" });
+    expect(Bun.spawnSync(["git", "init", "--quiet", home]).exitCode).toBe(0);
+    const cwd = path.join(home, "project");
+    fs.mkdirSync(cwd);
+    const ctx = context(false, cwd);
+    const { tools } = registeredTools();
+    const save = await tools.get("smart_save_memory").execute("s", { kind: "context", content: "local" }, undefined, undefined, ctx);
+    const recall = await tools.get("smart_recall").execute("r", { query: "local" }, undefined, undefined, ctx);
+    expect(save.content[0].text).toContain("run from a project directory");
+    expect(recall.content[0].text).toContain("run from a project directory");
+  });
+
   it("shows the full scrubbed content before an unapproved long memory write", async () => {
     writeSmartCompactSettings({ memoryBackend: "mnemopi", toolLoading: "lazy" });
     const { tools } = registeredTools();
