@@ -7,7 +7,8 @@
 
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import type { AssistantMessage, TextContent } from "@earendil-works/pi-ai";
-import type { BlockLiteral, BlockOp, ContinuityBlock, LlmChunk, LlmMessage, ReducerOutput } from "../../../shared/src/types.ts";
+import type { ContinuityBlock, LlmChunk, LlmMessage } from "../../../shared/src/types.ts";
+import type { BlockLiteral, BlockOp, ReducerOutput } from "./types.ts";
 import { getProviderCaps } from "../../../shared/src/utils/tokens.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { extractText } from "../utils/extraction.ts";

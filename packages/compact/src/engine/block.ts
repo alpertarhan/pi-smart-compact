@@ -8,7 +8,8 @@ import type { ObservedFact, SaidCandidate } from "./scan-window.ts";
  * token budget); everything else labels or degrades.
  */
 
-import type { BlockEntry, BlockKind, BlockLiteral, BlockOp, BlockOrigin, BlockRecentItem, ContinuityBlock, LlmMessage, ProgressItem, ReducerOutput } from "../../../shared/src/types.ts";
+import type { BlockEntry, BlockKind, BlockOrigin, BlockRecentItem, ContinuityBlock, LlmMessage } from "../../../shared/src/types.ts";
+import type { BlockLiteral, BlockOp, ProgressItem, ReducerOutput } from "./types.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { isNonLiveConstraintText } from "../utils/extraction.ts";

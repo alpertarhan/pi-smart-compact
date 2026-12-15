@@ -24,7 +24,7 @@ import {
 } from "../scripts/task-eval-case.ts";
 import { emptyBlock, isCompleteOp } from "../packages/compact/src/engine/block.ts";
 import { MAP_PROMPT, REDUCER_PROMPT, parseLooseJson, renderReducerInput, validateReducerOutput } from "../packages/compact/src/engine/reduce.ts";
-import type { BlockLiteral } from "../packages/shared/src/types.ts";
+import type { BlockLiteral } from "../packages/compact/src/engine/types.ts";
 
 /** The ref grammar is owned by the memory module and mid-hardening; the
  * fixture uses whatever shape the real parser currently accepts. */

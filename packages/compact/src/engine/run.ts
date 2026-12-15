@@ -6,7 +6,8 @@
  */
 
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
-import type { ContinuityBlock, LlmMessage, LoopOverride, ReducerOutput, SmartCompactDetails } from "../../../shared/src/types.ts";
+import type { ContinuityBlock, LlmMessage, LoopOverride, SmartCompactDetails } from "../../../shared/src/types.ts";
+import type { ReducerOutput } from "./types.ts";
 import type { ExtractedRc, ReducedRc } from "../app/run-context.ts";
 import { advance } from "../app/run-context.ts";
 import { ModelCapacityError } from "../domain/error-classes.ts";

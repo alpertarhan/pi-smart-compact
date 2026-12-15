@@ -1,4 +1,5 @@
-import type { BlockEntry, BlockKind, BlockRecentItem, ContinuityBlock, ProgressItem } from "../../../shared/src/types.ts";
+import type { BlockEntry, BlockKind, BlockRecentItem, ContinuityBlock } from "../../../shared/src/types.ts";
+import type { ProgressItem } from "./types.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
 import { clipText, foldRepeatedSentences, goalBound, oneLine, ONE_LINE_SHARE, quotableLiterals, SECTION_SHARE } from "./block.ts";
