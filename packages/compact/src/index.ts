@@ -52,7 +52,7 @@ import {
  loadScopedCompactionState,
  renderContinuityCapsule,
 } from "./utils/state.ts";
-import { branchBlockState } from "./engine/run.ts";
+import { branchBlockState } from "./engine/plan.ts";
 import { createNativeContinuityBridge } from "./app/native-continuity-bridge.ts";
 import { createSettledAutoTrigger } from "./app/settled-auto-trigger.ts";
 import { contextPressure, createBackgroundPreparation } from "./app/background-preparation.ts";

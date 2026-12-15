@@ -8,7 +8,7 @@ import { branchEntryIds, isUnresolvedSessionId, resolveSessionId } from "../../.
 import type { LoopOverride, OpenLoop } from "../../../shared/src/types.ts";
 import { listBackups } from "../utils/backups.ts";
 import { readMetricsLog } from "../utils/cache.ts";
-import { branchBlockState } from "../engine/run.ts";
+import { branchBlockState } from "../engine/plan.ts";
 import { applyLoopOverrides, loadScopedCompactionState, loadScopedLoopOverrides, paddedOverrideState, saveCompactionState, saveLoopOverrides, upsertLoopOverride } from "../utils/state.ts";
 import { metricDuration } from "../ui/dashboard-insights.ts";
 import { buildMetricsReport, metricMs } from "../ui/metrics-report.ts";
