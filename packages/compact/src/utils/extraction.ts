@@ -2,7 +2,6 @@
  * Deterministic tool-call indexing, file-operation tracking and error cataloguing.
  */
 
-import path from "node:path";
 import type { LlmMessage, StructuredExtraction } from "../../../shared/src/types.ts";
 import { NO_OP_RE, LIKELY_ERROR_RE, ERROR_RETRY_WINDOW, ERROR_RESOLVE_WINDOW, TRUNC, ID_PREFIX } from "../../../shared/src/constants.ts";
 import { isRecord, isToolCallBlock, isTextBlock } from "../../../shared/src/utils/type-guards.ts";

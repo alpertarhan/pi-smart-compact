@@ -131,14 +131,11 @@ export interface CompactConfig {
 
 export interface ProviderCapabilities {
  maxOutputTokens: number;
- supportsTools: boolean | "probe";
  tokenRatioEstimate: number;
  concurrencyLimit: number;
  cacheStrategy: "anthropic" | "openai" | "none";
  /** Provider-specific auto-trigger timeout multiplier. Slower providers get more headroom. */
  timeoutMultiplier: number;
- /** Suggested upper bound for single-pass compaction before chunking is preferred. */
- singlePassTokenMultiplier: number;
  /** Documented prompt-cache control surface; see ProviderCacheCaps. */
  cacheControl: ProviderCacheCaps;
 }

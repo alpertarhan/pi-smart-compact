@@ -118,10 +118,10 @@ describe("getProviderCaps", () => {
     for (const p of providers) {
       const caps = getProviderCaps(p);
       expect(caps.maxOutputTokens).toBeGreaterThan(0);
+      expect(Number.isSafeInteger(caps.concurrencyLimit)).toBe(true);
       expect(caps.concurrencyLimit).toBeGreaterThan(0);
       expect(caps.tokenRatioEstimate).toBeGreaterThan(0);
       expect(caps.timeoutMultiplier).toBeGreaterThanOrEqual(1);
-      expect(caps.singlePassTokenMultiplier).toBeGreaterThan(0);
       expect(["anthropic", "openai", "none"]).toContain(caps.cacheStrategy);
     }
   });

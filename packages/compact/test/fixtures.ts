@@ -220,10 +220,9 @@ export function makeTieredRc(
 			? { readerEstimator: makeReaderTokenEstimator({ provider: summary.provider, id: summary.id, api: "openai-responses" }, services.tokenCalibration) }
 			: {}),
 		providerCaps: {
-			maxOutputTokens: 8192, supportsTools: true as boolean | "probe",
+			maxOutputTokens: 8192,
 			tokenRatioEstimate: 4.0, concurrencyLimit: 5,
 			cacheStrategy: "none", timeoutMultiplier: 1.0,
-			singlePassTokenMultiplier: 1.0,
 		},
 		stage: "tiered",
 	} as unknown as TieredRc;
