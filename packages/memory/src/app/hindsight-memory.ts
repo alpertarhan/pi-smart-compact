@@ -6,7 +6,7 @@
  * - transport failures after sending are "unknown (may have been accepted)";
  * - a resolve never deletes while a retain for the same document may still be
  *   extracting (it would silently recreate the "deleted" fact);
- * - remote failure is always surfaced, whatever the local fallback did.
+ * - remote failure is always surfaced; no other store is consulted.
  */
 import { createHash } from "node:crypto";
 import { errorDetail } from "../../../shared/src/utils/issues.ts";

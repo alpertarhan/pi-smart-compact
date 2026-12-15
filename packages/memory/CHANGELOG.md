@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Refuse project memory at the home directory or filesystem root, including symlinks and directories that inherit a home Git repository. Existing facts are not migrated.
+- Pause reads, saves and resolution when settings are unreadable or the selected destination or key is invalid. Missing settings still select Mnemopi, and inactive-store settings do not block the selected store.
+
 ## [0.1.0] - 2026-12-14
 
 ### Added
