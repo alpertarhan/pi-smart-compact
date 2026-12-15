@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+- Keep file-path instructions and current work visible when old model notes repeat. Recover the exact archived page for ranged and parent-session reads.
+- Use the same evidence and user turn for model selection and compaction. Keep map calls within the selected provider's concurrency limit and preserve batch order.
+- Estimate missing or zero-filled usage without miscounting cache hits. Release all acquired background slots on failure.
+- Record expired tool preparations as discarded spend. Count only applied savings in totals and exclude neutral outcomes from group reliability.
+- Report invalid Memory destinations without silently selecting a different store. Session and Memory remain optional.
+
 - Update the optional Mnemopi engine to 19.6.1. Use the install command from your installed version of Memory. Compact and Hindsight do not require this component.
 
 ## [11.0.0] - 2026-12-14
