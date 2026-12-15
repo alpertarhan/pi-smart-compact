@@ -1,6 +1,7 @@
 /** The window scan shares the tool-call index across file tracking, error detection and observed facts. */
 
-import type { BlockLiteral, BlockOrigin, LlmChunk, LlmMessage } from "../../../shared/src/types.ts";
+import type { BlockOrigin, LlmChunk, LlmMessage } from "../../../shared/src/types.ts";
+import type { BlockLiteral } from "./types.ts";
 import type { TokenEstimator } from "../../../shared/src/utils/tokens.ts";
 import { AGENT_MESH_TYPE, EXTENSION_MESSAGE_LABEL, TRIM_RISK_LINE_RE, TRUNC } from "../../../shared/src/constants.ts";
 import { ANCHOR_CUSTOM_TYPE, anchorFromEntry } from "../../../shared/src/app/navigation-data.ts";

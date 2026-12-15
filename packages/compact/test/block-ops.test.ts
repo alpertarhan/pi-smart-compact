@@ -2,7 +2,8 @@ import { describe, expect, it } from "bun:test";
 import { appendRecent, applyOps, boundGoal, emptyBlock, fitBlock, goalBound, importLegacyState, isBlockRecord, quotableLiterals, selectQuotes, type EvidenceContext } from "../src/engine/block.ts";
 import { validateReducerOutput } from "../src/engine/reduce.ts";
 import { findBase } from "../src/engine/plan.ts";
-import type { BlockEntry, BlockLiteral, BlockOp, ContinuityBlock, ReducerOutput } from "../../shared/src/types.ts";
+import type { BlockEntry, ContinuityBlock } from "../../shared/src/types.ts";
+import type { BlockLiteral, BlockOp, ReducerOutput } from "../src/engine/types.ts";
 
 /** m0 … m5 are on the branch; m2 is a tool result; m4 and m5 are user messages. */
 function ctx(over: Partial<EvidenceContext> = {}): EvidenceContext {

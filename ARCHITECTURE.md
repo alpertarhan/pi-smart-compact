@@ -554,6 +554,11 @@ Window selection, recovery, pruning and extraction feed the block engine
 (V2), which updates a structured record of the goal, constraints, decisions
 and issues. There is no other engine and no switch for one.
 
+The persisted `ContinuityBlock` belongs to `packages/shared/src/types.ts`.
+The scanner's literal index and the reducer's proposals are transient:
+`engine/types.ts` describes them and `engine/block.ts` checks them before
+they can change the stored block.
+
 Model selection and execution both use `planWindow` in `engine/plan.ts`.
 It drops evidence outside the branch, applies issue overrides and decides
 whether two batches can go directly to the reducer. The preview estimates
