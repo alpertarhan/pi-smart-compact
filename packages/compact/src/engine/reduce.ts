@@ -202,7 +202,7 @@ export async function runMaps(
  signal?: AbortSignal,
 ): Promise<MapOutcome[]> {
  const limit = getProviderCaps(call.model.provider).concurrencyLimit;
- const results = new Array<MapOutcome>(batches.length);
+ const results: MapOutcome[] = [];
  let next = 0;
  const worker = async () => {
   while (!signal?.aborted && next < batches.length) {
