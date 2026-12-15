@@ -3,7 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { hostContext, registerHost, startSession } from "./helpers/memory-host.ts";
-import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
+import { describeMemoryBackendReadiness, resolveHindsightTarget } from "../packages/memory/src/index.ts";
+import { loadConfig, resetConfigCache } from "../packages/shared/src/utils/config.ts";
 import { resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 import { isRecord } from "../packages/shared/src/utils/type-guards.ts";
 
@@ -230,6 +231,48 @@ describe("context memory tools", () => {
     );
     expect(result.content[0].text).toContain("removed local graph");
     expect(result.details).toEqual({ ref });
+  });
+
+  it.each([
+    ["{", "settings.json"],
+    ["[]", "settings.json"],
+    ['{"smartCompact":null}', "smartCompact"],
+    ['{"semanticCompact":null}', "semanticCompact"],
+    ['{"smartCompact":{"memoryBackend":"hindsigt"}}', "memoryBackend"],
+    ['{"smartCompact":{"mnemopiDataDir":"relative"}}', "mnemopiDataDir"],
+    ['{"smartCompact":{"memoryBackend":"hindsight","hindsightBaseUrl":"http://127.0.0.1:1","hindsightBankId":"test","hindsightApiKeyEnv":"bad key"}}', "hindsightApiKeyEnv"],
+  ])("blocks memory before choosing a different destination: %s", async (raw, key) => {
+    writeSmartCompactSettings({});
+    fs.writeFileSync(path.join(home, ".pi", "agent", "settings.json"), raw);
+    const { tools } = registeredTools();
+    const confirmations: Array<{ title: string; message: string }> = [];
+    const ctx = hostContext({ cwd: process.cwd(), approve: () => false, confirmations });
+    const config = loadConfig();
+    const ready = await describeMemoryBackendReadiness(config);
+    expect(ready.ready).toBe(false);
+    expect(ready.reason).toContain(key);
+    if (config.memoryBackend === "hindsight") expect(resolveHindsightTarget(config)).toMatchObject({ ok: false });
+    for (const [tool, args] of [
+      ["smart_save_memory", { kind: "context", content: "local" }],
+      ["smart_save_memory", { status: "resolved", ref: "invalid" }],
+      ["smart_recall", { query: "local" }],
+    ] as const) {
+      const result = await tools.get(tool).execute("blocked", args, undefined, undefined, ctx);
+      expect(result.content[0].text).toContain(key);
+      expect(result.content[0].text).not.toContain("bad key");
+    }
+    expect(confirmations).toHaveLength(0);
+  });
+
+  it("keeps invalid inactive settings from blocking the selected store", async () => {
+    writeSmartCompactSettings({ memoryBackend: "hindsight", hindsightBaseUrl: "https://h.example.com",
+      hindsightBankId: "test", mnemopiDataDir: "relative" });
+    expect(await describeMemoryBackendReadiness(loadConfig())).toMatchObject({ backend: "hindsight", ready: true });
+    writeSmartCompactSettings({ memoryBackend: "mnemopi", hindsightApiKeyEnv: "bad key" });
+    const confirmations: Array<{ title: string; message: string }> = [];
+    const ctx = hostContext({ cwd: process.cwd(), approve: () => false, confirmations });
+    await registeredTools().tools.get("smart_save_memory").execute("decline", { kind: "context", content: "test" }, undefined, undefined, ctx);
+    expect(confirmations[0]?.message).toContain("Local Mnemopi");
   });
 
   it("fails closed for project memory save and recall from HOME or root", async () => {

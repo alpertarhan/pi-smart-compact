@@ -63,6 +63,7 @@ async function entries(extensions: SmartExtensions) {
 }
 
 async function memoryState(memory: NonNullable<SmartExtensions["memory"]>, config: ReturnType<typeof loadConfig>): Promise<Pick<Entry, "value" | "detail">> {
+ if (config.memoryConfigError) return { value: "needs setup", detail: config.memoryConfigError };
  try {
   const state = await memory.readiness(config);
   return state.ready

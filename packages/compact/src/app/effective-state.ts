@@ -5,6 +5,7 @@ import { AUTO_TRIGGER_TIMEOUT_CAP_MS, LARGE_CONTEXT_WINDOW_TOKENS, MIN_TOKEN_THR
 import { isChatGptCodex } from "../infra/llm-client.ts";
 import { home } from "../../../shared/src/infra/paths.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
+import type { LoadedConfig } from "../../../shared/src/utils/config.ts";
 import type { CompactConfig } from "../../../shared/src/types.ts";
 import { readMetricsLog } from "../utils/cache.ts";
 import { formatSummarySplit, summarySourceSplit } from "../domain/telemetry.ts";
@@ -81,7 +82,7 @@ function displayPath(file: string): string {
 /** Local evidence, not a connectivity/authentication probe; never acquire a lease or create a store. */
 export async function describeEffectiveState(
   ctx: ExtensionContext,
-  config: CompactConfig,
+  config: LoadedConfig,
   policy: SmartCompactPolicySnapshot,
   runtime?: EffectiveRuntimeState,
   memory?: SmartExtensions["memory"],
@@ -149,7 +150,8 @@ export async function describeEffectiveState(
   lines.push("Context hygiene: " + (config.contextHygieneEnabled ? "on (pressure only, or once the prompt cache is cold; roomy warm history stays unchanged)"
     : backgroundHygiene ? "on (enabled by effective background strategy, pressure-gated)" : "off")
     + ((config.contextHygieneEnabled || backgroundHygiene) && config.toolLoading === "off" ? " — automatic trims inactive: agent tools are off, so archived output could not be read back" : ""));
-  if (memory) {
+  if (memory && config.memoryConfigError) lines.push("Memory unavailable: " + config.memoryConfigError);
+  else if (memory) {
     const projectId = deriveProjectIdFromCwd(ctx.cwd);
     const store = memory.destination(config, projectId);
     lines.push("Memory selected: " + config.memoryBackend + (projectId ? " (project-bound)" : " — unavailable: no project scope"));
