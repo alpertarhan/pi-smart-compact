@@ -12,10 +12,13 @@ import { createSessionRunLock } from "../../shared/src/app/session-run-lock.ts";
 import { resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
 import { REDUCER_PROMPT } from "../src/engine/reduce.ts";
 import { resetConfigCache } from "../../shared/src/utils/config.ts";
+import { getProviderCaps } from "../../shared/src/utils/provider-caps.ts";
 
-// Pi replaces a session by disposing it, which invalidates its extension context. A manual run still
-// waiting on the model must then neither call the model again, stage a candidate, nor keep its lock.
-it("a manual run in a session Pi replaced makes no further model calls and leaves nothing behind", async () => {
+// Pi invalidates the old extension context when it disposes a replaced session.
+it.each(["reducer", "approval", "maps"])("stops manual compaction when Pi replaces the session during %s", async phase => {
+  const maps = phase === "maps";
+  const approval = phase === "approval";
+  const wave = maps ? getProviderCaps("anthropic").concurrencyLimit : 1;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "psc-replaced-"));
   const home = process.env.HOME;
   process.env.HOME = root;
@@ -23,7 +26,8 @@ it("a manual run in a session Pi replaced makes no further model calls and leave
   try {
     fs.mkdirSync(path.join(root, ".pi", "agent"), { recursive: true });
     fs.writeFileSync(path.join(root, ".pi", "agent", "settings.json"),
-      JSON.stringify({ smartCompact: { requireApproval: false, backupEnabled: false } }));
+      JSON.stringify({ smartCompact: { requireApproval: approval, backupEnabled: false,
+        profiles: maps ? { aggressive: { batchMaxTokens: 5_000 } } : undefined } }));
     const authPath = path.join(root, "auth.json");
     fs.writeFileSync(authPath, JSON.stringify({ anthropic: { type: "api_key", key: "SYNTHETIC-NO-REQUEST" } }));
     const runtime = await ModelRuntime.create({ authPath, modelsPath: path.join(root, "models.json"),
@@ -31,7 +35,7 @@ it("a manual run in a session Pi replaced makes no further model calls and leave
     const model = { ...runtime.getModel("anthropic", "claude-opus-5-5")!, baseUrl: "http://127.0.0.1:1", contextWindow: 100_000 };
     const settings = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false }, cacheWarming: "off" });
     const manager = SessionManager.inMemory(root);
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < (maps ? 60 : 12); i++) {
       manager.appendMessage({ role: "user", content: "Preserve evidence. " + "Detail about this task. ".repeat(600), timestamp: i * 2 });
       const message: AssistantMessage = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
         content: [{ type: "text", text: "Recorded evidence. ".repeat(600) }], stopReason: "stop", timestamp: i * 2 + 1,
@@ -48,21 +52,24 @@ it("a manual run in a session Pi replaced makes no further model calls and leave
     await loader.reload();
     const { session } = await createAgentSession({ cwd: root, agentDir: root, model, modelRuntime: runtime,
       settingsManager: settings, resourceLoader: loader, sessionManager: manager, thinkingLevel: "off" });
-    await session.bindExtensions({});
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    let calls = 0;
-    let callsAfterReplacement = 0;
-    let replaced = false;
+    let approvals = 0;
+    const ui = {
+      notify() {}, setWidget() {},
+      async custom() { approvals++; entered.resolve(); await release.promise; return "apply"; },
+    };
+    await session.bindExtensions(approval ? { uiContext: ui as never, mode: "tui" } : {});
+    const calls: string[] = [];
     const reply = (reducer: boolean) => JSON.stringify(reducer
       ? { ops: [], done: [{ t: "The evidence is preserved", s: "observed" }], inFlight: [], next: [] }
       : { done: [], decided: [], fixes: [], files: [], lits: [] });
     setLlmClient({ complete: async (_model, body) => {
       const first = (body as { messages: { content: { text?: string }[] }[] }).messages[0]!.content;
       const reducer = first.map(block => block.text ?? "").join("").startsWith(REDUCER_PROMPT);
-      calls++;
-      if (replaced) callsAfterReplacement++;
-      if (calls === 1) { entered.resolve(); await release.promise; }
+      calls.push(reducer ? "reducer" : "map");
+      if (!approval && calls.length === wave) entered.resolve();
+      if (!approval) await release.promise;
       return { role: "assistant", stopReason: "stop", content: [{ type: "text",
         text: reply(reducer) }] } as never;
     } });
@@ -70,13 +77,15 @@ it("a manual run in a session Pi replaced makes no further model calls and leave
     const nativeCompact = session.compact.bind(session);
     session.compact = (...args) => { nativeCompactions++; return nativeCompact(...args); };
     const id = manager.getSessionId();
-    const command = session.prompt("/smart-compact fast").catch((error: Error) => error);
+    const command = session.prompt(maps ? "/smart-compact fast --max-calls=12" : "/smart-compact fast").catch((error: Error) => error);
     await entered.promise;
+    const before = [...calls];
     session.dispose();
-    replaced = true;
     release.resolve();
     await command;
-    expect(callsAfterReplacement).toBe(0);
+    expect(approvals).toBe(approval ? 1 : 0);
+    expect(before).toEqual(Array(wave).fill(maps ? "map" : "reducer"));
+    expect(calls).toEqual(before);
     expect(nativeCompactions).toBe(0);
     expect(pendingRef.isPresent(id)).toBe(false);
     expect(runLock.isSessionActive(id)).toBe(false);
