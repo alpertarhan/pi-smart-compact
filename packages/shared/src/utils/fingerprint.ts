@@ -1,7 +1,8 @@
+import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { home } from "../infra/paths.ts";
-import { findGitRoot as findGitRootCached } from "../infra/git.ts";
+import { findGitRoot } from "../infra/git.ts";
 import { ID_PREFIX, TRUNC } from "../constants.ts";
 
 /**
@@ -25,17 +26,6 @@ function hashProjectId(seed: string): string {
       .digest("hex")
       .slice(0, TRUNC.PROJ_ID_HASH)
   );
-}
-
-/**
- * Find the git root for the current working directory.
- * Returns null if not in a git repo.
- *
- * Implementation is delegated to `infra/git.ts` which caches per cwd so that
- * the auto-trigger code path does not pay the execSync cost on every run.
- */
-export function findGitRoot(cwd: string): string | null {
-  return findGitRootCached(cwd);
 }
 
 /**
@@ -104,17 +94,27 @@ function deriveFromRelativePaths(paths: string[]): string {
   return hashProjectId(topEntries.join(",") + "|" + stableDirs.join(","));
 }
 
-/** Project id from the cwd (or its git root); null for an empty cwd, HOME or the filesystem root. */
+function physicalPath(dir: string): string | null {
+  try { return fs.realpathSync(dir); }
+  catch (error) {
+    // A host may supply a not-yet-created cwd. Do not trust inaccessible or cyclic paths.
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? dir : null;
+  }
+}
+
 export function deriveProjectIdFromCwd(cwd: string): string | null {
   if (typeof cwd !== "string" || !cwd.trim()) return null;
   const resolved = path.resolve(cwd);
-  if (
-    resolved === path.parse(resolved).root ||
-    resolved === path.resolve(home())
-  ) {
-    return null;
-  }
-  return hashProjectId(findGitRoot(resolved) ?? resolved);
+  const physical = physicalPath(resolved);
+  const userHome = physicalPath(path.resolve(home()));
+  if (!physical || !userHome || physical === userHome || physical === path.parse(physical).root) return null;
+
+  // A dotfiles repository makes HOME the git root of otherwise unrelated directories.
+  const root = findGitRoot(physical);
+  if (!root) return hashProjectId(resolved);
+  const project = root === physical ? physical : physicalPath(root);
+  if (!project || project === userHome || project === path.parse(project).root) return null;
+  return hashProjectId(root);
 }
 
 /** The id that stands for "no project" (HOME, root): nothing may be stored under it, or every such session shares it. */

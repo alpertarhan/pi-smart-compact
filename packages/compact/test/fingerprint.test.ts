@@ -6,8 +6,8 @@ import path from "node:path";
 import {
   deriveProjectId,
   deriveProjectIdFromCwd,
-  findGitRoot,
 } from "../../shared/src/utils/fingerprint.ts";
+import { findGitRoot } from "../../shared/src/infra/git.ts";
 
 const TEST_CWD = ""; // empty cwd forces path-based derivation in tests
 
@@ -318,6 +318,33 @@ describe("deriveProjectId — cwd/git-root priority", () => {
       else process.env.HOME = previousHome;
       if (previousUserProfile === undefined) delete process.env.USERPROFILE;
       else process.env.USERPROFILE = previousUserProfile;
+    }
+  });
+
+  it("rejects HOME aliases and a dotfiles git root but keeps nested repositories", () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "psc-dotfiles-"));
+    const home = path.join(temp, "home");
+    const alias = path.join(temp, "alias");
+    const previous = process.env.HOME;
+    try {
+      fs.mkdirSync(home);
+      fs.symlinkSync(home, alias, "junction");
+      process.env.HOME = alias;
+      expect(deriveProjectIdFromCwd(home)).toBeNull();
+      expect(Bun.spawnSync(["git", "init", "--quiet", home]).exitCode).toBe(0);
+      for (const name of ["apples", "pears"]) {
+        const cwd = path.join(home, name);
+        fs.mkdirSync(cwd);
+        expect(deriveProjectIdFromCwd(cwd)).toBeNull();
+        expect(deriveProjectId(cwd, makeExtraction(), "session")).toBe("unknown");
+      }
+      const nested = path.join(home, "owned");
+      expect(Bun.spawnSync(["git", "init", "--quiet", nested]).exitCode).toBe(0);
+      expect(deriveProjectIdFromCwd(nested)).not.toBeNull();
+      expect(deriveProjectIdFromCwd(path.join(alias, "owned"))).toBe(deriveProjectIdFromCwd(nested));
+    } finally {
+      process.env.HOME = previous;
+      fs.rmSync(temp, { recursive: true, force: true });
     }
   });
 
