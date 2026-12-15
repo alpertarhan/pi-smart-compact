@@ -1247,6 +1247,34 @@ describe("runBlockEngine", () => {
   expect(seen.filter((call) => !call.map).every((call) => call.reasoning === undefined)).toBe(true);
  });
 
+ it("runs at most the map provider's concurrencyLimit maps at once and keeps note order", async () => {
+  const first = Promise.withResolvers<void>();
+  const mapModel = { provider: "anthropic", id: "map", contextWindow: 200_000 } as Model<Api>;
+  let active = 0;
+  let peak = 0;
+  let maps = 0;
+  const order: string[] = [];
+  const rc = prepareInput(makeTieredRc(Array.from({ length: 12 }, (_, i) => makeUserMessage("Step " + i + " " + "x".repeat(300)))));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ mapModel, batchMaxTokens: 40, maxMaps: 50, complete: async (_m, body, opts) => {
+   if (opts.phase !== "batch") {
+    order.push(...(promptOf(body).match(/map \d+/g) ?? []));
+    return makeAssistantMessage(reducer, { stopReason: "stop" });
+   }
+   const n = maps++;
+   active++; peak = Math.max(peak, active);
+   if (n === 0) await first.promise;
+   else if (n === 1) first.resolve();
+   await Promise.resolve();
+   active--;
+   return makeAssistantMessage(JSON.stringify({ done: ["map " + n], decided: [], fixes: [], files: [], lits: [] }), { stopReason: "stop" });
+  } }));
+  expect(maps).toBe(out.counters.mapCalls);
+  expect(maps).toBeGreaterThan(4);
+  expect(peak).toBe(3);
+  expect(order).toEqual(Array.from({ length: maps }, (_, i) => "map " + i));
+ });
+
  it("an abort raised during the reducer starts no second rung and ends the run as cancelled (E7)", async () => {
   const controller = new AbortController();
   const calls: string[] = [];
