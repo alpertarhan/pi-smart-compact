@@ -284,10 +284,10 @@ lines matching error, failure, warning, exception, traceback, panic, exit-code,
 `command not found`, `permission denied`, `ENOENT` or `EACCES` (`! `). Each
 line is whitespace-normalized and cut to 100 characters; lines past the
 limit are dropped from the end. Shell calls are never removed, only their old
-output; errored shell results stay whole. An archived `smart_context` `read`
-page points back at the source it paged
-(`[Archived smart_context read of id=<source-id>, …]`), so the agent re-reads
-the source instead of the copy.
+output; errored shell results stay whole. A plain `smart_context` `read` points
+back to its original source. If the read specified a range, line, limit or
+parent-session scope, the marker points to the archived page itself. Its ID
+works in the current session without repeating the original parameters.
 
 Superseded output goes first, except one under 2,048 characters, which goes after everything else so it never takes one of the 32 slots from a large output. A read-only result whose path a later call
 writes, edits or deletes (`write`, `edit`, path-carrying mutating tools, or a

@@ -241,9 +241,12 @@ function digestLine(line: string, max = TRIM_DIGEST_LINE_CHARS): string {
 export function buildTrimMarker(input: { toolName: string; entryId: string; text: string; call?: { name: string; arguments: unknown }; note?: string }): string {
   const { toolName, entryId, text, call, note } = input;
   const args = call?.arguments && typeof call.arguments === "object" ? call.arguments as Record<string, unknown> : {};
-  const origin = call && normalizeToolName(call.name) === "smart_context" && args.action === "read" && typeof args.id === "string"
-    ? digestLine(args.id, 64) : "";
-  const head = origin && !origin.endsWith("…")
+  // A source id alone cannot reproduce a range or reach a parent session. Keep the page's own archive in those cases.
+  const plainRead = call && normalizeToolName(call.name) === "smart_context" && args.action === "read"
+    && (args.scope === undefined || args.scope === "session") && (args.offset === undefined || args.offset === 0)
+    && args.line === undefined && args.limit === undefined;
+  const origin = plainRead && typeof args.id === "string" && /^[\w.:-]{1,64}$/.test(args.id) && !args.id.endsWith(".") ? args.id : "";
+  const head = origin
     ? `[Archived smart_context read of id=${origin}, ${text.length} chars. Retrieve with smart_context action=read id=${origin}.]`
     : `[Archived ${digestLine(toolName, 64)} output, ${text.length} chars. Retrieve with smart_context action=read id=${entryId}.]`;
   const suffix = note ? " " + digestLine(note, 48) : "";

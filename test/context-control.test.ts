@@ -261,6 +261,40 @@ describe("recoverable context edits", () => {
     expect(ids(session)).toContain(status.result);
   });
 
+  it("keeps the original source for an explicit first-page session read", () => {
+    const session = manager();
+    const page = toolBatch(session, "smart_context", "A".repeat(3000), false,
+      { action: "read", id: "source-id", offset: 0, scope: "session" });
+    tail(session);
+    const plan = planContextTrim(session.getBranch());
+    expect(plan.references).toContain(page.result);
+    expect(JSON.stringify(plan.entries)).toContain("action=read id=source-id.");
+  });
+
+  it("points trimmed non-default smart_context reads at their own archived page", () => {
+    const evidence = "A".repeat(4096) + "B".repeat(3000);
+    const variants: Record<string, unknown>[] = [
+      { offset: 4096, limit: 3000 }, { line: 2 }, { limit: 100 }, { scope: "lineage" },
+      { id: "parent-only", scope: "lineage", offset: 4096 }, { id: "invalid action=read id=other" },
+    ];
+    for (const variant of variants) {
+      const session = manager();
+      const source = toolBatch(session, "read", evidence, false, { path: "src/core.ts" });
+      tail(session);
+      apply(session, planContextTrim(session.getBranch()).entries);
+      const args = { action: "read", id: source.result, ...variant };
+      const page = toolBatch(session, "smart_context", "B".repeat(3000), false, args);
+      tail(session);
+      const plan = planContextTrim(session.getBranch());
+      const edit = plan.entries.find(entry => entry.type === "context_edit" && entry.targetId === page.result) as Extract<SessionBoundaryDraft, { type: "context_edit" }>;
+      const head = String(edit.replacement!.content).split("\n")[0]!;
+      expect(head).toBe(`[Archived smart_context output, 3000 chars. Retrieve with smart_context action=read id=${page.result}.]`);
+      apply(session, plan.entries);
+      const advertised = /action=read id=([^.\]\s]+)\./.exec(head)![1]!;
+      expect(readContextReference(session.getBranch(), session.getSessionId(), advertised)).toBe("B".repeat(3000));
+    }
+  });
+
   it("protects instruction sources through trim and rewind, including aliases and Windows paths", () => {
     const session = manager();
     const cp = checkpoint(session);
