@@ -2,12 +2,12 @@ import { expect, it } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { AssistantMessage, Message, ToolCall } from "@earendil-works/pi-ai";
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import type { Message, ToolCall } from "@earendil-works/pi-ai";
 import {
-  createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager,
+  createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager,
   type AgentSession,
 } from "@earendil-works/pi-coding-agent";
+import { offlineModel, offlineTurn } from "./offline-pi.ts";
 import { DEFAULT_CONFIG } from "../../shared/src/constants.ts";
 import { inspectContext } from "../src/app/context-operations.ts";
 import { registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";
@@ -16,11 +16,7 @@ it("delivers the checkpoint prefix plus one research report to the next real Pi 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "psc-research-rewind-"));
   let session: AgentSession | undefined;
   try {
-    const authPath = path.join(root, "auth.json");
-    fs.writeFileSync(authPath, JSON.stringify({ anthropic: { type: "api_key", key: "SYNTHETIC-NO-REQUEST" } }));
-    const runtime = await ModelRuntime.create({ authPath, modelsPath: path.join(root, "models.json"),
-      modelsStorePath: path.join(root, "models-cache.json"), allowModelNetwork: false, refreshOnCreate: false });
-    const model = { ...runtime.getModel("anthropic", "claude-opus-5-5")!, baseUrl: "http://127.0.0.1:1", contextWindow: 200_000 };
+    const { model, runtime } = await offlineModel(root);
     const settings = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false }, cacheWarming: "off" });
     const manager = SessionManager.inMemory(root);
     const errors: unknown[] = [];
@@ -49,15 +45,7 @@ it("delivers the checkpoint prefix plus one research report to the next real Pi 
     session.agent.streamFunction = (_model, context) => {
       const call = calls[requests.length];
       requests.push(structuredClone(context.messages));
-      const message: AssistantMessage = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
-        content: call ? [{ type: "toolCall", id: "offline-" + requests.length, ...call }] : [{ type: "text", text: "Continue from the research findings." }],
-        stopReason: call ? "toolUse" : "stop", timestamp: Date.now(),
-        usage: { input: 500, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 505,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
-      const stream = createAssistantMessageEventStream();
-      stream.push({ type: "done", reason: call ? "toolUse" : "stop", message });
-      stream.end();
-      return stream;
+      return offlineTurn(model, call ? [{ type: "toolCall", id: "offline-" + requests.length, ...call }] : "Continue from the research findings.");
     };
     await session.prompt("Research auth expiry, then resume the original task with concise findings. Do not edit files yet.");
     expect(requests).toHaveLength(4);
