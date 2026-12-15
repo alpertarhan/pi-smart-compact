@@ -97,6 +97,16 @@ describe("resolveAnchorTarget", () => {
     expect(resolveAnchorTarget(sm, "missing")).toBeNull();
   });
 
+  it("refuses a repeated result id between the anchor and its assistant call", () => {
+    const sm = SessionManager.inMemory();
+    const first = addAnchor(sm, "alpha", "first");
+    sm.appendMessage({
+      role: "toolResult", toolCallId: "call-alpha", toolName: "smart_navigation", content: [], isError: false, timestamp: 3,
+      details: { anchor: { name: "alpha", targetId: first.result, summary: "not a second call" } },
+    });
+    expect(resolveAnchorTarget(sm, "alpha")).toBe(first.result);
+  });
+
   it("does not guess when anchor data does not verify", () => {
     const sm = SessionManager.inMemory();
     sm.appendMessage({ role: "user", content: "start", timestamp: 1 });

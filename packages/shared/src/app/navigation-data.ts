@@ -111,8 +111,8 @@ export function branchAnchors(branch: readonly unknown[]): Array<{ id: string; n
 /** In-session lists show at most this many newest synthetic (compaction) anchors; older ones stay as data. */
 const SYNTHETIC_ANCHOR_VISIBLE_LIMIT = 2;
 
-function orderedAnchors(sm: NavigationSession): AnchorRecord[] {
- const newest = getAnchors(sm).reverse();
+function orderedAnchors(anchors: AnchorRecord[]): AnchorRecord[] {
+ const newest = anchors.toReversed();
  // Visibility budget: compaction anchors flood nothing — the newest few stay
  // listed, older ones remain on the branch (boundary/recall data) but hidden
  // from list views. User anchors are never hidden.
@@ -127,26 +127,30 @@ function orderedAnchors(sm: NavigationSession): AnchorRecord[] {
 }
 
 export function listAnchors(sm: NavigationSession, query: AnchorQuery = {}): AnchorPage {
- return page(orderedAnchors(sm).filter(a => matchesKeyword(a.data, query.keyword)), query, LIST_DEFAULT_LIMIT);
+ return page(orderedAnchors(getAnchors(sm)).filter(a => matchesKeyword(a.data, query.keyword)), query, LIST_DEFAULT_LIMIT);
 }
 
-function hasAnchorToolCall(entry: SessionEntry | undefined, toolCallId: unknown, name: string): boolean {
+// A sequential batch chains tool results. Trust the chain only if one assistant turn owns every call.
+function inAnchorBatch(sm: NavigationSession, entry: SessionEntry | undefined, toolCallId: string, name: string): boolean {
+ const preceding = new Map<string, string>();
+ while (entry?.type === "message" && entry.message.role === "toolResult") {
+  const { toolCallId: id, toolName } = entry.message;
+  if (id === toolCallId || preceding.has(id)) return false;
+  preceding.set(id, toolName);
+  entry = entry.parentId ? sm.getEntry(entry.parentId) : undefined;
+ }
  if (entry?.type !== "message" || entry.message.role !== "assistant") return false;
- return entry.message.content.some(block => {
-  if (block.type !== "toolCall" || block.id !== toolCallId) return false;
-  if (block.name !== NAVIGATION_TOOL_NAME && block.name !== LEGACY_CONTEXT_TOOL_NAME) return false;
-  return block.arguments.action === "anchor" && block.arguments.name === name;
- });
+ let found = false;
+ for (const block of entry.message.content) {
+  if (block.type !== "toolCall") continue;
+  if (preceding.get(block.id) === block.name) preceding.delete(block.id);
+  if (block.id === toolCallId && (block.name === NAVIGATION_TOOL_NAME || block.name === LEGACY_CONTEXT_TOOL_NAME)
+    && block.arguments.action === "anchor" && block.arguments.name === name) found = true;
+ }
+ return found && preceding.size === 0;
 }
 
-/**
- * Entry to pivot to so the anchor's summary stays on the new branch.
- *
- * Anchors record targetId as the leaf at creation time: for tool anchors that
- * is the assistant toolCall, whose toolResult child carries the summary. When
- * the anchor entry is that verified child, pivot to it instead. Anything that
- * does not verify falls back to the recorded target, or null if it is gone.
- */
+/** Keep the verified result with its summary; unverified anchors fall back to their recorded target. */
 function pivotTargetOf(sm: NavigationSession, anchor: AnchorRecord): string | null {
  const { targetId, name } = anchor.data;
  if (!targetId || targetId === anchor.id) return anchor.id;
@@ -155,16 +159,28 @@ function pivotTargetOf(sm: NavigationSession, anchor: AnchorRecord): string | nu
  const entry = sm.getEntry(anchor.id);
  if (entry?.parentId !== targetId) return targetId;
  if (entry.type === "custom_message") return anchor.id;
- if (entry.type === "message" && entry.message.role === "toolResult" && hasAnchorToolCall(target, entry.message.toolCallId, name)) {
+ if (entry.type === "message" && entry.message.role === "toolResult" && inAnchorBatch(sm, target, entry.message.toolCallId, name)) {
   return anchor.id;
  }
  return targetId;
 }
 
+/** Viewing a named anchor must not substitute the summary at its older pivot target. */
+export function findAnchor(sm: NavigationSession, target: string): AnchorRecord | undefined {
+ const anchors = getAnchors(sm);
+ if (sm.getEntry(target)) return anchors.find(a => a.id === target) ?? anchors.find(a => a.data.targetId === target);
+ const named = orderedAnchors(anchors).find(a => a.data.name === target);
+ if (named) return named;
+ const labelled = sm.getEntries().find(entry => sm.getLabel(entry.id) === target);
+ return labelled && (anchors.find(a => a.id === labelled.id) ?? anchors.find(a => a.data.targetId === labelled.id));
+}
+
 /** Resolve an entry id, anchor name or label to the entry a pivot should land on. */
 export function resolveAnchorTarget(sm: NavigationSession, target: string): string | null {
  if (!target) return null;
- const anchors = orderedAnchors(sm);
+ const records = getAnchors(sm);
+ if (records.some(a => a.id === target)) return target;
+ const anchors = orderedAnchors(records);
  if (sm.getEntry(target)) {
   for (const anchor of anchors) {
    if (anchor.data.targetId !== target) continue;
