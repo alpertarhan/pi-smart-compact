@@ -126,6 +126,22 @@ describe("resolveAnchorTarget", () => {
     expect(resolveAnchorTarget(sm, "alpha")).toBe(first.result);
   });
 
+  it("keeps a saved anchor readable if the recorded call has no arguments", () => {
+    const sm = SessionManager.inMemory();
+    const message = anchorCall("call-b", "B");
+    const block = message.content[0];
+    if (block.type !== "toolCall") throw new Error("Expected an anchor call");
+    block.arguments = null as never;
+    const parent = sm.appendMessage(message);
+    sm.appendMessage({
+      role: "toolResult", toolCallId: "call-b", toolName: "smart_navigation", content: [], isError: false, timestamp: 2,
+      details: { anchor: { name: "B", targetId: parent, summary: "recorded summary" } },
+    });
+
+    expect(findAnchor(sm, "B")?.data.summary).toBe("recorded summary");
+    expect(resolveAnchorTarget(sm, "B")).toBe(parent);
+  });
+
   it("does not guess when anchor data does not verify", () => {
     const sm = SessionManager.inMemory();
     sm.appendMessage({ role: "user", content: "start", timestamp: 1 });
