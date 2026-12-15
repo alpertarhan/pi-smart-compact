@@ -17,7 +17,8 @@ import {
   createPendingSlot,
   type ConsumeResult,
 } from "../src/app/pending-slot.ts";
-import type { PendingCompaction } from "../../shared/src/types.ts";
+import type { MetricsSnapshot, PendingCompaction } from "../../shared/src/types.ts";
+import { toolExpiryMetrics } from "../src/app/steps/metrics.ts";
 import type { SessionIdentityContext } from "../../shared/src/infra/session-identity.ts";
 
 let runCounter = 0;
@@ -229,5 +230,55 @@ describe("PendingSlot — same-session overwrite", () => {
     const r = slot.consume(ctxWith("sess_a"));
     assertOk(r);
     expect(r.pending.summary).toBe("second");
+  });
+});
+
+describe("pending slot expiry reporting", () => {
+  it("reports an expired entry once, whether pruned or consumed", () => {
+    let t = 0;
+    const expired: string[] = [];
+    const slot = createPendingSlot({ ttlMs: 100, now: () => t, onExpire: (p) => expired.push(p.runId) });
+    const a = makePayload("A");
+    const b = makePayload("B");
+    slot.set(a);
+    slot.set(b);
+    t = 101;
+    expect(slot.consume(ctxWith("A")).kind).toBe("expired");
+    expect(slot.size()).toBe(0); // prunes B
+    slot.size();
+    slot.consume(ctxWith("B"));
+    expect(expired).toEqual([a.runId, b.runId]);
+  });
+
+  it("does not report consumed, cleared or overwritten entries", () => {
+    const expired: string[] = [];
+    let t = 0;
+    const slot = createPendingSlot({ ttlMs: 100, now: () => t, onExpire: (p) => expired.push(p.runId) });
+    slot.set(makePayload("A"));
+    slot.set(makePayload("A"));
+    slot.set(makePayload("B"));
+    slot.clear("B");
+    expect(slot.consume(ctxWith("A")).kind).toBe("ok");
+    t = 1000;
+    slot.size();
+    expect(expired).toEqual([]);
+  });
+});
+
+describe("toolExpiryMetrics", () => {
+  const snap = (runType: string) => ({ runType, totalCalls: 3, status: "success" }) as unknown as MetricsSnapshot;
+  const withSnap = (s: MetricsSnapshot | undefined, applyRequested = false) =>
+    ({ ...makePayload("A"), metricsSnapshot: s, applyRequested }) as PendingCompaction;
+
+  it("turns an expired tool candidate into a discarded ttl row without background tag", () => {
+    const row = toolExpiryMetrics(withSnap(snap("tool")));
+    expect(row).toMatchObject({ status: "discarded", preparationDiscardReason: "ttl", totalCalls: 3, fallbackReason: "tool-stage:ttl" });
+    expect(row?.preparation).toBeUndefined();
+  });
+
+  it("ignores non-tool, apply-requested and snapshot-less candidates", () => {
+    expect(toolExpiryMetrics(withSnap(snap("manual")))).toBeNull();
+    expect(toolExpiryMetrics(withSnap(snap("tool"), true))).toBeNull();
+    expect(toolExpiryMetrics(withSnap(undefined))).toBeNull();
   });
 });

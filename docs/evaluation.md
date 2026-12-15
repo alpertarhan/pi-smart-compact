@@ -411,6 +411,9 @@ sample can reach at most 80/100, below the release target of 85.
 
 Completed background work that is discarded is recorded once with its reason
 and cost, never as applied evidence; graceful shutdown waits for that record.
+A foreground `smart_compact` result left unused past its TTL is recorded as
+`discarded` (`tool-stage:ttl`) when the pending slot next checks its age.
+Its calls count toward spend, not background reuse or applied savings.
 Reports show used and discarded preparation, time to ready, wait to use or
 discard, reuse rate and discarded spend. Stage routes keep input, cache-read,
 cache-write and output classes and mark estimated usage. These are measurements

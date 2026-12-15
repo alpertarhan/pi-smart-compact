@@ -12,6 +12,7 @@ import type { RcBase, ReducedRc } from "../run-context.ts";
 import type {
  CompactionMode,
  MetricsSnapshot,
+ PendingCompaction,
 } from "../../../../shared/src/types.ts";
 import type { CompactionYieldEstimate } from "../../domain/error-classes.ts";
 import { aggregateProviderRoutes } from "../../domain/provider-evaluation.ts";
@@ -91,6 +92,18 @@ export function buildSuccessMetrics(
    ? "budget-" + rc.services.budget.reason()
    : undefined,
   redactions: rc.services.scrubber.count(),
+ };
+}
+
+/** Foreground spend belongs in neither background reuse nor applied savings. */
+export function toolExpiryMetrics(pending: PendingCompaction): MetricsSnapshot | null {
+ const snapshot = pending.metricsSnapshot;
+ if (!snapshot || snapshot.runType !== "tool" || pending.applyRequested) return null;
+ return {
+  ...snapshot,
+  status: "discarded",
+  preparationDiscardReason: "ttl",
+  fallbackReason: "tool-stage:ttl",
  };
 }
 
