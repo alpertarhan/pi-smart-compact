@@ -240,6 +240,43 @@ export async function writeGlobalConfigValues(
  }
 }
 
+function configFromSettings(raw: unknown): LoadedConfig {
+ if (!isPlainObject(raw)) {
+  configIssue("root", "the root must be a JSON object; using defaults for compaction.");
+  return { ...defaultConfig(), memoryConfigError: "Fix settings.json: expected a JSON object." };
+ }
+ const key = Object.hasOwn(raw, CONFIG_KEY) ? CONFIG_KEY : CONFIG_KEY_ALT;
+ const sc = Object.hasOwn(raw, key) ? raw[key] : {};
+ if (!isPlainObject(sc)) {
+  configIssue(key, key + " must be an object; using defaults for compaction.");
+  return { ...defaultConfig(), memoryConfigError: "Fix " + key + " in settings.json: expected an object." };
+ }
+ // Validation drops the removed key, so read it first.
+ const legacyProfile = sc.profile;
+ const invalid = validateSmartCompactConfig(sc);
+ const merged: LoadedConfig = {
+  ...defaultConfig(), ...sc,
+  memoryConfigError: invalid ? "Fix " + key + "." + invalid + " in settings.json." : undefined,
+ };
+ if (!("mode" in sc) && isOneOf(COMPRESSION_PROFILES, legacyProfile)) {
+  merged.mode = MODE_FOR_PROFILE[legacyProfile];
+ }
+ if (sc.profiles) {
+  const overrides = sc.profiles as Record<
+   CompressionProfile,
+   Partial<ProfileConfig>
+  >;
+  merged.profiles = Object.fromEntries(
+   COMPRESSION_PROFILES.map((name) => [
+    name,
+    { ...PROFILES[name], ...overrides[name] },
+   ]),
+  ) as Record<CompressionProfile, ProfileConfig>;
+ }
+ if (!merged.backupDir) merged.backupDir = defaultBackupDir();
+ return merged;
+}
+
 let cached: { file: string; stat: fs.Stats; config: LoadedConfig } | undefined;
 
 export function resetConfigCache(): void {
@@ -258,40 +295,9 @@ export function loadConfig(): LoadedConfig {
   }
   if (cached?.file === file && stat.mtimeMs === cached.stat.mtimeMs && stat.ctimeMs === cached.stat.ctimeMs
     && stat.ino === cached.stat.ino && stat.size === cached.stat.size) return cloneConfig(cached.config);
-  const raw: unknown = JSON.parse(fs.readFileSync(file, "utf-8"));
-  if (!isPlainObject(raw)) throw new Error("Invalid settings root");
-  const key = Object.hasOwn(raw, CONFIG_KEY) ? CONFIG_KEY : CONFIG_KEY_ALT;
-  const sc = Object.hasOwn(raw, key) ? raw[key] : {};
-  if (!isPlainObject(sc)) {
-   resetConfigCache();
-   configIssue(key, key + " must be an object; using defaults for compaction.");
-   return { ...defaultConfig(), memoryConfigError: "Fix " + key + " in settings.json: expected an object." };
-  }
-  // Validation drops the removed key, so read it first.
-  const legacyProfile = sc.profile;
-  const invalid = validateSmartCompactConfig(sc);
-  const merged: LoadedConfig = {
-   ...defaultConfig(), ...sc,
-   memoryConfigError: invalid ? "Fix " + key + "." + invalid + " in settings.json." : undefined,
-  };
-  if (!("mode" in sc) && isOneOf(COMPRESSION_PROFILES, legacyProfile)) {
-   merged.mode = MODE_FOR_PROFILE[legacyProfile];
-  }
-  if (sc.profiles) {
-   const overrides = sc.profiles as Record<
-    CompressionProfile,
-    Partial<ProfileConfig>
-   >;
-   merged.profiles = Object.fromEntries(
-    COMPRESSION_PROFILES.map((name) => [
-     name,
-     { ...PROFILES[name], ...overrides[name] },
-    ]),
-   ) as Record<CompressionProfile, ProfileConfig>;
-  }
-  if (!merged.backupDir) merged.backupDir = defaultBackupDir();
-  cached = { file, stat, config: merged };
-  return cloneConfig(merged);
+  const config = configFromSettings(JSON.parse(fs.readFileSync(file, "utf-8")));
+  cached = { file, stat, config };
+  return cloneConfig(config);
  } catch {
   resetConfigCache();
   // JSON parse errors can include the user's settings, including credentials.
