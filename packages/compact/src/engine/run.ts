@@ -21,7 +21,7 @@ import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { appendRecent, applyOps, clipText, emptyBlock, fitBlock, boundGoal, importLegacyState, quotableLiterals, isBlockRecord, readableRecent, resolveLiteral, currentProgress, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { groupForDisplay, renderHandoff } from "./render.ts";
 import { literalKey, mapBatchInput, meshReplies, scanWindow, type ScanResult } from "./scan-window.ts";
-import { emptyLiteralCounters, groupingCandidates, projectedReducerInput, promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, renderReducerInput, type ReducerInput, resolveLiterals, runLadder, runMap, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
+import { emptyLiteralCounters, groupingCandidates, projectedReducerInput, promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, renderReducerInput, type ReducerInput, resolveLiterals, runLadder, runMaps, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
 const NUL = String.fromCharCode(0);
@@ -323,8 +323,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   // Without map credentials no map is tried: every batch keeps a marker naming the cause.
   const outcomes: MapOutcome[] = noSummary ? []
    : options.mapCredentialsUnavailable ? scan.batches.map(() => ({ note: null, error: "map credentials unavailable" }))
-   : await Promise.all(scan.batches.map((batch) =>
-    runMap(batch, { model, maxTokens, refusal }, scan.promptFacts, complete, anchors)));
+   : await runMaps(scan, { model, maxTokens, refusal }, complete, anchors, options.signal);
   options.signal?.throwIfAborted();
   mapsSkipped = outcomes.filter((outcome) => outcome.skipped).length;
   // A failed map leaves one marker naming its range; the facts of that range still reach the reducer.

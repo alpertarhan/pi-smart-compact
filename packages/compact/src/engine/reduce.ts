@@ -8,10 +8,11 @@
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import type { AssistantMessage, TextContent } from "@earendil-works/pi-ai";
 import type { BlockLiteral, BlockOp, ContinuityBlock, LlmChunk, LlmMessage, ReducerOutput } from "../../../shared/src/types.ts";
+import { getProviderCaps } from "../../../shared/src/utils/tokens.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { extractText } from "../utils/extraction.ts";
 import { clipText, isCompleteOp, goalBound, LITERAL_PREVIEW, MAP_NOTE_MAX_TOKENS, literalParts, oneLine, resolveLiteral } from "./block.ts";
-import { mapBatchInput, peerBlocks, type ObservedFact, type SaidCandidate } from "./scan-window.ts";
+import { mapBatchInput, peerBlocks, type ObservedFact, type SaidCandidate, type ScanResult } from "./scan-window.ts";
 
 const NL = String.fromCharCode(10);
 const LITERAL_ROLES: ReadonlySet<unknown> = new Set<BlockLiteral["role"]>(["constraint", "path", "command", "error"]);
@@ -189,6 +190,28 @@ export function mapContext(batch: LlmChunk, facts: ObservedFact[], anchors: stri
  const input = [mapBatchInput(batch), factsInRange(facts, batch.startIndex, batch.endIndex),
   anchors.length ? "Anchors: " + anchors.slice(-4).join("; ") : ""].filter(Boolean).join(NL);
  return promptContext(MAP_PROMPT, input);
+}
+
+/** Reserve in batch order and give the reducer that same order, even when a later call finishes first. */
+export async function runMaps(
+ { batches, promptFacts }: ScanResult,
+ call: MapCall,
+ complete: Complete,
+ anchors: string[],
+ signal?: AbortSignal,
+): Promise<MapOutcome[]> {
+ const limit = getProviderCaps(call.model.provider).concurrencyLimit;
+ const results = new Array<MapOutcome>(batches.length);
+ let next = 0;
+ const worker = async () => {
+  while (!signal?.aborted && next < batches.length) {
+   const index = next++;
+   results[index] = await runMap(batches[index], call, promptFacts, complete, anchors);
+  }
+ };
+ await Promise.all(Array.from({ length: Math.min(limit, batches.length) }, worker));
+ signal?.throwIfAborted();
+ return results;
 }
 
 /** One map call; a failure or unparsable output is reported with its reason and the caller marks the batch by its range. */
