@@ -5,9 +5,10 @@ import path from "node:path";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
-  createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager,
+  createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager,
   type ExtensionAPI, type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { offlineModel } from "./offline-pi.ts";
 import { registerCompactionDelivery } from "../src/app/compaction-delivery.ts";
 import { createPendingSlot } from "../src/app/pending-slot.ts";
 import { createSettledAutoTrigger } from "../src/app/settled-auto-trigger.ts";
@@ -16,11 +17,7 @@ import { resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
 
 async function fixture(cancel = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "psc-delivery-"));
-  const authPath = path.join(root, "auth.json");
-  fs.writeFileSync(authPath, JSON.stringify({ anthropic: { type: "api_key", key: "SYNTHETIC-NO-REQUEST" } }));
-  const runtime = await ModelRuntime.create({ authPath, modelsPath: path.join(root, "models.json"),
-    modelsStorePath: path.join(root, "models-cache.json"), allowModelNetwork: false, refreshOnCreate: false });
-  const model = { ...runtime.getModel("anthropic", "claude-opus-5-5")!, baseUrl: "http://127.0.0.1:1", contextWindow: 200_000 };
+  const { model, runtime } = await offlineModel(root);
   const assistant = (text: string): AssistantMessage => ({ role: "assistant", api: model.api, provider: model.provider,
     model: model.id, content: [{ type: "text", text }], stopReason: "stop", timestamp: Date.now(),
     usage: { input: 0, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 5,

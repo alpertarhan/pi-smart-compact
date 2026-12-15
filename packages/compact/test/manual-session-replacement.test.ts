@@ -4,8 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
-  createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager,
+  createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { offlineModel } from "./offline-pi.ts";
 import { registerSmartCompactCommand } from "../src/app/register-smart-compact-command.ts";
 import { createPendingSlot } from "../src/app/pending-slot.ts";
 import { createSessionRunLock } from "../../shared/src/app/session-run-lock.ts";
@@ -28,11 +29,7 @@ it.each(["reducer", "approval", "maps"])("stops manual compaction when Pi replac
     fs.writeFileSync(path.join(root, ".pi", "agent", "settings.json"),
       JSON.stringify({ smartCompact: { requireApproval: approval, backupEnabled: false,
         profiles: maps ? { aggressive: { batchMaxTokens: 5_000 } } : undefined } }));
-    const authPath = path.join(root, "auth.json");
-    fs.writeFileSync(authPath, JSON.stringify({ anthropic: { type: "api_key", key: "SYNTHETIC-NO-REQUEST" } }));
-    const runtime = await ModelRuntime.create({ authPath, modelsPath: path.join(root, "models.json"),
-      modelsStorePath: path.join(root, "models-cache.json"), allowModelNetwork: false, refreshOnCreate: false });
-    const model = { ...runtime.getModel("anthropic", "claude-opus-5-5")!, baseUrl: "http://127.0.0.1:1", contextWindow: 100_000 };
+    const { model, runtime } = await offlineModel(root, 100_000);
     const settings = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false }, cacheWarming: "off" });
     const manager = SessionManager.inMemory(root);
     for (let i = 0; i < (maps ? 60 : 12); i++) {
