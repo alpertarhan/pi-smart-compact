@@ -200,15 +200,15 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
    for (const sentence of sentences) seen.add(sentence);
   }
  }
- for (const entry of related) carried.push(entry);
 
- // Old model notes share the remaining room with open work, not with the user's instructions.
+ // Distinct old model notes share the remaining room with open work; related rewordings only get what open work leaves.
  let index = 0;
  while (moreIssues || moreDecisions || index < carried.length) {
   moreIssues = moreIssues && nextIssue();
   moreDecisions = moreDecisions && nextDecision();
   if (index < carried.length) addRule(carried[index++]);
  }
+ for (const entry of related) addRule(entry);
  if (missing.length) rules.push(omission(missing, "constraint"));
  if (!rules.length) rules.push("- None recorded.");
  const left = unpinned.slice(loops.length - pinned.length);
