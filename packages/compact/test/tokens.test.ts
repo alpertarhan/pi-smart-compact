@@ -95,6 +95,10 @@ describe("getProviderCaps", () => {
     expect(caps.cacheStrategy).toBe("none");
   });
 
+  it("uses the default map limit even when a custom provider name is an inherited key", () => {
+    expect(getProviderCaps("constructor")).toEqual(getProviderCaps("unknown-provider"));
+  });
+
   it("fuzzy matches provider names", () => {
     // Exact match
     expect(getProviderCaps("anthropic").cacheStrategy).toBe("anthropic");

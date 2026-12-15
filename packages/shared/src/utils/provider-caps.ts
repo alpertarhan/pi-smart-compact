@@ -130,7 +130,7 @@ const DEFAULT_CAPS: ProviderCapabilities = {
 
 export function getProviderCaps(provider: string): ProviderCapabilities {
   // Exact match first
-  if (PROVIDER_MAP[provider]) return PROVIDER_MAP[provider];
+  if (Object.hasOwn(PROVIDER_MAP, provider)) return PROVIDER_MAP[provider];
   // Fuzzy match via aliases
   for (const { pattern, provider: key } of PROVIDER_ALIASES) {
     if (pattern.test(provider)) return PROVIDER_MAP[key] ?? DEFAULT_CAPS;
