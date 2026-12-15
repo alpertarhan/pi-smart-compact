@@ -186,6 +186,7 @@ export async function executeRecall(
 ): Promise<ToolResult> {
  if (signal?.aborted) return textResult("Cancelled");
  const config = loadConfig();
+ if (config.memoryConfigError) return textResult("Project memory not read. " + config.memoryConfigError);
  const projectId = deriveProjectIdFromCwd(ctx.cwd);
 
  const scrubber = new SecretScrubber(config.scrubSecrets, config.scrubPii);
@@ -304,6 +305,7 @@ async function executeSaveMemory(
 ): Promise<ToolResult> {
  if (signal?.aborted) return textResult("Cancelled");
  const config = loadConfig();
+ if (config.memoryConfigError) return textResult("Project memory not changed. " + config.memoryConfigError);
  const projectId = deriveProjectIdFromCwd(ctx.cwd);
  if (!projectId) {
   return textResult(

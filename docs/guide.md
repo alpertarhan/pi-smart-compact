@@ -815,6 +815,10 @@ Exactly one store is active. It is the only store read or written. There is
 other store is used. Stores you switch away from are left untouched, not
 migrated or cleared.
 
+Omitting the setting selects Mnemopi. An invalid selection or unreadable
+settings file pauses Memory instead. Fix the setting named by the tool or
+`/smart-compact extensions` and retry. Compaction stays available.
+
 | `Memory store` | Where facts go | Recall |
 | --- | --- | --- |
 | `Mnemopi (local SQLite)` (default) | A separate SQLite database per project; confirmed saves only | Bounded full-text search, no embeddings |

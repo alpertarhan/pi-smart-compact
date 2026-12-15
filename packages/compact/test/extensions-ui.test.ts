@@ -1,4 +1,6 @@
 import { beforeAll, describe, expect, it } from "bun:test";
+import fs from "node:fs";
+import { settingsFile } from "../../shared/src/infra/paths.ts";
 import { type ExtensionCommandContext, initTheme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { fakeCustom, useTempHome } from "./fixtures.ts";
@@ -54,6 +56,14 @@ describe("formatExtensions", () => {
     expect(text).toContain("/reload");
     expect(text).toMatch(/already installed/i);
     expect(text).toMatch(/Smart Compact 11/);
+  });
+  it("names the invalid selection without probing the default store", async () => {
+    fs.writeFileSync(settingsFile(), JSON.stringify({ smartCompact: { memoryBackend: "hindsigt" } }));
+    const ready = memory();
+    const text = await formatExtensions(ext(ready));
+    expect(text).toContain("needs setup");
+    expect(text).toContain("smartCompact.memoryBackend");
+    expect(ready.calls).toHaveLength(0);
   });
   it("reports configuration readiness, never a live check", async () => {
     const ready = memory();

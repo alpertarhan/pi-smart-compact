@@ -420,7 +420,7 @@ export function isValidMnemopiDataDir(value: string): boolean {
  return path.isAbsolute(value);
 }
 
-function validateMnemopiDataDir(sc: Record<string, unknown>): void {
+function validateMnemopiDataDir(sc: Record<string, unknown>): string | undefined {
  if (!("mnemopiDataDir" in sc) || sc.mnemopiDataDir === null) return;
  const value = sc.mnemopiDataDir;
  if (typeof value === "string" && !value.trim()) {
@@ -432,14 +432,15 @@ function validateMnemopiDataDir(sc: Record<string, unknown>): void {
   discard(
    sc,
    "mnemopiDataDir",
-   "smart-compact config: mnemopiDataDir must be an absolute or ~/ path (relative paths are not allowed); using the default directory.",
+   "smart-compact config: mnemopiDataDir must be an absolute or ~/ path (relative paths are not allowed).",
   );
-  return;
+  return "mnemopiDataDir";
  }
  sc.mnemopiDataDir = value.trim();
 }
 
-function validateMemoryBackend(sc: Record<string, unknown>): void {
+function validateMemoryBackend(sc: Record<string, unknown>): string | undefined {
+ let invalid: string | undefined;
  if (sc.memoryBackend === "local") {
   // Nearest local equivalent of the removed context graph; its facts are not migrated.
   configIssue(
@@ -455,8 +456,9 @@ function validateMemoryBackend(sc: Record<string, unknown>): void {
   discard(
    sc,
    "memoryBackend",
-   "smart-compact config: memoryBackend must be mnemopi|hindsight; using 'mnemopi'.",
+   "smart-compact config: memoryBackend must be mnemopi|hindsight; Memory is paused.",
   );
+  invalid = "memoryBackend";
  }
  const stringRules: Array<[string, (value: string) => boolean, string]> = [
   [
@@ -480,8 +482,10 @@ function validateMemoryBackend(sc: Record<string, unknown>): void {
   if (typeof sc[key] !== "string" || !valid(sc[key])) {
    // Never echo the rejected value: it may be a pasted secret.
    discard(sc, key, "smart-compact config: " + key + " must be " + expected + ".");
+   if (sc.memoryBackend === "hindsight") invalid ??= key;
   }
  }
+ return invalid;
 }
 
 /**
@@ -515,15 +519,16 @@ function effectiveApplyPercent(sc: Record<string, unknown>): number {
  return typeof sc.minContextPercent === "number" ? sc.minContextPercent : DEFAULT_CONFIG.minContextPercent;
 }
 
-/** Remove invalid user values so the defaults merge remains authoritative. */
-export function validateSmartCompactConfig(sc: Record<string, unknown>): void {
+/** A rejected destination must not redirect Memory to a default store or drop its authentication. */
+export function validateSmartCompactConfig(sc: Record<string, unknown>): string | undefined {
  validateBasicFields(sc);
  validateProfiles(sc);
  validateLimits(sc);
  validatePrepareContextPercent(sc);
- validateMemoryBackend(sc);
- validateMnemopiDataDir(sc);
+ const selection = validateMemoryBackend(sc);
+ const directory = validateMnemopiDataDir(sc);
  dropRemovedKeys(sc);
+ return selection ?? (sc.memoryBackend === "hindsight" ? undefined : directory);
 }
 
 /** Removed settings and the default each had. Add one row per removal; stored copies are ignored. */

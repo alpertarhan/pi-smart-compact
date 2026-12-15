@@ -70,9 +70,9 @@ a process that has exited is reclaimed automatically. If writes keep failing,
 verify that no Pi process is writing settings, then remove the lock directory by
 hand.
 
-Invalid values in `settings.json` never stop the extension: the value is
-discarded with a warning and the default is used. Invalid or unreadable JSON
-means all defaults are used.
+Compaction uses defaults for rejected values or unreadable settings and
+reports a warning. Memory pauses instead if defaulting could change its
+destination or remove authentication. See [selection rules](#memory-selection).
 
 ### When changes take effect
 
@@ -456,8 +456,15 @@ Needs `pi-smart-memory`; without it these keys are hidden in the TUI, kept in `s
 | `hindsightTimeoutMs` | `Request timeout (ms)` | `12000` | 1,000–60,000; Hindsight only (Mnemopi has its own bound) |
 | `mnemopiDataDir` | `Mnemopi data folder` | `null` | Absolute or `~/` path; relative paths rejected. Default `~/.pi/agent/smart-compact-memory/mnemopi/<projectId>/` |
 
-Selection rules:
+#### Memory selection
 
+- With no settings file or no backend selection, Memory defaults to Mnemopi.
+  An unreadable file (including a broken symlink), malformed JSON, an invalid
+  settings section or an unknown `memoryBackend` pauses Memory instead.
+- For the selected store, fix invalid `mnemopiDataDir`, `hindsightBaseUrl`,
+  `hindsightBankId` or `hindsightApiKeyEnv` before using Memory. A rejected
+  key name never becomes anonymous access. Invalid settings for the other
+  store do not block the selected one. The next operation checks for changes.
 - The selected store is the only store read or written. There is no fallback
   to another store and no local copy; `hindsightLocalFallback` is gone.
 - Switching stores leaves the others untouched. Refs stay bound to the store

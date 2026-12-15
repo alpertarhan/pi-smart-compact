@@ -78,6 +78,19 @@ describe("loadConfig", () => {
     });
   }
 
+  it("distinguishes a missing file from a broken link and recovers after repair", () => {
+    expect(loadConfig().memoryConfigError).toBeUndefined();
+    const real = path.join(home, "dotfiles.json");
+    fs.symlinkSync(real, settings);
+    expect(loadConfig().memoryConfigError).toContain("settings.json");
+    fs.writeFileSync(real, JSON.stringify({ smartCompact: { mode: "fast", memoryBackend: "unknown" } }));
+    expect(loadConfig().mode).toBe("fast");
+    expect(loadConfig().memoryConfigError).toContain("memoryBackend");
+    fs.writeFileSync(real, JSON.stringify({ smartCompact: { memoryBackend: "hindsight" } }));
+    expect(loadConfig().memoryConfigError).toBeUndefined();
+    expect(loadConfig().memoryBackend).toBe("hindsight");
+  });
+
   it("defaults the memory backend to mnemopi", () => {
     expect(DEFAULT_CONFIG.memoryBackend).toBe("mnemopi");
   });

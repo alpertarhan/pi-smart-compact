@@ -16,10 +16,13 @@ import {
  type ProfileConfig,
 } from "../types.ts";
 import * as log from "./logger.ts";
-import { errorDetail, reportIssue } from "./issues.ts";
+import { reportIssue } from "./issues.ts";
 import { isPlainObject, isOneOf } from "./type-guards.ts";
 import { PROFILE_NUMERIC_KEYS, assertPrepareBelowApply, configIssue, validateProspectiveSmartCompactConfig, validateSmartCompactConfig } from "./config-validate.ts";
 export { isValidMnemopiDataDir, validateSmartCompactConfig } from "./config-validate.ts";
+
+/** Runtime diagnostics are not writable settings. */
+export type LoadedConfig = CompactConfig & { memoryConfigError?: string };
 
 type TopLevelConfigKey = Exclude<keyof CompactConfig, "profiles">;
 type ProfileNumericKey = (typeof PROFILE_NUMERIC_KEYS)[number];
@@ -57,7 +60,7 @@ function cloneProfiles(
  ) as Record<CompressionProfile, ProfileConfig>;
 }
 
-function cloneConfig(config: CompactConfig): CompactConfig {
+function cloneConfig(config: LoadedConfig): LoadedConfig {
  return {
   ...config,
   profiles: cloneProfiles(config.profiles),
@@ -237,39 +240,40 @@ export async function writeGlobalConfigValues(
  }
 }
 
-let cachedConfig: CompactConfig | null = null;
-let cachedMtime = 0;
-let cachedPath: string | null = null;
+let cached: { file: string; stat: fs.Stats; config: LoadedConfig } | undefined;
 
-/** Test helper — forces the next loadConfig() to re-read settings.json. */
 export function resetConfigCache(): void {
- cachedConfig = null;
- cachedMtime = 0;
- cachedPath = null;
+ cached = undefined;
 }
 
-export function loadConfig(): CompactConfig {
+export function loadConfig(): LoadedConfig {
  try {
   const file = settingsFile();
-  const stat = fs.statSync(file);
-  if (cachedConfig && cachedPath === file && stat.mtimeMs === cachedMtime)
-   return cloneConfig(cachedConfig);
-  const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf-8"));
-  const raw = isPlainObject(parsed) ? parsed : {};
-  if (raw !== parsed) {
-   configIssue("root", "the root must be a JSON object; using defaults.");
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  if (!stat) {
+   if (fs.lstatSync(file, { throwIfNoEntry: false })) throw new Error("Broken settings link");
+   resetConfigCache();
+   log.debug("loadConfig: settings.json not found, using defaults");
+   return defaultConfig();
   }
-  const configured = Object.hasOwn(raw, CONFIG_KEY)
-   ? raw[CONFIG_KEY]
-   : (raw[CONFIG_KEY_ALT] ?? {});
-  const sc = isPlainObject(configured) ? configured : {};
-  if (sc !== configured) {
-   configIssue("smartCompact", "smartCompact must be an object; using defaults.");
+  if (cached?.file === file && stat.mtimeMs === cached.stat.mtimeMs && stat.ctimeMs === cached.stat.ctimeMs
+    && stat.ino === cached.stat.ino && stat.size === cached.stat.size) return cloneConfig(cached.config);
+  const raw: unknown = JSON.parse(fs.readFileSync(file, "utf-8"));
+  if (!isPlainObject(raw)) throw new Error("Invalid settings root");
+  const key = Object.hasOwn(raw, CONFIG_KEY) ? CONFIG_KEY : CONFIG_KEY_ALT;
+  const sc = Object.hasOwn(raw, key) ? raw[key] : {};
+  if (!isPlainObject(sc)) {
+   resetConfigCache();
+   configIssue(key, key + " must be an object; using defaults for compaction.");
+   return { ...defaultConfig(), memoryConfigError: "Fix " + key + " in settings.json: expected an object." };
   }
   // Validation drops the removed key, so read it first.
   const legacyProfile = sc.profile;
-  validateSmartCompactConfig(sc);
-  const merged = { ...defaultConfig(), ...sc } as CompactConfig;
+  const invalid = validateSmartCompactConfig(sc);
+  const merged: LoadedConfig = {
+   ...defaultConfig(), ...sc,
+   memoryConfigError: invalid ? "Fix " + key + "." + invalid + " in settings.json." : undefined,
+  };
   if (!("mode" in sc) && isOneOf(COMPRESSION_PROFILES, legacyProfile)) {
    merged.mode = MODE_FOR_PROFILE[legacyProfile];
   }
@@ -286,25 +290,16 @@ export function loadConfig(): CompactConfig {
    ) as Record<CompressionProfile, ProfileConfig>;
   }
   if (!merged.backupDir) merged.backupDir = defaultBackupDir();
-  cachedConfig = merged;
-  cachedMtime = stat.mtimeMs;
-  cachedPath = file;
-  return cloneConfig(cachedConfig);
- } catch (error) {
-  if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
-   log.debug("loadConfig: settings.json not found, using defaults");
-  } else {
-   reportIssue({
-    key: "config.unreadable",
-    message:
-     "settings.json could not be read (" +
-     errorDetail(error) +
-     "). Smart Compact uses defaults. Fix the JSON in " + settingsFile() + ".",
-    error,
-   });
-  }
-  cachedConfig = defaultConfig();
-  cachedPath = null;
-  return cloneConfig(cachedConfig);
+  cached = { file, stat, config: merged };
+  return cloneConfig(merged);
+ } catch {
+  resetConfigCache();
+  // JSON parse errors can include the user's settings, including credentials.
+  const memoryConfigError = "Fix settings.json: expected a readable JSON object.";
+  reportIssue({
+   key: "config.unreadable",
+   message: memoryConfigError + " Smart Compact uses defaults. Check " + settingsFile() + ".",
+  });
+  return { ...defaultConfig(), memoryConfigError };
  }
 }

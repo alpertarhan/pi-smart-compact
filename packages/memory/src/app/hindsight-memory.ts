@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 import { errorDetail } from "../../../shared/src/utils/issues.ts";
 import { hindsightTargetDigest } from "../infra/memory-ref.ts";
-import type { CompactConfig } from "../../../shared/src/types.ts";
+import type { LoadedConfig } from "../../../shared/src/utils/config.ts";
 import { attr, clean } from "./recall-format.ts";
 import {
  deleteDocument,
@@ -58,28 +58,24 @@ export type HindsightConfigResolution =
  | ConfiguredHindsightTargetResolution;
 
 type HindsightSettings = Pick<
- CompactConfig,
- "hindsightBaseUrl" | "hindsightBankId" | "hindsightApiKeyEnv" | "hindsightTimeoutMs"
+ LoadedConfig,
+ "memoryConfigError" | "hindsightBaseUrl" | "hindsightBankId" | "hindsightApiKeyEnv" | "hindsightTimeoutMs"
 >;
 
 /** Resolve the configured target. The API key is read from the named env var only. */
 export function resolveHindsightTarget(
- config: HindsightSettings & Pick<CompactConfig, "memoryBackend">,
+ config: HindsightSettings & Pick<LoadedConfig, "memoryBackend">,
  env: Record<string, string | undefined> = process.env,
 ): HindsightConfigResolution {
  return config.memoryBackend === "hindsight" ? resolveHindsightRefTarget(config, env) : { enabled: false };
 }
 
-/**
- * Target for dispatching a hindsight memory ref, regardless of the currently
- * active backend: a ref from an older save must reach the server that holds
- * it instead of silently retargeting. The target still comes only from
- * current configuration — never from the ref itself.
- */
+/** The caller checks the backend first. Only current settings may supply a target, never the ref. */
 export function resolveHindsightRefTarget(
  config: HindsightSettings,
  env: Record<string, string | undefined> = process.env,
 ): ConfiguredHindsightTargetResolution {
+ if (config.memoryConfigError) return { enabled: true, ok: false, reason: config.memoryConfigError };
  let baseUrl: string;
  try {
   baseUrl = normalizeHindsightBaseUrl(config.hindsightBaseUrl);

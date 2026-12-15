@@ -12,6 +12,7 @@ import { existsSync, accessSync, constants as fsConstants, readFileSync, statSyn
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { CompactConfig, MemoryBackend } from "../../../shared/src/types.ts";
+import type { LoadedConfig } from "../../../shared/src/utils/config.ts";
 import type { MemoryRef } from "../infra/memory-ref.ts";
 import { componentInstalled, installCommand } from "../../../shared/src/infra/optional-components.ts";
 import { resolveHindsightTarget } from "./hindsight-memory.ts";
@@ -38,7 +39,8 @@ export interface MemoryBackendReadiness {
  */
 export async function describeMemoryBackendReadiness(
  config: Pick<
-  CompactConfig,
+  LoadedConfig,
+  | "memoryConfigError"
   | "memoryBackend"
   | "hindsightBaseUrl"
   | "hindsightBankId"
@@ -47,6 +49,7 @@ export async function describeMemoryBackendReadiness(
  >,
  env: Record<string, string | undefined> = process.env,
 ): Promise<MemoryBackendReadiness> {
+ if (config.memoryConfigError) return { backend: config.memoryBackend, ready: false, reason: config.memoryConfigError };
  switch (config.memoryBackend) {
   case "hindsight": {
    const target = resolveHindsightTarget(config, env);
