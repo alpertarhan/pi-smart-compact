@@ -24,9 +24,9 @@ import { findBase, planWindow } from "../engine/plan.ts";
 interface ModelEligibility {
  selectable: boolean;
  reason?: string;
- /** Summary stage: planned summary request count (1 = single pass). */
+ /** Planned requests for this stage, before runtime budget and credential checks. */
  requests?: number;
- /** Summary stage: estimated input tokens of the largest planned request. */
+ /** Estimated input tokens of the largest planned request for this stage. */
  largestRequestTokens?: number;
 }
 
