@@ -16,6 +16,7 @@ import {
 import { loadConfig, type GlobalConfigPath } from "../../shared/src/utils/config.ts";
 import { effectiveContextWindow, getProviderCaps, safeContextPercent } from "../../shared/src/utils/tokens.ts";
 import { appendMetricsSnapshot, readMetricsLog } from "./utils/cache.ts";
+import { toolExpiryMetrics } from "./app/steps/metrics.ts";
 import { onRunOutcome, runSmartCompact } from "./app/run-smart-compact.ts";
 import { registerCompactionDelivery } from "./app/compaction-delivery.ts";
 import { registerEntryRenderers, showReceipt } from "./ui/receipts.ts";
@@ -137,6 +138,10 @@ export function registerCompact(pi: ExtensionAPI): void {
  const delivery = registerCompactionDelivery(pi, { footer: footerStatus });
  const pendingRef: PendingSlot = createPendingSlot({
   ttlMs: () => loadConfig().pendingTtlMs,
+  onExpire: (pending) => {
+   const row = toolExpiryMetrics(pending);
+   if (row) void appendMetricsSnapshot(pending.sessionId, row);
+  },
  });
  const isRunning = createSessionRunLock();
  const pivotQueued = (ctx: ExtensionContext) => extensions.session?.isPending(ctx) ?? false;

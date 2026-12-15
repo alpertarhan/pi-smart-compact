@@ -149,6 +149,8 @@ interface PendingSlotOptions {
   ttlMs: number | (() => number);
   now?: () => number;
   maxEntries?: number;
+  /** Called once per entry removed because its TTL ran out (not for consume, clear, overwrite or eviction). */
+  onExpire?: (pending: PendingCompaction) => void;
 }
 
 interface PendingEntry {
@@ -178,6 +180,7 @@ export function createPendingSlot(opts: PendingSlotOptions): PendingSlot {
       const age = current - entry.createdAt;
       if (age <= ttlMs()) continue;
       entries.delete(sessionId);
+      opts.onExpire?.(entry.value);
       if (newestSessionId === sessionId) removedNewest = true;
     }
     if (removedNewest) refreshNewest();
@@ -204,6 +207,7 @@ export function createPendingSlot(opts: PendingSlotOptions): PendingSlot {
         const ageMs = now() - entry.createdAt;
         if (ageMs > ttlMs()) {
           deleteEntry(currentSessionId);
+          opts.onExpire?.(entry.value);
           prune();
           return { kind: "expired", ageMs };
         }
