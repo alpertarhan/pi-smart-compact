@@ -5,7 +5,8 @@ import { prepareInput } from "../src/app/steps/extract.ts";
 import { appendRecent, emptyBlock, fitBlock, isBlockRecord, selectQuotes } from "../src/engine/block.ts";
 import { renderReducerInput } from "../src/engine/reduce.ts";
 import { renderHandoff, type RenderInput } from "../src/engine/render.ts";
-import { findBase, runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
+import { findBase } from "../src/engine/plan.ts";
+import { runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
 import { scanWindow } from "../src/engine/scan-window.ts";
 import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, makeToolCallMessage, promptOf, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 

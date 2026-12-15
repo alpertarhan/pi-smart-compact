@@ -554,7 +554,12 @@ Window selection, recovery, pruning and extraction feed the block engine
 (V2), which updates a structured record of the goal, constraints, decisions
 and issues. There is no other engine and no switch for one.
 
-1. **Read the branch.** `engine/run.ts` looks backwards for the newest
+Model selection and execution both use `planWindow` in `engine/plan.ts`.
+It drops evidence outside the branch, applies issue overrides and decides
+whether two batches can go directly to the reducer. The preview estimates
+map notes; execution prices the actual requests before dispatch.
+
+1. **Read the branch.** `engine/plan.ts` looks backwards for the newest
    readable `details.block` tagged `engine: "block/1"`. State written by
    earlier releases is read as extra facts, not rewritten. The block lives in
    Pi's compaction entry; a separate schema-3 snapshot carries issue overrides,
@@ -849,7 +854,7 @@ that runs without an owner on the bus handles its issues through the same module
 
 | Concern | Where | Notes |
 | --- | --- | --- |
-| Structured handoff | `packages/compact/src/engine/run.ts` | reads the latest valid block on the active branch; imports legacy state on upgrade |
+| Structured handoff | `packages/compact/src/engine/plan.ts` | reads the latest valid block on the active branch; imports legacy state on upgrade |
 | Loop overrides | `packages/compact/src/utils/state.ts` | scoped by project, session and branch head; the newest matching ancestor wins |
 | Native continuity handoff | `packages/compact/src/app/native-continuity-bridge.ts` | one-shot, bounded, keyed by project + session + branch head |
 | Legacy cache cleanup | `packages/compact/src/utils/cache.ts` | prunes old extraction files after seven days; no new files are written |

@@ -14,7 +14,7 @@ import type { CompactionState } from "../../shared/src/types.ts";
 import { resetConfigCache, writeGlobalConfigValue } from "../../shared/src/utils/config.ts";
 import { resetIssuesForTests } from "../../shared/src/utils/issues.ts";
 import { deriveProjectIdFromCwd } from "../../shared/src/utils/fingerprint.ts";
-import { branchBlockState } from "../../compact/src/engine/run.ts";
+import { branchBlockState } from "../../compact/src/engine/plan.ts";
 import { isCompactionStateRecord, loadScopedCompactionState, paddedOverrideState, renderContinuityCapsule, saveCompactionState } from "../../compact/src/utils/state.ts";
 
 const reader: CompactStateReader = { branchBlockState, loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord };

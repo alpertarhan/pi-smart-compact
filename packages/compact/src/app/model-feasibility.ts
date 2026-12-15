@@ -15,11 +15,11 @@ import { planManualPreflight, prepareManualPreflightContext, preparePreflightPro
 import { blockSinglePassLimit, effectiveBudget, MODE_POLICIES, resolveCallBudget, resolveMode } from "./mode-policy.ts";
 import { recoverSourceMessages } from "./steps/recover.ts";
 import { loadInputContinuity } from "./steps/extract.ts";
-import { mapBatchInput, scanWindow } from "../engine/scan-window.ts";
+import { mapBatchInput } from "../engine/scan-window.ts";
 import { branchAnchors } from "../../../shared/src/app/navigation-data.ts";
 import { mapContext, projectedReducerInput, promptContext, REDUCER_PROMPT, renderReducerInput } from "../engine/reduce.ts";
-import { emptyBlock, importLegacyState, MAP_NOTE_MAX_TOKENS } from "../engine/block.ts";
-import { applyIssueOverrides, applyObserved, findBase, tryDirectPair } from "../engine/run.ts";
+import { MAP_NOTE_MAX_TOKENS } from "../engine/block.ts";
+import { findBase, planWindow } from "../engine/plan.ts";
 
 interface ModelEligibility {
  selectable: boolean;
@@ -108,20 +108,16 @@ export async function createModelFeasibilityResolver(
   const { profileCfg } = prepared;
   const callCap = resolveCallBudget(config.maxLlmCalls, initialMode, undefined, config.autoTrigger);
   const anchors = config.contextNavigationEnabled ? branchAnchors(shared.branch).map(anchor => anchor.id + " " + anchor.name) : [];
-  const scan = scanWindow({ messages: data.messages, toolEvidence: data.toolEvidence, entryIds: data.entryIds, branch: shared.branch, navigationEnabled: config.contextNavigationEnabled, batchMaxTokens: profileCfg.batchMaxTokens, maxMaps: Math.max(1, callCap - 1), estimator: shared.readerEstimator, scrubText: (text) => text });
-  const found = findBase(shared.branch);
-  const base = found.base ?? emptyBlock();
-  const next = { ...base, gen: base.gen + 1, notes: [], entries: base.entries.map(entry => ({ ...entry, ev: [...entry.ev] })) };
-  const block = found.legacy ? importLegacyState(next, found.legacy, profileCfg.summaryBudgetTokens) : next;
-  const { pinned } = applyIssueOverrides(block, data.loopOverrides);
-  applyObserved(block, scan, pinned, data.entryIds);
-  const fields = {
-   block, literals: scan.literals, facts: scan.promptFacts, quotes: scan.quotes, prose: found.baseIsNewest ? "" : previousCompaction,
-   lastUserMessage: scan.quotes.findLast((quote) => quote.origin === "user")?.text ?? null,
-   focus: steering.focus ?? null, userNote: steering.userNote ?? null, budgetTokens: profileCfg.summaryBudgetTokens, pinned,
-  };
-  const direct = tryDirectPair(scan, fields, { summaryModel: model, mapModel, singlePassMaxTokens: blockSinglePassLimit(MODE_POLICIES[initialMode].profile, profileCfg) },
-   { llmMessages: data.messages, readerEstimator: shared.readerEstimator, services }, effectiveBudget(config.maxLlmInputTokens, MODE_POLICIES[initialMode].maxInputTokens));
+  const { scan, fields, direct } = planWindow({
+   ...data, found: findBase(shared.branch), branch: shared.branch, prose: previousCompaction,
+   readerEstimator: shared.readerEstimator, services,
+   inputBudget: effectiveBudget(config.maxLlmInputTokens, MODE_POLICIES[initialMode].maxInputTokens),
+   options: {
+    summaryModel: model, mapModel, maxMaps: Math.max(1, callCap - 1), budgetTokens: profileCfg.summaryBudgetTokens,
+    batchMaxTokens: profileCfg.batchMaxTokens, singlePassMaxTokens: blockSinglePassLimit(MODE_POLICIES[initialMode].profile, profileCfg),
+    navigationEnabled: config.contextNavigationEnabled, focus: steering.focus ?? null, userNote: steering.userNote ?? null,
+   },
+  });
   const maps: EngineRequests = scan.batches.length > 1 ? scan.batches.map((batch, index) => ({
    phase: "Map batch " + (index + 1) + "/" + scan.batches.length,
    request: { context: mapContext(batch, scan.promptFacts, anchors), maxTokens: outputCeiling(mapModel, MAP_NOTE_MAX_TOKENS) },

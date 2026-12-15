@@ -8,6 +8,7 @@ import { DEFAULT_CONFIG, PROFILES } from "../../shared/src/constants.ts";
 import type { CompactConfig } from "../../shared/src/types.ts";
 import { createModelFeasibilityResolver } from "../src/app/model-feasibility.ts";
 import { deriveProjectId } from "../../shared/src/utils/fingerprint.ts";
+import { emptyBlock } from "../src/engine/block.ts";
 import { scopedCompactionStateFile } from "../../shared/src/infra/paths.ts";
 
 const previousHome = process.env.HOME;
@@ -206,5 +207,22 @@ describe("planned-request model eligibility", () => {
   expect(reducer.reason).toMatch(/^Reducer: capacity-fixture\/narrow: estimated request needs/);
   expect(eligible(f.reader, "summary")).toMatchObject({ selectable: true, requests: 1 });
   expect(f.authCalls()).toBe(0);
+  });
+
+  it("prices the base block as the engine adopts it: evidence that left the branch is not in the request", async () => {
+    const reducerTokens = async (ev: string[]) => {
+      const f = fixture(12);
+      const keep = f.manager.getLeafId()!;
+      const entry = { id: "c1", kind: "constraint", text: "Keep the release checklist", status: "open", origin: "user", ev, gen: 1, born: 1 };
+      const block = { ...emptyBlock(), gen: 1, seq: 2, entries: [entry] };
+      f.manager.appendCompaction("Generation one handoff.", keep, 60_000, { engine: "block/1", method: "eesv", topics: [], block } as never);
+      f.appendTurns(12);
+      const eligible = await createModelFeasibilityResolver(f.ctx, f.config, "fast");
+      return eligible(f.small, "summary").largestRequestTokens;
+    };
+    const gone = Array.from({ length: 400 }, (_, index) => "gone" + String(index).padStart(4, "0"));
+    const reference = await reducerTokens([]);
+    expect(reference).toBeGreaterThan(0);
+    expect(await reducerTokens(gone)).toBe(reference);
   });
 });
