@@ -561,8 +561,11 @@ they can change the stored block.
 
 Model selection and execution both use `planWindow` in `engine/plan.ts`.
 It drops evidence outside the branch, applies issue overrides and decides
-whether two batches can go directly to the reducer. The preview estimates
-map notes; execution prices the actual requests before dispatch.
+whether two batches can go directly to the reducer. Status checks the
+configured trigger (including its automatic call cap), not a manual command
+with overrides. It checks each planned request against the model window;
+it does not predict spend. Execution reserves space for the reducer and
+can skip maps that exceed the remaining token budget.
 
 1. **Read the branch.** `engine/plan.ts` looks backwards for the newest
    readable `details.block` tagged `engine: "block/1"`. State written by
