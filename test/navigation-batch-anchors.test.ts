@@ -12,12 +12,13 @@ import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { anchorFromEntry, getAnchors, resolveAnchorTarget } from "../packages/shared/src/app/navigation-data.ts";
 import { registerNavigation } from "../packages/session/src/app/register-navigation.ts";
 
-const anchorCall = (name: string): ToolCall => ({ type: "toolCall", id: "call-" + name, name: "smart_navigation",
-  arguments: { action: "anchor", name, summary: "summary-" + name } });
+const anchorCall = (name: string, submittedName = name): ToolCall => ({ type: "toolCall", id: "call-" + name, name: "smart_navigation",
+  arguments: { action: "anchor", name: submittedName, summary: "summary-" + name } });
 const readCall: ToolCall = { type: "toolCall", id: "call-read", name: "search_graph", arguments: {} };
 
 it.each([
   ["two anchors", [anchorCall("A"), anchorCall("B")]],
+  ["second name needs trimming", [anchorCall("A"), anchorCall("B", " B ")]],
   ["read then anchor", [readCall, anchorCall("B")]],
 ])("real Pi batch (%s): view and pivot land on the named anchor", async (_label, batch) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "psc-nav-batch-"));

@@ -144,8 +144,10 @@ function inAnchorBatch(sm: NavigationSession, entry: SessionEntry | undefined, t
  for (const block of entry.message.content) {
   if (block.type !== "toolCall") continue;
   if (preceding.get(block.id) === block.name) preceding.delete(block.id);
-  if (block.id === toolCallId && (block.name === NAVIGATION_TOOL_NAME || block.name === LEGACY_CONTEXT_TOOL_NAME)
-    && block.arguments.action === "anchor" && block.arguments.name === name) found = true;
+  if (block.id !== toolCallId || (block.name !== NAVIGATION_TOOL_NAME && block.name !== LEGACY_CONTEXT_TOOL_NAME)) continue;
+  const submitted = block.arguments.name;
+  if (block.arguments.action === "anchor" && typeof submitted === "string"
+    && (submitted === name || submitted.trim() === name)) found = true;
  }
  return found && preceding.size === 0;
 }
