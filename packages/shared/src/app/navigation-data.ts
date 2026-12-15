@@ -167,36 +167,34 @@ function pivotTargetOf(sm: NavigationSession, anchor: AnchorRecord): string | nu
  return targetId;
 }
 
-/** Viewing a named anchor must not substitute the summary at its older pivot target. */
-export function findAnchor(sm: NavigationSession, target: string): AnchorRecord | undefined {
- const anchors = getAnchors(sm);
- if (sm.getEntry(target)) return anchors.find(a => a.id === target) ?? anchors.find(a => a.data.targetId === target);
- const named = orderedAnchors(anchors).find(a => a.data.name === target);
- if (named) return named;
- const labelled = sm.getEntries().find(entry => sm.getLabel(entry.id) === target);
- return labelled && (anchors.find(a => a.id === labelled.id) ?? anchors.find(a => a.data.targetId === labelled.id));
-}
-
-/** Resolve an entry id, anchor name or label to the entry a pivot should land on. */
-export function resolveAnchorTarget(sm: NavigationSession, target: string): string | null {
- if (!target) return null;
+/** An anchor can be viewed even when its result cannot be verified as a safe pivot. */
+function resolveAnchor(sm: NavigationSession, target: string): { anchor?: AnchorRecord; pivot: string | null } {
+ if (!target) return { pivot: null };
  const records = getAnchors(sm);
- if (records.some(a => a.id === target)) return target;
+ const exact = records.find(a => a.id === target);
+ if (exact) return { anchor: exact, pivot: target };
+
  const anchors = orderedAnchors(records);
  if (sm.getEntry(target)) {
-  for (const anchor of anchors) {
-   if (anchor.data.targetId !== target) continue;
-   const resolved = pivotTargetOf(sm, anchor);
-   if (resolved && resolved !== target) return resolved;
-  }
-  return target;
+  // Branches can each attach a different anchor to the same entry.
+  const child = anchors.find(a => a.data.targetId === target && pivotTargetOf(sm, a) === a.id);
+  return { anchor: child ?? records.find(a => a.data.targetId === target), pivot: child?.id ?? target };
  }
  const named = anchors.find(a => a.data.name === target);
- if (named) return pivotTargetOf(sm, named);
- for (const entry of sm.getEntries()) {
-  if (sm.getLabel(entry.id) === target) return entry.id;
- }
- return null;
+ if (named) return { anchor: named, pivot: pivotTargetOf(sm, named) };
+
+ const labelled = sm.getEntries().find(entry => sm.getLabel(entry.id) === target);
+ if (!labelled) return { pivot: null };
+ const anchor = records.find(a => a.id === labelled.id) ?? anchors.find(a => a.data.targetId === labelled.id);
+ return { anchor, pivot: labelled.id };
+}
+
+export function findAnchor(sm: NavigationSession, target: string): AnchorRecord | undefined {
+ return resolveAnchor(sm, target).anchor;
+}
+
+export function resolveAnchorTarget(sm: NavigationSession, target: string): string | null {
+ return resolveAnchor(sm, target).pivot;
 }
 
 function messageText(content: unknown): string {

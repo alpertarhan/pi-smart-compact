@@ -11,6 +11,7 @@ import {
   anchorFromEntry,
   anchorFromMessage,
   branchAnchors,
+  findAnchor,
   getAnchors,
   getEditorInjectionFor,
   listAnchors,
@@ -95,6 +96,24 @@ describe("resolveAnchorTarget", () => {
     expect(resolveAnchorTarget(sm, "gamma")).toBe(human);
     expect(resolveAnchorTarget(sm, "kickoff")).toBe(start);
     expect(resolveAnchorTarget(sm, "missing")).toBeNull();
+  });
+
+  it("views and pivots to the active branch's anchor when two anchors share a parent", () => {
+    const sm = SessionManager.inMemory();
+    const parent = sm.appendMessage({ role: "user", content: "shared start", timestamp: 1 });
+    const mark = (name: string) => sm.appendCustomMessageEntry(ANCHOR_CUSTOM_TYPE, name, true,
+      { anchor: { name, targetId: parent, summary: "summary-" + name } });
+    const a = mark("A");
+    sm.branch(parent);
+    const b = mark("B");
+
+    expect(findAnchor(sm, parent)?.id).toBe(b);
+    expect(resolveAnchorTarget(sm, parent)).toBe(b);
+    expect(findAnchor(sm, a)?.id).toBe(a);
+    sm.branch(a);
+    expect(findAnchor(sm, parent)?.id).toBe(a);
+    expect(resolveAnchorTarget(sm, parent)).toBe(a);
+    expect(findAnchor(sm, "B")?.id).toBe(b);
   });
 
   it("refuses a repeated result id between the anchor and its assistant call", () => {
