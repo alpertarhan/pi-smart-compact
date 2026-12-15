@@ -584,8 +584,10 @@ map notes; execution prices the actual requests before dispatch.
 3. **Update the record.** A single batch goes straight to the reducer, the
    model call that proposes changes. Two batches can share one call if the
    routes match and the request fits (`singlePassMaxTokens`, which a lowered
-   `batchMaxTokens` overrides). Otherwise map calls produce short notes; a
-   skipped or failed batch gets a marker, not an invented summary.
+   `batchMaxTokens` overrides). Otherwise map calls produce short notes.
+   The map provider's concurrency limit bounds in-flight calls within one
+   run, not the number of batches. The reducer reads notes in batch order;
+   a skipped or failed batch gets a marker, not an invented summary.
    `engine/block.ts` checks each proposed change against its sources. Quoting a
    rule in the history does not make it active. A peer reply is not evidence
    that a reported technical problem was fixed. A failed attempt that a
@@ -609,10 +611,10 @@ map notes; execution prices the actual requests before dispatch.
 4. **Render and commit.** `engine/render.ts` prices the handoff for the
    model that will read it. It keeps pinned issues first, makes room for
    the newest issue and decision, then fits whole user rules. Remaining
-   issues, decisions and older model rules take turns. Identical model rules
-   can share a line even without a grouping suggestion. A shared sentence
-   only changes display order: distinct wording comes first and different
-   exceptions remain eligible. The renderer counts omissions without
+   issues, decisions and distinct older model rules take turns. Identical
+   rules can share a line. Related rewordings use only the space left after
+   open work; rules with different exceptions stay eligible in the first
+   pass. The renderer counts omissions without
    deleting the stored entries. History uses spare space.
    Only then can the modified file list expand, and only if the complete list
    fits. File lists describe the current window. A staged result cannot be
@@ -935,16 +937,16 @@ the lock cannot be acquired.
 
 ## Provider awareness
 
-[`packages/shared/src/utils/tokens.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/packages/shared/src/utils/tokens.ts) keeps a per-provider capability
+[`packages/shared/src/utils/provider-caps.ts`](./packages/shared/src/utils/provider-caps.ts) keeps a per-provider capability
 table (Anthropic, OpenAI, Google, DeepSeek, MiniMax, Xiaomi, Mistral, xAI, …)
 with a safe default and fuzzy alias matching for unknowns:
 
 | Capability | Drives |
 | --- | --- |
 | `maxOutputTokens` | caps batch targets; model completions use the model's limit when it is larger |
-| `cacheStrategy` | prompt-cache retention per call |
+| `cacheStrategy` | retention for probes only; map and reducer requests disable retention |
 | `timeoutMultiplier` | auto-trigger hard-timeout headroom |
-| `singlePassTokenMultiplier` | single-pass vs batched threshold |
+| `concurrencyLimit` | maximum simultaneous map calls per run |
 | `tokenRatioEstimate` | token estimation; refined by per-(provider, model) EMA calibration |
 | `cacheControl` | documented prompt-cache surface: marker level (message / top-level / implicit / none), selectable TTLs, write/read price multipliers. Drives anchor-cache gating (routes documented to ignore message-level markers are left byte-identical); unverified providers keep current behavior |
 
@@ -988,7 +990,7 @@ stores by default.
 | `llm` | LLM client seam (production does not replay failed requests) |
 | `metrics` | bounded metrics sink |
 | `tokenCalibration` | process-shared bounded per-(provider, model) EMA factors |
-| `compactSessionId` | per-run prompt-cache namespace |
+| `compactSessionId` | per-run prompt-cache namespace for cacheable probes, not compaction requests |
 
 ## Layer responsibilities
 

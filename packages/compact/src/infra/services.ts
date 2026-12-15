@@ -31,7 +31,6 @@ export class MetricsSink {
   }
 
   snapshot(): LLMCallMetric[] { return [...this.buf]; }
-  clear(): void { this.buf.length = 0; }
 
   summary(): {
     totalCalls: number; totalInput: number; totalOutput: number;
