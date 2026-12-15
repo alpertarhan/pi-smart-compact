@@ -246,6 +246,27 @@ describe("renderHandoff", () => {
     expect(block.entries).toHaveLength(21);
   });
 
+  it("renders open work before related old model notes, keeping pinned, user and excepted rules", () => {
+    const shared = "Keep the existing provider until the user explicitly approves a change.";
+    const block = emptyBlock();
+    block.entries = [
+      entry("c1", "constraint", { text: "Only publish after explicit approval." }),
+      entry("c2", "constraint", { origin: "model", text: shared }),
+      ...Array.from({ length: 12 }, (_, i) => entry("c" + (i + 3), "constraint", { origin: "model", text: shared + " Also preserve profile " + i + "." })),
+      entry("c20", "constraint", { origin: "model", text: shared + " Except for previews.", rejected: "ever" }),
+      ...Array.from({ length: 12 }, (_, i) => entry("i" + (i + 1), "issue", { text: "Open work " + i })),
+      ...Array.from({ length: 12 }, (_, i) => entry("d" + (i + 1), "decision", { text: "Decision " + i })),
+    ];
+    const before = structuredClone(block);
+    const result = renderHandoff(block, input({ budgetTokens: 700, pinned: new Set(["c14"]) }), text => Math.ceil(text.length / 3));
+    expect(result.tokens).toBeLessThanOrEqual(700);
+    expect(result.summary).toContain("open constraints omitted");
+    for (const id of ["c1", "c14", "c20"]) expect(result.summary).toContain("[" + id + "]");
+    for (let i = 1; i <= 12; i++) expect(result.summary).toContain("[i" + i + "]");
+    for (let i = 1; i <= 12; i++) expect(result.summary).toContain("[d" + i + "]");
+    expect(block).toEqual(before);
+  });
+
   it("shows an imported rule once even without a grouping suggestion and preserves the original IDs", () => {
     const priority = "Priority: correctness before speed.";
     const block = emptyBlock();
