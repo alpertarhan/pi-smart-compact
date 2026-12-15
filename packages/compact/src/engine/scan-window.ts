@@ -10,6 +10,7 @@ import {
  isNonLiveConstraintText, toolCallForResult, type ToolCallIndex, HISTORY_SUMMARY_RE,
 } from "../utils/extraction.ts";
 import { BASH_TOOL, CODEMODE_TOOL, normalizeToolName, toolOperationSignature, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
+import { isLikelyFileRef } from "../utils/file-ref-detect.ts";
 import { clipText, foldRepeatedSentences } from "./block.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";
 
@@ -448,12 +449,16 @@ export interface SaidCandidate {
  messageId?: string;
 }
 
-/** A slash command is "/name" then space or end; "/home/x" is an absolute path in the user's words. */
-const SLASH_COMMAND_RE = /^\/[^\s/]*(?:\s|$)/;
+function isSlashCommand(text: string): boolean {
+ const name = /^\/([^\s/]*)(?:\s|$)/.exec(text)?.[1];
+ if (name === undefined) return false;
+ // A lone segment can be a root file. A dot alone is not enough: commands like /speckit.plan exist.
+ return name.includes(":") || (!name.startsWith(".") && !isLikelyFileRef(name));
+}
 
 /** A user turn in the user's own live words: not a host summary, an injected message, a slash command or carried non-live text. */
 function isLiveUserTurn(message: LlmMessage, text: string): boolean {
- return !HISTORY_SUMMARY_RE.test(text) && !isInjectedMessage(message) && Boolean(text.trim()) && !SLASH_COMMAND_RE.test(text) && !isNonLiveConstraintText(text);
+ return !HISTORY_SUMMARY_RE.test(text) && !isInjectedMessage(message) && Boolean(text.trim()) && !isSlashCommand(text) && !isNonLiveConstraintText(text);
 }
 
 /** Identical words from different speakers do not carry the same authority. */

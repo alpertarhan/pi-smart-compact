@@ -259,9 +259,12 @@ describe("peerBlocks and the literal index (cases 41, 43, 45, 46)", () => {
     expect([...out.literals.values()].map((literal) => literal.text)).toEqual(["Never push to main."]);
   });
 
-  it("keeps an absolute-path user directive live while slash commands stay out", () => {
-    const rule = "/home/dev/AGENTS.md is read-only; never edit it.";
-    const out = scan([makeUserMessage("/compact keep rules"), makeUserMessage(rule), makeUserMessage("/skill:review src"), makeUserMessage("/home/dev/AGENTS.md", { customType: "memory-recall" })]);
+  it.each(["/home/dev/AGENTS.md", "/AGENTS.md", "/.env", "/.gitignore", "/package.json"])("keeps a directive starting with %s but not slash commands", file => {
+    const rule = file + " is read-only; never edit it.";
+    const out = scan([
+      makeUserMessage("/compact keep rules"), makeUserMessage(rule), makeUserMessage("/skill:review src"),
+      makeUserMessage(file, { customType: "memory-recall" }), makeUserMessage("/speckit.plan review /AGENTS.md"),
+    ]);
     expect(out.steering).toEqual([{ m: 1, origin: "user" }]);
     expect(out.quotes.map(quote => quote.text)).toEqual([rule]);
     expect([...out.literals.values()].map(literal => [literal.origin, literal.text])).toEqual([["user", rule]]);
