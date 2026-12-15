@@ -23,7 +23,8 @@ function formatMetricRun(entry: CompactMetricsEntry, index: number): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   const when = date ? pad(date.getMonth() + 1) + "/" + pad(date.getDate()) + " " + pad(date.getHours()) + ":" + pad(date.getMinutes()) : "unknown time";
   return String(index).padStart(2, " ") + ". " + when + " · " + (entry.mode ?? entry.profile ?? "?")
-    + " · " + (entry.engine ?? entry.method ?? "?") + " · " + (entry.status ?? "?") + " · saved " + metricNum(entry.tokensSaved) + "t";
+    + " · " + (entry.engine ?? entry.method ?? "?") + " · " + (entry.status ?? "?")
+    + (entry.status === "discarded" ? "" : " · saved " + metricNum(entry.tokensSaved) + "t");
 }
 
 function formatPhaseTiming(phase: PipelinePhaseTiming, total: number): string {
@@ -54,7 +55,7 @@ interface MetricsDashboardSummary {
   cancelled: number;
   discarded: number;
   /** success / (success + timeout + error): neutral statuses excluded. */
-  successRate: number;
+  successRate: number | undefined;
   avgDuration: number;
   p95Duration: number;
   totalCalls: number;
@@ -65,19 +66,12 @@ interface MetricsDashboardSummary {
   totalSaved: number;
 }
 
-interface MetricsGroupSummary {
-  name: string;
-  runs: number;
-  avgDuration: number;
-  p95Duration: number;
-  totalSaved: number;
-  totalCalls: number;
-  errorRate: number;
-}
+type MetricsGroupSummary = MetricsDashboardSummary & { name: string };
 
 function summarizeDashboard(entries: CompactMetricsEntry[]): MetricsDashboardSummary {
   const durations = entries.map(metricDuration).filter(Boolean);
-  const success = entries.filter(e => statusLabel(e.status) === "success").length;
+  const applied = entries.filter(e => statusLabel(e.status) === "success");
+  const success = applied.length;
   const timeout = entries.filter(e => e.status === "timeout").length;
   const error = entries.filter(e => e.status === "error" && e.failureKind !== "cancelled").length;
   const dryRun = entries.filter(e => e.status === "dry-run").length;
@@ -94,7 +88,7 @@ function summarizeDashboard(entries: CompactMetricsEntry[]): MetricsDashboardSum
     dryRun,
     cancelled,
     discarded,
-    successRate: evidence ? success / evidence : 0,
+    successRate: evidence ? success / evidence : undefined,
     avgDuration: Math.round(average(durations)),
     p95Duration: percentile(durations, 95),
     totalCalls: entries.reduce((sum, e) => sum + (e.totalCalls ?? 0), 0),
@@ -102,7 +96,7 @@ function summarizeDashboard(entries: CompactMetricsEntry[]): MetricsDashboardSum
     totalCacheRead: entries.reduce((sum, e) => sum + (e.totalCacheHit ?? 0), 0),
     totalCacheWrite: entries.reduce((sum, e) => sum + (e.totalCacheWrite ?? 0), 0),
     totalOutput: entries.reduce((sum, e) => sum + (e.totalOutput ?? 0), 0),
-    totalSaved: entries.reduce((sum, e) => sum + (e.tokensSaved ?? 0), 0),
+    totalSaved: applied.reduce((sum, e) => sum + (e.tokensSaved ?? 0), 0),
   };
 }
 
@@ -111,21 +105,12 @@ function groupMetrics(entries: CompactMetricsEntry[], keyFn: (entry: CompactMetr
   for (const entry of entries) {
     const key = keyFn(entry);
     if (!key) continue;
-    groups.set(key, [...(groups.get(key) ?? []), entry]);
+    const group = groups.get(key);
+    if (group) group.push(entry);
+    else groups.set(key, [entry]);
   }
-  return [...groups.entries()].map(([name, group]) => {
-    const durations = group.map(metricDuration).filter(Boolean);
-    const failures = group.filter(e => e.status === "timeout" || e.status === "error").length;
-    return {
-      name,
-      runs: group.length,
-      avgDuration: Math.round(average(durations)),
-      p95Duration: percentile(durations, 95),
-      totalSaved: group.reduce((sum, e) => sum + (e.tokensSaved ?? 0), 0),
-      totalCalls: group.reduce((sum, e) => sum + (e.totalCalls ?? 0), 0),
-      errorRate: group.length ? failures / group.length : 0,
-    };
-  }).sort((a, b) => b.runs - a.runs || a.name.localeCompare(b.name));
+  return [...groups.entries()].map(([name, group]) => ({ name, ...summarizeDashboard(group) }))
+    .sort((a, b) => b.runs - a.runs || a.name.localeCompare(b.name));
 }
 
 const per100 = (count: number, runs: number) => (runs ? (count * 100 / runs).toFixed(1) : "0.0");
@@ -183,7 +168,7 @@ export function buildMetricsReport(
   const byMode = groupMetrics(entries, e => e.mode);
   const byProfile = groupMetrics(entries, e => e.profile);
   const byProvider = groupMetrics(entries, e => e.provider ?? e.model?.split("/")[0]);
-  const summarizeGroup = (group: MetricsGroupSummary) => "- " + group.name + ": n=" + group.runs + ", avg=" + group.avgDuration + "ms, p95=" + group.p95Duration + "ms, saved=" + group.totalSaved + "t, reliability=" + metricPct(1 - group.errorRate);
+  const summarizeGroup = (group: MetricsGroupSummary) => "- " + group.name + ": n=" + group.runs + ", avg=" + group.avgDuration + "ms, p95=" + group.p95Duration + "ms, saved=" + group.totalSaved + "t, reliability=" + metricPct(group.successRate);
   const confidence = insights.confidence;
   const providerRoutes = insights.providers.map(item =>
     "- " + item.stage + " / " + item.provider + "/" + item.model + ": n=" + item.runs +

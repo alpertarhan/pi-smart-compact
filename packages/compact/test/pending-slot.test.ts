@@ -271,8 +271,9 @@ describe("toolExpiryMetrics", () => {
     ({ ...makePayload("A"), metricsSnapshot: s, applyRequested }) as PendingCompaction;
 
   it("turns an expired tool candidate into a discarded ttl row without background tag", () => {
-    const row = toolExpiryMetrics(withSnap(snap("tool")));
-    expect(row).toMatchObject({ status: "discarded", preparationDiscardReason: "ttl", totalCalls: 3, fallbackReason: "tool-stage:ttl" });
+    const row = toolExpiryMetrics(withSnap({ ...snap("tool"), tokensSaved: 4500, estimatedSavedTokens: 4500 }));
+    expect(row).toMatchObject({ status: "discarded", preparationDiscardReason: "ttl", totalCalls: 3, fallbackReason: "tool-stage:ttl",
+      tokensSaved: 0, estimatedSavedTokens: 4500 });
     expect(row?.preparation).toBeUndefined();
   });
 
