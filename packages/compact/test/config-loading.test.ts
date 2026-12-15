@@ -78,6 +78,14 @@ describe("loadConfig", () => {
     });
   }
 
+  it.each(["[]", '{"smartCompact":null}'])("reports an invalid settings shape once per file version: %s", raw => {
+    resetIssuesForTests();
+    fs.writeFileSync(settings, raw);
+    expect(loadConfig().memoryConfigError).toBeDefined();
+    expect(loadConfig().memoryConfigError).toBeDefined();
+    expect(recentIssues().map(issue => issue.count)).toEqual([1]);
+  });
+
   it("distinguishes a missing file from a broken link and recovers after repair", () => {
     expect(loadConfig().memoryConfigError).toBeUndefined();
     const real = path.join(home, "dotfiles.json");
