@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -8,6 +8,7 @@ import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
 import { DEFAULT_CONFIG } from "../../shared/src/constants.ts";
 import { planContextTrim, trimEntries } from "../src/app/context-operations.ts";
 import { registerSmartContextTool } from "../src/app/register-smart-context-tool.ts";
+import { ANCHOR_CUSTOM_TYPE } from "../../shared/src/app/navigation-data.ts";
 import { loadLineage } from "../../shared/src/app/session-lineage.ts";
 import { resetConfigCache } from "../../shared/src/utils/config.ts";
 
@@ -39,7 +40,10 @@ function assistant(content: AssistantMessage["content"], stopReason: AssistantMe
 
 /** A persisted session whose old read output was trimmed with an owned, hashed archive record. */
 function archivedSession(marker: string, parentSession?: string) {
-  const session = SessionManager.create(cwd, dir, parentSession ? { parentSession } : undefined);
+  return archive(SessionManager.create(cwd, dir, parentSession ? { parentSession } : undefined), marker);
+}
+
+function archive(session: SessionManager, marker: string) {
   session.appendMessage({ role: "user", content: "Research " + marker, timestamp: 1 });
   const callId = "call-" + marker;
   session.appendMessage(assistant([{ type: "toolCall", id: callId, name: "read", arguments: { path: `src/${marker}.ts` } }], "toolUse"));
@@ -55,6 +59,14 @@ function archivedSession(marker: string, parentSession?: string) {
   const file = session.getSessionFile()!;
   expect(fs.readFileSync(file, "utf8")).toContain(marker + " archived fact");
   return { session, file, id, text };
+}
+
+function handoff(parent: SessionManager, reference: unknown = { fromSessionId: parent.getSessionId(), branchHeadId: parent.getLeafId() }) {
+  const child = SessionManager.create(cwd, dir, { parentSession: parent.getSessionFile() });
+  child.appendCustomMessageEntry(ANCHOR_CUSTOM_TYPE, "Handoff", true, {
+    anchor: { name: "handoff", summary: "Continue", targetId: "" }, handoff: reference,
+  });
+  return child;
 }
 
 function tool(session: SessionManager) {
@@ -138,6 +150,56 @@ describe("smart_context scope=lineage", () => {
     expect(tampered.matches.map((match: { id: string; session?: string }) => match.id)).toEqual([level2.id, level3.id]);
   });
 
+  it("uses the handed-off branch at every depth, not the last sibling written to disk", async () => {
+    const root = archivedSession("ROOT");
+    const head = root.session.getLeafId()!;
+    root.session.resetLeaf();
+    const sibling = archive(root.session, "SIBLING");
+    root.session.branch(head);
+
+    const parent = handoff(root.session);
+    const selected = archive(parent, "SELECTED");
+    const selectedHead = parent.getLeafId()!;
+    parent.resetLeaf();
+    const other = archive(parent, "OTHER");
+    parent.branch(selectedHead);
+
+    const run = tool(handoff(parent));
+    const status = JSON.parse(await run({ action: "status", scope: "lineage" }));
+    expect(status.ids).toEqual([selected.id, root.id]);
+    const search = JSON.parse((await run({ action: "search", scope: "lineage", query: "archived fact" })).split("\n")[1]);
+    expect(search.matches.map((match: { id: string }) => match.id)).toEqual([selected.id, root.id]);
+    expect(await run({ action: "read", scope: "lineage", id: root.id })).toContain("ROOT archived fact");
+    for (const id of [other.id, sibling.id]) {
+      await expect(run({ action: "read", scope: "lineage", id })).rejects.toThrow("No archived reference");
+    }
+  });
+
+  it("stops at an invalid handoff instead of falling back to the parent leaf", async () => {
+    const { session } = archivedSession("UNRELATED");
+    const fromSessionId = session.getSessionId();
+    const invalid = [
+      { fromSessionId },
+      { fromSessionId, branchHeadId: "missing" },
+      { fromSessionId: "wrong", branchHeadId: session.getLeafId() },
+    ];
+    for (const reference of invalid) {
+      const lineage = await loadLineage({ sessionManager: handoff(session, reference) });
+      expect(lineage).toHaveLength(0);
+    }
+  });
+
+  it("distinguishes a seed copied by a native fork from a direct handoff", async () => {
+    const root = archivedSession("ROOT");
+    const parent = handoff(root.session);
+    const parentId = parent.getSessionId();
+    const leaf = parent.appendMessage({ role: "user", content: "Continue", timestamp: 2 });
+    parent.createBranchedSession(leaf);
+    parent.appendCustomMessageEntry("foreign", "Not a seed", true, { handoff: { fromSessionId: "wrong" } });
+    const lineage = await loadLineage({ sessionManager: parent });
+    expect(lineage.map(item => item.sessionId)).toEqual([parentId, root.session.getSessionId()]);
+  });
+
   it("stops at a cycle and at a missing parent", async () => {
     const a = archivedSession("CYCLE_A");
     const b = archivedSession("CYCLE_B", a.file);
@@ -153,5 +215,33 @@ describe("smart_context scope=lineage", () => {
     const orphan = SessionManager.create(cwd, dir, { parentSession: path.join(dir, "missing.jsonl") });
     expect(await loadLineage({ sessionManager: orphan })).toEqual([]);
     expect(await loadLineage({ sessionManager: child }, { maxBytes: 16 })).toEqual([]);
+  });
+
+  it("returns no entry appended to a parent after its size was checked", async () => {
+    const parent = SessionManager.create(cwd, dir);
+    parent.appendMessage({ role: "user", content: "Original turn", timestamp: 1 });
+    const parentFile = parent.getSessionFile()!;
+    const child = SessionManager.create(cwd, dir, { parentSession: parentFile });
+    child.appendMessage({ role: "user", content: "Continue", timestamp: 2 });
+    const handle = await fs.promises.open(parentFile, "r");
+    const snapshot = await handle.stat();
+    const maxBytes = snapshot.size;
+    const marker = "GREW-AFTER-SIZE-CHECK";
+    parent.appendMessage({ role: "user", content: marker, timestamp: 3 });
+    expect(fs.statSync(parentFile).size).toBeGreaterThan(maxBytes);
+    // Both ways to stat the file see the snapshot just before the append.
+    const stat = spyOn(fs.promises, "stat").mockResolvedValueOnce(snapshot);
+    const open = spyOn(fs.promises, "open").mockResolvedValueOnce(handle);
+    const metadata = spyOn(handle, "stat").mockResolvedValueOnce(snapshot);
+    try {
+      const lineage = await loadLineage({ sessionManager: child }, { maxBytes });
+      const leaked = lineage.flatMap(item => item.branch).filter(entry => JSON.stringify(entry).includes(marker));
+      expect(leaked).toEqual([]);
+    } finally {
+      metadata.mockRestore();
+      open.mockRestore();
+      stat.mockRestore();
+      await handle.close();
+    }
   });
 });
