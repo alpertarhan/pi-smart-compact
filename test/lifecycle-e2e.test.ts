@@ -19,7 +19,7 @@ import { loadScopedCompactionState, loadScopedLoopOverrides, paddedOverrideState
 import { readMetricsLog } from "../packages/compact/src/utils/cache.ts";
 import { recentIssues, resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 import { createSessionRunLock } from "../packages/shared/src/app/session-run-lock.ts";
-import { runLocksDir } from "../packages/shared/src/infra/paths.ts";
+import { nativeContinuityDir, runLocksDir } from "../packages/shared/src/infra/paths.ts";
 import { resetSummaryFallbackNoticesForTests } from "../packages/compact/src/ui/overlays.ts";
 import { describeEffectiveState } from "../packages/compact/src/app/effective-state.ts";
 import { loadConfig } from "../packages/shared/src/utils/config.ts";
@@ -1129,4 +1129,29 @@ describe("extension lifecycle end to end", () => {
     await dispatch(handlers, "session_shutdown", {}, ctx);
   });
 
+  it.each(["already-on", "on-after-stage", "off"])(
+    "native continuity capsule respects current scrubPii (%s)",
+    async mode => {
+      const setScrub = (scrubPii: boolean) => configure({ scrubPii });
+      setScrub(mode === "already-on");
+      const { pi, handlers } = fakePi();
+      smartCompactExtension(pi);
+      const session = SessionManager.inMemory(cwd);
+      const first = session.appendMessage({ role: "user", content: "Check totals", timestamp: 1 });
+      const addr = "audit@example.org";
+      const block = { v: 1, gen: 1, seq: 1, goal: "Check totals with " + addr, cover: { from: first, to: first }, entries: [] };
+      session.appendCompaction("Smart summary", first, 1_000, { engine: "block/1", block });
+      const ctx = { cwd, hasUI: false, sessionManager: session, ui: { notify() {}, setWidget() {}, setStatus() {} } };
+      const native = session.appendCompaction("Pi summary", first, 1_000);
+      await dispatch(handlers, "session_compact", { type: "session_compact", fromExtension: false, compactionEntry: session.getEntry(native) }, ctx);
+      const dir = nativeContinuityDir();
+      const stored = fs.readdirSync(dir).filter(f => f.endsWith(".json"))
+        .map(f => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")).text).join("\n");
+      if (mode === "already-on") expect(stored).not.toContain(addr);
+      if (mode === "on-after-stage") setScrub(true);
+      const res = await dispatch(handlers, "before_agent_start", { type: "before_agent_start" }, ctx);
+      expect(res?.message?.content).toContain("Check totals");
+      expect(res.message.content.includes(addr)).toBe(mode === "off");
+    },
+  );
 });

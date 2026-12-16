@@ -15,6 +15,7 @@ import { isValidSmartCompactDetails } from "../../shared/src/utils/type-guards.t
 import { getPreviousCompactionContext } from "../src/utils/helpers.ts";
 import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, promptOf, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
+import { createCompactionCommitStore } from "../src/app/compaction-commit-store.ts";
 import { isCompactionStateRecord, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
 import { normalizeFactKey } from "../../shared/src/utils/text.ts";
 import { REASONING_OUTPUT_HEADROOM_TOKENS, MAX_TOOL_OUTPUT_CHARS } from "../../shared/src/constants.ts";
@@ -909,6 +910,30 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.block!.recent?.some(item => item.kind === "done" && item.text === task)).toBe(true);
   expect(summary).not.toContain(task + " (planned)");
   expect(summary.split("## Next Steps")[1]?.split("\n## ")[0] ?? "").not.toContain(task);
+ });
+
+ it.each([false, true])("the internal runId survives the final scrub into the commit store (scrubPii: %s)", async pii => {
+  const runId = "aaaaaaaa-1234-4567-8901-aaaaaaaaaaaa";
+  const base = makeTieredRc([makeUserMessage("Check my invoice; call 1234-4567-8901 today")]);
+  base.runId = runId;
+  base.services.scrubber = new SecretScrubber(true, pii);
+  const rc = prepareInput(base);
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ complete: async () => makeAssistantMessage(JSON.stringify({ goal: { lit: "L0" }, ops: [], done: [], inFlight: [], next: [] }), { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) }));
+  expect(out.rc.details.runId).toBe(runId);
+  expect(() => createCompactionCommitStore().stage({
+   runId, details: out.rc.details, summary: out.rc.finalSummary,
+   firstKeptEntryId: out.rc.firstKeptId, originBranchHeadId: "head",
+   tokensBefore: rc.totalTokens, sessionId: rc.sessionId,
+  })).not.toThrow();
+  const goal = out.rc.details.block!.goal ?? "";
+  if (pii) {
+   expect(goal).not.toContain("1234-4567-8901");
+   expect(goal).toContain("[REDACTED:phone]");
+   expect(out.rc.finalSummary).not.toContain("1234-4567-8901");
+  } else {
+   expect(goal).toContain("1234-4567-8901");
+  }
  });
 
  it.each([
