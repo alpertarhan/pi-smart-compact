@@ -172,31 +172,33 @@ What to save:
 - **Delete:** `mnemopi:` and `hindsight:` refs delete the stored fact.
 - **Document id:** `psc-` + the local manual memory id. That id is a hash of
   the project, kind and normalized content, so the same fact always maps to
-  the same document. Retains use `update_mode: "replace"`.
-- **Operation id:** a deterministic UUID derived from origin, bank, project,
-  document, content revision and generation. Resending the same confirmed save
-  after an unknown outcome is idempotent: the server answers 409, which is
-  treated as "already accepted". After a confirmed deletion or a definite
-  failure, the generation advances, so a later save gets a new operation id;
-  when a save's own status check uncovers that definite failure, it resubmits
-  once with the fresh id in the same call instead of reporting a failure the
-  caller would have to save again.
-  If the server acknowledges a different operation id, the receipt stores it
-  and status checks use the server's id.
+  the same document. Retains use `update_mode: "replace"`. Only the latest
+  completed submission can satisfy a repeat save. Changing the title from A
+  to B and back to A sends three writes, not two. If another revision is
+  still pending or unknown, use `smart_recall` to check it before replacing it.
+- **Operation id:** each new submission gets a fresh UUID, recorded locally
+  before the request. Retries of the same submission reuse that id. A 409
+  response means "already accepted", not "completed". If a retry is refused,
+  the original submission can still be pending. Status checks use the server's
+  id if it returned a different one. A save that discovers a definite operation
+  failure during its status check can resubmit once with a fresh id.
+- **Concurrent saves:** sessions sharing the receipts file can check the
+  same operation, but a missing status does not trigger a second write while
+  the first request is in flight. After a crash, an explicit retry can reuse
+  the operation id once the request deadline has passed.
 - **Receipts:** stored at `~/.pi/agent/.cache/smart-compact/hindsight-receipts.json`
-  (in the Smart Compact cache directory, under `$PI_CODING_AGENT_DIR` when set). They are keyed by origin, bank, project,
-  document and revision, so changing the target can never resolve or report
-  another server's state. There are at most 500 receipts. Completed, failed
-  and deleted receipts are pruned oldest-first; the deleted and failed ones
-  first move into a small per-document count in the same file, so a document's
-  save generation never goes backwards. Counts for receipts pruned before this
-  release cannot be recovered, so a document whose older receipts were already
-  pruned can still reuse an operation id. Open receipts are never
-  evicted: new remote saves are refused until they are refreshed, and the
-  refusal names the receipts file. An open receipt whose target (server or
-  bank) is no longer the configured one can never be refreshed by any
-  project's recall, so after the same 24-hour window a recall drains it
-  locally to `failed` without contacting that server.
+  (under `$PI_CODING_AGENT_DIR` when set). Receipts are scoped to the
+  server, bank, project and document. Older versions updated retries in
+  place, so an old completion may not describe the current document. After
+  an upgrade, an explicit save can write it once more. If the order of older
+  submissions is unclear, use `smart_recall` to check the open operation
+  before saving again.
+  The file holds up to 500 receipts. Completed, failed and deleted receipts
+  are pruned in submission order. Only failures and deletions leave per-document
+  counts. If all 500 are open, new submissions are refused rather than evicting
+  an open receipt. The refusal names the file. If a receipt's server or bank
+  is no longer configured, recall marks it `failed` locally after 24 hours
+  without contacting that server.
 
 Receipt states and how the tools report them:
 

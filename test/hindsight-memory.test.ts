@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,8 +8,12 @@ import {
   documentLedger,
   hindsightReceiptsFile,
   MAX_HINDSIGHT_RECEIPTS,
+  operationIdFor,
+  receiptKey,
+  updateReceiptState,
   upsertReceipt,
 } from "../packages/memory/src/infra/hindsight-receipts.ts";
+import { manualMemoryId } from "../packages/memory/src/infra/memory-ref.ts";
 import { projectTag, resolveHindsightTarget } from "../packages/memory/src/app/hindsight-memory.ts";
 import { handoffRecall } from "../packages/memory/src/index.ts";
 import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
@@ -196,6 +201,232 @@ describe("hindsight memory backend", () => {
       expect(text).toContain("Indexing unconfirmed for these submissions: " + documentId + " (accepted)");
       expect(text).toContain("Last known receipt states: 0 completed, 1 pending");
     }
+  });
+
+  it("submits recurring replacements A → B → A once each and reuses only the latest A", async () => {
+    const harness = setup(hindsightSettings());
+    const save = (title: string) => harness.save({ title, content: FACT });
+    const first = await save("A");
+    const second = await save("B");
+    const restored = await save("A");
+    const again = await save("A");
+    const retains = fake.requests.filter(request => request.path.endsWith("/memories"));
+    expect(retains.map(request => request.body.items[0].content)).toEqual(
+      ["A", "B", "A"].map(title => "[decision] " + title + "\n\n" + FACT),
+    );
+    expect(new Set(retains.map(request => request.body.operation_id)).size).toBe(3);
+    expect(fake.docs.get("bank-a/" + first.details.remote.documentId)).toMatchObject({
+      content: "[decision] A\n\n" + FACT, operationId: restored.details.remote.operationId,
+    });
+    expect(again.details.remote).toEqual(restored.details.remote);
+    for (const result of [second, restored, again]) {
+      expect(result.details.remote.state).toBe("completed");
+      expect(result.details.ref).toBe(first.details.ref);
+    }
+  });
+
+  it("refuses to reuse or replace an older completion during an unresolved revision", async () => {
+    const harness = setup(hindsightSettings());
+    const first = await harness.save({ title: "A", content: FACT });
+    fake.retainStatus = "pending";
+    const pending = await harness.save({ title: "B", content: FACT });
+    for (const title of ["A", "C"]) {
+      const refused = await harness.save({ title, content: FACT });
+      expect(refused.details.remote.state).toBe("failed");
+      expect(refused.content[0].text).toContain("smart_recall");
+      expect(refused.content[0].text).not.toContain("Nothing is searchable");
+    }
+    expect(fake.operations.size).toBe(2);
+    fake.operations.set(pending.details.remote.operationId, "completed");
+    await harness.recall({ query: "tags" });
+    fake.retainStatus = "completed";
+    const restored = await harness.save({ title: "A", content: FACT });
+    expect(restored.details.remote.operationId).not.toBe(first.details.remote.operationId);
+    expect(restored.details.remote.state).toBe("completed");
+  });
+
+  it("replaces B with A from a fresh ledger without replaying the first machine's operation", async () => {
+    const harness = setup(hindsightSettings());
+    const save = (title: string) => harness.save({ title, content: FACT });
+    const first = await save("A");
+    await save("B");
+    fs.renameSync(hindsightReceiptsFile(), path.join(home, "first-ledger.json"));
+    const restored = await save("A");
+    expect(restored.details.remote.state).toBe("completed");
+    expect(restored.details.ref).toBe(first.details.ref);
+    expect(restored.details.remote.operationId).not.toBe(first.details.remote.operationId);
+    expect(fake.docs.get("bank-a/" + first.details.remote.documentId)?.content).toBe("[decision] A\n\n" + FACT);
+    expect((await save("A")).details.remote).toEqual(restored.details.remote);
+    expect(fake.requests.filter(request => request.method === "POST")).toHaveLength(3);
+  });
+
+  it("does not duplicate a live POST when a concurrent save sees a missing operation", async () => {
+    const harness = setup(hindsightSettings());
+    fake.retainStatus = "pending";
+    const sent = Promise.withResolvers<void>();
+    fake.beforeNext.set("POST memories", () => sent.resolve());
+    fake.failNext.set("POST memories", -3);
+    const first = harness.save({ content: FACT });
+    await sent.promise;
+    fake.failNext.set("GET operations/:id", 404);
+    fake.failNext.set("POST memories", 503);
+    const concurrent = await harness.save({ content: FACT });
+    const result = await first;
+    expect(fake.requests.filter(request => request.method === "POST")).toHaveLength(1);
+    expect(concurrent.details.remote).toMatchObject({ state: "unknown", operationId: result.details.remote.operationId });
+    expect(result.details.remote.state).toBe("accepted");
+    expect(readLedger().receipts[0].state).toBe("accepted");
+    const replacement = await harness.save({ content: FACT, title: "B" });
+    expect(replacement.content[0].text).toContain("another revision");
+    expect(fake.requests.filter(request => request.method === "POST")).toHaveLength(1);
+  });
+
+  it("keeps the live POST claim across pending then missing status responses", async () => {
+    const harness = setup(hindsightSettings());
+    fake.retainStatus = "pending";
+    await harness.save({ content: FACT });
+    const [receipt] = readLedger().receipts;
+    upsertReceipt({ ...receipt, state: "submitted", postDeadline: Date.now() + 5_000 });
+    const pending = await harness.save({ content: FACT });
+    expect(pending.details.remote.state).toBe("accepted");
+    fake.failNext.set("GET operations/:id", 404);
+    const missing = await harness.save({ content: FACT });
+    expect(fake.requests.filter(request => request.method === "POST")).toHaveLength(1);
+    expect(missing.details.remote.state).toBe("unknown");
+  });
+
+  it("recovers an expired POST claim with the same operation id", async () => {
+    const harness = setup(hindsightSettings());
+    fake.retainStatus = "pending";
+    const first = await harness.save({ content: FACT });
+    const [receipt] = readLedger().receipts;
+    fake.operations.delete(receipt.operationId);
+    upsertReceipt({ ...receipt, state: "submitted", postDeadline: 1 });
+    fake.retainStatus = "completed";
+    const retry = await harness.save({ content: FACT });
+    expect(retry.details.remote).toMatchObject({ state: "completed", operationId: first.details.remote.operationId });
+    expect(readLedger().receipts[0].postDeadline).toBeUndefined();
+  });
+
+  it.each(["submitted", "unknown"])("keeps the original %s operation open after a rejected retry", async state => {
+    const harness = setup(hindsightSettings());
+    fake.assignOperationIds = true;
+    fake.retainStatus = "pending";
+    await harness.save({ title: "A", content: FACT });
+    const [original] = readLedger().receipts;
+    const { operationId, serverOperationId } = original;
+    fake.operations.delete(serverOperationId);
+    upsertReceipt({ ...original, state, postDeadline: state === "submitted" ? 1 : undefined });
+    fake.failNext.set("POST memories", 503);
+    const retry = await harness.save({ title: "A", content: FACT });
+    expect(fake.requests.at(-1)?.body.operation_id).toBe(operationId);
+    expect(retry.details.remote.state).toBe("unknown");
+    expect(retry.content[0].text).toContain("503");
+    expect(readLedger().receipts).toMatchObject([{ operationId, serverOperationId, state: "unknown" }]);
+
+    fake.operations.set(serverOperationId, "processing");
+    const blocked = await harness.save({ title: "B", content: FACT });
+    expect(blocked.details.remote.state).toBe("failed");
+    expect(fake.requests.filter(request => request.method === "POST")).toHaveLength(2);
+    fake.operations.set(serverOperationId, "completed");
+    const recalled = await harness.recall({ query: "tags" });
+    expect(recalled.details.remote.receipts[0].state).toBe("completed");
+    fake.retainStatus = "completed";
+    const replacement = await harness.save({ title: "B", content: FACT });
+    expect(replacement.details.remote.state).toBe("completed");
+    expect(replacement.details.remote.operationId).not.toBe(operationId);
+  });
+
+  it("ignores a stale POST failure after a newer acknowledgement", async () => {
+    const harness = setup(hindsightSettings());
+    fake.beforeNext.set("POST memories", () => {
+      updateReceiptState(readLedger().receipts[0].key, "accepted", undefined, { serverOperationId: "newer" });
+    });
+    fake.failNext.set("POST memories", 503);
+    await harness.save({ content: FACT });
+    expect(readLedger().receipts[0]).toMatchObject({ state: "accepted", serverOperationId: "newer" });
+  });
+
+  it.each([false, true])("replaces ambiguous legacy completions (earlier row evicted: %s)", async evict => {
+    const harness = setup(hindsightSettings());
+    const first = await harness.save({ title: "A", content: FACT });
+    const { baseUrl, bankId, projectId, documentId } = readLedger().receipts[0];
+    const scope = { baseUrl, bankId, projectId };
+    const receipts = ["A", "B"].map(title => {
+      const content = "[decision] " + title + "\n\n" + FACT;
+      const revision = createHash("sha256").update(content + "\u0000" + "0:0").digest("hex").slice(0, 16);
+      return { ...scope, documentId, revision, key: receiptKey(scope, documentId, revision),
+        operationId: operationIdFor(scope, documentId, revision), title, kind: "decision",
+        state: "completed", createdAt: 1, updatedAt: 1 };
+    });
+    // A's legacy retry updated its original row in place after B completed.
+    const unrelated = (i: number) => ({ ...receipts[0], key: "k" + i, documentId: "d" + i, operationId: "o" + i });
+    if (evict) {
+      while (receipts.length < MAX_HINDSIGHT_RECEIPTS) receipts.push(unrelated(receipts.length));
+    }
+    fs.writeFileSync(hindsightReceiptsFile(), JSON.stringify({ version: 1, receipts }));
+    if (evict) {
+      upsertReceipt({ ...unrelated(0), state: "completed" });
+      expect(readLedger().receipts.filter(row => row.documentId === documentId).map(row => row.title)).toEqual(["B"]);
+    }
+    const replaced = await harness.save({ title: "B", content: FACT });
+    expect(fake.docs.get("bank-a/" + documentId)?.content).toBe("[decision] B\n\n" + FACT);
+    expect(replaced.details.ref).toBe(first.details.ref);
+    expect(replaced.details.remote.operationId).not.toBe(receipts[1].operationId);
+    const again = await harness.save({ title: "B", content: FACT });
+    expect(again.details.remote).toEqual(replaced.details.remote);
+    expect(fake.requests.filter(request => request.method === "POST")).toHaveLength(2);
+  });
+
+  it("preserves both ids on an unknown legacy submission retry and reuses its completion", async () => {
+    const harness = setup(hindsightSettings());
+    const projectId = deriveProjectIdFromCwd(harness.ctx.cwd)!;
+    const scope = { baseUrl: fake.url, bankId: "bank-a", projectId };
+    const documentId = "psc-" + manualMemoryId(projectId, "decision", FACT);
+    const revision = createHash("sha256").update("[decision] A\n\n" + FACT + "\u00000:0").digest("hex").slice(0, 16);
+    const operationId = operationIdFor(scope, documentId, revision);
+    const serverOperationId = "server-" + operationId;
+    upsertReceipt({ ...scope, key: receiptKey(scope, documentId, revision), documentId, revision,
+      operationId, serverOperationId, kind: "decision", title: "A", state: "unknown", createdAt: 1, updatedAt: 1 });
+    fake.failNext.set("POST memories", 409);
+    fake.operations.set(serverOperationId, "completed");
+    const retried = await harness.save({ title: "A", content: FACT });
+    expect(fake.requests[0].body.operation_id).toBe(operationId);
+    expect(retried.details.remote).toMatchObject({ state: "completed", operationId });
+    const again = await harness.save({ title: "A", content: FACT });
+    expect(again.details.remote).toEqual(retried.details.remote);
+    expect(fake.requests).toHaveLength(2);
+    expect(readLedger().receipts).toMatchObject([{ operationId, serverOperationId, state: "completed" }]);
+  });
+
+  it("does not overwrite a server-issued id acknowledged during a retry status check", async () => {
+    const harness = setup(hindsightSettings());
+    fake.retainStatus = "pending";
+    const saved = await harness.save({ content: FACT });
+    const [receipt] = readLedger().receipts;
+    updateReceiptState(receipt.key, "submitted");
+    fake.operations.delete(receipt.operationId);
+    const serverOperationId = "server-" + saved.details.remote.operationId;
+    fake.beforeNext.set("GET operations/:id", () => {
+      updateReceiptState(receipt.key, "accepted", undefined, { serverOperationId });
+      fake.operations.set(serverOperationId, "completed");
+    });
+    await harness.save({ content: FACT });
+    expect(readLedger().receipts[0].serverOperationId).toBe(serverOperationId);
+    expect(fake.requests.filter(request => request.method === "POST")).toHaveLength(1);
+    const recalled = await harness.recall({ query: "tags" });
+    expect(recalled.details.remote.receipts[0].state).toBe("completed");
+  });
+
+  it("does not let a late retain acknowledgement resurrect a terminal receipt", async () => {
+    const harness = setup(hindsightSettings());
+    fake.beforeNext.set("POST memories", () => {
+      updateReceiptState(readLedger().receipts[0].key, "deleted");
+    });
+    const saved = await harness.save({ content: FACT });
+    expect(readLedger().receipts[0].state).toBe("deleted");
+    expect(saved.details.remote.state).toBe("failed");
+    expect(saved.content[0].text).toContain("resolved");
   });
 
   it("resubmits with a fresh operation id when the prior attempt failed definitively", async () => {
@@ -593,6 +824,109 @@ describe("hindsight memory backend", () => {
       }));
     const add = (key: string, documentId = "dnew") =>
       upsertReceipt({ ...base(), key, documentId, operationId: "o" + key, state: "accepted", createdAt: 999, updatedAt: 999 } as never);
+
+    it.each(["failed", "deleted"])("retries the sole unknown legacy submission after a %s row", async state => {
+      const harness = setup(hindsightSettings());
+      const projectId = deriveProjectIdFromCwd(harness.ctx.cwd)!;
+      const documentId = "psc-" + manualMemoryId(projectId, "decision", FACT);
+      const common = { ...base(), baseUrl: fake.url, projectId, documentId, title: "A", createdAt: 1, updatedAt: 1 };
+      const generation = state === "failed" ? "0:1" : "1:0";
+      const revision = createHash("sha256").update("[decision] A\n\n" + FACT + "\u0000" + generation).digest("hex").slice(0, 16);
+      const operationId = operationIdFor(common, documentId, revision);
+      const serverOperationId = "server-" + operationId;
+      seed([
+        { ...common, key: "prior", operationId: "prior", state },
+        { ...common, key: receiptKey(common, documentId, revision), revision, operationId, serverOperationId, state: "unknown" },
+      ]);
+      fake.failNext.set("POST memories", 409);
+      fake.operations.set(serverOperationId, "completed");
+      const retry = await harness.save({ title: "A", content: FACT });
+      expect(retry.details.remote).toMatchObject({ state: "completed", operationId });
+      expect(fake.requests[0].body.operation_id).toBe(operationId);
+      expect(readLedger().receipts[1]).toMatchObject({ operationId, serverOperationId, state: "completed" });
+    });
+
+    it("does not trust a lost legacy response after a newer completion was evicted", async () => {
+      const harness = setup(hindsightSettings());
+      const save = (title: string) => harness.save({ title, content: FACT });
+      await save("A");
+      await save("B");
+      const [a, b] = readLedger().receipts;
+      const operationId = operationIdFor(a, a.documentId, a.revision);
+      fake.operations.set(operationId, "completed");
+      const lost = { ...a, ordered: undefined, state: "unknown", key: receiptKey(a, a.documentId, a.revision), operationId };
+      seed([lost, { ...b, ordered: undefined }, ...fill("completed", i => "other" + i).slice(2)]);
+      add("new");
+      expect(readLedger().receipts.filter(row => row.documentId === a.documentId)).toEqual([lost]);
+
+      const before = fake.requests.length;
+      const retry = await save("A");
+      expect(retry.details.remote.state).toBe("unknown");
+      expect(retry.content[0].text).toContain("smart_recall");
+      expect(fake.requests).toHaveLength(before);
+      expect(readLedger().receipts[0].ordered).toBeUndefined();
+      expect(fake.docs.get("bank-a/" + a.documentId)?.content).toBe("[decision] B\n\n" + FACT);
+
+      await harness.recall({ query: "tags" });
+      expect(readLedger().receipts[0].state).toBe("completed");
+      const restored = await save("A");
+      expect(restored.details.remote.state).toBe("completed");
+      expect(restored.details.remote.operationId).not.toBe(operationId);
+      expect(fake.docs.get("bank-a/" + a.documentId)?.content).toBe("[decision] A\n\n" + FACT);
+    });
+
+    it("refuses the legacy status shortcut when another document revision survives", async () => {
+      const harness = setup(hindsightSettings());
+      await harness.save({ title: "A", content: FACT });
+      await harness.save({ title: "B", content: FACT });
+      const [a, b] = readLedger().receipts;
+      seed([a, { ...b, ordered: undefined, state: "accepted" }]);
+      const before = fake.requests.length;
+      const retry = await harness.save({ title: "B", content: FACT });
+      expect(retry.details.remote.state).toBe("unknown");
+      expect(fake.requests).toHaveLength(before);
+    });
+
+    it("rechecks legacy retry eligibility when the ledger reaches capacity during a GET", async () => {
+      const harness = setup(hindsightSettings());
+      await harness.save({ content: FACT });
+      const [receipt] = readLedger().receipts;
+      const interrupted = { ...receipt, ordered: undefined, state: "submitted" };
+      seed([interrupted]);
+      fake.operations.delete(receipt.operationId);
+      fake.beforeNext.set("GET operations/:id", () => {
+        seed([interrupted, ...fill("completed", i => "other" + i).slice(1)]);
+      });
+      const retry = await harness.save({ content: FACT });
+      expect(retry.details.remote.state).toBe("unknown");
+      expect(retry.content[0].text).toContain("smart_recall");
+      expect(fake.requests.filter(request => request.method === "POST")).toHaveLength(1);
+      expect(readLedger().receipts[0].ordered).toBeUndefined();
+    });
+
+    it("evicts completed documents without accumulating per-document counters", () => {
+      seed(fill("completed", i => "d" + i));
+      for (let i = 0; i < 10; i++) add("next" + i, "new" + i);
+      const ledger = JSON.parse(fs.readFileSync(hindsightReceiptsFile(), "utf8"));
+      expect(ledger.receipts).toHaveLength(MAX_HINDSIGHT_RECEIPTS);
+      expect(ledger.receipts[0].key).toBe("k10");
+      expect(ledger.pruned).toEqual({});
+    });
+
+    it("uses a fresh operation id after completed eviction", async () => {
+      const harness = setup(hindsightSettings());
+      const first = await harness.save({ content: FACT });
+      const [completed] = readLedger().receipts;
+      seed([completed, ...fill("accepted", i => "other" + i).slice(1)]);
+      add("new");
+      expect(readLedger().receipts.some(receipt => receipt.key === completed.key)).toBe(false);
+      updateReceiptState("new", "completed");
+      const next = await harness.save({ content: FACT });
+      expect(next.details.remote.state).toBe("completed");
+      expect(next.details.ref).toBe(first.details.ref);
+      expect(next.details.remote.operationId).not.toBe(first.details.remote.operationId);
+      expect(fake.operations.size).toBe(2);
+    });
 
     it("never moves a document's generation backwards when its older receipts are pruned", () => {
       seed(fill("deleted", (i) => (i < 2 ? "d0" : "d" + i)));
