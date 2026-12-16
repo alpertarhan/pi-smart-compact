@@ -19,6 +19,6 @@ export function registerSessionTool<T extends TSchema, D>(
     if (event.parentToolCallId === undefined || event.toolName !== tool.name || !("action" in event.input)) return;
     const action = event.input.action;
     if (typeof action !== "string" || !directActions.includes(action)) return;
-    return { block: true, reason: `Call ${tool.name} action=${action} directly, outside codemode. Pi needs a top-level result for this action.` };
+    return { block: true, reason: `Call ${tool.name} action=${action} directly, outside codemode. Pi needs a top-level result. If the SDK hides this tool, set codemode.mode to "only" in Pi settings, not just on the factory.` };
   });
 }
