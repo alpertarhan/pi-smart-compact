@@ -59,11 +59,12 @@ workspace. The full local `bun run release:check` includes that compatibility
 check as well; the locked minimum host is checked with
 `bun run compat:pi 1.6.1`.
 
-The development install overrides `undici`, `minimatch`, `ws` and `cross-spawn`
-because supported Pi versions pin older releases. Keep `cross-spawn` on 7.x
-while Pi imports its default export; version 8 removed it. Check both Pi
-versions before removing an override. These pins affect the checkout and CI,
-not an installed user's Pi host: npm does not inherit a dependency's overrides.
+The development install overrides `undici`, `minimatch`, `semver`, `ws` and
+`cross-spawn` because supported Pi versions pin older releases. Keep
+`cross-spawn` on 7.x while Pi imports its default export; version 8 removed
+it. Check both Pi versions before removing an override. These pins affect the
+checkout and CI, not an installed user's Pi host: npm does not inherit a
+dependency's overrides.
 
 To try a checkout in Pi, run `bun run build` and install the checkout path
 (`pi install /path/to/pi-smart-compact`; Pi loads `dist/index.js` through
