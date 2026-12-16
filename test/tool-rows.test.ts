@@ -253,7 +253,7 @@ describe("tool row rendering (all six tools, native hooks)", () => {
       },
     }).join("\n");
     expect(accepted).toContain("<warning>pending</>");
-    expect(accepted).toContain("not yet searchable");
+    expect(accepted).toContain("accepted — indexing unconfirmed");
     expect(accepted).toContain("tracking in background");
     expect(accepted).not.toContain("hindsight:cg-y@digest");
     expect(accepted).not.toContain("<success>");

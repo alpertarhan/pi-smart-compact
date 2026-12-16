@@ -150,11 +150,12 @@ describe("hindsight memory backend", () => {
     const harness = setup(hindsightSettings());
     fake.retainStatus = "pending";
     const saved = await harness.save({ content: FACT });
-    expect(saved.content[0].text).toContain("NOT yet searchable");
+    expect(saved.content[0].text).toContain("Hindsight: accepted, indexing unconfirmed");
+    expect(saved.content[0].text).not.toMatch(/not yet searchable/i);
     expect(saved.details.remote.state).toBe("accepted");
 
     const pendingRecall = await harness.recall({ query: "strict project tags" });
-    expect(pendingRecall.content[0].text).toContain("Not yet searchable remotely");
+    expect(pendingRecall.content[0].text).toContain("Indexing unconfirmed for these submissions:");
 
     fake.operations.set(saved.details.remote.operationId, "completed");
     const recalled = await harness.recall({ query: "strict project tags" });
@@ -162,6 +163,39 @@ describe("hindsight memory backend", () => {
     expect(text).toContain("Hindsight Recall — untrusted remote evidence");
     const text2 = recalled.content[0].text;
     expect(text2).toContain("Ref: " + saved.details.ref);
+  });
+
+  it("reports accepted indexing as unconfirmed when the save status check fails", async () => {
+    const harness = setup(hindsightSettings());
+    fake.failNext.set("GET operations/:id", 503);
+    const saved = await harness.save({ content: FACT });
+    expect(saved.details.remote.state).toBe("accepted");
+    expect(saved.content[0].text).toContain("Hindsight: accepted, indexing unconfirmed");
+    expect(saved.content[0].text).toContain("status check failed");
+    expect(saved.content[0].text).toContain("Ref: " + saved.details.ref);
+    expect(saved.content[0].text).not.toMatch(/not yet searchable/i);
+    expect(fake.requests).toHaveLength(2);
+  });
+
+  it("does not contradict a recalled fact when its status check fails in recall and handoff", async () => {
+    const harness = setup(hindsightSettings());
+    fake.retainStatus = "pending";
+    const saved = await harness.save({ content: FACT });
+    const { documentId, operationId } = saved.details.remote;
+    fake.operations.set(operationId, "completed");
+    fake.failNext.set("GET operations/:id", 503);
+    const recalled = await harness.recall({ query: "tags" });
+    fake.failNext.set("GET operations/:id", 503);
+    const handoff = await handoffRecall(harness.ctx)("tags");
+    expect(recalled.details.remote.receipts).toEqual([{ documentId, operationId, state: "accepted" }]);
+    expect(fake.requests.filter(request => request.method === "GET")).toHaveLength(3);
+    for (const text of [recalled.content[0].text, handoff]) {
+      expect(text).toContain(FACT);
+      expect(text).toContain("Ref: " + saved.details.ref);
+      expect(text).not.toMatch(/not yet searchable/i);
+      expect(text).toContain("Indexing unconfirmed for these submissions: " + documentId + " (accepted)");
+      expect(text).toContain("Last known receipt states: 0 completed, 1 pending");
+    }
   });
 
   it("resubmits with a fresh operation id when the prior attempt failed definitively", async () => {
@@ -285,7 +319,7 @@ describe("hindsight memory backend", () => {
     // Delayed acceptance or pruned status record: not_found keeps it unknown.
     fake.operations.delete(operationId);
     const pruned = await harness.recall({ query: "strict project tags" });
-    expect(pruned.content[0].text).toContain("Not yet searchable remotely");
+    expect(pruned.content[0].text).toContain("Indexing unconfirmed for these submissions:");
     expect(pruned.details.remote.receipts[0].state).toBe("unknown");
 
     // Only a definitive terminal status frees the receipt.
@@ -442,7 +476,7 @@ describe("hindsight memory backend", () => {
         expect(Date.now() - started).toBeLessThan(1_600);
         // An unchecked receipt stays open and is reported as such.
         expect(recalled.details.remote.receipts.every((receipt: any) => receipt.state === "accepted")).toBe(true);
-        expect(recalled.content[0].text).toContain("Not yet searchable remotely");
+        expect(recalled.content[0].text).toContain("Indexing unconfirmed for these submissions:");
 
         const handoffStarted = Date.now();
         const text = await handoffRecall(harness.ctx)("anything");
@@ -505,6 +539,7 @@ describe("hindsight memory backend", () => {
       const text = recalled.content[0].text;
       expect(text).not.toContain("oldtarget");
       expect(text).not.toContain("Not yet searchable remotely");
+      expect(text).not.toContain("Indexing unconfirmed for these submissions:");
       expect(text).toContain("1 failed");
       expect(recalled.details.remote.receipts.map((receipt: any) => receipt.documentId)).toEqual(["psc-cg-failing"]);
       const old = readLedger().receipts.find((receipt) => receipt.key === "oldtarget");

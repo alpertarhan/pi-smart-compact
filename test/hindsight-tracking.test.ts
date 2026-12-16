@@ -307,7 +307,7 @@ describe("background Hindsight tracking", () => {
     const outcome = await f.save();
     f.tracker.observe(outcome, f.ctx);
     await f.delivered.promise;
-    expect(f.messages[0].message.content).toContain("NOT yet searchable");
+    expect(f.messages[0].message.content).toContain("accepted, indexing unconfirmed");
     expect(f.messages[0].message.content).toContain("tracking stopped");
     expect(f.messages[0].message.content).not.toContain("FAILED");
     expect(listReceipts(f.scope)[0].state).toBe("accepted");

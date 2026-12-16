@@ -29,7 +29,7 @@ describe("message renderers", () => {
   const completed = render("completed", { title: "Use pnpm, never npm" });
   expect(completed).toContain("<success>done</> <muted>saved to Hindsight</>\n<dim>Use pnpm, never npm</>");
   expect(completed).toContain("expand"); // a hint in place of the ref, as every tool row does (its keybinding text is the host's)
-  expect(render("accepted")).toContain("<warning>pending</> <muted>Hindsight is still indexing it; not searchable yet</>");
+  expect(render("accepted")).toContain("<warning>pending</> <muted>Hindsight accepted the save; indexing unconfirmed</>");
   expect(render("failed", { reason: "bank rejected the document: schema mismatch" })).toContain("<error>failed</> <muted>not saved to Hindsight</>\n<dim>bank rejected the document: schema mismatch</>");
   expect(render("unknown", { reason: "HTTP 504 after 30s" })).toContain("Hindsight result unknown</>\n<dim>HTTP 504 after 30s</>");
 

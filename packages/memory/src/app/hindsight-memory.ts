@@ -572,11 +572,11 @@ export function describeRemoteSave(outcome: RemoteSaveOutcome): string {
   case "completed":
    return `Hindsight: completed — document ${outcome.receipt.documentId} is indexed and searchable.`;
   case "accepted":
-   return `Hindsight: accepted, NOT yet searchable (operation ${outcome.receipt.operationId}, status ${outcome.operationStatus}). smart_recall refreshes the status later.`;
+   return `Hindsight: accepted, indexing unconfirmed (operation ${outcome.receipt.operationId}, ${outcome.operationStatus}). smart_recall can check the status later.`;
   case "unknown":
    return `Hindsight: outcome unknown — ${outcome.reason}. Operation ${outcome.receipt.operationId}, document ${outcome.receipt.documentId}.`;
   case "failed":
-   return `Hindsight: FAILED — ${outcome.reason}. Nothing is searchable remotely.`;
+   return `Hindsight: FAILED — ${outcome.reason}.`;
  }
 }
 

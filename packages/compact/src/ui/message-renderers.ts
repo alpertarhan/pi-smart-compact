@@ -31,7 +31,7 @@ interface MemoryStatusDetails {
 const MEMORY_ROW: Record<string, { status: "done" | "pending" | "failed"; text: string }> = {
  completed: { status: "done", text: "saved to Hindsight" },
  failed: { status: "failed", text: "not saved to Hindsight" },
- accepted: { status: "pending", text: "Hindsight is still indexing it; not searchable yet" },
+ accepted: { status: "pending", text: "Hindsight accepted the save; indexing unconfirmed" },
  unknown: { status: "pending", text: "Hindsight result unknown" },
 };
 
