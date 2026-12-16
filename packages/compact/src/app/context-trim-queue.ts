@@ -29,7 +29,7 @@ import {
  trimTokens,
 } from "./context-operations.ts";
 import { dropsChangedThinking } from "./thinking-binding.ts";
-import { lastAnchorBoundary } from "../../../shared/src/app/navigation-data.ts";
+import { anchorFromEntry, lastAnchorBoundary } from "../../../shared/src/app/navigation-data.ts";
 
 /** Queued context change; `manual` marks a user/command request, not a tool call. */
 interface QueuedChange {
@@ -157,15 +157,23 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
     if (event.entries.length || event.context.pendingMessages.length) {
       return request ? cancelled(event, "Another boundary change or queued input takes priority.") : undefined;
     }
-    if (request && !request.manual && (request.sessionId !== sessionId || !branch.some(entry => entry.id === request.originId)
-      || !event.toolResults.some(result => result.toolCallId === request.callId && !result.isError))) {
-      return cancelled(event, "The originating tool call/session is no longer valid.");
-    }
     // A manual request expects the user's next prompt between queue and boundary.
-    if (request && !request.manual && branch.slice(branch.findIndex(entry => entry.id === request.originId) + 1).some(entry =>
-      entry.type === "context_edit" || entry.type === "compaction" || entry.type === "branch_summary"
-      || (entry.type === "message" && entry.message.role === "user"),
-    )) return cancelled(event, "Context changed while the tool batch was running.");
+    if (request && !request.manual) {
+      const origin = branch.findIndex(entry => entry.id === request.originId);
+      const after = origin < 0 ? [] : branch.slice(origin + 1);
+      // A tool_result hook can strip the anchor details without marking the call failed.
+      const missingAnchor = request.anchorBoundary !== undefined && !after.some(entry =>
+        entry.type === "message" && entry.message.role === "toolResult" && !entry.message.isError
+        && entry.message.toolCallId === request.callId && event.toolResultEntryIds.includes(entry.id)
+        && anchorFromEntry(entry)?.targetId === request.originId);
+      if (request.sessionId !== sessionId || origin < 0 || missingAnchor
+        || !event.toolResults.some(result => result.toolCallId === request.callId && !result.isError)) {
+        return cancelled(event, "The originating tool call/session is no longer valid.");
+      }
+      if (after.some(entry => entry.type === "context_edit" || entry.type === "compaction" || entry.type === "branch_summary"
+        || (entry.type === "message" && entry.message.role === "user"),
+      )) return cancelled(event, "Context changed while the tool batch was running.");
+    }
     if (request?.manual && request.sessionId !== sessionId) {
       return cancelled(event, "The originating session is no longer active.");
     }
@@ -193,7 +201,8 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
             const { savedTokens, tailTokens } = trimTokens(branch, plan.entries, ctx.model?.provider, ctx.model?.id, ctx.model?.api);
             const breakEven = trimBreakEvenRequests(ctx.model?.cost, savedTokens, tailTokens);
             if (breakEven !== null && breakEven > AUTO_TRIM_BREAK_EVEN_REQUESTS) {
-              return cancelled(event, `This trim pays back its prompt-cache rewrite only after ~${Math.ceil(breakEven)} requests (limit ${AUTO_TRIM_BREAK_EVEN_REQUESTS}); history left unchanged.`);
+              const reason = `This trim pays back its prompt-cache rewrite only after ~${Math.ceil(breakEven)} requests (limit ${AUTO_TRIM_BREAK_EVEN_REQUESTS}); history left unchanged.`;
+              return cancelled(event, reason, request.anchorBoundary !== undefined ? "Anchor saved; optional cleanup skipped" : undefined);
             }
           }
           entries = trimEntries(plan, human ? "manual" : "agent");
@@ -284,11 +293,11 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
   };
 }
 
-function cancelled(event: TurnEndEvent, reason: string) {
+function cancelled(event: TurnEndEvent, reason: string, prefix = "Context operation not applied") {
   return {
     entries: [...event.entries, {
       type: "custom_message" as const, customType: CONTEXT_CONTROL_TYPE, display: true,
-      content: "Context operation not applied: " + reason,
+      content: `${prefix}: ${reason}`,
     }]
   };
 }
