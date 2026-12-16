@@ -330,6 +330,26 @@ describe("applyOps: authority between origins (H5, case 42, 44)", () => {
     run(block, [{ op: "add", kind: "constraint", lit: "L7" }]);
     expect(block.entries.at(-1)).toMatchObject({ origin: "peer", from: "sc-techlead" });
   });
+
+  // L3 opens at e2 (the peer card). m1 is an earlier user turn, m2 the opening card itself, m4 a later user turn.
+  it.each([
+    ["m1", "open"],
+    ["m2", "open"],
+    ["m4", "closed"],
+  ] as const)("a literal-only peer add is not closed by earlier or same-card evidence (%s -> %s)", (ref, expected) => {
+    const block = emptyBlock();
+    block.gen = 1;
+    const counters = run(block, [
+      { op: "add", kind: "constraint", lit: "L3" },
+      { op: "close", id: "c1", ev: [ref] },
+    ]);
+    expect(block.entries[0]).toMatchObject({ origin: "peer", from: "sc-techlead", status: expected });
+    expect(counters.opsApplied).toBe(expected === "closed" ? 2 : 1);
+    if (expected === "open") {
+      expect(counters.opsRejected).toBe(1);
+      expect(block.entries[0].ev).toEqual([]);
+    }
+  });
 });
 
 describe("applyOps: evidence range and the op cap", () => {
