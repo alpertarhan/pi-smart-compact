@@ -572,6 +572,8 @@ Since 10.4.0, a committed Smart Compact compaction also records a **synthetic
 anchor** at the post-compaction boundary automatically: the summary becomes a
 recall surface and pivot target without a manual step. In-session lists show
 only the newest two synthetic anchors; cross-session recall shows all of them.
+You can still open older anchors by name or entry ID. If a name is also a
+Pi label, use the entry ID to select the hidden anchor.
 
 ### User-guided early anchors
 

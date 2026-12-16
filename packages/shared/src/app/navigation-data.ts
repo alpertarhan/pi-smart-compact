@@ -183,7 +183,12 @@ function resolveAnchor(sm: NavigationSession, target: string): { anchor?: Anchor
  if (named) return { anchor: named, pivot: pivotTargetOf(sm, named) };
 
  const labelled = sm.getEntries().find(entry => sm.getLabel(entry.id) === target);
- if (!labelled) return { pivot: null };
+ if (!labelled) {
+  // A name hidden by the list budget must not shadow an existing label.
+  const hidden = records.findLast(a => a.onBranch && a.data.name === target)
+   ?? records.findLast(a => a.data.name === target);
+  return hidden ? { anchor: hidden, pivot: pivotTargetOf(sm, hidden) } : { pivot: null };
+ }
  const anchor = records.find(a => a.id === labelled.id) ?? anchors.find(a => a.data.targetId === labelled.id);
  return { anchor, pivot: labelled.id };
 }

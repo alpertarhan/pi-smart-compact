@@ -136,6 +136,87 @@ describe("resolveAnchorTarget", () => {
     expect(resolveAnchorTarget(sm, "eps")).toBe(mismatched.call);
     expect(resolveAnchorTarget(sm, "ghost")).toBeNull();
   });
+
+  /** Compaction-style synthetic anchor: a custom message at the leaf, targeting it (see summary-anchor.ts). */
+  function addSynthetic(sm: SessionManager, name: string, targetId = sm.getLeafId()!): string {
+    return sm.appendCustomMessageEntry(ANCHOR_CUSTOM_TYPE, `Anchor: ${name}`, false,
+      { anchor: { name, targetId, summary: `${name} summary`, synthetic: true } });
+  }
+
+  it("resolves the oldest synthetic anchor by name even when lists hide it", () => {
+    const sm = SessionManager.inMemory();
+    const start = sm.appendMessage({ role: "user", content: "start", timestamp: 1 });
+    const oldest = addSynthetic(sm, "compaction: first");
+    const middle = addSynthetic(sm, "compaction: second");
+    const newest = addSynthetic(sm, "compaction: third");
+
+    expect(listAnchors(sm)).toMatchObject({ total: 2, anchors: [{ id: newest }, { id: middle }] });
+    expect(findAnchor(sm, start)?.id).toBe(oldest);
+    expect(resolveAnchorTarget(sm, start)).toBe(start);
+    expect(findAnchor(sm, "compaction: first")).toMatchObject({ id: oldest, data: { synthetic: true, summary: "compaction: first summary" } });
+    expect(resolveAnchorTarget(sm, "compaction: first")).toBe(oldest);
+    for (const id of [oldest, middle, newest]) {
+      expect(findAnchor(sm, id)?.id).toBe(id);
+      expect(resolveAnchorTarget(sm, id)).toBe(id);
+    }
+  });
+
+  it("prefers the active branch, then the newest, among hidden namesakes", () => {
+    const sm = SessionManager.inMemory();
+    const root = sm.appendMessage({ role: "user", content: "root", timestamp: 1 });
+    const older = addSynthetic(sm, "dup");
+    sm.branch(root);
+    const newer = addSynthetic(sm, "dup");
+    addSynthetic(sm, "filler-a");
+    addSynthetic(sm, "filler-b"); // the fillers spend the visibility budget, hiding both namesakes
+    sm.branch(older);
+
+    expect(listAnchors(sm).anchors.map(a => a.data.name)).toEqual(["filler-b", "filler-a"]);
+    expect(findAnchor(sm, "dup")?.id).toBe(older);
+    expect(resolveAnchorTarget(sm, "dup")).toBe(older);
+    sm.branch(root); // both namesakes off-branch now: newest wins
+    expect(findAnchor(sm, "dup")?.id).toBe(newer);
+    expect(resolveAnchorTarget(sm, "dup")).toBe(newer);
+  });
+
+  it("lets a visible namesake win over a hidden one on the active branch", () => {
+    const sm = SessionManager.inMemory();
+    const root = sm.appendMessage({ role: "user", content: "root", timestamp: 1 });
+    const hidden = addSynthetic(sm, "dup");
+    const filler = addSynthetic(sm, "filler");
+    sm.branch(root);
+    const visible = addSynthetic(sm, "dup");
+    sm.branch(hidden);
+
+    expect(listAnchors(sm).anchors.map(a => a.id)).toEqual([visible, filler]);
+    expect(findAnchor(sm, "dup")?.id).toBe(visible);
+    expect(resolveAnchorTarget(sm, "dup")).toBe(visible);
+  });
+
+  it("lets a native label win over a hidden anchor name", () => {
+    const sm = SessionManager.inMemory();
+    sm.appendMessage({ role: "user", content: "start", timestamp: 1 });
+    addSynthetic(sm, "shared");
+    addSynthetic(sm, "filler-a");
+    addSynthetic(sm, "filler-b");
+    const labelled = sm.appendMessage({ role: "user", content: "labelled", timestamp: 2 });
+    sm.appendLabelChange(labelled, "shared");
+
+    expect(resolveAnchorTarget(sm, "shared")).toBe(labelled);
+    expect(findAnchor(sm, "shared")).toBeUndefined();
+  });
+
+  it("keeps a hidden anchor with a missing target readable, with a null pivot", () => {
+    const sm = SessionManager.inMemory();
+    sm.appendMessage({ role: "user", content: "start", timestamp: 1 });
+    const orphan = addSynthetic(sm, "compaction: orphan", "missing-entry");
+    addSynthetic(sm, "filler-a");
+    addSynthetic(sm, "filler-b");
+
+    expect(findAnchor(sm, "compaction: orphan")).toMatchObject({ id: orphan, data: { summary: "compaction: orphan summary" } });
+    expect(resolveAnchorTarget(sm, "compaction: orphan")).toBeNull();
+    expect(resolveAnchorTarget(sm, orphan)).toBe(orphan);
+  });
 });
 
 describe("listAnchors", () => {
