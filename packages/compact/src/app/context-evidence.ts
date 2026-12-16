@@ -55,7 +55,7 @@ function branchEvidence(branch: SessionEntry[], sessionId: string, scrubber: Sec
     if (entry.type !== "message" || entry.message.role !== "assistant") continue;
     for (const block of entry.message.content) {
       if (block.type !== "toolCall") continue;
-      const value = extractToolPath(block.arguments) ?? block.arguments.url ?? block.arguments.query;
+      const value = extractToolPath(block.arguments) ?? block.arguments?.url ?? block.arguments?.query;
       if (typeof value === "string") calls.set(block.id, scrubber.scrubText(value).value.slice(0, 200));
     }
   }

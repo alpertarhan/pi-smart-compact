@@ -344,6 +344,21 @@ describe("recoverable context edits", () => {
     expect(readContextReference(session.getBranch(), session.getSessionId(), read.result)).toBe("RESEARCH_DETAIL");
   });
 
+  it("keeps an ambiguous batch intact when a status result shares the rewind call ID", () => {
+    const session = manager();
+    const cp = checkpoint(session);
+    const probe = toolBatch(session, "read", "eligible", false, { path: "src/a.ts" });
+    session.appendMessage(assistant(["status", "rewind"].map(action => ({
+      type: "toolCall", id: "duplicate", name: "smart_context", arguments: { action },
+    })), "toolUse"));
+    for (const text of ["status details ".repeat(400), "rewind queued"]) session.appendMessage({
+      role: "toolResult", toolCallId: "duplicate", toolName: "smart_context",
+      content: [{ type: "text", text }], isError: false, timestamp: 1,
+    });
+    const plan = planContextRewind(session.getBranch(), session.getSessionId(), cp, "Keep the status details.");
+    expect(plan.entries.flatMap(entry => entry.type === "context_edit" ? [entry.targetId] : [])).toEqual([probe.call, probe.result]);
+  });
+
   it("preserves every sibling when one call fails or mutates, including nested parallel tools", () => {
     const session = manager();
     const cp = checkpoint(session);
