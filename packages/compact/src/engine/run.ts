@@ -179,7 +179,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const output: ReducerOutput | null = ladder.output;
  const duplicates = output?.duplicates ?? [];
  const candidates = duplicates.length ? groupingCandidates(imported, options.budgetTokens) : undefined;
- const ops = output ? applyOps(imported, output, ctx) : null;
+ const peerSources = new Map<string, number>();
+ const ops = output ? applyOps(imported, output, ctx, peerSources) : null;
  // The goal is bounded once, to its share of the handoff budget; one that scrubs to nothing clears it instead of resurrecting the carried one.
  const goal = output?.goal;
  if (goal && "lit" in goal) {
@@ -193,7 +194,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  for (const entry of imported.entries) {
   if (entry.kind !== "constraint" || entry.status !== "open" || entry.origin !== "peer" || !entry.messageId || pinned.has(entry.id)) continue;
   const at = replied.get(entry.messageId);
-  if (at === undefined) continue;
+  if (at === undefined || at <= (peerSources.get(entry.id) ?? -1)) continue;
   entry.status = "closed";
   entry.closedGen = imported.gen;
   entry.gen = imported.gen;
@@ -207,11 +208,12 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  // The history quotes the window's peer and user messages by code, whatever the reducer made of them.
  const nominated = output ? (output.quotes ?? []).map(ref => Number(ref.slice(1))) : null;
  const wrote = scan.fileOps.modified.slice().sort((a, b) => b.lastModifiedIndex - a.lastModifiedIndex).map((file) => file.path);
- appendRecent(imported, narrative, scan.quotes, nominated, wrote);
+ for (const entry of imported.entries) entry.text = scrub(entry.text);
+ const { earlier, recentDone, ...progress } = currentProgress(imported, narrative, ctx, rc.llmMessages, scan.failedResults);
+ appendRecent(imported, { ...narrative, done: recentDone }, scan.quotes, nominated, wrote);
  fitBlock(imported);
  // Issues that stay open generation after generation (3.6): all open ones past three generations, free-form ones past two.
  const carried = (generations: number, free: boolean) => imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open" && entry.born <= imported.gen - generations && (!free || Boolean(entry.sig?.startsWith("free")))).length;
- for (const entry of imported.entries) entry.text = scrub(entry.text);
  for (const item of imported.recent ?? []) item.text = scrub(item.text);
 
  // Rung 3 (4.4): batch notes newest first, the newest 6 user messages, then the previous summary prose.
@@ -221,7 +223,6 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   .map((candidate) => "user message, not a constraint: " + clipText(scrub(textOf(rc.llmMessages[candidate.m])), 240));
  const unreduced = notesOnly ? { lines: [...noteLines, ...userLines].flatMap((line) => line.split(NL)), prose } : null;
  const banner = notesOnly ? "⚠ Handoff not updated by the model; previous state carried, notes below." + NL + NL : "";
- const { earlier, ...progress } = currentProgress(imported, narrative, ctx, rc.llmMessages);
  if (earlier.size) (imported.notes ??= []).push("Earlier assistant proposals, status unknown: " + earlier.size + " in details.block.notes");
  const view = candidates ? groupForDisplay(imported, duplicates, candidates, pinned) : imported;
  const rendered = renderHandoff(view, {

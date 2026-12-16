@@ -14,6 +14,7 @@ import { appliedReceipt } from "../src/ui/overlays.ts";
 import { isValidSmartCompactDetails } from "../../shared/src/utils/type-guards.ts";
 import { getPreviousCompactionContext } from "../src/utils/helpers.ts";
 import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, promptOf, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
+import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
 import { isCompactionStateRecord, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
 import { normalizeFactKey } from "../../shared/src/utils/text.ts";
 import { REASONING_OUTPUT_HEADROOM_TOKENS, MAX_TOOL_OUTPUT_CHARS } from "../../shared/src/constants.ts";
@@ -845,6 +846,69 @@ describe("runBlockEngine", () => {
   ], reducer);
   expect(next.rc.finalSummary).not.toContain("gen 1 done: " + plan);
   expect(next.rc.finalSummary).toContain("gen 1 done: Built the package");
+ });
+
+ it.each([
+  ["Command exited with code 2", true],
+  ["Permission denied\nCommand exited with code 2", false],
+ ] as const)("a failed-only done claim stays pending, not Done or recent: %j", async (text, isError) => {
+  const task = "Verify the package";
+  const out = await runOn([
+   makeUserMessage(task),
+   makeToolCallMessage("a", "bash", { command: "verify" }),
+   makeToolResultMessage("a", "bash", text, isError),
+  ], [], JSON.stringify({ done: [{ t: task, s: "observed", ev: ["m2"] }], inFlight: [{ t: task, s: "planned", ev: ["m0"] }], next: [task] }));
+  const summary = out.rc.finalSummary;
+  expect(summary.split("### Done")[1]?.split("###")[0] ?? "").not.toContain(task);
+  expect(out.rc.details.block!.recent?.some(item => item.kind === "done" && item.text === task) ?? false).toBe(false);
+  expect(summary).toContain("### In Progress\n- " + task + " (planned)");
+  expect(summary.split("## Next Steps")[1]?.split("\n## ")[0] ?? "").toContain(task);
+ });
+
+ it("keeps an open issue in progress when only the stored text was scrubbed", async () => {
+  const task = "Verify order for ops@example.org";
+  const base = makeTieredRc([makeUserMessage(task), makeUserMessage("Checked the order.")]);
+  base.services.scrubber = new SecretScrubber(true, true);
+  const rc = prepareInput(base);
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const reducer = JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text: task }],
+   done: [{ t: task, s: "observed", ev: ["m1"] }],
+   inFlight: [{ t: task, s: "planned", ev: ["m0"] }], next: [task],
+  });
+  const out = await runBlockEngine(rc, options({ complete: async () => makeAssistantMessage(reducer, { stopReason: "stop" }) }));
+  expect(out.rc.details.block!.entries[0].status).toBe("open");
+  expect(out.rc.finalSummary).toContain("Verify order for [REDACTED:email] (planned)");
+  expect(out.rc.finalSummary).toContain("1. Verify order for [REDACTED:email]");
+  expect(out.rc.finalSummary).not.toContain("ops@example.org");
+ });
+
+ it("keeps the first and last clean no-match results of a repeated check", async () => {
+  const { rc } = await runOn(["a", "b"].flatMap(id => [
+   makeToolCallMessage(id, "bash", { command: "test -f output.lock" }),
+   makeToolResultMessage(id, "bash", "Command exited with code 1", true),
+  ]), [], JSON.stringify({ done: [
+   { t: "First lock check", s: "observed", ev: ["m1"] },
+   { t: "Last lock check", s: "observed", ev: ["m3"] },
+  ] }));
+  const done = rc.finalSummary.split("### Done")[1]?.split("###")[0] ?? "";
+  expect(done).toContain("First lock check");
+  expect(done).toContain("Last lock check");
+  expect(rc.details.block!.recent?.filter(entry => entry.kind === "done")).toHaveLength(2);
+ });
+
+ it("the same done claim after a passing result completes the task", async () => {
+  const task = "Verify the package";
+  const out = await runOn([
+   makeUserMessage(task),
+   makeToolCallMessage("a", "bash", { command: "verify" }),
+   makeToolResultMessage("a", "bash", "Checks passed", false),
+  ], [], JSON.stringify({ done: [{ t: task, s: "observed", ev: ["m2"] }], inFlight: [{ t: task, s: "planned", ev: ["m0"] }], next: [task] }));
+  const summary = out.rc.finalSummary;
+  expect(summary.split("### Done")[1]?.split("###")[0] ?? "").toContain(task);
+  expect(out.rc.details.block!.recent?.some(item => item.kind === "done" && item.text === task)).toBe(true);
+  expect(summary).not.toContain(task + " (planned)");
+  expect(summary.split("## Next Steps")[1]?.split("\n## ")[0] ?? "").not.toContain(task);
  });
 
  it.each([

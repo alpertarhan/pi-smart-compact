@@ -202,14 +202,6 @@ function messageIndex(ref: string): number | null {
  return match ? Number(match[1]) : null;
 }
 
-/** Branch entry ids for the evidence an op cites; ids off the window are dropped (spec 3.3). */
-function resolveEv(op: { ev?: string[] }, ctx: EvidenceContext, source?: Sourced): string[] {
- const ids = new Set(evIndexesOf(op, ctx).map((index) => ctx.entryIds[index]));
- // A user rule can be added by literal alone; omission of ev cannot reset its age.
- if (source?.origin === "user" && source.entryId && ctx.entryIds.includes(source.entryId)) ids.add(source.entryId);
- return [...ids].filter((id): id is string => Boolean(id));
-}
-
 function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number[] {
  const refs = Array.isArray(op.ev) ? op.ev : [];
  const out: number[] = [];
@@ -238,30 +230,45 @@ function lastStoredIndex(entry: BlockEntry, ctx: EvidenceContext): number {
  return last;
 }
 
+/** Where a done item's citations confirm it (at) and end (latest), or null when only failed results back it. */
+function doneVerdict(item: ProgressItem, ctx: EvidenceContext, messages: readonly LlmMessage[], failedResults: ReadonlySet<number>) {
+ const indexes = evIndexesOf(item, ctx);
+ let at = -1;
+ let failed = false;
+ let latest = -1;
+ for (const i of indexes) {
+  latest = Math.max(latest, i);
+  const message = messages[i];
+  if (message?.role === "toolResult") {
+   if (failedResults.has(i)) failed = true;
+   else at = Math.max(at, i);
+  } else if (ctx.isUser(i)) at = Math.max(at, i);
+ }
+ return failed && at < 0 ? null : { indexes, at, latest };
+}
+
 /** A later request can legitimately repeat a completed task. */
-export function currentProgress(block: ContinuityBlock, output: ReducerOutput, ctx: EvidenceContext, messages: readonly LlmMessage[]) {
- const reports = new Set<number>();
- let confirmedAt = -1;
- const done = output.done.map(item => {
-  let at = -1;
-  for (const i of evIndexesOf(item, ctx)) {
-   at = Math.max(at, i);
-   const message = messages[i];
-   if (message?.role === "assistant") reports.add(i);
-   else if (message?.role === "toolResult") {
-    const failed = message.isError || ctx.facts.some(f => f.from === i || (f.m === i && (f.kind === "open" || f.ok === false)));
-    if (!failed) confirmedAt = Math.max(confirmedAt, i);
-   } else if (ctx.isUser(i)) confirmedAt = Math.max(confirmedAt, i);
-  }
-  return { item, at };
- }).sort((a, b) => b.at - a.at);
+export function currentProgress(block: ContinuityBlock, output: ReducerOutput, ctx: EvidenceContext, messages: readonly LlmMessage[], failedResults: ReadonlySet<number>) {
  const resolved = new Map<string, number>();
  const active = new Set<string>();
  const record = (text: string, at: number) => {
   const key = oneLine(text);
   resolved.set(key, Math.max(at, resolved.get(key) ?? -1));
  };
- for (const { item, at } of done) if (at >= 0) record(item.t, at);
+ const reports = new Set<number>();
+ let confirmedAt = -1;
+ const done: { item: ProgressItem; at: number }[] = [];
+ for (const item of output.done) {
+  const verdict = doneVerdict(item, ctx, messages, failedResults);
+  if (!verdict) continue;
+  for (const i of verdict.indexes) if (messages[i]?.role === "assistant") reports.add(i);
+  if (verdict.at >= 0) record(item.t, verdict.at);
+  confirmedAt = Math.max(confirmedAt, verdict.at);
+  // An unconfirmed report can still be dated for display without cancelling work.
+  done.push({ item, at: verdict.at < 0 ? verdict.latest : verdict.at });
+ }
+ const recentDone = done.map(({ item }) => item);
+ done.sort((a, b) => b.at - a.at);
  for (const entry of block.entries) {
   if (entry.kind !== "issue") continue;
   if (entry.status === "open") active.add(oneLine(entry.text));
@@ -272,10 +279,12 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
   }
  }
  for (const item of output.inFlight) if (onlyResolvedFailures(item.ev, ctx.facts)) record(item.t, lastCitationIndex(item, ctx));
+ // A redacted match can protect open work, never prove two tasks were both completed.
+ const stillOpen = (key: string) => active.has(key) || (active.size > 0 && active.has(oneLine(ctx.scrub(key))));
  const pending = output.inFlight.filter(item => {
   const key = oneLine(item.t);
   const at = resolved.get(key);
-  return at === undefined || active.has(key) || lastCitationIndex(item, ctx) > at;
+  return at === undefined || lastCitationIndex(item, ctx) > at || stillOpen(key);
  });
  // A newer result alone cannot retire a proposal. Require a subsequent plan and never guess between siblings.
  const proposals = new Map<number, ProgressItem | null>();
@@ -292,7 +301,7 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
  }
  const earlier = new Set<string>();
  const inFlight = pending.filter(item => {
-  if (!movedOn || proposals.get(lastCitationIndex(item, ctx)) !== item || active.has(oneLine(item.t))) return true;
+  if (!movedOn || proposals.get(lastCitationIndex(item, ctx)) !== item || stillOpen(oneLine(item.t))) return true;
   earlier.add(oneLine(item.t));
   return false;
  });
@@ -303,9 +312,9 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
  }
  const next = output.next.filter(step => {
   const key = oneLine(step);
-  return active.has(key) || (!resolved.has(key) && !earlier.has(key));
+  return (!resolved.has(key) && !earlier.has(key)) || stillOpen(key);
  });
- return { done: done.map(({ item }) => item), inFlight, next, blocker: output.blocker, earlier };
+ return { done: done.map(({ item }) => item), recentDone, inFlight, next, blocker: output.blocker, earlier };
 }
 
 type Sourced = { text: string; origin: BlockOrigin; entryId?: string; from?: string; messageId?: string; role?: BlockLiteral["role"] };
@@ -360,15 +369,16 @@ function entryText(op: BlockOp, ctx: EvidenceContext): Sourced | undefined {
  * Apply the reducer's ops in order. Mutates `block` (a copy of the base) and
  * returns the counters; `block.gen` is the generation being written.
  */
-export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: EvidenceContext): OpCounters {
+export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: EvidenceContext, peerSources = new Map<string, number>()): OpCounters {
  const counters = emptyCounters();
  // Ops the validator dropped are counted here, with the ones the applier cannot use.
  counters.opsInvalid += out.droppedOps ?? 0;
  const ops = Array.isArray(out.ops) ? out.ops : [];
  const byId = new Map(block.entries.map((entry) => [entry.id, entry]));
+ const lastEvidence = (entry: BlockEntry) => Math.max(lastStoredIndex(entry, ctx), peerSources.get(entry.id) ?? -1);
  /** H4: one cited message must be both later than the entry's last evidence and have the authority over it (H5). */
  const laterAuthority = (entry: BlockEntry, indexes: number[]) => {
-  const last = lastStoredIndex(entry, ctx);
+  const last = lastEvidence(entry);
   return indexes.some((index) => {
    if (index <= last) return false;
    if (ctx.isUser(index)) return true;
@@ -379,7 +389,18 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  const bump = (key: CounterKey) => { counters[key]++; };
  const openEntries = (kind: BlockKind) => block.entries.filter((entry) => entry.kind === kind && entry.status === "open");
  const appendEv = (entry: BlockEntry, op: BlockOp, source?: Sourced) => {
-  for (const id of resolveEv(op, ctx, source)) if (!entry.ev.includes(id)) entry.ev.push(id);
+  const ids = new Set(entry.ev);
+  for (const index of evIndexesOf(op, ctx)) {
+   const id = ctx.entryIds[index];
+   if (id) ids.add(id);
+  }
+  // User rules retain their source. Peer requests need its date only in this window.
+  if (source?.origin === "user" && source.entryId && ctx.entryIds.includes(source.entryId)) ids.add(source.entryId);
+  if (source?.origin === "peer" && entry.origin === "peer") {
+   const at = ctx.entryIds.indexOf(source.entryId ?? "");
+   peerSources.set(entry.id, at < 0 ? ctx.entryIds.length : Math.max(at, peerSources.get(entry.id) ?? -1));
+  }
+  entry.ev = [...ids];
  };
 
  const validatedText = (kind: BlockKind, source: Sourced | undefined) => {
@@ -417,6 +438,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
      twin.gen = block.gen;
      delete twin.from;
      delete twin.messageId;
+     peerSources.delete(twin.id);
     }
     if (source.origin === "user") appendEv(twin, op, source);
     return;
@@ -447,7 +469,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    text,
    status: "open",
    origin: source.origin,
-   ev: resolveEv(op, ctx, source),
+   ev: [],
    ...(sig ? { sig } : {}),
    gen: block.gen,
    born: block.gen,
@@ -455,6 +477,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    ...(source.messageId ? { messageId: source.messageId } : {}),
    ...(rejected ? { rejected } : {}),
   };
+  appendEv(entry, op, source);
   block.entries.push(entry);
   byId.set(entry.id, entry);
   bump("opsApplied");
@@ -489,7 +512,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   // A passing run can resolve a reported issue without releasing the peer's instructions.
   const fixed = verb === "close" && entry.kind === "issue" && entry.origin === "peer" &&
    ctx.facts.some(fact => (fact.ok || fact.kind === "closed") && (entry.sig ? fact.sig === entry.sig : fact.nonReplyCommand) &&
-    indexes.includes(fact.m) && fact.m > lastStoredIndex(entry, ctx));
+    indexes.includes(fact.m) && fact.m > lastEvidence(entry));
   if (entry.kind === "constraint" || (entry.origin === "peer" && !fixed)) {
    if (!laterAuthority(entry, indexes)) {
     bump("supersedeOpsRejected");
@@ -526,7 +549,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    text,
    status: "open",
    origin: source?.origin ?? entry.origin,
-   ev: resolveEv(op, ctx, source),
+   ev: [],
    gen: block.gen,
    born: block.gen,
    sig: kind === "issue" ? failureSignature(op) : undefined,
@@ -537,6 +560,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   entry.closedGen = block.gen;
   entry.by = next.id;
   entry.gen = block.gen;
+  appendEv(next, op, source);
   block.entries.push(next);
   byId.set(next.id, next);
   bump("opsApplied");
