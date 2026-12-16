@@ -174,6 +174,15 @@ describe("anchor cache layout", () => {
     expect(JSON.stringify(value)).toBe(before);
   });
 
+  it("a nested tool_result marker yields to the owned anchor, never the rolling tail", () => {
+    const value = payload([["read"], ["anchor"], ["w1"]]);
+    const nested = { type: "text", text: "old", cache_control: marker() };
+    value.messages[2].content[0].content = [nested];
+    expect(hook().run(value, [toolAnchor("anchor")])).toBe(value);
+    expect(layout(value)).toEqual(["system", "tools", "anchor", "w1"]);
+    expect(nested.cache_control).toBeUndefined();
+  });
+
   it("places the marker on a human anchor custom message", () => {
     const value = payload([["w1"], ["w2"]]);
     const text = "Anchor: parser-done\nParser refactor finished.";
