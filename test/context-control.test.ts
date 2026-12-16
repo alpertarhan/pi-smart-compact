@@ -1109,8 +1109,7 @@ describe("trims at the compaction gate", () => {
 });
 
 describe("anchor consolidation", () => {
-  function confirmedAnchorHarness() {
-    const h = harness();
+  function confirmedAnchorHarness(h = harness()) {
     h.setTokens(1_000);
     const { pi: navigationPi, tools: navigationTools, handlers: navigationHandlers } = fakePi({ active: ["smart_navigation", "smart_context"] });
     const events = navigationHandlers;
@@ -1210,6 +1209,41 @@ describe("anchor consolidation", () => {
     expect(h.prompts).toHaveLength(0);
   });
 
+  it("reports the saved anchor when optional cleanup costs too much", async () => {
+    const { h: base } = deferredFixture(ANTHROPIC, true);
+    const h = confirmedAnchorHarness(base);
+    Object.assign(h.cfg, { autoTriggerStrategy: "settled" });
+    h.setTokens(150_000);
+    expect(contextPressure(h.ctx, h.cfg)).toMatchObject({ cleanup: true, compaction: false });
+
+    for (const reason of ["missing", "failed", "stripped"]) {
+      const before = h.session.getLeafId()!;
+      const batch = await h.executeAnchor(reason + "-origin");
+      h.session.branch(reason === "missing" ? before : batch.messageEntryId);
+      const toolResults = reason === "missing" ? [] : [{ ...batch.toolResults[0], details: reason === "stripped" ? {} : undefined, isError: reason === "failed" }];
+      const toolResultEntryIds = toolResults.map(result => h.session.appendMessage(result));
+      const notice = h.boundary(batch, { toolResults, toolResultEntryIds }, false).entries.at(-1).content;
+      expect(notice).toMatch(/originating tool call\/session is no longer valid/i);
+      expect(notice).not.toMatch(/anchor saved/i);
+      h.session.branch(before);
+    }
+
+    const batch = await h.executeAnchor();
+    expect(h.prompts).toHaveLength(0);
+    expect(batch.response.details.userConfirmed).toBeUndefined();
+    const notice = h.boundary(batch).entries.at(-1).content;
+    expect(anchorFromEntry(h.session.getEntry(batch.toolResultEntryIds[0]))).toMatchObject({ name: "reviewed" });
+    expect(lastAnchorBoundary(h.session.getBranch())).toBe(batch.toolResultEntryIds[0]);
+    expect(h.session.getBranch().some(entry => entry.type === "context_edit")).toBe(false);
+    expect(h.changes()).toBe(0);
+    const estimate = notice.match(/\b(\d+(?:\.\d+)?)\s+requests?\b/i);
+    expect(Number(estimate?.[1])).toBeGreaterThan(AUTO_TRIM_BREAK_EVEN_REQUESTS);
+    expect(notice).toMatch(new RegExp(`\\blimit\\s+${AUTO_TRIM_BREAK_EVEN_REQUESTS}\\b`, "i"));
+    expect(notice).toMatch(/anchor saved/i);
+    expect(notice).toMatch(/optional cleanup skipped/i);
+    expect(notice).not.toMatch(/context operation not applied/i);
+  });
+
   it.each(["prepared", "signed", "no-eligible"])("reports a saved anchor without claiming cleanup when %s blocks it", async reason => {
     const h = confirmedAnchorHarness();
     if (reason !== "no-eligible") toolBatch(h.session, "read", "KEEP".repeat(5_000));
@@ -1262,7 +1296,7 @@ describe("anchor consolidation", () => {
     expect(h.changes()).toBe(0);
   });
 
-  it.each(["prepared", "policy", "input", "failed", "signed"])("revalidates %s at commit even after host consent", async change => {
+  it.each(["prepared", "policy", "input", "failed", "unpersisted", "signed"])("revalidates %s at commit even after host consent", async change => {
     const h = confirmedAnchorHarness();
     const old = toolBatch(h.session, "read", "KEEP".repeat(5_000));
     tail(h.session, 8);
@@ -1272,6 +1306,10 @@ describe("anchor consolidation", () => {
     if (change === "input") h.session.appendMessage({ role: "user", content: "New request", timestamp: 2 });
     if (change === "signed") h.session.appendMessage({ ...assistant([{ type: "thinking", thinking: "bound to old output", thinkingSignature: "signed" }]), api: "anthropic-messages" });
     if (change === "failed") batch.toolResults[0].isError = true;
+    if (change === "unpersisted") {
+      h.session.branch(batch.messageEntryId);
+      batch.toolResultEntryIds = [];
+    }
     h.boundary(batch);
     expect(inspectContext(h.session.getBranch(), h.session.getSessionId()).references.has(old.result)).toBe(false);
     expect(h.changes()).toBe(0);
