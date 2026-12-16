@@ -3,6 +3,7 @@
  * Build one publishable package: `bun run scripts/build-package.ts <root|session|memory>`.
  * root writes to ./dist; session and memory write to packages/<name>/dist.
  */
+import { Glob } from "bun";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { workerBuildArgs } from "./release-audit-lib.ts";
@@ -52,6 +53,8 @@ if (!target) {
 }
 const root = resolve(import.meta.dir, "..");
 const dist = target.dir === "." ? "./dist" : "./" + target.dir + "/dist";
+const distDir = resolve(root, dist);
+const tsc = ["bun", "x", "--no-install", "tsc"];
 
 const steps: string[][] = [
   [
@@ -62,7 +65,7 @@ if (target.worker) {
   steps.push(["bun", "build", ...workerBuildArgs(dist + "/mnemopi-worker.js")]);
 }
 steps.push(
-  ["bun", "x", "tsc", "-p", target.tsconfig, "--emitDeclarationOnly", "--outDir", dist, "--declarationMap", "false"],
+  [...tsc, "-p", target.tsconfig, "--emitDeclarationOnly", "--outDir", dist, "--declarationMap", "false"],
   ["bun", "run", "scripts/rewrite-dts-specifiers.ts", dist],
 );
 
@@ -73,8 +76,8 @@ for (const entry of target.entries) {
   }
 }
 const { rmSync, mkdirSync, cpSync } = await import("node:fs");
-rmSync(resolve(root, dist), { recursive: true, force: true });
-mkdirSync(resolve(root, dist), { recursive: true });
+rmSync(distDir, { recursive: true, force: true });
+mkdirSync(distDir, { recursive: true });
 for (const path of target.copy ?? []) {
   rmSync(resolve(root, target.dir, path), { recursive: true, force: true });
   cpSync(resolve(root, path), resolve(root, target.dir, path), { recursive: true });
@@ -82,4 +85,30 @@ for (const path of target.copy ?? []) {
 for (const step of steps) {
   const proc = Bun.spawnSync(step, { cwd: root, stdout: "inherit", stderr: "inherit" });
   if (proc.exitCode !== 0) process.exit(proc.exitCode ?? 1);
+}
+
+// Resolve the emitted declarations, not the source graph: runtime imports are not necessarily part of the public types.
+const manifest = await Bun.file(resolve(root, target.dir, "package.json")).json() as {
+  types: string;
+  exports: Record<string, { types: string }>;
+};
+const declarations = [...new Glob("**/*.d.ts").scanSync(distDir)].map(file => resolve(distDir, file));
+const typeEntries = [...new Set([manifest.types, ...Object.values(manifest.exports).map(entry => entry.types)])].map(path => {
+  const file = path && resolve(root, target.dir, path);
+  if (!file || !declarations.includes(file)) throw new Error("build-package: no emitted declaration for " + path);
+  return file;
+});
+const listed = Bun.spawnSync(
+  [...tsc, "--ignoreConfig", "--listFilesOnly", "--module", "ESNext", "--moduleResolution", "Bundler", ...typeEntries],
+  { cwd: root, stderr: "inherit" },
+);
+const files = listed.stdout.toString();
+if (listed.exitCode !== 0) {
+  console.error(files.trim());
+  process.exit(listed.exitCode ?? 1);
+}
+const reachable = new Set(files.trimEnd().split(/\r?\n/).map(file => resolve(root, file)));
+if (typeEntries.some(file => !reachable.has(file))) throw new Error("build-package: TypeScript did not list all declaration entries");
+for (const file of declarations) {
+  if (!reachable.has(file)) rmSync(file);
 }
