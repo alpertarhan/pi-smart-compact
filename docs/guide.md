@@ -852,8 +852,7 @@ are left on disk (see [Migrating from the local graph](#migrating-from-the-local
   Pi's package directory. Use Bun 1.4.4 or newer on `PATH` to meet the
   engine's declared minimum, or install the optional `bun` (1.4.5) component. Nothing is
   downloaded with the extension; `/smart-compact status` shows the install
-  command for your Pi package directory. Use the version shown there: Memory
-  0.1.0 uses 19.2.0. For this checkout with a standard npm-managed installation:
+  command for your Pi package directory. For a standard npm-managed installation:
 
   ```bash
   npm install @oh-my-pi/pi-mnemopi@19.6.1 bun@1.4.5 --prefix ~/.pi/agent/npm --legacy-peer-deps
@@ -1035,8 +1034,8 @@ current session is not modified. Backups contain text, not binary attachments.
 
 ### Where files live
 
-Everything is under `~/.pi/agent/`, or under `$PI_CODING_AGENT_DIR` when Pi is started with it. Directories Smart Compact creates are `0700`
-and its files are `0600`; a custom backup folder gets the same protection.
+Everything is under `~/.pi/agent/`, or under `$PI_CODING_AGENT_DIR` when Pi is started with it. Directories Smart Compact creates are `0700`.
+A newly created custom directory is also `0700`; existing custom folder permissions are intentionally preserved. Smart Compact writes its files as `0600` on POSIX.
 `backupDir` and `mnemopiDataDir` must be absolute or start with `~/`; a relative path is
 rejected with a settings issue and the default folder is used (see the
 [configuration reference](./configuration.md#all-settings)). The paths below assume the defaults.
