@@ -35,7 +35,7 @@ function model(id: string, contextWindow: number): Model<Api> {
 function fixture(turns = 64) {
   const cwd = path.join(home, "project");
   fs.mkdirSync(cwd, { recursive: true });
-  const manager = SessionManager.create(cwd);
+  const manager = SessionManager.create(cwd, path.join(home, "sessions"));
   const reader = model("reader", 250_000);
   const small = model("small", 32_768);
   const tiny = model("tiny", 1_024);
