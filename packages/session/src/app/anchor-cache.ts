@@ -328,7 +328,10 @@ function dropNestedForeignMarker(payload: AnthropicPayload): boolean {
   };
   for (let i = payload.messages.length - 1; i >= 0; i--) {
     const content = payload.messages[i].content;
-    if (Array.isArray(content) && drop(content)) return true;
+    if (!Array.isArray(content)) continue;
+    for (const block of content) {
+      if (Array.isArray(block?.content) && drop(block.content)) return true;
+    }
   }
-  return drop(payload.tools ?? []) || drop(payload.system ?? []);
+  return false;
 }
