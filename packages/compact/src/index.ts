@@ -345,6 +345,7 @@ export function registerCompact(pi: ExtensionAPI): void {
   getRuntimeState: ctx => ({
    running: isRunning.isSessionActive(resolveSessionId(ctx)),
    preparation: background.status(resolveSessionId(ctx)),
+   compactionReachable: toolExposure.reachable("compaction"),
    paused: pivotQueued(ctx),
    cacheLedger: hostCache.sessionId() === resolveSessionId(ctx) ? formatCacheLedgerSummary(hostCache.summary()) : [],
   }),

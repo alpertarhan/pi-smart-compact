@@ -152,7 +152,7 @@ export async function buildStatus(
  const interactive = ctx.hasUI && ctx.mode === "tui";
  const check = async () => describeReadiness(ctx, effectiveConfig, runtime, await createModelFeasibilityResolver(ctx, effectiveConfig));
  const readiness = interactive ? await describeReadiness(ctx, effectiveConfig, runtime) : await check();
- const tool = agentToolState(snapshot, config.toolLoading);
+ const tool = agentToolState(snapshot, config.toolLoading, runtime?.compactionReachable);
  const allIssues = formatRecentIssues();
  const issues = allIssues.split("\n").slice(1, 1 + RECENT_LIMIT);
  return {

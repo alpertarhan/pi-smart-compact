@@ -103,12 +103,18 @@ export function createContextToolExposure(pi: Pick<ExtensionAPI, "getActiveTools
   userHidden = nextUserHidden;
   userShown = nextUserShown;
  };
+ const reachable = (group: ContextToolGroup, settings: CompactConfig, active: Set<string>): boolean => {
+  if (!permitted(group, settings)) return false;
+  const names = GROUPS[group];
+  if (names.some(name => active.has(name))) return true;
+  return active.has(LOADER) && names.some(name => hidden.has(name) && !userHidden.has(name));
+ };
  const status = () => {
   const settings = config();
   const active = new Set(pi.getActiveTools());
   return {
    mode: settings.toolLoading,
-   groups: GROUP_NAMES.filter(installed).map(group => ({ group, available: permitted(group, settings), active: GROUPS[group].filter(name => active.has(name)) })),
+   groups: GROUP_NAMES.filter(installed).map(group => ({ group, available: reachable(group, settings, active), active: GROUPS[group].filter(name => active.has(name)) })),
   };
  };
  return {
@@ -127,14 +133,7 @@ export function createContextToolExposure(pi: Pick<ExtensionAPI, "getActiveTools
     return names;
    } catch (error) { if (!had) loaded.delete(group); throw error; }
   },
-  reachable(group) {
-   const settings = config();
-   if (!permitted(group, settings)) return false;
-   const active = new Set(pi.getActiveTools());
-   const names = GROUPS[group];
-   if (names.some(name => active.has(name))) return true;
-   return active.has(LOADER) && names.some(name => hidden.has(name) && !userHidden.has(name));
-  },
+  reachable: group => reachable(group, config(), new Set(pi.getActiveTools())),
   unload(group) {
    if (!installed(group)) throw new Error(`${group} is not loaded. See /smart-compact extensions.`);
    const had = loaded.delete(group);
