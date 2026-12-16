@@ -25,20 +25,43 @@ const NUL = String.fromCharCode(0);
 
 /** The first JSON object in a model reply: fenced, trailing commas and comments tolerated. */
 export function parseLooseJson(text: string): unknown {
- const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
- const body = (fenced ? fenced[1] : text).trim();
+ const trimmed = text.trim();
+ const fence = trimmed.startsWith("{") && trimmed.endsWith("}") ? -1 : text.indexOf("```");
+ const close = fence < 0 ? -1 : text.indexOf("```", fence + 3);
+ const body = close < 0 ? text : text.slice(fence + 3, close);
  const start = body.indexOf("{");
  const end = body.lastIndexOf("}");
  if (start === -1 || end <= start) return undefined;
  const raw = body.slice(start, end + 1);
- for (const candidate of [raw, raw.replace(/,\s*([}\]])/g, "$1").replace(/\/\/.*$/gm, "")]) {
+ try {
+  return JSON.parse(raw);
+ } catch {
+  // Repair only outside strings: literals can contain URLs and JSON fragments.
+  const chars = raw.split("");
+  let quoted = false;
+  let comma = -1;
+  for (let i = 0; i < chars.length; i++) {
+   const ch = chars[i];
+   if (quoted) {
+    if (ch === "\\") i++;
+    else if (ch === '"') quoted = false;
+    continue;
+   }
+   if (ch === "/" && chars[i + 1] === "/") {
+    while (i < chars.length && !/[\r\n\u2028\u2029]/.test(chars[i])) chars[i++] = "";
+    continue;
+   }
+   if (/\s/.test(ch)) continue;
+   if (comma >= 0 && (ch === "}" || ch === "]")) chars.fill("", comma, i);
+   comma = ch === "," ? i : -1;
+   quoted = ch === '"';
+  }
   try {
-   return JSON.parse(candidate);
+   return JSON.parse(chars.join(""));
   } catch {
-   // try the cleaned form
+   return undefined;
   }
  }
- return undefined;
 }
 
 // ── Literals (spec 3.4 rules 2 and 5) ───────────────────────────────────────
@@ -404,6 +427,7 @@ export function renderReducerInput(input: ReducerInput): string {
    const m = literal.origin === "user" && literal.role === "constraint" ? transcript.get(literal.text) : undefined;
    return id + " [" + literal.role + "/" + literal.origin + (literal.from ? "/" + literal.from : "") + "] " + (m === undefined ? text : "m" + m);
   }),
+  input.literals.size > literals.length ? input.literals.size - literals.length + " more literals not listed" : "",
   "OBSERVED FACTS (o<n>; ground truth):",
   ...facts.map((fact) => fact.id + " " + fact.kind + " " + fact.tool + " " + fact.text + (fact.ok === undefined ? "" : fact.ok ? " ok" : " failed") + " at m" + fact.m),
   input.quotes?.length ? "QUOTES (q<n>; name at most 4 in quotes):" : "",
