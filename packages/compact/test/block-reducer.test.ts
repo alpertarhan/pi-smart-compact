@@ -25,6 +25,12 @@ describe("parseLooseJson", () => {
     expect(parseLooseJson('Here it is: {"ops": [{"op":"add"}], "done": []} // done')).toEqual({ ops: [{ op: "add" }], done: [] });
     expect(parseLooseJson("no json here")).toBeUndefined();
   });
+
+  it("repairs trailing commas and comments without rewriting quoted strings", () => {
+    expect(parseLooseJson('{"next":["https://example.org/a","keep ,} exactly"],}')).toEqual({ next: ["https://example.org/a", "keep ,} exactly"] });
+    expect(parseLooseJson('{"s":"say \\"hi,}\\" //x",}')).toEqual({ s: 'say "hi,}" //x' });
+    expect(parseLooseJson('{"a":1, // note'+NL+'"b":2,}')).toEqual({ a: 1, b: 2 });
+  });
 });
 
 describe("resolveLiterals (cases 43, 46, 47)", () => {
@@ -430,6 +436,7 @@ describe("renderReducerInput", () => {
   const lines = text.split("\n").filter((line) => /^L[0-9]+ \[/.test(line));
   expect(lines[0]).toContain("Never push.");
   expect(lines).toHaveLength(40);
+  expect(text).toContain("6 more literals not listed");
  });
 });
 
