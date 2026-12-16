@@ -1138,7 +1138,7 @@ only each other and external packages.
 | --- | --- |
 | `constants.ts` | version, thresholds, prompts, config keys |
 | `types.ts` | shared types and discriminated unions |
-| `app/session-lineage.ts` | read-only in-memory load of `parentSession` ancestors (depth, size and cycle bounds) |
+| `app/session-lineage.ts` | read-only `parentSession` traversal using each handoff's recorded source branch (depth, size and cycle bounds) |
 | `app/navigation-data.ts` / `navigation-types.ts` | anchor and recall data over owned and legacy `context` anchors; read-only session scans |
 | `app/context-guide.ts` | on-demand read of the context-management guide |
 | `app/session-run-lock.ts` | same-session serialization plus process-global file lease |

@@ -462,11 +462,14 @@ before.
 With `"scope":"lineage"`, `status`, `search` and `read` also reach the sessions
 this one was handed off or forked from, following each session's recorded
 parent up to 3 levels (files over 64 MiB, missing files and cycles end the
-walk). Parent files are read, never opened through Pi or written. Their
-sources come after the active branch's and carry `session` and `depth`;
-`status` adds a `lineage` count per parent, and `read` of a parent source says
-which session it came from. Each parent's own archive records authorize and
-verify its outputs; checkpoints, rewind and trim stay on the active branch.
+walk). For a handoff, the parent branch ends at the point the handoff recorded.
+If that point is missing or belongs to a different session, the walk stops
+rather than reading another branch. Parent files are read, never opened
+through Pi or written. Their sources come after the active branch's and
+carry `session` and `depth`. `status` adds a `lineage` count per parent,
+and `read` identifies the source session. Each parent's own archive records
+authorize and verify its outputs; checkpoints, rewind and trim stay on the
+active branch.
 
 ### Automatic offload of large outputs
 
