@@ -202,11 +202,11 @@ Receipt states and how the tools report them:
 
 | State | Meaning | Tool wording |
 | --- | --- | --- |
-| `submitted` | Request sent; no response yet | — |
-| `accepted` | Async operation acknowledged; extraction still running | "accepted, NOT yet searchable" |
+| `submitted` | Submission reserved locally; no acknowledgement recorded | — |
+| `accepted` | Server acknowledged the submission, but completion has not been confirmed | "accepted, indexing unconfirmed" |
 | `completed` | Operation completed | "completed … indexed and searchable" |
 | `failed` | Server refused the request, or the operation failed or was cancelled | "FAILED" |
-| `unknown` | Timeout or network error after sending; the server may have accepted it | "outcome unknown … safe to retry" |
+| `unknown` | Acceptance could not be confirmed; the server may have received the request | "outcome unknown" |
 | `deleted` | The owned document was deleted by a confirmed resolve | "deleted document …" |
 
 Status checks are bounded:
@@ -234,8 +234,10 @@ Status checks are bounded:
 - `smart_recall` queries memory while checking up to 3 open receipts in parallel.
   Recall waits at most one second for these checks, then returns their last
   known states. Each pending request may still update the ledger until its
-  configured timeout or session shutdown. Only open receipts from this project, server and bank
-  are listed as not yet searchable. `unknown` counts against the ledger cap. An `unknown` receipt stays `unknown`
+  configured timeout or session shutdown. Open receipts refer to individual
+  submissions for this project, server and bank. A document can appear in
+  results even if a status check failed or another revision is pending.
+  `unknown` counts against the ledger cap. An `unknown` receipt stays `unknown`
   on `not_found` (delayed acceptance or pruned status record); a definitive
   terminal status (`completed`/`failed`) frees it. A receipt whose operation
   the server has reported missing for 24 hours since its last state change is
@@ -284,7 +286,7 @@ for the selected store only (or "not loaded" without `pi-smart-memory`). It is r
 | --- | --- |
 | "Project memory not changed: Hindsight is not usable (…)" or "Hindsight recall not contacted: …" | The reason names the problem: missing or invalid URL, missing bank, or a named key variable that is not set in Pi's environment. Fix the setting, or export the variable and restart Pi. |
 | URL rejected | Use HTTPS. Plain `http` works only for `localhost`, `127.x` and `::1`; credentials, query and fragment are not allowed, and redirects are refused. |
-| Save reports "accepted, NOT yet searchable" | Hindsight extracts asynchronously. Background tracking posts completion/failure without starting a turn. If tracking expires or is unavailable, `smart_recall` refreshes up to 3 open receipts. |
+| Save reports "accepted, indexing unconfirmed" | Hindsight extracts asynchronously. Background tracking posts completion/failure without starting a turn. If tracking expires or is unavailable, `smart_recall` refreshes up to 3 open receipts. |
 | Save reports "outcome unknown … safe to retry" | A timeout or network error after sending. Retrying the same confirmed save is idempotent (the server answers 409 for an operation it already accepted). |
 | New saves refused, naming the receipts file | All 500 receipts are open. Run `smart_recall` so open receipts are refreshed; receipts the server has reported missing for 24 hours are marked `failed`, which frees their slot. |
 | Resolve refused because a retain is still open | A submitted, accepted or unknown save of that document could recreate it. Retry later; verify the operation on the server if its status was lost. |

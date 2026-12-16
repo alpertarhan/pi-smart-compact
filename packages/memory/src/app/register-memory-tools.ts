@@ -112,7 +112,7 @@ export function registerMemoryTools(pi: ExtensionAPI, sessionSignal?: () => Abor
   name: "smart_save_memory",
   label: "Save Project Memory",
   description:
-   "Save or resolve one durable project fact by ref. When approval is required, Pi asks the user in a dialog before this tool returns; never ask the user to approve in your reply. Only durable decisions with rationale, conventions, root causes, gotchas, preferences; never guesses, secrets, logs, TODOs or plans. Report remote state literally (accepted/unknown is not searchable). Hindsight pending saves are tracked in the background; updates do not start a turn. Resolve only via the ref from a save result or a recall Ref: line; previews are truncated, so retyped content never matches.",
+   "Save or resolve one durable project fact by ref. When approval is required, Pi asks the user in a dialog before this tool returns; never ask the user to approve in your reply. Only durable decisions with rationale, conventions, root causes, gotchas, preferences; never guesses, secrets, logs, TODOs or plans. Report remote state literally (accepted/unknown means indexing is unconfirmed). Hindsight pending saves are tracked in the background; updates do not start a turn. Resolve only via the ref from a save result or a recall Ref: line; previews are truncated, so retyped content never matches.",
   parameters: Type.Object({
    kind: Type.Optional(
     StringEnum([
@@ -237,7 +237,7 @@ export async function executeRecall(
  }));
  const pending = refreshed.filter(isOpenReceipt);
  const pendingNote = pending.length
-  ? "\nNot yet searchable remotely: " +
+  ? "\nIndexing unconfirmed for these submissions: " +
   pending
    .map((receipt) => receipt.documentId + " (" + receipt.state + ")")
    .join(", ")
@@ -252,9 +252,8 @@ export async function executeRecall(
  const facts = outcome.facts
   .filter((fact) => !kinds || (fact.metadata.kind !== undefined && kinds.has(fact.metadata.kind)))
   .slice(0, params.limit ?? 5);
- // Receipt counts come from the refresh that already ran — no extra status
- // calls — so the agent sees refreshed receipt state alongside results.
- const receiptSummary = refreshed.length ? "Receipts refreshed: " + receiptCounts(refreshed) + "." : "";
+ // A timed-out status check leaves the last known state in the result.
+ const receiptSummary = refreshed.length ? "Last known receipt states: " + receiptCounts(refreshed) + "." : "";
  return textResult(scrubber.scrubText(formatHindsightFacts(hindsight.target, projectId, facts) + pendingNote + (receiptSummary ? "\n" + receiptSummary : "")).value, {
   remote: {
    state: "ok",
@@ -414,7 +413,7 @@ async function executeSaveMemory(
  };
  // The stable ref belongs in the model-facing content for every successful
  // or acknowledged save (the agent cannot see details), clearly separated
- // from searchable-now vs accepted-not-yet-searchable; uncertain outcomes
+ // from completed vs accepted-but-unconfirmed; uncertain outcomes
  // keep the full operation/document identity instead.
  let text = describeRemoteSave(outcome);
  if (
@@ -426,7 +425,7 @@ async function executeSaveMemory(
    "\nTitle: " + title +
    "\nRef: hindsight:" + memoryId + "@" + digest +
    (outcome.state === "accepted"
-    ? " (accepted, NOT yet searchable; resolves only after the server completes indexing)"
+    ? " (resolve requires a terminal status)"
     : "");
  }
  if (backgroundTracking) text += "\nBackground status tracking is active; a completion/failure update will be added without starting a turn.";

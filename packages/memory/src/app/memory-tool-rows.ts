@@ -156,7 +156,7 @@ export function renderSaveRow(
   if (state === "completed") {
    lines.push(statusLabel(theme, "done") + " " + theme.fg("muted", "saved & searchable"));
   } else if (state === "accepted") {
-   lines.push(statusLabel(theme, "pending") + " " + theme.fg("muted", "accepted — not yet searchable"));
+   lines.push(statusLabel(theme, "pending") + " " + theme.fg("muted", "accepted — indexing unconfirmed"));
   } else if (state === "failed") {
    lines.push(statusLabel(theme, "failed") + " " + theme.fg("muted", "not saved"));
   } else if (state === "not-configured") {
