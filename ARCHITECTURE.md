@@ -458,7 +458,9 @@ invalidation happened during its provider call. Pi remains the apply owner.
 The newest readable `details.block` on this branch holds the goal, open
 issues, constraints and decisions. A newer legacy entry can contribute its
 state on upgrade. The project/session/branch snapshot holds loop overrides,
-not a second ledger. See [state, caching and persistence](#state-caching-and-persistence).
+not a second ledger. After native compaction the one-shot continuity handoff
+uses current privacy settings both when written and when read back.
+See [state, caching and persistence](#state-caching-and-persistence).
 
 ## 3. Block compaction
 

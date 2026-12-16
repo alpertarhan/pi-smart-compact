@@ -246,7 +246,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const identifiers = [...new Set([...scan.quotes.map((quote) => quote.text), ...rc.llmMessages.filter((message) => message.role === "assistant").map(textOf)].flatMap(quotableLiterals))];
  const details: SmartCompactDetails = {
   // 10.9.0 and rc.1 validate this session field against a fixed set of methods.
-  runId: rc.runId, method: "eesv", generationFallbacks, summarySource: notesOnly ? "fallback" : "llm",
+  method: "eesv", generationFallbacks, summarySource: notesOnly ? "fallback" : "llm",
   chunkCount: scan.batches.length,
   // Topics are the goal and the open entries (5.2): they feed the damage signal, not the batch layout.
   topics: [imported.goal ?? "", ...imported.entries.filter((entry) => entry.status === "open").map((entry) => entry.text.slice(0, 60))].filter(Boolean).slice(0, 10),
@@ -262,6 +262,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  };
  // Last gate before the session file (E4): the block and its details are scrubbed as one value.
  const safe = rc.services.scrubber.scrubValue({ block: imported, details }).value as { block: ContinuityBlock; details: SmartCompactDetails };
+ // A generated correlation id can resemble a phone number but must match the staged run.
+ safe.details.runId = rc.runId;
  safe.details.redactions = rc.services.scrubber.count();
  const overrides: LoopOverride[] = [];
  for (const { id, text, status } of safe.block.entries) {

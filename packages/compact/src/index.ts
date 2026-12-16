@@ -15,6 +15,7 @@ import {
  CACHE_INACTIVE_ROUTE_MIN_REQUESTS,
  AUTO_TRIGGER_TIMEOUT_CAP_MS,
 } from "../../shared/src/constants.ts";
+import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
 import { loadConfig, type GlobalConfigPath } from "../../shared/src/utils/config.ts";
 import { effectiveContextWindow, getProviderCaps, safeContextPercent } from "../../shared/src/utils/tokens.ts";
 import { appendMetricsSnapshot, readMetricsLog } from "./utils/cache.ts";
@@ -203,6 +204,10 @@ export function registerCompact(pi: ExtensionAPI): void {
  // Filesystem-backed, one-shot handoff survives extension reloads/process
  // restarts while project/session/branch scope prevents sibling leakage.
  const nativeContinuity = createNativeContinuityBridge();
+ const scrubCapsule = (text: string) => {
+  const { scrubSecrets, scrubPii } = loadConfig();
+  return new SecretScrubber(scrubSecrets, scrubPii).scrubText(text).value;
+ };
  const applyFailureWrites = new Map<string, Promise<boolean>>();
  const recordApplyFailure = (
   pending: PendingCompaction,
@@ -636,7 +641,7 @@ export function registerCompact(pi: ExtensionAPI): void {
   if (state)
    nativeContinuity.stage(
     { projectId, sessionId, branchHeadId },
-    renderContinuityCapsule(state),
+    scrubCapsule(renderContinuityCapsule(state)),
    );
  });
 
@@ -680,7 +685,7 @@ export function registerCompact(pi: ExtensionAPI): void {
     customType: "smart-compact-native-continuity",
     content:
      "Native compaction continuity bridge (preserve these unresolved facts):\n\n" +
-     content,
+     scrubCapsule(content),
     display: false,
     details: { sessionId, branchHeadId },
    },
