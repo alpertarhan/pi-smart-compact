@@ -17,7 +17,7 @@ import { deriveProjectIdFromCwd } from "../packages/shared/src/utils/fingerprint
 import { resetConfigCache } from "../packages/shared/src/utils/config.ts";
 import { loadScopedCompactionState, loadScopedLoopOverrides, paddedOverrideState, saveCompactionState } from "../packages/compact/src/utils/state.ts";
 import { readMetricsLog } from "../packages/compact/src/utils/cache.ts";
-import { resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
+import { recentIssues, resetIssuesForTests } from "../packages/shared/src/utils/issues.ts";
 import { createSessionRunLock } from "../packages/shared/src/app/session-run-lock.ts";
 import { runLocksDir } from "../packages/shared/src/infra/paths.ts";
 import { resetSummaryFallbackNoticesForTests } from "../packages/compact/src/ui/overlays.ts";
@@ -982,4 +982,151 @@ describe("extension lifecycle end to end", () => {
 
     await dispatch(handlers, "session_shutdown", { type: "session_shutdown", reason: "quit" }, ctx);
   }, 15_000);
+
+  function configure(patch: Record<string, unknown>) {
+    const file = path.join(home, ".pi", "agent", "settings.json");
+    const settings = JSON.parse(fs.readFileSync(file, "utf8"));
+    Object.assign(settings.smartCompact, patch);
+    fs.writeFileSync(file, JSON.stringify(settings));
+    resetConfigCache();
+  }
+
+  it.each(["threshold", "overflow", "manual"])(
+    "automatic off: staged candidate yields to native on %s, manual still consumes it",
+    async reason => {
+      configure({ autoTrigger: false, agentToolAccess: "enabled" });
+      const { pi, handlers, tools } = fakePi({ active: ["smart_compact"] });
+      smartCompactExtension(pi);
+      const calls = installLifecycleModel();
+      const ctx = { ...fallbackContext("auto-off-" + reason, true), getSystemPrompt: () => "stable" };
+      const signal = new AbortController().signal;
+      const tool = captureContextTool(tools, "smart_compact");
+      const staged = await tool.execute("stage", { mode: "fast" }, signal, undefined, ctx);
+      expect(staged.details.runId).toBeString();
+      const fire = (r: string) => dispatch(handlers, "session_before_compact", { type: "session_before_compact", reason: r, signal }, ctx);
+      const res = await fire(reason);
+      const manual = reason === "manual" ? res : await fire("manual");
+      if (reason !== "manual") {
+        expect(res).toBeUndefined();
+        expect(calls).toHaveLength(1);
+      }
+      expect(manual?.compaction?.details?.runId).toBe(staged.details.runId);
+      await dispatch(handlers, "session_shutdown", {}, ctx);
+    },
+  );
+
+  it.each(["applied", "cancelled", "expired"])("staged tool summary after native compaction: %s", async outcome => {
+    configure({ autoTrigger: false, agentToolAccess: "enabled" });
+    const now = Date.now;
+    let elapsed = 0;
+    const clock = outcome === "expired" ? spyOn(Date, "now").mockImplementation(() => now() + elapsed) : undefined;
+    const { pi, handlers, tools } = fakePi({ active: ["smart_compact"] });
+    smartCompactExtension(pi);
+    const calls = installLifecycleModel();
+    const ctx = { ...fallbackContext("native-" + outcome, true), getSystemPrompt: () => "stable" };
+    const signal = new AbortController().signal;
+    const tool = captureContextTool(tools, "smart_compact");
+    const stage = () => tool.execute("stage", { mode: "fast" }, signal, undefined, ctx);
+    try {
+      const first = await stage();
+      expect(first.details.runId).toBeString();
+      const before = (reason: string) => dispatch(handlers, "session_before_compact", { reason, signal }, ctx);
+      expect(await before("threshold")).toBeUndefined();
+      if (outcome === "expired") {
+        elapsed = 3_600_001;
+        expect(await before("manual")).toBeUndefined();
+        expect(recentIssues().some(issue => issue.key === "pending.expired")).toBe(true);
+      } else if (outcome === "cancelled") {
+        await dispatch(handlers, "session_compact_failed", { aborted: true }, ctx);
+        expect((await before("manual"))?.compaction.details.runId).toBe(first.details.runId);
+      } else {
+        await dispatch(handlers, "session_compact", { fromExtension: false, compactionEntry: { id: "native" } }, ctx);
+        const fresh = await stage();
+        expect(calls).toHaveLength(2);
+        expect(fresh.details.runId).not.toBe(first.details.runId);
+      }
+    } finally {
+      clock?.mockRestore();
+      await dispatch(handlers, "session_shutdown", {}, ctx);
+    }
+  });
+
+  it.each(["review", "handoff", "tree", "stable"])(
+    "manual branch switch to sibling (%s) never applies an unreviewed summary",
+    async where => {
+      configure({ autoTrigger: false, requireApproval: true });
+      const { pi, commands, handlers } = fakePi({ active: ["smart_compact"] });
+      smartCompactExtension(pi);
+      installLifecycleModel();
+      const base = fallbackContext("branch-switch-" + where, true);
+      const original = base.sessionManager.getBranch();
+      let branch = original;
+      const switchToSibling = () => { branch = original.map((t, i) => i === original.length - 1 ? { ...t, id: "sibling" } : t); };
+      let approvals = 0;
+      const responses: Array<Promise<any>> = [];
+      const ctx: any = {
+        ...base, mode: "tui", waitForIdle: async () => {}, getSystemPrompt: () => "stable",
+        ui: { ...base.ui, custom: async () => { approvals++; if (where === "review") switchToSibling(); return "apply"; } },
+        sessionManager: { ...base.sessionManager, getBranch: () => branch, buildContextEntries: () => branch },
+        compact: () => {
+          const apply = async () => {
+            if (where === "tree") await dispatch(handlers, "session_before_tree", { type: "session_before_tree" }, ctx);
+            if (where === "handoff" || where === "tree") switchToSibling();
+            if (where === "tree") await dispatch(handlers, "session_tree", { type: "session_tree" }, ctx);
+            return dispatch(handlers, "session_before_compact", { type: "session_before_compact", reason: "manual", signal: new AbortController().signal }, ctx);
+          };
+          responses.push(apply());
+        },
+      };
+      await commands.get("smart-compact")!.handler("fast", ctx);
+      const [response] = await Promise.all(responses);
+      expect(approvals).toBe(1);
+      if (where === "stable") expect(response?.compaction?.details?.runId).toBeString();
+      else expect(!responses.length || response?.cancel === true).toBe(true);
+      await dispatch(handlers, "session_shutdown", {}, ctx);
+    },
+  );
+
+  it.each(["superseded", "expired"])("%s apply cannot consume a different run or fall through to Pi", async change => {
+    configure({ autoTrigger: false });
+    const { pi, commands, handlers } = fakePi({ active: ["smart_compact"] });
+    const realNow = Date.now;
+    let elapsed = 0;
+    const clock = change === "expired" ? spyOn(Date, "now").mockImplementation(() => realNow() + elapsed) : undefined;
+    smartCompactExtension(pi);
+    installLifecycleModel();
+    const requests: Array<{ resume: () => void; result: Promise<any> }> = [];
+    const ctx: any = {
+      ...fallbackContext("manual-" + change, true), waitForIdle: async () => {}, getSystemPrompt: () => "stable",
+      compact() {
+        const wait = Promise.withResolvers<void>();
+        requests.push({ resume: wait.resolve, result: wait.promise.then(before) });
+      },
+    };
+    const before = () => dispatch(handlers, "session_before_compact", {
+      type: "session_before_compact", reason: "manual", signal: new AbortController().signal,
+    }, ctx);
+    const run = () => commands.get("smart-compact")!.handler("fast", ctx);
+    try {
+      await run();
+      if (change === "superseded") await run();
+      else elapsed = 3_600_001;
+      requests[0].resume();
+      expect(await requests[0].result).toEqual({ cancel: true });
+    } finally {
+      clock?.mockRestore();
+    }
+    if (change === "superseded") {
+      const unrelated = await dispatch(handlers, "session_before_compact", {
+        type: "session_before_compact", reason: "manual", customInstructions: "Keep the changelog",
+        signal: new AbortController().signal,
+      }, ctx);
+      expect(unrelated).toEqual({ cancel: true });
+      requests[1].resume();
+      expect((await requests[1].result)?.compaction?.details?.runId).toBeString();
+    }
+    expect(await before()).toBeUndefined();
+    await dispatch(handlers, "session_shutdown", {}, ctx);
+  });
+
 });

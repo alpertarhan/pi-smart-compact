@@ -154,12 +154,13 @@ export function revalidatePending(pending: PendingCompaction, ctx: ExtensionCont
 export type ConsumeResult =
   | { kind: "ok"; pending: PendingCompaction }
   | { kind: "empty" }
+  | { kind: "reserved" }
   | { kind: "expired"; ageMs: number }
   | { kind: "mismatch"; expected: string; actual: string };
 
 export interface PendingSlot {
   set(pending: PendingCompaction): void;
-  consume(ctx: SessionIdentityContext): ConsumeResult;
+  consume(ctx: SessionIdentityContext, manualRunId?: string): ConsumeResult;
   clear(sessionId?: string): void;
   isPresent(sessionId?: string): boolean;
   peek(sessionId?: string): Readonly<PendingCompaction> | null;
@@ -221,7 +222,7 @@ export function createPendingSlot(opts: PendingSlotOptions): PendingSlot {
       }
     },
 
-    consume(ctx): ConsumeResult {
+    consume(ctx, manualRunId): ConsumeResult {
       const currentSessionId = resolveSessionId(ctx);
       const entry = entries.get(currentSessionId);
       if (entry) {
@@ -232,6 +233,8 @@ export function createPendingSlot(opts: PendingSlotOptions): PendingSlot {
           prune();
           return { kind: "expired", ageMs };
         }
+        const reservedFor = entry.value.applyRequested ? entry.value.runId : undefined;
+        if (reservedFor !== manualRunId) return { kind: "reserved" };
         deleteEntry(currentSessionId);
         return { kind: "ok", pending: entry.value };
       }

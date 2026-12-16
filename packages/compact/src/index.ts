@@ -42,7 +42,7 @@ import {
  type ConsumeResult,
 } from "./app/pending-slot.ts";
 import { createSessionRunLock } from "../../shared/src/app/session-run-lock.ts";
-import { commitAppliedCompaction } from "./app/steps/persist.ts";
+import { commitAppliedCompaction, takeManualApply } from "./app/steps/persist.ts";
 import {
  createCompactionCommitStore,
  type CommitDiscardReason,
@@ -100,10 +100,9 @@ function unwrapConsumed(
 ): PendingCompaction | null {
  switch (result.kind) {
   case "ok": {
-   // Same-session is necessary but insufficient: a fork can retain the
-   // session id while moving to a sibling branch. Both producer provenance
-   // and the replacement boundary must remain in active ancestry.
-   if (!pendingMatchesBranch(result.pending, ctx.sessionManager.getBranch())) {
+   // Stale tool work can yield to another candidate. A requested apply must
+   // reach the final gate, where rejection cancels the whole compaction.
+   if (!result.pending.applyRequested && !pendingMatchesBranch(result.pending, ctx.sessionManager.getBranch())) {
     reportIssue({
      key: "pending.branch-mismatch",
      message: "Prepared summary was for a different branch or context and was discarded. Pi's own compaction runs instead. No action needed.",
@@ -112,6 +111,7 @@ function unwrapConsumed(
    }
    return result.pending;
   }
+  case "reserved":
   case "empty":
    return null;
   case "expired":
@@ -246,6 +246,7 @@ export function registerCompact(pi: ExtensionAPI): void {
  const FOREIGN_ACTOR = { extension: "Another extension's compaction", native: "Pi's built-in compaction" } as const;
  const noteForeignCompaction = async (ctx: ExtensionContext, sessionId: string, source: keyof typeof FOREIGN_ACTOR): Promise<void> => {
   const actor = FOREIGN_ACTOR[source];
+  if (!pendingRef.peek(sessionId)?.applyRequested) pendingRef.clear(sessionId);
   const displaced = commitCandidates.clearSession(sessionId, "foreign");
   if (displaced.length > 0) {
    clearCompactProgress(ctx);
@@ -420,29 +421,41 @@ export function registerCompact(pi: ExtensionAPI): void {
  });
 
  pi.on("session_before_compact", async (event, ctx) => {
+  const request = takeManualApply();
   if (pivotQueued(ctx)) return { cancel: true };
   const config = automaticConfig();
-  // Explicit instructions require a fresh summary, never a speculative one.
-  if (event.customInstructions?.trim()) invalidatePreparation(ctx, "superseded");
+  if (request && request.sessionId !== resolveSessionId(ctx)) return { cancel: true };
+  if (!request && !config.autoTrigger && event.reason !== "manual") return;
+  const result = pendingRef.consume(ctx, request?.runId);
+  if (result.kind === "reserved" || (request && result.kind !== "ok")) return { cancel: true };
+  // Instructions supersede speculative work, never another request's manual reservation.
+  const instructed = event.customInstructions?.trim();
+  if (instructed) invalidatePreparation(ctx, "superseded");
   const generation = preparationGeneration;
+  const foreground = instructed ? null : unwrapConsumed(result, ctx);
   const prepared = background.take(ctx, config);
-  const foreground = unwrapConsumed(pendingRef.consume(ctx), ctx);
   if (prepared && foreground) background.noteHandoffUnused(prepared.runId, "superseded");
-  const candidate = foreground ?? prepared;
-  const consumed = candidate && revalidatePending(candidate, ctx, event.preparation?.settings?.reserveTokens, readerOf(ctx));
-  if (!consumed && prepared && candidate === prepared) background.noteHandoffUnused(prepared.runId, "stale");
-  if (consumed && stageForNativeApply(consumed, event.signal)) {
+  const tryApply = (candidate: PendingCompaction) => {
+   const pending = revalidatePending(candidate, ctx, event.preparation?.settings?.reserveTokens, readerOf(ctx));
+   if (!pending) {
+    if (candidate === prepared) background.noteHandoffUnused(candidate.runId, "stale");
+    return;
+   }
+   if (!stageForNativeApply(pending, event.signal)) return;
    return {
     compaction: {
-     summary: consumed.summary,
-     firstKeptEntryId: consumed.firstKeptEntryId,
-     tokensBefore: consumed.tokensBefore,
-     details: consumed.details,
-     usage: usageFor(consumed, ctx),
+     summary: pending.summary,
+     firstKeptEntryId: pending.firstKeptEntryId,
+     tokensBefore: pending.tokensBefore,
+     details: pending.details,
+     usage: usageFor(pending, ctx),
     },
    };
-  }
-  if (foreground?.applyRequested) {
+  };
+  const candidate = foreground ?? prepared;
+  const response = candidate && tryApply(candidate);
+  if (response) return response;
+  if (request) {
    reportIssue({
     key: "apply.rejected",
     message: "The prepared summary no longer fits the conversation, so compaction was cancelled and nothing changed. Run /smart-compact again.",
@@ -469,7 +482,10 @@ export function registerCompact(pi: ExtensionAPI): void {
    if (!sumModel) return;
    // This session's own preparation gives way to Pi's compaction request.
    await background.yieldSlot();
+   if (generation !== preparationGeneration || pivotQueued(ctx)) return { cancel: true };
+   if (event.signal.aborted || !policy.isAutoTriggerEnabled()) return;
    if (!isRunning.isSessionActive(resolveSessionId(ctx))) {
+    const localPending = createPendingSlot({ ttlMs: config.pendingTtlMs });
     const caps = getProviderCaps(sumModel.provider);
     const effectiveTimeoutMs = Math.min(
      AUTO_TRIGGER_TIMEOUT_CAP_MS,
@@ -510,7 +526,7 @@ export function registerCompact(pi: ExtensionAPI): void {
       summaryModel: sumModel,
       segModel: segModel ?? sumModel,
       mode: config.mode,
-      pendingRef,
+      pendingRef: localPending,
       isRunning,
       onNativeApplyError,
       autoTriggered: true,
@@ -527,26 +543,10 @@ export function registerCompact(pi: ExtensionAPI): void {
      clearTimeout(timeoutId);
     }
 
-    // If the outer timer fired, runSmartCompact's finally has already
-    // cleared pendingRef. Falling through to native compact is the right
-    // behavior — we don't need to re-check the timeout flag here.
-    if (generation !== preparationGeneration || pivotQueued(ctx)) {
-     pendingRef.clear(resolveSessionId(ctx));
-     return { cancel: true };
-    }
-    const generated = unwrapConsumed(pendingRef.consume(ctx), ctx);
-    const fresh = generated && revalidatePending(generated, ctx, event.preparation?.settings?.reserveTokens, readerOf(ctx));
-    if (fresh && stageForNativeApply(fresh, event.signal)) {
-     return {
-      compaction: {
-       summary: fresh.summary,
-       firstKeptEntryId: fresh.firstKeptEntryId,
-       tokensBefore: fresh.tokensBefore,
-       details: fresh.details,
-       usage: usageFor(fresh, ctx),
-      },
-     };
-    }
+    if (generation !== preparationGeneration || pivotQueued(ctx)) return { cancel: true };
+    if (event.signal.aborted || !policy.isAutoTriggerEnabled()) return;
+    const generated = unwrapConsumed(localPending.consume(ctx), ctx);
+    if (generated) return tryApply(generated);
    }
   } catch (e) {
    reportIssue({

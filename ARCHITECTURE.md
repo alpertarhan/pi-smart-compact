@@ -465,8 +465,10 @@ not a second ledger. See [state, caching and persistence](#state-caching-and-per
 ### Automatic strategies
 
 `autoTrigger` gates every automatic path; with it off, neither `settled` nor
-`background` runs and the native hook does not replace Pi's summaries. Pi's own
-compactor is not affected. Hygiene can still run.
+`background` runs, and threshold or overflow requests use Pi's own compactor.
+An explicit `/compact` can still consume a tool-staged summary. A successful
+native compaction discards that summary; a cancelled one leaves it available.
+Hygiene can still run.
 
 - **`native-hook`** is passive. It participates only when Pi starts
   a compaction; its percentage setting is a minimum replacement gate, not a
@@ -896,7 +898,14 @@ loop). `consume()` returns a discriminated result:
 | `ok` | fresh payload for this session |
 | `empty` | nothing staged |
 | `expired` | older than the configured `pendingTtlMs` |
-| `mismatch` | staged by a different session, project, or non-ancestor branch head |
+| `mismatch` | a different session has a pending summary |
+| `reserved` | the caller does not own this candidate; the slot is left intact |
+
+Pi can wait for idle between `ctx.compact()` and `session_before_compact`.
+The hook has no request ID, so `AsyncLocalStorage` carries the session and
+run IDs down the manual call's async chain, once. If the approved candidate
+expired, was invalidated, or was superseded, the hook cancels that request
+rather than substituting another summary. No ID is sent to the model.
 
 Session identity comes from
 [`packages/shared/src/infra/session-identity.ts`](https://github.com/alpertarhan/pi-smart-compact/blob/main/packages/shared/src/infra/session-identity.ts): a real ID when

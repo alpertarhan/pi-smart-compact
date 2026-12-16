@@ -17,6 +17,7 @@
  *    branch's previous compaction as a best-effort signal.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { RunContext } from "../run-context.ts";
 import type {
   MetricsSnapshot,
@@ -183,6 +184,16 @@ export function stagePendingCompaction(
   return pending;
 }
 
+// Pi awaits idle before its hook, which has no request ID and can outlive the staged payload.
+const manualApply = new AsyncLocalStorage<{ sessionId: string; runId: string; used: boolean }>();
+
+export function takeManualApply() {
+  const request = manualApply.getStore();
+  if (!request || request.used) return;
+  request.used = true;
+  return request;
+}
+
 /**
  * Trigger Pi's native compact in non-auto/non-tool runs. Failure clears the
  * pendingRef so the next compact event cannot grab a stale summary.
@@ -193,11 +204,11 @@ export function stagePendingCompaction(
  */
 export function applyCompaction(rc: ReducedRc): void {
   if (rc.flags.skipCompact || rc.flags.autoTriggered) return;
-  rc.ctx.compact({
-    onComplete: () => {
-      /* session_compact owns correlated success feedback */
-    },
+  const request = { sessionId: rc.sessionId, runId: rc.runId, used: false };
+  manualApply.run(request, () => rc.ctx.compact({
+    onComplete: () => { request.used = true; },
     onError: (e) => {
+      request.used = true;
       clearCompactProgress(rc.ctx);
       // Only this run's candidate: a newer run may already have staged its own.
       if (rc.pendingRef.peek(rc.sessionId)?.runId === rc.runId) rc.pendingRef.clear(rc.sessionId);
@@ -216,5 +227,5 @@ export function applyCompaction(rc: ReducedRc): void {
       log.debugError("Native compaction apply failed", e);
       notifyUser(rc.ctx, formatCompactErrorForUi(e), "error");
     },
-  });
+  }));
 }
