@@ -492,6 +492,133 @@ describe("the session reader", () => {
     }
   });
 
+  describe("warm recall of large summaries", () => {
+    const summaryBytes = 8192;
+    const largeAnchor = (name: string, at: string, summaryOnly = "") =>
+      anchor(name, at).replace(JSON.stringify("needle " + name), JSON.stringify(("needle " + summaryOnly).padEnd(summaryBytes, "s")));
+    const beforeEpoch = "1969-12-31T23:59:58.000Z";
+    const tied = "2026-01-01T00:00:00.000Z";
+    const names = (page: Awaited<ReturnType<typeof recall>>) => page.anchors.map(hit => hit.data.name);
+    const bulk = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, i) => largeAnchor(`${prefix}-${i}`, beforeEpoch));
+
+    async function observeReads<T>(readPage: () => Promise<T>) {
+      const read = spyOn(fs, "read");
+      try {
+        const page = await readPage();
+        // Measure the session reader's positioned callback reads, not all filesystem I/O.
+        const lengths = read.mock.calls.flatMap((call: unknown[]) => typeof call[4] === "number" ? [Number(call[3])] : []);
+        return { page, lengths };
+      } finally {
+        read.mockRestore();
+      }
+    }
+
+    it("reads less than an eighth of one large session's summaries for a warm one-hit page", async () => {
+      const dir = root();
+      const count = 272;
+      const payload = count * summaryBytes;
+      write(dir, "single.jsonl", [header, ...bulk("single", count)]);
+      const query = { sessionsDir: dir, cwd: project, scope: "all", limit: 1 } as const;
+
+      const first = await recallAnchors(query);
+      const { page, lengths } = await observeReads(() => recallAnchors(query));
+      expect(names(page)).toEqual(["single-271"]);
+      expect(page).toMatchObject({ total: 272, nextOffset: 1 });
+      expect(page).toEqual(first);
+      expect(page).toEqual(await recallAnchors({ ...query, keyword: "NEEDLE " }));
+      expect(lengths).not.toContain(READ_CHUNK_BYTES);
+      expect(lengths.reduce((total, length) => total + length, 0)).toBeLessThan(payload / 8);
+    });
+
+    it("pages warm mixed sessions by actual cwd and stable timestamp order without rereading their summaries", async () => {
+      const dir = root();
+      const count = 96;
+      const payload = 294 * summaryBytes;
+      const longHeader = (cwd: string) => JSON.stringify({ pad: "h".repeat(5000), ...JSON.parse(header), cwd });
+      const older = write(dir, "older.jsonl", [header, ...bulk("old", count),
+        largeAnchor("older-tie", tied, "Release/42 [Ready] "),
+        largeAnchor("before-epoch", "1969-12-31T23:59:59.000Z"),
+      ]);
+      const middle = write(dir, "middle.jsonl", [header, ...bulk("mid", count),
+        largeAnchor("near-miss", beforeEpoch, "Release/42 Ready "),
+      ]);
+      const newer = write(dir, "newer.jsonl", [longHeader(project), ...bulk("new", count),
+        largeAnchor("a-earlier-write", tied),
+        largeAnchor("z-Release/42 [Ready]", tied),
+        largeAnchor("invalid-date", "not a timestamp"),
+      ]);
+      const other = write(dir, "other.jsonl", [longHeader(project + "-other"), anchor("wrong-cwd", "2027-01-01T00:00:00.000Z")]);
+      [older, middle, newer, other].forEach((file, i) => fs.utimesSync(file, 100 + i, 100 + i));
+
+      const query = { sessionsDir: dir, cwd: project };
+      const first = await recallAnchors({ ...query, limit: 1 });
+      const { page, lengths } = await observeReads(() => recallAnchors({ ...query, limit: 1, offset: 1 }));
+      expect(names(first)).toEqual(["z-Release/42 [Ready]"]);
+      expect(first).toMatchObject({ total: 294, nextOffset: 1 });
+      expect(names(page)).toEqual(["a-earlier-write"]);
+      expect(page).toMatchObject({ total: 294, nextOffset: 2 });
+      expect(page).toEqual(await recallAnchors({ ...query, limit: 1, offset: 1, keyword: "NEEDLE " }));
+
+      const tail = { ...query, limit: 3, offset: 2 };
+      const next = await recallAnchors(tail);
+      expect(names(next)).toEqual(["older-tie", "invalid-date", "before-epoch"]);
+      expect(next).toMatchObject({ total: 294, nextOffset: 5 });
+      expect(next).toEqual(await recallAnchors({ ...tail, keyword: "NEEDLE " }));
+      const keyword = await recallAnchors({ ...query, keyword: "release/42 [ready]" });
+      expect(names(keyword)).toEqual(["z-Release/42 [Ready]", "older-tie"]);
+      expect(keyword).toMatchObject({ total: 2, nextOffset: null });
+      const excluded = await recallAnchors({ ...query, excludeFile: newer, limit: 1 });
+      expect(names(excluded)).toEqual(["older-tie"]);
+      expect(excluded).toMatchObject({ total: 195, nextOffset: 1 });
+      expect(lengths).not.toContain(READ_CHUNK_BYTES);
+      expect(lengths.reduce((total, length) => total + length, 0)).toBeLessThan(payload / 8);
+    });
+
+    it("keeps changed records and recovers a warm page after a failed session read", async () => {
+      const dir = root();
+      const count = 272;
+      const file = write(dir, "changing.jsonl", [header, ...bulk("saved", count)]);
+      fs.utimesSync(file, 100, 100);
+      const query = { sessionsDir: dir, cwd: project, limit: 1 };
+      expect(names(await recallAnchors(query))).toEqual(["saved-271"]);
+
+      const replacement = file + ".new";
+      fs.writeFileSync(replacement, fs.readFileSync(file, "utf8").replaceAll("saved-271", "fresh-271"));
+      fs.utimesSync(replacement, 100, 100);
+      expect(fs.statSync(replacement).size).toBe(fs.statSync(file).size);
+      fs.renameSync(replacement, file);
+      const fresh = await recallAnchors(query);
+      expect(names(fresh)).toEqual(["fresh-271"]);
+      expect(fresh).toMatchObject({ total: 272, nextOffset: 1 });
+
+      const oldest = { ...query, offset: count - 1 };
+      const realRead = fs.read as (...args: unknown[]) => unknown;
+      const oldestSummary = Buffer.byteLength(header + "\n") + summaryBytes / 2;
+      let failed = false;
+      const read = spyOn(fs, "read").mockImplementation(((...args: unknown[]) => {
+        const [, , , length, position, callback] = args;
+        if (!failed && typeof length === "number" && typeof position === "number" &&
+            position <= oldestSummary && position + length > oldestSummary && typeof callback === "function") {
+          failed = true;
+          queueMicrotask(() => callback(new Error("read failed")));
+          return;
+        }
+        return realRead(...args);
+      }) as typeof fs.read);
+      let page;
+      try {
+        page = await recallAnchors(oldest);
+      } finally {
+        read.mockRestore();
+      }
+      expect(failed).toBe(true);
+      expect(names(page)).toEqual(["saved-0"]);
+      expect(page).toMatchObject({ total: 272, nextOffset: null });
+      expect(page).toEqual(await recallAnchors({ ...oldest, keyword: "NEEDLE " }));
+    });
+  });
+
   it("reuses one scan buffer and needs one read per small session", async () => {
     const dir = root();
     write(dir, "one.jsonl", [header, anchor("one", "2026-01-01T00:00:01.000Z")]);
