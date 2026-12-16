@@ -11,6 +11,7 @@ import {
 import { offlineModel } from "./offline-pi.ts";
 import { registerCompactionDelivery } from "../src/app/compaction-delivery.ts";
 import { createPendingSlot } from "../src/app/pending-slot.ts";
+import { takeManualApply } from "../src/app/steps/persist.ts";
 import { createSettledAutoTrigger } from "../src/app/settled-auto-trigger.ts";
 import { DEFAULT_CONFIG } from "../../shared/src/constants.ts";
 import { resetLlmClient, setLlmClient } from "../src/infra/llm-client.ts";
@@ -34,6 +35,7 @@ async function fixture(cancel = false) {
   const finish = Promise.withResolvers<void>();
   const settled = Promise.withResolvers<void>();
   const errors: unknown[] = [];
+  const manualRequests: Array<ReturnType<typeof takeManualApply>> = [];
   let api!: ExtensionAPI;
   let ctx!: ExtensionContext;
   let delivery!: ReturnType<typeof registerCompactionDelivery>;
@@ -44,6 +46,7 @@ async function fixture(cancel = false) {
       delivery = registerCompactionDelivery(pi);
       pi.on("session_start", (_event, context) => { ctx = context; });
       pi.on("session_before_compact", async event => {
+        manualRequests.push(takeManualApply());
         entered.resolve();
         await finish.promise;
         if (cancel) return { cancel: true };
@@ -81,7 +84,7 @@ async function fixture(cancel = false) {
     api.events.emit("smart-compact:defer-delivery", request);
     expect(request.deferred).toBe(true);
   };
-  return { root, session, manager, model, assistant, ctx, delivery, entered, finish, settled, enqueue, requests, errors,
+  return { root, session, manager, model, assistant, ctx, delivery, entered, finish, settled, enqueue, requests, errors, manualRequests,
     starts: () => starts, setCancelled: (value: boolean) => { cancel = value; },
     cleanup: () => { session.dispose(); fs.rmSync(root, { recursive: true, force: true }); } };
 }
@@ -193,8 +196,12 @@ it("holds foreground EESV preparation through the real host apply callback", asy
     f.enqueue("agm");
     expect(f.starts()).toBe(0);
     finishSummary.resolve();
-    expect((await running).kind).toBe("apply-requested");
+    const outcome = await running;
+    expect(outcome.kind).toBe("apply-requested");
     await f.entered.promise;
+    if (outcome.kind === "apply-requested") {
+      expect(f.manualRequests).toMatchObject([{ sessionId: f.manager.getSessionId(), runId: outcome.pending.runId }]);
+    }
     expect(f.starts()).toBe(0);
     f.enqueue("process");
     f.finish.resolve();
