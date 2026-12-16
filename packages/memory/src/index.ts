@@ -5,9 +5,8 @@ import { bindIssueHost } from "../../shared/src/utils/issues.ts";
 import { executeRecall, registerMemoryTools } from "./app/register-memory-tools.ts";
 
 export { resolveHindsightTarget } from "./app/hindsight-memory.ts";
-export { describeMemoryBackendReadiness, type MemoryBackendReadiness } from "./app/memory-backend.ts";
+export { describeMemoryBackendReadiness } from "./app/memory-backend.ts";
 export { mnemopiTarget } from "./app/mnemopi-memory.ts";
-export { isValidHindsightBankId, normalizeHindsightBaseUrl } from "./infra/hindsight-client.ts";
 
 /** Registers smart_recall, smart_save_memory and the Hindsight receipt tracking. */
 export function registerMemory(pi: ExtensionAPI): (ctx: ExtensionContext) => HandoffRecall {
