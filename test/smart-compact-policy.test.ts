@@ -396,6 +396,11 @@ describe("the effective agent tool state", () => {
       .toEqual({ state: "hidden", reason: "Pi's /tools does not include smart_compact" });
   });
 
+  it("does not suggest loading compaction when Pi excluded it or the loader", () => {
+    expect(agentToolState({ ...off, agentToolAccess: "enabled" }, "lazy", false))
+      .toEqual({ state: "hidden", reason: "Pi's /tools excludes smart_compact or smart_tools" });
+  });
+
   it("reads the live policy: what Pi's active tools hold decides available or hidden", () => {
     const test = harness();
     expect(agentToolState(test.policy.snapshot(), "eager")).toEqual({ state: "available" });

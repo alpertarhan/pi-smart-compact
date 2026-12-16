@@ -117,6 +117,22 @@ describe("context tool exposure", () => {
     expect(h.active()).toEqual(selected());
   });
 
+  it("reports only groups the current Pi selection can actually reach", () => {
+    const h = harness();
+    const available = () => h.exposure.status().groups.filter(group => group.available).map(group => group.group);
+    expect(available()).toEqual(["navigation", "history", "memory", "compaction"]);
+    h.exposure.load("compaction");
+    h.exposure.load("memory");
+    h.select([...base, "smart_recall"]);
+    expect(available()).toEqual(["navigation", "history", "memory"]);
+    h.exposure.apply();
+    expect(available()).toEqual(["navigation", "history", "memory"]);
+    h.select(["read", "smart_recall"]);
+    expect(available()).toEqual(["memory"]);
+    expect(h.active()).toEqual(["read", "smart_recall"]);
+    expect(harness({ initial: base }).exposure.status().groups.every(group => !group.available)).toBe(true);
+  });
+
   it("preserves explicit removals across loads and explicit additions across boundaries", () => {
     const h = harness();
     h.exposure.load("navigation");

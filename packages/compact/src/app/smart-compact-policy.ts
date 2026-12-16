@@ -110,12 +110,15 @@ export type AgentToolState =
 export function agentToolState(
   snapshot: Pick<SmartCompactPolicySnapshot, "agentToolAccess" | "agentToolEnabled">,
   toolLoading: CompactConfig["toolLoading"],
+  reachable = true,
 ): AgentToolState {
   if (snapshot.agentToolEnabled) return { state: "available" };
   if (snapshot.agentToolAccess === "disabled") {
     return { state: "hidden", reason: "Agent can compact is off in Settings" };
   }
-  if (toolLoading === "lazy") return { state: "on-demand", reason: "the loader offers it when a compaction is due" };
+  if (toolLoading === "lazy") return reachable
+    ? { state: "on-demand", reason: "the loader offers it when a compaction is due" }
+    : { state: "hidden", reason: "Pi's /tools excludes smart_compact or smart_tools" };
   if (toolLoading === "off") return { state: "hidden", reason: "Agent tools are off" };
   return { state: "hidden", reason: "Pi's /tools does not include smart_compact" };
 }

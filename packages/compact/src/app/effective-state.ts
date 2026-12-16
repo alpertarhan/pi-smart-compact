@@ -21,6 +21,7 @@ export interface EffectiveRuntimeState {
   running: boolean;
   preparation: "idle" | "preparing" | "ready";
   paused: boolean;
+  compactionReachable?: boolean;
   /** Host prompt-cache ledger lines for the current session, when attached. */
   cacheLedger?: string[];
 }
