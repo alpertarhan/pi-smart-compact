@@ -96,6 +96,8 @@ export function packProblems(spec: PackageSpec, files: string[]): string[] {
     file.startsWith("package/src/") || file.startsWith("package/packages/") || file.startsWith("package/test/") || file.includes("node_modules")
     || file.startsWith("package/docs/") || file === "package/ARCHITECTURE.md"
     || /(?:^|\/)(?:\.env|auth\.json|context-graph\.sqlite|.*\.jsonl)$/.test(file)
+    || (spec.mode === "root" && file.startsWith("package/dist/") && !spec.required.includes(file)
+      && !/^package\/dist\/packages\/(compact|shared)\/src\/(?:[\w-]+\/)*[\w-]+\.d\.ts$/.test(file))
     || (spec.allowed !== undefined && (/\.ts$/.test(file) && !/\.d\.ts$/.test(file) || file.startsWith("package/dist/packages/compact/"))),
   );
   if (forbidden.length) problems.push("forbidden packed files: " + forbidden.join(", "));

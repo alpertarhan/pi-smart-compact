@@ -73,6 +73,18 @@ describe("release audit root pack", () => {
   it("flags a worker in the root pack", () => {
     expect(packProblems(PACKAGE_SPECS.root, [...rootFiles, "package/dist/mnemopi-worker.js"]).join("\n")).toContain("mnemopi-worker.js");
   });
+
+  it("accepts the declaration files shipped beside the root runtime", () => {
+    expect(packProblems(PACKAGE_SPECS.root, [
+      ...rootFiles, "package/dist/packages/compact/src/index.d.ts", "package/dist/packages/shared/src/constants.d.ts",
+    ])).toEqual([]);
+  });
+
+  it("flags non-code files in the root dist", () => {
+    const text = packProblems(PACKAGE_SPECS.root, [...rootFiles, "package/dist/notes.md", "package/dist/index.js.bak"]).join("\n");
+    expect(text).toContain("dist/notes.md");
+    expect(text).toContain("dist/index.js.bak");
+  });
 });
 
 describe("release audit surfaces", () => {
