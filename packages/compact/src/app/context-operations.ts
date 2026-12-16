@@ -182,6 +182,12 @@ function safeScript(result: ToolResultMessage, admit: (call: FlatToolCall) => bo
   return true;
 }
 
+// Duplicate IDs within one batch cannot establish which call owns each result.
+function callsById(calls: ToolCall[]): Map<string, ToolCall> | undefined {
+  const byId = new Map(calls.map(call => [call.id, call]));
+  return byId.size === calls.length ? byId : undefined;
+}
+
 /**
  * Complete call/result groups whose every call passes `admit`, mapped to each result's call
  * block (undefined for the assistant entry). One failing or non-text result keeps the whole group.
@@ -200,7 +206,8 @@ function toolGroups(branch: SessionEntry[], admit: (call: FlatToolCall) => boole
       const flat = flattenToolCallBlock(block);
       return flat.length > 0 && flat.every(admit);
     })) continue;
-    const pending = new Map(calls.map(call => [call.id, call]));
+    const pending = callsById(calls);
+    if (!pending) continue;
     const results: [string, ToolCall][] = [];
     let unsafe = false;
     for (let next = index + 1; next < projected.length; next++) {
@@ -222,9 +229,13 @@ function toolGroups(branch: SessionEntry[], admit: (call: FlatToolCall) => boole
   return ids;
 }
 
+function researchGroups(branch: SessionEntry[]) {
+  return toolGroups(branch, call => isRemovableResearchCall(call.name, call.arguments));
+}
+
 /** Keep complete call/result groups, including all siblings if any tool may have side effects. */
 export function removableResearch(branch: SessionEntry[]): Set<string> {
-  return new Set(toolGroups(branch, call => isRemovableResearchCall(call.name, call.arguments)).keys());
+  return new Set(researchGroups(branch).keys());
 }
 
 function digestLine(line: string, max = TRIM_DIGEST_LINE_CHARS): string {
@@ -333,7 +344,7 @@ function archivableNotices(projection: ProjectedSessionEntry[]): Map<string, { t
     if (message?.role === "toolResult" && !message.isError && normalizeToolName(message.toolName) === "agent_mesh") succeeded.add(message.toolCallId);
     if (message?.role === "assistant") {
       for (const block of message.content) {
-        if (block.type === "toolCall" && succeeded.has(block.id) && block.arguments.action === "reply"
+        if (block.type === "toolCall" && succeeded.has(block.id) && block.arguments?.action === "reply"
           && typeof block.arguments.reply_to === "string") answered.add(block.arguments.reply_to);
       }
     }
@@ -598,18 +609,18 @@ function keptBatchSummary(branch: SessionEntry[], fromIndex: number, removed: Se
 function keptResearchOutputs(branch: SessionEntry[], fromIndex: number, removed: Set<string>, edited: Set<string>) {
   const after = new Set(branch.slice(fromIndex + 1).map(entry => entry.id));
   const outputs: Array<{ id: string; text: string; marker: string }> = [];
-  let calls = new Map<string, ToolCall>();
+  let calls: Map<string, ToolCall> | undefined;
   for (const { sourceEntry, messages } of buildSessionProjection(branch).entries) {
     const message = messages[0];
     if (message?.role === "assistant" || message?.role === "user") {
       calls = message.role === "assistant" && !removed.has(sourceEntry.id)
-        ? new Map(message.content.flatMap(block => block.type === "toolCall" ? [[block.id, block] as const] : []))
-        : new Map();
+        ? callsById(message.content.filter(block => block.type === "toolCall"))
+        : undefined;
       continue;
     }
     if (message?.role !== "toolResult" || !after.has(sourceEntry.id) || removed.has(sourceEntry.id) || edited.has(sourceEntry.id)
       || message.isError || message.content.some(block => block.type !== "text")) continue;
-    const call = calls.get(message.toolCallId);
+    const call = calls?.get(message.toolCallId);
     const flat = call ? flattenToolCallBlock(call) : [];
     if (!flat.length || !flat.every(item => isRemovableResearchCall(item.name, item.arguments))) continue;
     const text = extractText(message.content);
@@ -673,7 +684,7 @@ export function planContextRewind(branch: SessionEntry[], sessionId: string, che
   if (!state.checkpoint || state.checkpoint.id !== checkpointId) {
     throw new Error(state.invalidReason ?? "No matching active checkpoint; create one before research.");
   }
-  const research = removableResearch(branch);
+  const research = researchGroups(branch);
   // Our pressure hint describes the discarded detour, not the restored context.
   // Use entry provenance, never a text prefix that could match user instructions.
   const targets = branch.slice(state.checkpointIndex + 1).filter(entry => research.has(entry.id)
@@ -687,6 +698,9 @@ export function planContextRewind(branch: SessionEntry[], sessionId: string, che
   for (const entry of branch) {
     if (!targetSet.has(entry.id) || entry.type !== "message" || entry.message.role !== "toolResult"
       || (edited.has(entry.id) && !state.references.has(entry.id))) continue;
+    // Remove the rewind acknowledgment with its group, but don't list it as evidence.
+    const call = research.get(entry.id);
+    if (call?.name === "smart_context" && call.arguments?.action === "rewind" && entry.message.toolName === call.name) continue;
     const text = extractText(entry.message.content);
     const sha256 = digest(text);
     const recorded = state.archives.get(entry.id);

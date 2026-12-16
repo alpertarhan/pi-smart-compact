@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { SessionManager, buildSessionProjection, type SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
-import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
+import { SessionManager, buildSessionProjection } from "@earendil-works/pi-coding-agent";
 import { contextMessageEntries } from "../src/infra/ai-messages.ts";
 import { fingerprintContext } from "../src/app/pending-slot.ts";
 import {
   CONTEXT_CONTROL_TYPE, inspectContext, planContextRewind, planContextTrim, readContextReference, removableResearch,
 } from "../src/app/context-operations.ts";
+import { apply, big, checkpoint, contextHistory, resultEntryId } from "./context-history-fixture.ts";
 
 /**
   * Review invariant C9: this extension never rewrites assistant content. A trim
@@ -14,55 +14,19 @@ import {
   * does NOT preserve prefix-bound thinking: retained dependencies must also remain.
   */
 const SIGNATURE = "sig-" + "a".repeat(64);
-let sequence = 0;
-function assistant(content: AssistantMessage["content"], stopReason: AssistantMessage["stopReason"] = "stop"): AssistantMessage {
-  return {
-    role: "assistant", content, api: "anthropic-messages", provider: "test", model: "test", stopReason, timestamp: 1,
-    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-  };
-}
+const { assistant, batch, call } = contextHistory("anthropic-messages");
 function thinking(text: string) { return { type: "thinking" as const, thinking: text, thinkingSignature: SIGNATURE }; }
-function call(session: SessionManager, name: string, args: ToolCall["arguments"], text: string, extra: AssistantMessage["content"] = [], isError = false) {
-  const id = "call-" + sequence++;
-  session.appendMessage(assistant([...extra, { type: "toolCall", id, name, arguments: args }], "toolUse"));
-  session.appendMessage({ role: "toolResult", toolName: name, toolCallId: id, content: [{ type: "text", text }], isError, timestamp: 1 });
-}
-function apply(session: SessionManager, entries: SessionBoundaryDraft[]) {
-  for (const entry of entries) {
-    if (entry.type === "context_edit") session.appendContextEdit(entry.targetId, entry.replacement);
-    else if (entry.type === "custom") session.appendCustomEntry(entry.customType, entry.data);
-    else if (entry.type === "custom_message") session.appendCustomMessageEntry(entry.customType, entry.content, entry.display, entry.details);
-    else throw new Error("Unexpected draft " + entry.type);
-  }
-}
 /** Model-visible assistant messages keyed by source entry id. */
 function assistantMessages(session: SessionManager) {
   return new Map(buildSessionProjection(session.getBranch()).entries
     .filter(entry => entry.messages[0]?.role === "assistant")
     .map(entry => [entry.sourceEntry.id, JSON.stringify(entry.messages[0])]));
 }
-const big = (label: string) => (label + " output line\n").repeat(400); // > MIN_TRIM_CHARS
-/** One assistant batch with several calls; returns the call ids in order. */
-function batch(session: SessionManager, calls: Array<{ name: string; args: ToolCall["arguments"]; text: string; isError?: boolean }>, extra: AssistantMessage["content"] = []) {
-  const ids = calls.map(() => "call-" + sequence++);
-  session.appendMessage(assistant([...extra, ...calls.map((item, index) => ({ type: "toolCall" as const, id: ids[index], name: item.name, arguments: item.args }))], "toolUse"));
-  calls.forEach((item, index) => session.appendMessage({
-    role: "toolResult", toolName: item.name, toolCallId: ids[index], content: [{ type: "text", text: item.text }], isError: item.isError ?? false, timestamp: 1,
-  }));
-  return ids;
-}
-function checkpoint(session: SessionManager, id: string) {
-  session.appendCustomEntry(CONTEXT_CONTROL_TYPE, { version: 1, action: "checkpoint", checkpoint: {
-    id, label: id, sessionId: session.getSessionId(), originId: session.getLeafId(), snapshot: fingerprintContext(contextMessageEntries(session.getBranch())),
-  } });
-}
 /** Model-visible tool result text keyed by tool call id. */
 function resultTexts(session: SessionManager) {
   return new Map(buildSessionProjection(session.getBranch()).entries.flatMap(({ messages }) => messages[0]?.role === "toolResult"
     ? [[messages[0].toolCallId, messages[0].content.map(block => block.type === "text" ? block.text : "").join("")] as const] : []));
 }
-const resultEntryId = (session: SessionManager, callId: string) => session.getBranch()
-  .find(entry => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolCallId === callId)!.id;
 /** Trim plan as the tool builds it: bounded by the active checkpoint's origin. */
 function trimPlan(s: SessionManager) { return planContextTrim(s.getBranch(), inspectContext(s.getBranch(), s.getSessionId()).checkpoint?.originId); }
 
@@ -75,12 +39,7 @@ function session(signedAnthropic = false) {
   call(s, "grep", { pattern: "x", path: "src" }, big("g"));
   call(s, "bash", { command: "ls -R" }, big("ls"), [thinking("shell")]);
   call(s, "read", { path: "src/err.ts" }, big("err"), [thinking("oops")], true);
-  s.appendCustomEntry(CONTEXT_CONTROL_TYPE, {
-    version: 1, action: "checkpoint", checkpoint: {
-      id: "cp", label: "Research", sessionId: s.getSessionId(), originId: s.getLeafId(),
-      snapshot: fingerprintContext(contextMessageEntries(s.getBranch())),
-    },
-  });
+  checkpoint(s, "cp", "Research");
   call(s, "read", { path: "src/b.ts" }, big("b"), [thinking("research"), { type: "text", text: "Looking at b" }]);
   call(s, "edit", { path: "src/b.ts", oldText: "x", newText: "y" }, "ok", [thinking("mutating")]);
   call(s, "read", { path: "src/c.ts" }, big("c"), [thinking("more research")]);
@@ -116,10 +75,7 @@ describe("assistant content invariant", () => {
   it("allows removing an entire research suffix while preserving the earlier signed prefix", () => {
     const s = session(true);
     // Start a fresh checkpoint after the existing signed prefix.
-    s.appendCustomEntry(CONTEXT_CONTROL_TYPE, { version: 1, action: "checkpoint", checkpoint: {
-      id: "pure", label: "Pure research", sessionId: s.getSessionId(), originId: s.getLeafId(),
-      snapshot: fingerprintContext(contextMessageEntries(s.getBranch())),
-    } });
+    checkpoint(s, "pure", "Pure research");
     const before = assistantMessages(s);
     call(s, "read", { path: "src/pure.ts" }, big("pure"), [thinking("temporary research")]);
     const plan = planContextRewind(s.getBranch(), s.getSessionId(), "pure", "The pure finding.");
@@ -135,10 +91,7 @@ describe("assistant content invariant", () => {
     ["refuses", "rg -n foo src > found.txt"],
   ])("%s a signed-thinking detour whose shell call is %s", (verdict, command) => {
     const s = session(true);
-    s.appendCustomEntry(CONTEXT_CONTROL_TYPE, { version: 1, action: "checkpoint", checkpoint: {
-      id: "shell", label: "Shell research", sessionId: s.getSessionId(), originId: s.getLeafId(),
-      snapshot: fingerprintContext(contextMessageEntries(s.getBranch())),
-    } });
+    checkpoint(s, "shell", "Shell research");
     const before = assistantMessages(s);
     call(s, "read", { path: "src/d.ts" }, big("d"), [thinking("read first")]);
     call(s, "bash", { command }, big("rg"), [thinking("then search")]);
