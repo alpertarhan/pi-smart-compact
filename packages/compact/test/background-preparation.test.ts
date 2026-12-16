@@ -8,7 +8,7 @@ import { DEFAULT_CONFIG } from "../../shared/src/constants.ts";
 import { createBackgroundPreparation, contextPressure, preparationStartTokens, preparationWindow } from "../src/app/background-preparation.ts";
 import { createSettledAutoTrigger } from "../src/app/settled-auto-trigger.ts";
 import { MIN_TOKEN_THRESHOLD } from "../../shared/src/constants.ts";
-import { fingerprintContext, pendingMatchesBranch, readerSignature } from "../src/app/pending-slot.ts";
+import { captureReader, fingerprintContext, pendingMatchesBranch, readerSignature } from "../src/app/pending-slot.ts";
 import { contextMessageEntries } from "../src/infra/ai-messages.ts";
 import type { CompactConfig, PendingCompaction } from "../../shared/src/types.ts";
 import { makeCompactionEntry } from "./fixtures.ts";
@@ -74,9 +74,11 @@ describe("background preparation", () => {
     let prompt = "original prompt";
     let tools = "read:original-schema";
     f.ctx.getSystemPrompt = () => prompt;
-    f.pending.readerSignature = readerSignature(f.ctx);
     let snapshot!: ExtensionContext;
-    const worker = createBackgroundPreparation({ toolSignature: () => tools, prepare: async ctx => { snapshot = ctx; return f.pending; } });
+    const worker = createBackgroundPreparation({
+      captureReader: ctx => captureReader(ctx, undefined, tools),
+      prepare: async (ctx, _config, _signal, reader) => { snapshot = ctx; return { ...f.pending, ...reader }; },
+    });
     worker.observe(f.ctx, config);
     await flush();
     if (kind === "system") prompt = "changed prompt";

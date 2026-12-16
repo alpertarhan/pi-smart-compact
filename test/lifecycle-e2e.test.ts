@@ -159,6 +159,36 @@ async function dispatch(handlers: Map<string, Array<(event: any, ctx: any) => un
 }
 
 describe("extension lifecycle end to end", () => {
+  it.each(["settled", "changed base", "forced prompt", "changed tools", "changed output schema", "changed script tool"])("validates staged work after run sections disappear: %s", async change => {
+    const { pi, handlers, tools } = fakePi({ active: ["smart_compact"] });
+    smartCompactExtension(pi);
+    const calls = installLifecycleModel();
+    const ctx = { ...fallbackContext("run-prompt", true), getSystemPrompt: () => "stable" };
+    if (change === "changed script tool") {
+      pi.setActiveTools(["smart_compact", "codemode"]);
+      tools.set("script_only", { name: "script_only", exposure: "codemode", description: "original" });
+    }
+    const signal = new AbortController().signal;
+    const options = { sections: { custom: "per-run instructions" }, forceSystemPrompt: undefined as string | undefined };
+    const prompt = "stable\n\n<custom>\nper-run instructions\n</custom>";
+    if (change === "forced prompt") options.forceSystemPrompt = prompt;
+    await dispatch(handlers, "before_agent_start", { systemPromptOptions: options }, ctx);
+    const running = { ...ctx, getSystemPrompt: () => prompt };
+    const tool = captureContextTool(tools, "smart_compact");
+    const staged = await tool.execute("stage", { mode: "fast" }, signal, undefined, running);
+    expect(staged.details.runId).toBeString();
+    expect(calls).toHaveLength(1);
+    if (change === "changed base") ctx.getSystemPrompt = () => "new base";
+    if (change === "changed tools") pi.setActiveTools(["smart_compact", "read"]);
+    if (change === "changed output schema") Object.assign(tools.get("smart_compact")!, { outputSchema: { type: "string" } });
+    if (change === "changed script tool") Object.assign(tools.get("script_only")!, { description: "changed" });
+    await dispatch(handlers, "agent_settled", {}, ctx);
+    const result = await dispatch(handlers, "session_before_compact", { reason: "threshold", signal }, ctx);
+    expect(result.compaction.details.runId === staged.details.runId).toBe(change === "settled");
+    expect(calls).toHaveLength(change === "settled" ? 1 : 2);
+    await dispatch(handlers, "session_shutdown", {}, ctx);
+  });
+
   it("runs correlated host apply once", async () => {
     const { pi, handlers } = fakePi();
     smartCompactExtension(pi);
@@ -611,7 +641,7 @@ describe("extension lifecycle end to end", () => {
   });
 
   it.each([
-    ["settled", "unchanged"], ["background", "unchanged"], ["background", "stale-tail"],
+    ["settled", "unchanged"], ["background", "unchanged"], ["background", "stale-tail"], ["background", "deferred-tool"],
     ["settled", "instructions"], ["settled", "model-event"], ["settled", "model-silent"], ["settled", "grown-tail"],
     ["settled", "pivot-cancelled"], ["settled", "pivot-finished"], ["settled", "native-reserve"], ["settled", "manual-model"],
   ])("requests %s compaction through the correlated host lifecycle (%s)", async (strategy, change) => {
@@ -773,6 +803,11 @@ describe("extension lifecycle end to end", () => {
       ? smartToolsTool.execute("load-" + group, { action: "load", group }, toolSignal, () => {}, ctx)
       : Promise.resolve();
 
+    const deferred = { name: "lookup", exposure: "deferred" };
+    if (change === "deferred-tool") {
+      pi.setActiveTools([...pi.getActiveTools(), "codemode"]);
+      tools.set(deferred.name, deferred);
+    }
     if (strategy === "background") {
       const turnEnd = { type: "turn_end", outcome: "completed", entries: [], context: { pendingMessages: [] }, toolResults: [] };
       expect(await dispatch(handlers, "turn_end", turnEnd, ctx)).toBeUndefined();
@@ -785,6 +820,7 @@ describe("extension lifecycle end to end", () => {
       await new Promise(resolve => setTimeout(resolve, 200));
       expect(inputs).toHaveLength(1);
       expect(statusWrites.slice(backgroundStatusFrom).filter(Boolean)).toEqual([]);
+      if (change === "deferred-tool") tools.delete(deferred.name);
       expect(compactRequests).toBe(0);
       expect(readMetricsLog().filter(entry => entry.status === "success")).toHaveLength(0);
       session.appendMessage({ role: "user", content: [{ type: "text", text: "TAIL_AFTER_BACKGROUND_SNAPSHOT" }], timestamp: Date.now() });
@@ -796,12 +832,13 @@ describe("extension lifecycle end to end", () => {
     const settled = () => dispatch(handlers, "agent_settled", { type: "agent_settled" }, ctx);
     await settled();
 
-    const callsAtApply = change === "stale-tail" ? 2 : 1;
+    const discardReason = change === "stale-tail" ? "stale" : change === "deferred-tool" ? "config" : undefined;
+    const callsAtApply = discardReason ? 2 : 1;
     expect(compactRequests).toBe(1);
     expect(inputs).toHaveLength(callsAtApply);
     expect(appliedRuns).toHaveLength(1);
     const first = appliedRuns[0]!;
-    expectRunUsage(first.usage, inputs[change === "stale-tail" ? 1 : 0]);
+    expectRunUsage(first.usage, inputs[callsAtApply - 1]);
     const successes = readMetricsLog().filter(entry =>
       entry.sessionId === "settled-lifecycle-session" && entry.status === "success" && entry.runId === first.runId,
     );
@@ -809,16 +846,16 @@ describe("extension lifecycle end to end", () => {
     if (strategy === "background") {
       const applied = successes[0]!;
       // Discard accounting is asynchronous; host apply need not wait for its write.
-      if (change === "stale-tail") {
+      if (discardReason) {
         for (let waited = 0; !readMetricsLog().some(entry => entry.status === "discarded") && waited < 1_000; waited += 10) {
           await new Promise(resolve => setTimeout(resolve, 10));
         }
       }
       const discarded = readMetricsLog().filter(entry => entry.status === "discarded");
-      if (change === "stale-tail") {
+      if (discardReason) {
         expect(applied.preparation).toBeUndefined();
         expect(discarded).toEqual([expect.objectContaining({
-          preparationDiscardReason: "stale", totalCalls: 1, totalInput: inputs[0], totalOutput: 100, summarySource: "llm",
+          preparationDiscardReason: discardReason, totalCalls: 1, totalInput: inputs[0], totalOutput: 100, summarySource: "llm",
         })]);
         expect(applied).toMatchObject({ totalCalls: 1, totalInput: inputs[1], totalOutput: 100, summarySource: "llm" });
       } else {
@@ -870,6 +907,7 @@ describe("extension lifecycle end to end", () => {
         if (change === "model-event") await dispatch(handlers, "model_select", {}, ctx);
       }
       if (change === "grown-tail") usageTokens += model.contextWindow;
+      if (change === "deferred-tool") tools.set(deferred.name, deferred);
       if (change.startsWith("pivot")) {
         await loadTools("navigation");
         const pivotArgs = { action: "pivot", target: "entry-11", carryover: "PIVOT_CARRYOVER keep the SQLite decision.", message: "PIVOT_NEXT_MESSAGE \u001b[2Jcontinue with the tests." };

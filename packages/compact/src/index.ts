@@ -3,7 +3,9 @@
  */
 
 import { readerUsage } from "./app/context-usage.ts";
+import { CODEMODE_TOOL } from "./domain/tool-semantics.ts";
 import {
+ type BeforeAgentStartEvent,
  type ExtensionAPI,
  type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
@@ -32,6 +34,7 @@ import {
  isUnresolvedSessionId,
 } from "../../shared/src/infra/session-identity.ts";
 import {
+ captureReader,
  createPendingSlot,
  pendingMatchesBranch,
  revalidatePending,
@@ -136,6 +139,7 @@ export function registerCompact(pi: ExtensionAPI): void {
  const footerStatus = createFooterStatus(ctx => readFooter(ctx));
  registerEntryRenderers(pi);
  const delivery = registerCompactionDelivery(pi, { footer: footerStatus });
+ let runPrompt: BeforeAgentStartEvent["systemPromptOptions"] | undefined;
  const pendingRef: PendingSlot = createPendingSlot({
   ttlMs: () => loadConfig().pendingTtlMs,
   onExpire: (pending) => {
@@ -157,21 +161,23 @@ export function registerCompact(pi: ExtensionAPI): void {
    showStatus: policy.branchOverrides().showStatus ?? config.showStatus
   };
  };
- const activeToolDefinitions = () => {
+ const readerOf = (ctx: ExtensionContext) => {
   const active = new Set(pi.getActiveTools());
-  return pi.getAllTools().filter(tool => active.has(tool.name))
-   .map(tool => ({ name: tool.name, description: tool.description, parameters: tool.parameters }));
+  const definitions = (pi.getAllTools?.() ?? [])
+   .filter(tool => active.has(tool.name) || (active.has(CODEMODE_TOOL) && (tool.exposure === "codemode" || tool.exposure === "deferred")))
+   .map(({ sourceInfo: _source, ...definition }) => definition);
+  return captureReader(ctx, runPrompt, JSON.stringify([[...active], definitions]));
  };
  const background = createBackgroundPreparation({
-  toolSignature: () => JSON.stringify(activeToolDefinitions()),
-  async prepare(ctx, config, signal) {
+  captureReader: readerOf,
+  async prepare(ctx, config, signal, reader) {
    if (signal.aborted || isRunning.isSessionActive(resolveSessionId(ctx))) return null;
    const { sumModel, segModel } = resolveModels(ctx, undefined, config);
    if (!sumModel || !segModel) return null;
    // A cancelled background run must never clear or replace a foreground payload.
    const localPending = createPendingSlot({ ttlMs: config.pendingTtlMs });
    const outcome = await runSmartCompact({
-    ctx, config, summaryModel: sumModel, segModel,
+    ctx, config, reader, summaryModel: sumModel, segModel,
     mode: config.mode, autoTriggered: true, background: true,
     pendingRef: localPending, isRunning, abortSignal: signal,
     timeoutMs: Math.min(config.autoTriggerTimeoutMs, AUTO_TRIGGER_TIMEOUT_CAP_MS),
@@ -335,7 +341,7 @@ export function registerCompact(pi: ExtensionAPI): void {
  });
 
  registerSmartCompactCommand(pi, {
-  runManualCompaction: delivery.runManual,
+  runManualCompaction: opts => delivery.runManual({ ...opts, reader: readerOf(opts.ctx) }),
   pendingRef,
   runLock: isRunning,
   onNativeApplyError,
@@ -367,6 +373,7 @@ export function registerCompact(pi: ExtensionAPI): void {
  });
 
  pi.on("session_start", (_event, ctx) => {
+  runPrompt = undefined;
   footerState.noteSession();
   flushIssues(ctx);
   invalidatePreparation(ctx);
@@ -398,6 +405,7 @@ export function registerCompact(pi: ExtensionAPI): void {
  });
 
  pi.on("agent_settled", async (_event, ctx) => {
+  runPrompt = undefined;
   if (pivotQueued(ctx)) return;
   observeBackground(ctx);
   try {
@@ -421,7 +429,7 @@ export function registerCompact(pi: ExtensionAPI): void {
   const foreground = unwrapConsumed(pendingRef.consume(ctx), ctx);
   if (prepared && foreground) background.noteHandoffUnused(prepared.runId, "superseded");
   const candidate = foreground ?? prepared;
-  const consumed = candidate && revalidatePending(candidate, ctx, event.preparation?.settings?.reserveTokens);
+  const consumed = candidate && revalidatePending(candidate, ctx, event.preparation?.settings?.reserveTokens, readerOf(ctx));
   if (!consumed && prepared && candidate === prepared) background.noteHandoffUnused(prepared.runId, "stale");
   if (consumed && stageForNativeApply(consumed, event.signal)) {
    return {
@@ -498,7 +506,7 @@ export function registerCompact(pi: ExtensionAPI): void {
 
     try {
      await runSmartCompact({
-      ctx, config,
+      ctx, config, reader: readerOf(ctx),
       summaryModel: sumModel,
       segModel: segModel ?? sumModel,
       mode: config.mode,
@@ -527,7 +535,7 @@ export function registerCompact(pi: ExtensionAPI): void {
      return { cancel: true };
     }
     const generated = unwrapConsumed(pendingRef.consume(ctx), ctx);
-    const fresh = generated && revalidatePending(generated, ctx, event.preparation?.settings?.reserveTokens);
+    const fresh = generated && revalidatePending(generated, ctx, event.preparation?.settings?.reserveTokens, readerOf(ctx));
     if (fresh && stageForNativeApply(fresh, event.signal)) {
      return {
       compaction: {
@@ -653,7 +661,8 @@ export function registerCompact(pi: ExtensionAPI): void {
   }
  });
 
- pi.on("before_agent_start", async (_event, ctx) => {
+ pi.on("before_agent_start", async (event, ctx) => {
+  runPrompt = event.systemPromptOptions;
   flushIssues(ctx);
   const sessionId = resolveSessionId(ctx);
   if (isUnresolvedSessionId(sessionId)) return;
@@ -705,6 +714,7 @@ export function registerCompact(pi: ExtensionAPI): void {
  });
 
  pi.on("session_shutdown", async (_event, ctx) => {
+  runPrompt = undefined;
   await background.shutdown();
   const sessionId = resolveSessionId(ctx);
   pendingRef.clear(sessionId);
@@ -717,6 +727,7 @@ export function registerCompact(pi: ExtensionAPI): void {
 
  registerSmartCompactTool(pi, {
   extensions,
+  captureReader: readerOf,
   pendingRef,
   runLock: isRunning,
   onNativeApplyError,

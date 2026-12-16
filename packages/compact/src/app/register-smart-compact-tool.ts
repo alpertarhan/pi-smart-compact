@@ -1,6 +1,6 @@
 import { readerUsage } from "./context-usage.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { MIN_TOKEN_THRESHOLD } from "../../../shared/src/constants.ts";
 import {
@@ -12,7 +12,7 @@ import { errorDetail, formatRecentIssues, recordIssue } from "../../../shared/sr
 import { effectiveContextWindow, safeContextPercent } from "../../../shared/src/utils/tokens.ts";
 import { resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
 import { resolveModels } from "./model-routing.ts";
-import type { PendingSlot } from "./pending-slot.ts";
+import type { PendingSlot, ReaderProof } from "./pending-slot.ts";
 import { runSmartCompact } from "./run-smart-compact.ts";
 import {
  expandedRow,
@@ -35,6 +35,7 @@ const DRY_RUN_COOLDOWN_MS = 5 * 60_000;
 interface SmartCompactToolDependencies {
   extensions?: SmartExtensions;
   pendingRef: PendingSlot;
+  captureReader?: (ctx: ExtensionContext) => ReaderProof;
   runLock: SessionRunLock;
   onNativeApplyError: (runId: string) => boolean;
   policy: SmartCompactPolicy;
@@ -169,6 +170,7 @@ export function registerSmartCompactTool(
       try {
         const outcome = await runSmartCompact({
           ctx,
+          reader: dependencies.captureReader?.(ctx),
           config,
           summaryModel: sumModel,
           segModel: segModel ?? sumModel,

@@ -167,7 +167,7 @@ export function stagePendingCompaction(
     firstKeptEntryId: rc.firstKeptId,
     originBranchHeadId,
     contextSnapshot: fingerprintContext(rc.msgs),
-    readerSignature: rc.readerSignature,
+    ...rc.reader,
     tokensBefore: rc.totalTokens,
     details: rc.details,
     metricsSnapshot,

@@ -15,7 +15,7 @@ import type {
   UsagePricing, TelemetryFailureKind,
 } from "../../../shared/src/types.ts";
 import type { EngineRunInfo } from "./steps/engine-metrics.ts";
-import type { PendingSlot } from "./pending-slot.ts";
+import type { PendingSlot, ReaderProof } from "./pending-slot.ts";
 import type { ToolEvidence } from "../utils/extraction.ts";
 import type { PruningResult } from "../utils/pruning.ts";
 import type { CompactionTier } from "../utils/helpers.ts";
@@ -103,7 +103,7 @@ interface PreparedExt {
   /** Latest stage reached; set by advance(), which checks the order at runtime. */
   readonly stage: "prepared" | "windowed" | "recovered" | "tiered" | "extracted" | "reduced";
   config: CompactConfig;
-  readerSignature?: string;
+  reader: ReaderProof;
   profileCfg: ProfileConfig;
   providerCaps: ProviderCapabilities;
   estimator: TokenEstimator;
