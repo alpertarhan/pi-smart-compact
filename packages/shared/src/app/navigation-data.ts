@@ -8,7 +8,6 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type {
  AnchorPage,
  AnchorQuery,
- AnchorRecallHit,
  AnchorRecallPage,
  AnchorRecallQuery,
  AnchorRecord,
@@ -294,18 +293,78 @@ async function peekSessionCwd(file: string): Promise<string | undefined> {
  }
 }
 
-interface SessionAnchors {
+interface SessionAnchor {
+ id: string;
+ data: AnchorState;
+ timestamp: string;
+ start: number;
+ end: number;
+}
+
+interface CachedSession {
  cacheBytes: number;
  stamp: string;
  sessionId: string;
  cwd: string;
  /** Newest first. */
- anchors: Array<{ id: string; data: AnchorState; timestamp: string }>;
+ anchors: SessionAnchor[] | Float64Array;
 }
 
-// Retain the newest sessions that fit. The offset index can reload the rest without a full scan.
+interface SessionAnchors extends CachedSession {
+ anchors: SessionAnchor[];
+}
+
 const MAX_ANCHOR_CACHE_BYTES = 2 * 1024 * 1024;
-let sessionAnchorCache = new Map<string, SessionAnchors>();
+let sessionAnchorCache = new Map<string, CachedSession>();
+
+function emptySession(stamp: string): SessionAnchors {
+ return { stamp, sessionId: "", cwd: "", anchors: [], cacheBytes: Infinity };
+}
+
+// Include the map entry, session object, stamp and array overhead even for packed offsets.
+function sessionBytes(file: string, { stamp, sessionId, cwd }: CachedSession): number {
+ return 512 + 2 * (file.length + stamp.length + sessionId.length + cwd.length);
+}
+
+// Pack whole sessions only: a partial list would silently change totals and offsets.
+const ROW_WIDTH = 3; // sort time, start, end
+function packSession(file: string, session: CachedSession): CachedSession {
+ const { anchors } = session;
+ if (anchors instanceof Float64Array) return session;
+ const cacheBytes = sessionBytes(file, session) + anchors.length * ROW_WIDTH * Float64Array.BYTES_PER_ELEMENT;
+ if (cacheBytes > MAX_ANCHOR_CACHE_BYTES) return session;
+ const rows = new Float64Array(anchors.length * ROW_WIDTH);
+ let i = 0;
+ for (const anchor of anchors) {
+  rows[i++] = timeValue(anchor.timestamp);
+  rows[i++] = anchor.start;
+  rows[i++] = anchor.end;
+ }
+ return { ...session, anchors: rows, cacheBytes };
+}
+
+function createSessionCache() {
+ const entries = new Map<string, CachedSession>();
+ let remaining = MAX_ANCHOR_CACHE_BYTES;
+ let packed = false;
+ function add(file: string, session: CachedSession) {
+  if (!Number.isFinite(session.cacheBytes)) return;
+  // On overflow, trade text across the whole cache for coverage of more files.
+  if (!packed && session.cacheBytes > remaining) {
+   packed = true;
+   for (const [key, entry] of entries) {
+    const smaller = packSession(key, entry);
+    remaining += entry.cacheBytes - smaller.cacheBytes;
+    entries.set(key, smaller);
+   }
+  }
+  const cached = packed ? packSession(file, session) : session;
+  if (cached.cacheBytes > remaining) return;
+  entries.set(file, cached);
+  remaining -= cached.cacheBytes;
+ }
+ return { entries, add };
+}
 
 // Header cwd per file, so sessions of other projects are not re-opened on every cwd-scoped recall.
 const peekedCwdCache = new Map<string, { stamp: string; cwd: string | undefined }>();
@@ -442,7 +501,7 @@ async function scanSessionFile(fd: number, window: Buffer, size: number, result:
   throwIfAborted(signal);
   const bytes = line.bytes ?? await readBack(fd, line.start, line.end, signal);
   throwIfAborted(signal);
-  if (bytes && acceptLine(result, bytes, line.start === 0)) record(line.start, line.end);
+  if (bytes && acceptLine(result, bytes, line.start, line.end)) record(line.start, line.end);
   else if (!bytes || line.start === 0) {
    complete = false;
    return false;
@@ -452,14 +511,14 @@ async function scanSessionFile(fd: number, window: Buffer, size: number, result:
  return complete && position === size;
 }
 
-function acceptLine(result: SessionAnchors, bytes: Buffer, header: boolean): boolean {
+function acceptLine(result: SessionAnchors, bytes: Buffer, start: number, end: number): boolean {
  let entry: unknown;
  try {
   entry = JSON.parse(bytes.toString("utf8"));
  } catch {
   return false;
  }
- if (header) {
+ if (start === 0) {
   if (!isRecord(entry) || entry.type !== "session") return false;
   if (typeof entry.id === "string") result.sessionId = entry.id;
   if (typeof entry.cwd === "string") result.cwd = entry.cwd;
@@ -467,7 +526,7 @@ function acceptLine(result: SessionAnchors, bytes: Buffer, header: boolean): boo
  }
  const data = anchorFromEntry(entry);
  if (!data || !isRecord(entry) || typeof entry.id !== "string") return false;
- result.anchors.push({ id: entry.id, data, timestamp: typeof entry.timestamp === "string" ? entry.timestamp : "" });
+ result.anchors.push({ id: entry.id, data, timestamp: typeof entry.timestamp === "string" ? entry.timestamp : "", start, end });
  return true;
 }
 
@@ -482,7 +541,7 @@ async function readIndexed(fd: number, size: number, ranges: LineRange[], result
   // An offset must name a whole JSONL entry, never a nested object in another message.
   if (start && bytes[0] !== 10 && bytes[0] !== 13) return false;
   if (end < size && bytes[end - from] !== 10 && bytes[end - from] !== 13) return false;
-  if (!acceptLine(result, bytes.subarray(start - from, end - from), start === 0)) return false;
+  if (!acceptLine(result, bytes.subarray(start - from, end - from), start, end)) return false;
  }
  return true;
 }
@@ -492,33 +551,32 @@ type AnchorIndex = Awaited<ReturnType<typeof openAnchorIndex>>;
 async function loadSessionAnchors(session: SessionFile, index: AnchorIndex, scanBuffer: () => Buffer, signal: AbortSignal | undefined): Promise<SessionAnchors> {
  throwIfAborted(signal);
  const { file, stamp, size } = session;
- const empty = (): SessionAnchors => ({ stamp, sessionId: "", cwd: "", anchors: [], cacheBytes: Infinity });
  const finish = (result: SessionAnchors, complete = true) => {
   result.anchors.reverse();
   if (complete) {
    // Allow two bytes per code unit plus space for each record, even on single-byte VMs.
-   result.cacheBytes = 256 + 2 * (file.length + result.cwd.length + result.sessionId.length);
+   result.cacheBytes = sessionBytes(file, result);
    for (const { id, data, timestamp } of result.anchors) {
-    result.cacheBytes += 192 + 2 * (id.length + timestamp.length + data.name.length + data.summary.length + data.targetId.length);
+    result.cacheBytes += 256 + 2 * (id.length + timestamp.length + data.name.length + data.summary.length + data.targetId.length);
    }
   }
   return result;
  };
  const ranges = index.get(stamp);
- if (ranges?.length === 0) return finish(empty());
+ if (ranges?.length === 0) return finish(emptySession(stamp));
 
  const fd = await openFile(file);
  try {
   const matches = () => fileStamp(file, fs.fstatSync(fd, { bigint: true })) === stamp;
   const stable = matches();
   if (stable && ranges) {
-   const hit = empty();
+   const hit = emptySession(stamp);
    const valid = await readIndexed(fd, size, ranges, hit, signal).catch(() => false);
    throwIfAborted(signal);
    if (valid && matches()) return finish(hit);
   }
 
-  const result = empty();
+  const result = emptySession(stamp);
   const scan = index.beginScan(stamp);
   const complete = await scanSessionFile(fd, scanBuffer(), size, result, scan.add, signal);
   if (!complete || !stable || !matches()) return finish(result, false);
@@ -534,21 +592,58 @@ function timeValue(timestamp: string): number {
  return Number.isFinite(value) ? value : 0;
 }
 
+interface RankedAnchor {
+ session: SessionFile & { sessionId: string; cwd: string };
+ time: number;
+ start: number;
+ end: number;
+ anchor?: SessionAnchor;
+}
+
+async function readSelected({ file, stamp, size }: SessionFile, selected: RankedAnchor[], signal: AbortSignal | undefined): Promise<boolean> {
+ let fd: number | undefined;
+ try {
+  fd = await openFile(file);
+  if (fileStamp(file, fs.fstatSync(fd, { bigint: true })) !== stamp) return false;
+  const result = emptySession(stamp);
+  const ranges = selected.map(({ start, end }): LineRange => [start, end]);
+  if (!await readIndexed(fd, size, ranges, result, signal)) return false;
+  // The path may have been replaced while the old descriptor was still open.
+  if (fileStamp(file, await fs.promises.lstat(file, { bigint: true })) !== stamp) return false;
+  for (const [i, hit] of selected.entries()) {
+   const anchor = result.anchors[i];
+   if (!anchor || timeValue(anchor.timestamp) !== hit.time) return false;
+   hit.anchor = anchor;
+  }
+  return true;
+ } catch {
+  throwIfAborted(signal);
+  return false;
+ } finally {
+  if (fd !== undefined) fs.closeSync(fd);
+ }
+}
+
+type RecallOptions = AnchorRecallQuery & { sessionsDir: string; cwd: string; excludeFile?: string };
+
 /**
  * Search anchors across stored sessions. Only runs when called: no watcher, no
  * timer, no provider or database work. `cwd` scope (default) matches the
  * header cwd home-portably; sessions with an unknown cwd never match it.
  */
-export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: string; cwd: string; excludeFile?: string }): Promise<AnchorRecallPage> {
+export async function recallAnchors(options: RecallOptions): Promise<AnchorRecallPage> {
+ return recall(options, !options.keyword);
+}
+
+async function recall(options: RecallOptions, usePacked: boolean): Promise<AnchorRecallPage> {
  const { signal } = options;
  throwIfAborted(signal);
  const scope = options.scope ?? "cwd";
  const wantCwd = homeRelative(options.cwd);
  const files = await listSessionFiles(options.sessionsDir, signal);
  const exclude = options.excludeFile && path.resolve(options.excludeFile);
- const nextCache = new Map<string, SessionAnchors>();
- let remaining = MAX_ANCHOR_CACHE_BYTES;
- const hits: AnchorRecallHit[] = [];
+ const nextCache = createSessionCache();
+ const hits: RankedAnchor[] = [];
  let index: AnchorIndex | undefined;
  // Scans are sequential within a recall, but concurrent recalls need separate buffers.
  let buffer: Buffer | undefined;
@@ -566,7 +661,7 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
    if (peek.cwd !== undefined && homeRelative(peek.cwd) !== wantCwd) continue;
   }
   let loaded = sessionAnchorCache.get(session.file);
-  if (loaded?.stamp !== session.stamp) {
+  if (loaded?.stamp !== session.stamp || (!usePacked && loaded.anchors instanceof Float64Array)) {
    index ??= await openAnchorIndex(files);
    try {
     loaded = await loadSessionAnchors(session, index, scanBuffer, signal);
@@ -577,26 +672,44 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
    }
   }
   if (scope === "cwd" && (!loaded.cwd || homeRelative(loaded.cwd) !== wantCwd)) continue;
-  if (loaded.cacheBytes <= remaining) {
-   nextCache.set(session.file, loaded);
-   remaining -= loaded.cacheBytes;
-  }
-  for (const anchor of loaded.anchors) {
-   if (!matchesKeyword(anchor.data, options.keyword)) continue;
-   hits.push({ ...anchor, onBranch: false, sessionId: loaded.sessionId, sessionFile: session.file, cwd: loaded.cwd });
+  nextCache.add(session.file, loaded);
+  const source = { ...session, sessionId: loaded.sessionId, cwd: loaded.cwd };
+  const { anchors } = loaded;
+  if (anchors instanceof Float64Array) {
+   for (let i = 0; i < anchors.length; i += ROW_WIDTH) {
+    hits.push({ session: source, time: anchors[i]!, start: anchors[i + 1]!, end: anchors[i + 2]! });
+   }
+  } else {
+   for (const anchor of anchors) {
+    if (!matchesKeyword(anchor.data, options.keyword)) continue;
+    hits.push({ session: source, time: timeValue(anchor.timestamp), start: anchor.start, end: anchor.end, anchor });
+   }
   }
  }
 
  throwIfAborted(signal);
  await index?.save();
  throwIfAborted(signal);
+ // Stable: files are newest first and each file's anchors newest first.
+ hits.sort((a, b) => b.time - a.time);
+ const selected = page(hits, options, RECALL_DEFAULT_LIMIT);
+ const pending = selected.anchors.filter(hit => !hit.anchor);
+ for (const [session, group] of Map.groupBy(pending, hit => hit.session)) {
+  const valid = await readSelected(session, group, signal);
+  throwIfAborted(signal);
+  // A stale range can change ranking and totals. Rediscover and load full records once.
+  if (!valid) return recall(options, false);
+ }
+ const anchors = selected.anchors.map(({ session, anchor }) => {
+  const { id, data, timestamp } = anchor!;
+  return { id, data, timestamp, onBranch: false, sessionId: session.sessionId, sessionFile: session.file, cwd: session.cwd };
+ });
+
  const onDisk = new Set(files.map(session => session.file));
- sessionAnchorCache = nextCache;
+ sessionAnchorCache = nextCache.entries;
  for (const file of peekedCwdCache.keys()) {
   if (!onDisk.has(file) && file.startsWith(options.sessionsDir + path.sep)) peekedCwdCache.delete(file);
  }
 
- // Stable: files are newest first and each file's anchors newest first.
- hits.sort((a, b) => timeValue(b.timestamp) - timeValue(a.timestamp));
- return page(hits, options, RECALL_DEFAULT_LIMIT);
+ return { ...selected, anchors };
 }
