@@ -733,7 +733,8 @@ returned only when asked for and is never added to the system prompt. Loading a 
 Only groups of loaded packages exist. Each group still needs its own permission: `compaction` follows **Agent can
 compact**, `memory` is permitted unless **Agent tools** is **Off**, and
 `navigation` needs **Session navigation**. Choices you make with `/tools` win
-over the loader. Pi may keep previously loaded declarations in cached history;
+over the loader. Returning to a branch with `/tree` does not make its earlier
+loads or unloads permanent choices. Pi may keep previously loaded declarations in cached history;
 turning a group off stops it from being called but does not promise that
 earlier request bytes disappear.
 

@@ -162,6 +162,38 @@ describe("context tool exposure", () => {
     expect(h.active()).toEqual(selected());
   });
 
+  it("does not retry refused additions or write a matching tree selection", () => {
+    const h = harness();
+    h.blocked.add("smart_navigation");
+    expect(() => h.exposure.load("navigation")).toThrow("excluded");
+    h.exposure.load("history");
+    h.fail(true);
+    h.exposure.beforeTree();
+    h.select(base);
+    h.exposure.afterTree();
+    h.exposure.apply();
+    expect(h.exposure.reachable("history")).toBe(true);
+    expect(h.exposure.reachable("navigation")).toBe(false);
+    h.fail(false);
+    h.blocked.clear();
+    h.exposure.beforeTree();
+    h.select(selected("smart_navigation"));
+    h.exposure.afterTree();
+    h.exposure.apply();
+    expect(() => h.exposure.load("navigation")).toThrow("excluded");
+  });
+
+  it("keeps pending /tools additions if an unrelated unload fails", () => {
+    const h = harness();
+    h.exposure.load("history");
+    h.select(selected("smart_context", "smart_navigation"));
+    h.fail(true);
+    expect(() => h.exposure.unload("history")).toThrow("Host rejected");
+    h.fail(false);
+    h.exposure.apply();
+    expect(h.active()).toEqual(selected("smart_context", "smart_navigation"));
+  });
+
   it("does not erase an explicit selection when unloading fails", () => {
     const h = harness();
     h.select([...base, "smart_navigation"]);
