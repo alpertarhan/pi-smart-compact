@@ -149,6 +149,14 @@ describe("Pi codemode calls", () => {
     expect(nested(name, action)).toBeUndefined();
   });
 
+  it("explains how SDK hosts can restore a hidden direct action without bypassing Pi", () => {
+    const host = started(registerHost({ codemode: "on", active: ["codemode", "smart_navigation"] }));
+    const ctx = context();
+    const event = { toolName: "smart_navigation", parentToolCallId: "outer", input: { action: "anchor" } };
+    const refusal = host.handlers.get("tool_call")?.map(fn => fn(event, ctx)).find(Boolean);
+    expect(refusal).toMatchObject({ block: true, reason: expect.stringContaining("codemode.mode") });
+  });
+
   it("leaves queries and unrelated tools available in scripts", () => {
     for (const action of ["view", "recall"]) expect(nested("smart_navigation", action, "outer")).toBeUndefined();
     for (const action of ["status", "plan", "search", "read"]) expect(nested("smart_context", action, "outer")).toBeUndefined();

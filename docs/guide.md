@@ -258,6 +258,12 @@ Scripts can still query both tools in `on` mode. In `codemode.mode: "only"`,
 Pi exposes these two tools directly to the model instead of to scripts,
 including for queries. Tool permissions, loading and `/tools` still apply.
 
+**SDK hosts:** Set `codemode.mode` in the session's `SettingsManager` and
+let `createCodemodeExtension()` read it. A factory-only `mode: "only"`
+override hides direct tools without telling other extensions. In that
+configuration the five actions above are unreachable; nested calls are
+still rejected.
+
 Trim can archive a script's combined text as **one result**. Rewind can
 remove the complete exchange after a checkpoint. Both require Pi's complete
 record of successful calls with arguments. Every call must qualify for the
