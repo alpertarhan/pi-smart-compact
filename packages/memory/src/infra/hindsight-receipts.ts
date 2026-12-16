@@ -1,10 +1,10 @@
 /**
  * Local ledger of Hindsight submissions made by confirmed smart_save_memory
  * calls. The ledger is the only honest source for "what did we send where":
- * every receipt is keyed by origin + bank + project + document + revision so a
- * target change can never resolve or report another server's state.
+ * a submission is scoped to origin + bank + project + document so a target
+ * change can never resolve or report another server's state.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { errorDetail, reportIssue } from "../../../shared/src/utils/issues.ts";
@@ -34,6 +34,10 @@ export interface HindsightReceipt {
   documentId: string;
   revision: string;
   operationId: string;
+  /** This POST was reserved only for the latest revision, unlike legacy retries. */
+  ordered?: true;
+  /** Owns this POST until its response or the crash recovery deadline. */
+  postDeadline?: number;
   /** Operation id the server acknowledged, when it differs from `operationId`. */
   serverOperationId?: string;
   kind: string;
@@ -51,14 +55,10 @@ export interface HindsightReceiptScope {
   projectId: string;
 }
 
-/** Deleted and failed receipts already pruned, per document: they still count towards its save generation. */
-type PrunedCounts = Record<string, { deleted: number; failed: number }>;
-
-interface ReceiptFile {
-  version: 1;
+interface Ledger {
   receipts: HindsightReceipt[];
-  /** Absent in ledgers written before pruning kept these counts. One small entry per document, never pruned. */
-  pruned?: PrunedCounts;
+  /** Pruned failures and deletions still count toward the document's save generation. */
+  pruned: Record<string, { deleted: number; failed: number }>;
 }
 
 export const MAX_HINDSIGHT_RECEIPTS = 500;
@@ -135,7 +135,7 @@ function readAll(file: string): HindsightReceipt[] {
   return readLedger(file).receipts;
 }
 
-function readLedger(file: string): { receipts: HindsightReceipt[]; pruned: PrunedCounts } {
+function readLedger(file: string): Ledger {
   let raw: string;
   try {
     raw = fs.readFileSync(file, "utf8");
@@ -160,7 +160,7 @@ function readLedger(file: string): { receipts: HindsightReceipt[]; pruned: Prune
       typeof item.operationId === "string" &&
       (item.serverOperationId === undefined || typeof item.serverOperationId === "string"),
   );
-  const pruned: PrunedCounts = {};
+  const pruned: Ledger["pruned"] = {};
   if (isRecord(parsed.pruned)) {
     for (const [id, counts] of Object.entries(parsed.pruned)) {
       if (isRecord(counts) && Number.isInteger(counts.deleted) && Number.isInteger(counts.failed)) {
@@ -184,13 +184,23 @@ export function documentLedger(
   scope: HindsightReceiptScope,
   docId: string,
   file = hindsightReceiptsFile(),
-): { receipts: HindsightReceipt[]; generation: string } {
-  const { receipts: all, pruned } = readLedger(file);
+) {
+  return scopedLedger(scope, docId, readLedger(file));
+}
+
+function scopedLedger(
+  scope: HindsightReceiptScope,
+  docId: string,
+  { receipts: all, pruned }: Ledger,
+) {
   const receipts = all.filter((item) => sameScope(item, scope) && item.documentId === docId);
   const gone = pruned[documentId({ ...scope, documentId: docId })];
   const deleted = (gone?.deleted ?? 0) + receipts.filter((item) => item.state === "deleted").length;
   const failed = (gone?.failed ?? 0) + receipts.filter((item) => item.state === "failed").length;
-  return { receipts, generation: deleted + ":" + failed };
+  // A v1 ledger never shrinks after hitting the cap, where later revisions could have been evicted.
+  const canRetryLegacy = all.length < MAX_HINDSIGHT_RECEIPTS &&
+    receipts.filter(item => item.state !== "failed" && item.state !== "deleted").length === 1;
+  return { receipts, generation: deleted + ":" + failed, canRetryLegacy };
 }
 
 export function sameScope(receipt: HindsightReceipt, scope: HindsightReceiptScope): boolean {
@@ -233,18 +243,61 @@ export class ReceiptLedgerFullError extends Error {
 
 /**
  * Insert or update one receipt. Closed receipts (completed, failed, deleted) are
- * pruned oldest-first when the cap is reached, their deleted/failed counts moving
- * to `pruned`; open receipts are never evicted — the write is refused.
+ * pruned in submission order, moving only deleted/failed counts to `pruned`.
+ * Open receipts are never evicted — the write is refused.
  */
 export function upsertReceipt(
   receipt: HindsightReceipt,
   file = hindsightReceiptsFile(),
 ): HindsightReceipt {
+  writeReceipt(file, () => receipt);
+  return receipt;
+}
+
+/** Claim the POST and allocate its identity together, without locking across HTTP. */
+export function reserveSubmission(
+  input: HindsightReceiptScope & Pick<HindsightReceipt, "documentId" | "revision" | "kind" | "title">,
+  expected: ReturnType<typeof documentLedger>,
+  retry: HindsightReceipt | undefined,
+  timeoutMs: number,
+): HindsightReceipt | null {
+  return writeReceipt(hindsightReceiptsFile(), ledger => {
+    const current = scopedLedger(input, input.documentId, ledger);
+    const latest = current.receipts.at(-1);
+    if (current.generation !== expected.generation || latest?.key !== expected.receipts.at(-1)?.key) return null;
+    const now = Date.now();
+    const claim = {
+      state: "submitted", ordered: true, updatedAt: now, postDeadline: now + timeoutMs + RECEIPT_LOCK_WAIT_MS,
+    } as const;
+    if (retry) {
+      if (retry.ordered !== true && !current.canRetryLegacy) return null;
+      if (!latest || latest.key !== retry.key || latest.serverOperationId !== retry.serverOperationId ||
+        (latest.state !== "submitted" && latest.state !== "unknown") || (latest.postDeadline ?? 0) > now) return null;
+      return { ...latest, ...claim, detail: undefined };
+    }
+    if (current.receipts.some(isOpenReceipt)) return null;
+    // Independent ledgers can replace the same remote document. Only a stored retry may reuse an id.
+    const identity = input.revision + ":" + randomUUID();
+    return {
+      ...input, ...claim, createdAt: now,
+      key: receiptKey(input, input.documentId, identity),
+      operationId: operationIdFor(input, input.documentId, identity),
+    };
+  });
+}
+
+function writeReceipt(
+  file: string,
+  prepare: (ledger: Ledger) => HindsightReceipt | null,
+): HindsightReceipt | null {
   ensureDir(path.dirname(file));
   const release = acquireLockSync(file, RECEIPT_LOCK_WAIT_MS);
   try {
     sweepTempFiles(path.dirname(file));
-    const { receipts, pruned } = readLedger(file);
+    const ledger = readLedger(file);
+    const receipt = prepare(ledger);
+    if (!receipt) return null;
+    const { receipts, pruned } = ledger;
     const index = receipts.findIndex((item) => item.key === receipt.key);
     if (index >= 0) {
       receipts[index] = { ...receipt, createdAt: receipts[index].createdAt };
@@ -252,8 +305,7 @@ export function upsertReceipt(
       if (receipts.length >= MAX_HINDSIGHT_RECEIPTS) {
         const terminal = receipts
           .map((item, position) => ({ item, position }))
-          .filter(({ item }) => !isOpenReceipt(item))
-          .sort((a, b) => a.item.updatedAt - b.item.updatedAt);
+          .filter(({ item }) => !isOpenReceipt(item));
         const excess = receipts.length - MAX_HINDSIGHT_RECEIPTS + 1;
         if (terminal.length < excess) throw new ReceiptLedgerFullError(file);
         const dropped = terminal.slice(0, excess);
@@ -269,7 +321,7 @@ export function upsertReceipt(
       }
       receipts.push(receipt);
     }
-    writeJsonSync(file, { version: 1, receipts, pruned } satisfies ReceiptFile, true);
+    writeJsonSync(file, { version: 1, ...ledger }, true);
     return receipt;
   } finally {
     release();
@@ -280,32 +332,33 @@ export function updateReceiptState(
   key: string,
   state: HindsightReceiptState,
   detail?: string,
-  extra: Pick<HindsightReceipt, "serverOperationId"> & { onlyIfOpen?: boolean } = {},
+  extra: Pick<HindsightReceipt, "serverOperationId"> & {
+    onlyIfOpen?: boolean;
+    observed?: HindsightReceipt;
+    statusCheck?: boolean;
+  } = {},
   file = hindsightReceiptsFile(),
 ): HindsightReceipt | null {
   const release = acquireLockSync(file, RECEIPT_LOCK_WAIT_MS);
   try {
-    const { receipts, pruned } = readLedger(file);
-    const receipt = receipts.find((item) => item.key === key);
+    const ledger = readLedger(file);
+    const receipt = ledger.receipts.find((item) => item.key === key);
     if (!receipt) return null;
     if (extra.onlyIfOpen && !isOpenReceipt(receipt)) return receipt;
+    // Ignore responses for an earlier POST or a status check that raced its acknowledgement.
+    const observed = extra.observed;
+    if (observed && (receipt.postDeadline !== observed.postDeadline || receipt.state !== observed.state ||
+      receipt.serverOperationId !== observed.serverOperationId)) return receipt;
     receipt.state = state;
+    // A nonterminal GET cannot release the outstanding POST's claim.
+    if (!extra.statusCheck || !isOpenReceipt(receipt)) delete receipt.postDeadline;
     receipt.updatedAt = Date.now();
     if (detail) receipt.detail = detail;
     else delete receipt.detail;
     if (extra.serverOperationId) receipt.serverOperationId = extra.serverOperationId;
-    writeJsonSync(file, { version: 1, receipts, pruned } satisfies ReceiptFile, true);
+    writeJsonSync(file, { version: 1, ...ledger }, true);
     return receipt;
   } finally {
     release();
   }
-}
-
-/** Capacity check before a remote submission, without writing. */
-export function receiptCapacityAvailable(file = hindsightReceiptsFile()): boolean {
-  const receipts = readAll(file);
-  return (
-    receipts.length < MAX_HINDSIGHT_RECEIPTS ||
-    receipts.some((receipt) => !isOpenReceipt(receipt))
-  );
 }

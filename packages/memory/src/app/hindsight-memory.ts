@@ -34,13 +34,10 @@ import {
  listReceipts,
  sameScope,
  NOT_FOUND_DRAIN_HOURS,
- operationIdFor,
  ReceiptLedgerFullError,
  ReceiptLedgerUnreadableError,
- receiptCapacityAvailable,
- receiptKey,
+ reserveSubmission,
  updateReceiptState,
- upsertReceipt,
 } from "../infra/hindsight-receipts.ts";
 
 const HINDSIGHT_SOURCE_TAG = "psc-source:smart-compact";
@@ -211,9 +208,16 @@ export async function refreshReceipt(
   if (next === receipt.state && receipt.detail === detail) return receipt;
  }
  // A resolve or another completed refresh can win while the status request is in flight.
- const stamped = tryUpdateReceipt(receipt.key, next, detail, { onlyIfOpen: true });
+ const stamped = tryUpdateReceipt(receipt.key, next, detail, { onlyIfOpen: true, observed: receipt, statusCheck: true });
  // A ledger failure must not discard the state the server just reported.
  return ("receipt" in stamped ? stamped.receipt : null) ?? { ...receipt, state: next, detail };
+}
+
+function uncertainLegacySave(receipt: HindsightReceipt): RemoteSaveOutcome {
+ return {
+  state: "unknown", receipt,
+  reason: "this legacy operation may predate another revision; run smart_recall to reconcile it before saving again",
+ };
 }
 
 /** Submit one confirmed memory. Never retried automatically beyond one request. */
@@ -226,27 +230,29 @@ export async function saveHindsightMemory(
  const scope = receiptScope(target, memory.projectId);
  const documentId = hindsightDocumentId(memory.memoryId);
  const content = hindsightRetainContent(memory);
- let receipts: HindsightReceipt[];
- let capacityAvailable: boolean;
- let generation: string;
+ let ledger: ReturnType<typeof documentLedger>;
  try {
-  ({ receipts, generation } = documentLedger(scope, documentId));
-  capacityAvailable = receiptCapacityAvailable();
+  ledger = documentLedger(scope, documentId);
  } catch (error) {
   if (error instanceof ReceiptLedgerUnreadableError) return { state: "failed", reason: error.message };
   throw error;
  }
- const revision = createHash("sha256")
-  .update(content + "\u0000" + generation)
-  .digest("hex")
-  .slice(0, 16);
- const key = receiptKey(scope, documentId, revision);
- const operationId = operationIdFor(scope, documentId, revision);
- const existing = receipts.find((item) => item.key === key);
- if (existing?.state === "completed") {
-  return { state: "completed", receipt: existing };
+ const { receipts, generation } = ledger;
+ const revision = createHash("sha256").update(content + "\u0000" + generation).digest("hex").slice(0, 16);
+ if (!ledger.canRetryLegacy) {
+  const legacy = receipts.find(item => item.ordered !== true && item.revision === revision && isOpenReceipt(item));
+  if (legacy) return uncertainLegacySave(legacy);
  }
- if (existing && (existing.state === "accepted" || existing.state === "submitted")) {
+ const latest = receipts.at(-1);
+ const existing = latest?.revision === revision && isOpenReceipt(latest) ? latest : undefined;
+ if (receipts.some(item => isOpenReceipt(item) && item !== existing)) {
+  return { state: "failed", reason: "another revision of this document is pending or unknown; run smart_recall to refresh it before saving again" };
+ }
+ // Even one surviving legacy completion can predate a retry of a now-evicted row.
+ if (latest?.state === "completed" && latest.ordered === true && latest.revision === revision) {
+  return { state: "completed", receipt: latest };
+ }
+ if (existing && (existing.state !== "unknown" || (existing.postDeadline ?? 0) > Date.now())) {
   // Same revision already sent: report its status instead of re-sending.
   try {
    const refreshed = await refreshReceipt(target, existing, signal);
@@ -254,6 +260,9 @@ export async function saveHindsightMemory(
    if (refreshed.state === "deleted") return { state: "failed", receipt: refreshed, reason: "memory was resolved while checking status; save again only if you intend to restore it" };
    if (refreshed.state === "accepted") {
     return { state: "accepted", receipt: refreshed, operationStatus: "pending" };
+   }
+   if ((refreshed.postDeadline ?? 0) > Date.now() && isOpenReceipt(refreshed)) {
+    return { state: "unknown", receipt: refreshed, reason: "submission in progress; smart_recall can check its status later" };
    }
    if (refreshed.state === "failed") {
     // The failed receipt advanced the ledger generation, so one recursive
@@ -269,26 +278,15 @@ export async function saveHindsightMemory(
    return { state: "unknown", receipt: existing, reason: mapped.reason };
   }
  }
- if (!existing && !capacityAvailable) {
-  return { state: "failed", reason: new ReceiptLedgerFullError().message };
- }
- const now = Date.now();
- let receipt: HindsightReceipt;
+ let receipt: HindsightReceipt | null;
  try {
-  receipt = upsertReceipt({
-   key,
-   baseUrl: target.baseUrl,
-   bankId: target.bankId,
-   projectId: memory.projectId,
-   documentId,
-   revision,
-   operationId,
-   kind: memory.kind,
-   title: memory.title.slice(0, 200),
-   state: "submitted",
-   createdAt: now,
-   updatedAt: now,
-  });
+  receipt = reserveSubmission({
+   ...scope, documentId, revision, kind: memory.kind, title: memory.title.slice(0, 200),
+  }, ledger, existing, target.timeoutMs);
+  if (!receipt) {
+   if (existing && existing.ordered !== true) return uncertainLegacySave(existing);
+   return { state: "failed", reason: "the document changed during this save; nothing was sent. Run smart_recall before saving again" };
+  }
  } catch (error) {
   return {
    state: "failed",
@@ -298,7 +296,9 @@ export async function saveHindsightMemory(
      : "could not record the local submission receipt; nothing was sent",
   };
  }
+ const { key, operationId } = receipt;
  let serverOperationId: string | undefined;
+ let failure: ReturnType<typeof stateForError> | undefined;
  try {
   const acknowledged = await retainDocument(
    target,
@@ -321,29 +321,35 @@ export async function saveHindsightMemory(
   // Status checks must use the id the server acknowledged if it assigned its own.
   if (acknowledged.operationId !== operationId) serverOperationId = acknowledged.operationId.slice(0, 200);
  } catch (error) {
-  if (error instanceof HindsightError && error.kind === "conflict") {
-   // The operation id already exists server-side: a prior attempt landed.
-   const stamped = tryUpdateReceipt(key, "accepted", "operation id already known");
-   if ("error" in stamped) return ledgerUpdateFailed(receipt, stamped.error);
-   receipt = stamped.receipt ?? receipt;
-  } else {
-   const mapped = stateForError(error);
-   const stamped = tryUpdateReceipt(key, mapped.state, mapped.reason);
-   receipt = ("receipt" in stamped ? stamped.receipt : null) ?? receipt;
-   const reason = mapped.reason + ("error" in stamped ? "; " + ledgerNote(stamped.error) : "");
-   return mapped.state === "unknown"
-    ? { state: "unknown", receipt, reason }
-    : { state: "failed", receipt, reason };
+  // A conflict means a prior attempt with the same operation id landed.
+  if (!(error instanceof HindsightError && error.kind === "conflict")) {
+   failure = stateForError(error);
+   if (existing && failure.state === "failed") {
+    failure = { state: "unknown", reason: "retry rejected (" + failure.reason + "); the original submission may still complete" };
+   }
   }
  }
- const stamped = tryUpdateReceipt(key, "accepted", undefined, { serverOperationId });
- if ("error" in stamped) return ledgerUpdateFailed(receipt, stamped.error);
- receipt = stamped.receipt ?? receipt;
- // One bounded status check; completion usually takes longer than this.
- try {
-  receipt = await refreshReceipt(target, receipt, signal);
- } catch {
-  return { state: "accepted", receipt, operationStatus: "status check failed" };
+ const stamped = tryUpdateReceipt(key, failure?.state ?? "accepted", failure?.reason, {
+  serverOperationId, onlyIfOpen: true, observed: receipt,
+ });
+ if ("error" in stamped) {
+  if (!failure) return ledgerUpdateFailed(receipt, stamped.error);
+  return { state: failure.state, receipt, reason: failure.reason + "; " + ledgerNote(stamped.error) };
+ }
+ if (!stamped.receipt || stamped.receipt.state === "submitted") {
+  return { state: "unknown", receipt, reason: "submission changed while awaiting the server response" };
+ }
+ receipt = stamped.receipt;
+ if (receipt.state === "unknown") {
+  return { state: "unknown", receipt, reason: receipt.detail ?? "completion not confirmed" };
+ }
+ if (receipt.state === "accepted") {
+  if (failure) return { state: "accepted", receipt, operationStatus: "pending" };
+  try {
+   receipt = await refreshReceipt(target, receipt, signal);
+  } catch {
+   return { state: "accepted", receipt, operationStatus: "status check failed" };
+  }
  }
  if (receipt.state === "completed") return { state: "completed", receipt };
  if (receipt.state === "failed" || receipt.state === "deleted") {
