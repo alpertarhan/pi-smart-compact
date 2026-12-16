@@ -32,6 +32,8 @@ export interface ContextToolExposure {
  apply(): void;
  /** Forget lazy requests before the branch policy calls apply(). */
  atBoundary(): void;
+ beforeTree(): void;
+ afterTree(): void;
  load(group: ContextToolGroup): string[];
  /** Whether the agent can call the group now or load it through the visible loader. */
  reachable(group: ContextToolGroup): boolean;
@@ -47,9 +49,7 @@ export function createContextToolExposure(pi: Pick<ExtensionAPI, "getActiveTools
 }): ContextToolExposure {
  const config = options.config ?? loadConfig;
  const loaded = new Set<ContextToolGroup>();
- let hidden = new Set<string>();
- let userHidden = new Set<string>();
- let userShown = new Set<string>();
+ let selection = new Map<string, "eligible" | "shown">();
  let previous: Set<string> | undefined;
  const installed = (group: ContextToolGroup): boolean => {
   if (!options.extensions) return true;
@@ -64,50 +64,51 @@ export function createContextToolExposure(pi: Pick<ExtensionAPI, "getActiveTools
   if (group === "compaction") return options.compactionAccess() !== "disabled";
   return true;
  };
- const apply = (): void => {
-  const settings = config();
-  const active = new Set(pi.getActiveTools());
-  const nextHidden = new Set(hidden);
-  const nextUserHidden = new Set(userHidden);
-  const nextUserShown = new Set(userShown);
-  // A user changing /tools wins over subsequent refreshes and loader requests.
-  if (previous) for (const name of OWN_TOOLS) {
-   if (previous.has(name) && !active.has(name)) {
-    nextUserHidden.add(name);
-    nextUserShown.delete(name);
-    nextHidden.delete(name);
-   } else if (!previous.has(name) && active.has(name)) {
-    nextUserShown.add(name);
-    nextUserHidden.delete(name);
-   }
+ // Only the initial selection and subsequent /tools edits grant eligibility.
+ const selectionFor = (active: Set<string>, unload?: ContextToolGroup) => {
+  const next = new Map(selection);
+  if (unload) for (const name of GROUPS[unload]) {
+   if (next.get(name) === "shown") next.set(name, "eligible");
   }
+  for (const name of OWN_TOOLS) {
+   if (previous?.has(name) === active.has(name)) continue;
+   if (active.has(name)) next.set(name, previous ? "shown" : "eligible");
+   else next.delete(name);
+  }
+  return next;
+ };
+ const apply = (unload?: ContextToolGroup): void => {
+  const settings = config();
+  const before = new Set(pi.getActiveTools());
+  const next = selectionFor(before, unload);
+  const active = new Set(before);
   const select = (name: string, wanted: boolean) => {
-   if (!wanted && active.delete(name)) nextHidden.add(name);
-   else if (wanted && !nextUserHidden.has(name) && nextHidden.delete(name)) active.add(name);
+   if (wanted && next.has(name)) active.add(name);
+   else active.delete(name);
   };
   // In eager mode every group is already loaded, so the loader's schema is
   // pure per-request overhead; it appears when loading becomes meaningful
   // (lazy), or when the user explicitly showed it in /tools; off hides it like every group.
-  select(LOADER, settings.toolLoading === "lazy" || (settings.toolLoading === "eager" && nextUserShown.has(LOADER)));
+  select(LOADER, settings.toolLoading === "lazy" || (settings.toolLoading === "eager" && next.get(LOADER) === "shown"));
   for (const group of GROUP_NAMES) {
    if (!installed(group)) continue;
    for (const name of GROUPS[group]) {
-    select(name, permitted(group, settings) && (settings.toolLoading === "eager" || loaded.has(group) || nextUserShown.has(name)));
+    select(name, permitted(group, settings) && (settings.toolLoading === "eager" || loaded.has(group) || next.get(name) === "shown"));
    }
   }
-  const before = pi.getActiveTools();
-  if (active.size !== before.length || before.some(name => !active.has(name))) pi.setActiveTools([...active]);
+  if (active.size !== before.size || [...before].some(name => !active.has(name))) pi.setActiveTools([...active]);
   // A host allowlist may refuse additions. Its actual result, not our wish, wins.
   previous = new Set(pi.getActiveTools());
-  hidden = nextHidden;
-  userHidden = nextUserHidden;
-  userShown = nextUserShown;
+  for (const name of OWN_TOOLS) {
+   if (active.has(name) && !previous.has(name)) next.delete(name);
+  }
+  selection = next;
  };
  const reachable = (group: ContextToolGroup, settings: CompactConfig, active: Set<string>): boolean => {
   if (!permitted(group, settings)) return false;
   const names = GROUPS[group];
   if (names.some(name => active.has(name))) return true;
-  return active.has(LOADER) && names.some(name => hidden.has(name) && !userHidden.has(name));
+  return active.has(LOADER) && names.some(name => selection.has(name) && !previous?.has(name));
  };
  const status = () => {
   const settings = config();
@@ -120,6 +121,16 @@ export function createContextToolExposure(pi: Pick<ExtensionAPI, "getActiveTools
  return {
   apply,
   atBoundary() { loaded.clear(); },
+  beforeTree() {
+   const active = new Set(pi.getActiveTools());
+   selection = selectionFor(active);
+   previous = active;
+  },
+  afterTree() {
+   loaded.clear();
+   // Pi has replayed the destination's tools, not a new /tools selection.
+   previous = new Set(pi.getActiveTools());
+  },
   load(group) {
    if (!installed(group)) throw new Error(`${group} is not loaded. See /smart-compact extensions.`);
    if (!permitted(group, config())) throw new Error(`${group} tools are disabled in Smart Compact settings or branch policy.`);
@@ -137,12 +148,7 @@ export function createContextToolExposure(pi: Pick<ExtensionAPI, "getActiveTools
   unload(group) {
    if (!installed(group)) throw new Error(`${group} is not loaded. See /smart-compact extensions.`);
    const had = loaded.delete(group);
-   const shownBefore = userShown;
-   userShown = new Set(userShown);
-   // Commit an explicit unload only after the host accepts the visibility change.
-   for (const name of GROUPS[group]) userShown.delete(name);
-   try { apply(); } catch (error) {
-    userShown = shownBefore;
+   try { apply(group); } catch (error) {
     if (had) loaded.add(group);
     throw error;
    }

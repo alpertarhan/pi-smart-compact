@@ -95,6 +95,48 @@ describe("installed package selection", () => {
     expect(notices.filter(message => message.includes("toolLoading"))).toHaveLength(1);
   });
 
+  it("keeps lazy history loadable without adopting Pi's replayed tools on tree navigation", async () => {
+    const host = started(registeredTools({ lazy: true, activeTools: ["read", "smart_tools", "smart_context", "smart_navigation"] }));
+    const history = (action: string) => host.tools.get("smart_tools").execute(action, { action, group: "history" }, undefined, undefined, context());
+    await history("load");
+    await history("unload");
+    await history("load");
+    for (const handler of host.handlers.get("session_before_tree") ?? []) await handler({}, context());
+    // Pi restores the unloaded leaf and includes extension tools missing from its selection entry.
+    host.active.delete("smart_context");
+    host.active.delete("read");
+    host.active.add("other_branch_tool");
+    host.active.add("smart_navigation");
+    host.active.add("smart_recall");
+    for (const handler of host.handlers.get("session_tree") ?? []) await handler({}, context());
+    const afterTree = [...host.active].sort();
+    await history("load");
+    expect(afterTree).toEqual(["other_branch_tool", "smart_tools"]);
+    expect([...host.active].sort()).toEqual(["other_branch_tool", "smart_context", "smart_tools"]);
+    const loader = host.tools.get("smart_tools");
+    await expect(loader.execute("load", { action: "load", group: "memory" }, undefined, undefined, context())).rejects.toThrow("excluded");
+  });
+
+  it("observes pending /tools choices before replay without releasing requests on cancelled navigation", async () => {
+    const host = started(registeredTools({ lazy: true, activeTools: ["smart_tools", "smart_context", "smart_navigation", "smart_recall", "smart_save_memory"] }));
+    const load = (group: string) => host.tools.get("smart_tools").execute("load", { action: "load", group }, undefined, undefined, context());
+    const beforeTree = async () => {
+      for (const handler of host.handlers.get("session_before_tree") ?? []) await handler({}, context());
+    };
+    await load("history");
+    await beforeTree(); // Cancelled: Pi never sent session_tree.
+    await load("memory");
+    expect(host.active.has("smart_context")).toBe(true);
+    host.active.delete("smart_save_memory");
+    host.active.add("smart_navigation");
+    await beforeTree();
+    host.active.add("smart_save_memory");
+    host.active.delete("smart_navigation");
+    for (const handler of host.handlers.get("session_tree") ?? []) await handler({}, context());
+    await load("memory");
+    expect([...host.active].sort()).toEqual(["smart_navigation", "smart_recall", "smart_tools"]);
+  });
+
   it("lets Compact own lazy activation even when installed last", async () => {
     writeSmartCompactSettings({ toolLoading: "lazy" });
     const host = started(registerHost({ packages: ["memory", "session", "compact"], active: ["read"], activateRegistered: true }));

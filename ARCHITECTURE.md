@@ -81,8 +81,9 @@ Session (`packages/session`) and memory (`packages/memory`) are separate package
 `pi-smart-memory`, with their own extension entries; `packages/shared` holds code all three use.
 
 **Package ownership and connection.** Each package registers only its own tools, commands and handlers; none
-registers another's. The root exposes `smart_compact` and `smart_context` (and `smart_tools` only in lazy mode)
-and does no session or memory work on its own: no anchors, recall, receipt tracking or backend checks. Packages
+registers another's. The root registers `smart_compact`, `smart_context` and `smart_tools`.
+Tool visibility depends on `toolLoading` and Pi's selection. The root does no session or memory work
+on its own: no anchors, recall, receipt tracking or backend checks. Packages
 loaded in the same Pi session find each other over Pi's event bus (`pi.events`) and connect only the capabilities
 they selected, in either load order, at startup and after `/reload`. Install folders are never scanned and a visible
 tool name is not evidence of a loaded package. Loading a package is the opt-in; there is no additional enabled setting.
@@ -104,7 +105,7 @@ must not run next to them.
 | `tool_result` | Opt-in early spill of large safe read-only text: verify persistence, then replace content with a preview and reference; errors leave the original result intact. |
 | `before_provider_request` | `packages/session/src/app/anchor-cache.ts`: on Anthropic Messages routes, moves one `cache_control` marker to the newest anchor on the branch so the prefix before it stays cacheable while later turns change; inactive when `contextNavigationEnabled` is off. |
 | `session_before_tree` / `session_tree` | Own pivots supply the branch summary (carryover) for the exact prepared target; a foreign navigation cancels a queued pivot. Boundaries re-decide lazy tool exposure and refresh the anchor footer. |
-| `smart_tools` tool | Registered only with `toolLoading: "lazy"`. Agent-callable loader (`packages/compact/src/app/lazy-tools.ts`): `load`/`unload` one tool group (`navigation`, `history`, `memory`, `compaction`), `status`, or `guide` (reads `assets/skills/context-management/SKILL.md` on demand; never injected). |
+| `smart_tools` tool | Registered in every `toolLoading` mode; visible by default only with `toolLoading: "lazy"`, in `eager` only when the user shows it with `/tools`, and hidden in `off`. Agent-callable loader (`packages/compact/src/app/lazy-tools.ts`): `load`/`unload` one tool group (`navigation`, `history`, `memory`, `compaction`), `status`, or `guide` (reads `assets/skills/context-management/SKILL.md` on demand; never injected). |
 | `smart_navigation` tool (`pi-smart-session`) | `view`/`recall` anchors, `anchor` this point, or `pivot` to an anchor with required carryover; a pivot terminates the turn and is applied by the host only after the batch settles and revalidation passes. |
 | `smart_compact` tool | Agent-callable. Prepares a pending summary; never compacts mid-turn. |
 | `smart_context` tool | Session-local checkpoint/rewind, safe trimming, and bounded original-output retrieval via native boundary drafts. |
@@ -141,9 +142,11 @@ not `session_compact` (native kept thinking may still bind system/tools).
 permissions (`agentToolAccess`, memory backend, `contextNavigationEnabled`)
 apply in every mode. The exposure removes only its own tools, restores only
 what it removed itself, and treats a `/tools` change by the user as final:
-hidden tools are never re-shown by a loader request. Artifact offload runs
-only while `smart_context` is reachable (active or loadable), so an archived
-output can always be read back by the agent that lost it.
+hidden tools are never re-shown by a loader request. Before tree navigation
+it observes outstanding user choices. After successful navigation it treats
+Pi's replay of the destination tool list as session history, not a new user
+selection. Artifact offload runs only while `smart_context` is reachable
+(active or loadable), so the agent can read back the archived output.
 
 At `session_start`, `packages/shared/src/app/direct-actions.ts` changes the
 exposure of `smart_context` and `smart_navigation` to `model-only` in Pi's

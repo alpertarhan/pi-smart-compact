@@ -391,12 +391,15 @@ export function registerCompact(pi: ExtensionAPI): void {
 
  pi.on("session_tree", (_event, ctx) => {
   invalidatePreparation(ctx);
-  toolExposure.atBoundary();
+  toolExposure.afterTree();
   policy.restore(ctx);
   extensions.session?.refresh(ctx);
  });
  pi.on("session_before_switch", (_event, ctx) => { invalidatePreparation(ctx); });
- pi.on("session_before_tree", (_event, ctx) => { invalidatePreparation(ctx); });
+ pi.on("session_before_tree", (_event, ctx) => {
+  invalidatePreparation(ctx);
+  toolExposure.beforeTree();
+ });
  pi.on("session_before_fork", (_event, ctx) => { invalidatePreparation(ctx); });
  pi.on("model_select", (_event, ctx) => { invalidatePreparation(ctx, "config"); });
  // What the requests carry decides whether an edit before signed thinking is refused (#350).
