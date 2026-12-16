@@ -430,6 +430,8 @@ export interface PendingCompaction {
  originBranchHeadId: string;
  /** Reader identity and limits captured before preparation; absent proof cannot be reused. */
  readerSignature?: string;
+ /** Exact reader after Pi removes this run’s appended sections at settle. */
+ settledReaderSignature?: string;
  /** Content proof for the projected snapshot; appended tail messages are allowed. */
  contextSnapshot?: { messageCount: number; hash: string };
  tokensBefore: number;

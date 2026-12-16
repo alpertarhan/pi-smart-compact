@@ -3,7 +3,7 @@
 import { contextUsage, estimateReaderMessageTokens } from "./context-usage.ts";
 import { contextMessageEntries } from "../infra/ai-messages.ts";
 import { createHash } from "node:crypto";
-import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { BeforeAgentStartEvent, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { MIN_COMPACTION_SAVING_RATIO } from "../../../shared/src/constants.ts";
 import { exceedsYieldTarget } from "../domain/yield-gate.ts";
 import type { PendingCompaction, SessionMessageEntry } from "../../../shared/src/types.ts";
@@ -36,14 +36,35 @@ export function pendingMatchesBranch(pending: PendingCompaction, branch: readonl
   return current.messageCount === pending.contextSnapshot.messageCount && current.hash === pending.contextSnapshot.hash;
 }
 
-/** Capture before preparation starts, not after a possibly long-running provider call. */
-export function readerSignature(ctx: Pick<ExtensionContext, "model"> & Partial<Pick<ExtensionContext, "getSystemPrompt">>): string | undefined {
+type ReaderContext = Pick<ExtensionContext, "model"> & Partial<Pick<ExtensionContext, "getSystemPrompt">>;
+export function readerSignature(ctx: ReaderContext, prompt = ctx.getSystemPrompt?.(), tools?: string): string | undefined {
   const model = ctx.model;
-  const prompt = ctx.getSystemPrompt?.();
   // Input capability is part of the priced replay (text-only readers send image
   // placeholders, vision readers send images); a same-id capability flip must invalidate.
   return model && JSON.stringify([model.provider, model.id, model.api, model.baseUrl, model.contextWindow, model.maxTokens, model.input ?? null,
-    prompt === undefined ? null : createHash("sha256").update(prompt).digest("hex")]);
+    prompt === undefined ? null : createHash("sha256").update(prompt).digest("hex"), tools]);
+}
+
+export type ReaderProof = Pick<PendingCompaction, "readerSignature" | "settledReaderSignature">;
+/** Capture before preparation starts, not after a possibly long-running provider call. */
+export function captureReader(ctx: ReaderContext, run?: BeforeAgentStartEvent["systemPromptOptions"], toolDefinitions?: string): ReaderProof {
+  const prompt = ctx.getSystemPrompt?.();
+  const tools = toolDefinitions && createHash("sha256").update(toolDefinitions).digest("hex");
+  const reader = readerSignature(ctx, prompt, tools);
+  if (!prompt || !run?.sections || run.forceSystemPrompt !== undefined) return { readerSignature: reader };
+  // Pi appends these structured sections only for this run. Never infer them from tags in user text.
+  const suffix = Object.entries(run.sections).filter(([, value]) => value)
+    .map(([name, value]) => "\n\n<" + name + ">\n" + value + "\n</" + name + ">").join("");
+  return {
+    readerSignature: reader,
+    settledReaderSignature: suffix && prompt.endsWith(suffix)
+      ? readerSignature(ctx, prompt.slice(0, -suffix.length), tools) : undefined,
+  };
+}
+
+export function matchesReader(proof: ReaderProof, current: ReaderProof): boolean {
+  return !!proof.readerSignature && !!current.readerSignature
+    && (proof.readerSignature === current.readerSignature || proof.settledReaderSignature === current.readerSignature);
 }
 
 /** An uncertain or provably-stale-unpriced basis never authorizes application. */
@@ -52,7 +73,7 @@ export function usageRefusesApplication(usage: { basis?: string; staleProducer?:
 }
 
 /** Shared final gate for foreground and background candidates. Missing proof fails closed. */
-export function revalidatePending(pending: PendingCompaction, ctx: ExtensionContext, reserveTokens = 0): PendingCompaction | null {
+export function revalidatePending(pending: PendingCompaction, ctx: ExtensionContext, reserveTokens = 0, reader = captureReader(ctx)): PendingCompaction | null {
   const model = ctx.model;
   // A staged run carries its immutable pricing: reprice a proven-stale measurement
   // in the SAME domain instead of waiting for the new reader's first reply.
@@ -62,7 +83,7 @@ export function revalidatePending(pending: PendingCompaction, ctx: ExtensionCont
   // stale measurement nobody could reprice, must never authorize application.
   if (usageRefusesApplication(usage)) return null;
   const estimatedAfter = pending.details.estimatedAfterTokens;
-  if (!model || !pending.readerSignature || pending.readerSignature !== readerSignature(ctx)
+  if (!model || !matchesReader(pending, reader)
     || pending.sessionId !== resolveSessionId(ctx) || !pendingMatchesBranch(pending, ctx.sessionManager.getBranch())
     || typeof tokens !== "number" || !Number.isFinite(tokens) || tokens <= 0
     || !Number.isFinite(pending.tokensBefore) || pending.tokensBefore <= 0

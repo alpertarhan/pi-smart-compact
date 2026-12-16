@@ -4,7 +4,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { LONG_CONTEXT_PRICING_THRESHOLD_TOKENS, MIN_TOKEN_THRESHOLD, SETTLED_TRIGGER_COOLDOWN_MS } from "../../../shared/src/constants.ts";
 import { resolveSessionId, isUnresolvedSessionId } from "../../../shared/src/infra/session-identity.ts";
 import type { CompactConfig, MetricsSnapshot, PendingCompaction, PreparationDiscardReason } from "../../../shared/src/types.ts";
-import { pendingMatchesBranch, revalidatePending } from "./pending-slot.ts";
+import { captureReader, matchesReader, pendingMatchesBranch, revalidatePending, type ReaderProof } from "./pending-slot.ts";
 import { errorDetail, recordIssue } from "../../../shared/src/utils/issues.ts";
 import { appendMetricsSnapshot } from "../utils/cache.ts";
 import { effectiveContextWindow } from "../../../shared/src/utils/tokens.ts";
@@ -119,11 +119,6 @@ function snapshotContext(ctx: ExtensionContext): ExtensionContext {
  return Object.assign(snapshot, { silentBackground: true });
 }
 
-function signature(ctx: ExtensionContext, config: CompactConfig): string {
- const model = ctx.model;
- return JSON.stringify([model?.provider, model?.id, model?.api, model?.baseUrl, model?.contextWindow, model?.maxTokens, ctx.getSystemPrompt?.(), config]);
-}
-
 function enabled(config: CompactConfig): boolean {
  // requireApproval governs manual apply; automatic runs retain their existing policy.
  return config.autoTrigger && config.autoTriggerStrategy === "background";
@@ -132,7 +127,8 @@ function enabled(config: CompactConfig): boolean {
 interface Preparation {
  sessionId: string;
  originId: string;
- signature: string;
+ configSignature: string;
+ reader: ReaderProof;
  controller: AbortController;
  createdAt: number;
  readyAt?: number;
@@ -141,17 +137,16 @@ interface Preparation {
 }
 
 export function createBackgroundPreparation(options: {
- prepare(ctx: ExtensionContext, config: CompactConfig, signal: AbortSignal): Promise<PendingCompaction | null>;
+ prepare(ctx: ExtensionContext, config: CompactConfig, signal: AbortSignal, reader: ReaderProof): Promise<PendingCompaction | null>;
  now?: () => number;
  ttlMs?: number;
- /** Effective active-tool definitions, not just names. Never inject this into the model context. */
- toolSignature?: () => string;
+ captureReader?: (ctx: ExtensionContext) => ReaderProof;
  cooldownMs?: number;
  /** Test seam for the bounded local discard metrics entry. */
  discardRecorder?: (sessionId: string, snapshot: MetricsSnapshot, reason: PreparationDiscardReason) => void | Promise<boolean>;
 }) {
  const now = options.now ?? Date.now;
- const signatureOf = (ctx: ExtensionContext, config: CompactConfig) => signature(ctx, config) + (options.toolSignature?.() ?? "");
+ const readerOf = options.captureReader ?? captureReader;
  const cooldownMs = options.cooldownMs ?? SETTLED_TRIGGER_COOLDOWN_MS;
  // ponytail: one speculative task per extension; per-session scheduling only if concurrent servers need it.
  let current: Preparation | null = null;
@@ -199,10 +194,11 @@ export function createBackgroundPreparation(options: {
   task: Preparation,
   ctx: ExtensionContext,
   config: CompactConfig,
+  reader?: ReaderProof,
  ): PreparationDiscardReason | null => {
   if (!enabled(config)) return "config";
   if (task.sessionId !== resolveSessionId(ctx)) return "session";
-  if (task.signature !== signatureOf(ctx, config)) return "config";
+  if (task.configSignature !== JSON.stringify(config) || !matchesReader(task.reader, reader ?? readerOf(ctx))) return "config";
   if (now() - (task.readyAt ?? task.createdAt) > (options.ttlMs ?? config.pendingTtlMs)) return "ttl";
   const branch = ctx.sessionManager.getBranch();
   const origin = branch.findIndex(entry => entry.id === task.originId);
@@ -232,7 +228,7 @@ export function createBackgroundPreparation(options: {
   const originId = snapshot.sessionManager.getBranch().at(-1)?.id;
   if (!originId) return;
   const task: Preparation = {
-   sessionId, originId, signature: signatureOf(ctx, config),
+   sessionId, originId, configSignature: JSON.stringify(config), reader: readerOf(ctx),
    controller: new AbortController(), createdAt: now(),
   };
   current = task;
@@ -242,7 +238,7 @@ export function createBackgroundPreparation(options: {
   track(Promise.resolve().then(() => {
    if (current !== task || task.controller.signal.aborted) return null;
    if (invalidationReason(task, ctx, config) !== null) { cancel("config"); return null; }
-   return options.prepare(snapshot, preparationConfig, task.controller.signal);
+   return options.prepare(snapshot, preparationConfig, task.controller.signal, task.reader);
   })
    .then(pending => {
     if (pending) { task.pending = pending; task.readyAt = now(); }
@@ -271,13 +267,14 @@ export function createBackgroundPreparation(options: {
   // unfinished: an in-flight run is aborted (its own metrics carry the cost).
   if (!task.pending) { cancel("cancelled"); return null; }
   const pending = task.pending;
-  const invalid = invalidationReason(task, ctx, config);
+  const reader = readerOf(ctx);
+  const invalid = invalidationReason(task, ctx, config, reader);
   if (invalid) { cancel(invalid); return null; }
   if (!pendingMatchesBranch(pending, ctx.sessionManager.getBranch())) { cancel("branch"); return null; }
   current = null;
   handedOff = null;
   // Last gate: token headroom can still fail at the moment of apply.
-  const revalidated = revalidatePending(pending, ctx);
+  const revalidated = revalidatePending(pending, ctx, 0, reader);
   if (!revalidated) { writeDiscard(task, "stale"); return null; }
   const snapshot = revalidated.metricsSnapshot;
   const ready = snapshot ? {

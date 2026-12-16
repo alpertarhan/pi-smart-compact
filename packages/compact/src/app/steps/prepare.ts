@@ -9,12 +9,12 @@ import { resolveRunBudgets } from "../mode-policy.ts";
 import { loadConfig } from "../../../../shared/src/utils/config.ts";
 import { preparePreflightProfile } from "../preflight.ts";
 import { createUsagePricing } from "../context-usage.ts";
-import { readerSignature } from "../pending-slot.ts";
+import { captureReader } from "../pending-slot.ts";
 import * as log from "../../../../shared/src/utils/logger.ts";
 import { SecretScrubber } from "../../../../shared/src/domain/scrub.ts";
 import { BudgetGuard } from "../../infra/services.ts";
 
-export async function prepareRun(rc: RcBase): Promise<PreparedRc> {
+export async function prepareRun(rc: RcBase, reader = captureReader(rc.ctx)): Promise<PreparedRc> {
  const config = rc.config ?? loadConfig();
  const { profileCfg, estimator, providerCaps } =
   preparePreflightProfile({
@@ -69,7 +69,7 @@ export async function prepareRun(rc: RcBase): Promise<PreparedRc> {
 
  // Mutate in place; advance() checks the stage fields before typing the result.
  Object.assign(rc, {
-  readerSignature: readerSignature(rc.ctx),
+  reader,
   config,
   profileCfg,
   providerCaps,

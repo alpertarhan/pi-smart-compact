@@ -22,7 +22,7 @@ import type {
  Notifier, RcBase, ReducedRc, WindowedRc,
 } from "./run-context.ts";
 import { markPhase, type ExtractedRc } from "./run-context.ts";
-import type { PendingSlot } from "./pending-slot.ts";
+import type { PendingSlot, ReaderProof } from "./pending-slot.ts";
 import { createProductionServices } from "../infra/services.ts";
 import { usesOAuth } from "../infra/llm-client.ts";
 import { prepareRun } from "./steps/prepare.ts";
@@ -66,6 +66,7 @@ export interface SmartCompactOptions {
   * session_before_compact handler can pass its context without a cast.
   */
  ctx: ExtensionContext;
+ reader?: ReaderProof;
  /** Reuse a caller-loaded snapshot when preview and execution must agree. */
  config?: import("../../../shared/src/types.ts").CompactConfig;
  summaryModel: Model<Api>;
@@ -270,7 +271,7 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
 
  try {
   base.cancellation.signal.throwIfAborted();
-  const prepared = await prepareRun(base);
+  const prepared = await prepareRun(base, opts.reader);
   base.cancellation.signal.throwIfAborted();
 
   base.notify(
