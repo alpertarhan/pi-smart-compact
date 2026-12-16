@@ -3,7 +3,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
   ANCHOR_CUSTOM_TYPE,
   READ_CHUNK_BYTES,
@@ -19,27 +18,7 @@ import {
   resolveAnchorTarget,
   scanSessionLines,
 } from "../../shared/src/app/navigation-data.ts";
-
-const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
-
-function anchorCall(id: string, name: string, toolName = "smart_navigation"): AssistantMessage {
-  return {
-    role: "assistant", content: [{ type: "toolCall", id, name: toolName, arguments: { action: "anchor", name, summary: "s" } }],
-    api: "anthropic-messages", provider: "anthropic", model: "test", stopReason: "toolUse", timestamp: 1, usage,
-  };
-}
-
-/** Anchor the way the tool records it: targetId is the leaf at execute() time, i.e. the toolCall. */
-function addAnchor(sm: SessionManager, name: string, summary: string, opts: { toolName?: string; argName?: string; resultCallId?: string } = {}) {
-  const callId = `call-${name}`;
-  const call = sm.appendMessage(anchorCall(callId, opts.argName ?? name, opts.toolName));
-  const result = sm.appendMessage({
-    role: "toolResult", toolCallId: opts.resultCallId ?? callId, toolName: opts.toolName ?? "smart_navigation",
-    content: [{ type: "text", text: summary }], isError: false, timestamp: 2,
-    details: { anchor: { name, targetId: call, summary } },
-  });
-  return { call, result };
-}
+import { addAnchor, anchorCall, writeSession } from "./navigation-fixture.ts";
 
 describe("anchor recognition", () => {
   it("accepts owned, legacy and human anchors only", () => {
@@ -217,21 +196,6 @@ describe("recallAnchors", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nav-recall-"));
     temps.push(dir);
     return dir;
-  }
-
-  /** Persist a real session with anchors stamped at the given times; returns the file. */
-  function writeSession(root: string, subdir: string, cwd: string, anchors: Array<[name: string, summary: string, at: string]>, mtime: number): string {
-    const dir = path.join(root, subdir);
-    fs.mkdirSync(dir, { recursive: true });
-    const sm = SessionManager.inMemory(cwd);
-    sm.appendMessage({ role: "user", content: "start", timestamp: 1 });
-    const times = new Map<string, string>();
-    for (const [name, summary, at] of anchors) times.set(addAnchor(sm, name, summary).result, at);
-    const lines = [sm.getHeader(), ...sm.getEntries().map(e => ({ ...e, timestamp: times.get(e.id) ?? e.timestamp }))];
-    const file = path.join(dir, `${sm.getSessionId()}.jsonl`);
-    fs.writeFileSync(file, lines.map(line => JSON.stringify(line)).join("\n") + "\n");
-    fs.utimesSync(file, mtime, mtime);
-    return file;
   }
 
   it("matches the project home-portably across session directories, newest first", async () => {
@@ -503,6 +467,28 @@ describe("the session reader", () => {
       read.mockRestore();
       if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
       else process.env.PI_CODING_AGENT_DIR = previous;
+    }
+  });
+
+  it("bounds cached anchor text without losing results or rescanning large sessions", async () => {
+    const dir = root();
+    const summary = "s".repeat(10_000);
+    for (let i = 0; i < 3; i++) {
+      const lines = Array.from({ length: 50 }, (_, j) =>
+        anchor(i + "-" + j, "2026-01-01T00:00:01.000Z").replace("needle ", summary));
+      write(dir, i + ".jsonl", [header, plain(600_000), ...lines]);
+    }
+    const first = await recall(dir);
+    expect(first.total).toBe(150);
+    const reads = spyOn(fs, "read");
+    try {
+      expect(await recall(dir)).toEqual(first);
+      const lengths = reads.mock.calls.map((args: unknown[]) => Number(args[3]));
+      expect(lengths.length).toBeGreaterThan(0);
+      expect(lengths.length).toBeLessThan(3 * 51);
+      expect(lengths).not.toContain(READ_CHUNK_BYTES);
+    } finally {
+      reads.mockRestore();
     }
   });
 

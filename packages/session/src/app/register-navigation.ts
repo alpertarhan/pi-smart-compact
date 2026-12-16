@@ -216,10 +216,10 @@ export function registerNavigation(pi: ExtensionAPI, options: NavigationHooks = 
    return { ok: true, message: "Pivot applied with carryover. Files and processes were not rolled back." };
   } finally { if (applying === operation) applying = undefined; }
  };
- const queryRecall = (ctx: ExtensionContext, query: Parameters<NavigationPanelActions["recall"]>[0] = {}) => {
+ const queryRecall = (ctx: ExtensionContext, query: Parameters<NavigationPanelActions["recall"]>[0] = {}, excludeFile?: string) => {
   enabled();
   if (!config().contextRecallEnabled) throw new Error("Cross-session anchor recall is disabled in Smart Compact settings.");
-  return recallAnchors({ ...query, sessionsDir: sessionsDir(), cwd: ctx.cwd });
+  return recallAnchors({ ...query, sessionsDir: sessionsDir(), cwd: ctx.cwd, excludeFile });
  };
 
  registerSessionTool(pi, ["anchor", "pivot"], {
@@ -256,7 +256,7 @@ export function registerNavigation(pi: ExtensionAPI, options: NavigationHooks = 
     });
    }
    if (params.action === "recall") {
-    const found = await queryRecall(ctx, { ...params, scope: "cwd", signal });
+    const found = await queryRecall(ctx, { ...params, scope: "cwd", signal }, ctx.sessionManager.getSessionFile?.());
     return reply(pageText(found, params.offset ?? 0) + "\nUse Pi's /resume to open a different session.", {
      display: { kind: "anchor-recall", count: found.total },
     });

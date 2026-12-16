@@ -295,6 +295,7 @@ async function peekSessionCwd(file: string): Promise<string | undefined> {
 }
 
 interface SessionAnchors {
+ cacheBytes: number;
  stamp: string;
  sessionId: string;
  cwd: string;
@@ -302,8 +303,9 @@ interface SessionAnchors {
  anchors: Array<{ id: string; data: AnchorState; timestamp: string }>;
 }
 
-// Only scanned sessions are stored, pruned to files on disk after each completed recall.
-const sessionAnchorCache = new Map<string, SessionAnchors>();
+// Retain the newest sessions that fit. The offset index can reload the rest without a full scan.
+const MAX_ANCHOR_CACHE_BYTES = 2 * 1024 * 1024;
+let sessionAnchorCache = new Map<string, SessionAnchors>();
 
 // Header cwd per file, so sessions of other projects are not re-opened on every cwd-scoped recall.
 const peekedCwdCache = new Map<string, { stamp: string; cwd: string | undefined }>();
@@ -490,10 +492,16 @@ type AnchorIndex = Awaited<ReturnType<typeof openAnchorIndex>>;
 async function loadSessionAnchors(session: SessionFile, index: AnchorIndex, scanBuffer: () => Buffer, signal: AbortSignal | undefined): Promise<SessionAnchors> {
  throwIfAborted(signal);
  const { file, stamp, size } = session;
- const empty = (): SessionAnchors => ({ stamp, sessionId: "", cwd: "", anchors: [] });
+ const empty = (): SessionAnchors => ({ stamp, sessionId: "", cwd: "", anchors: [], cacheBytes: Infinity });
  const finish = (result: SessionAnchors, complete = true) => {
   result.anchors.reverse();
-  if (complete) sessionAnchorCache.set(file, result);
+  if (complete) {
+   // Allow two bytes per code unit plus space for each record, even on single-byte VMs.
+   result.cacheBytes = 256 + 2 * (file.length + result.cwd.length + result.sessionId.length);
+   for (const { id, data, timestamp } of result.anchors) {
+    result.cacheBytes += 192 + 2 * (id.length + timestamp.length + data.name.length + data.summary.length + data.targetId.length);
+   }
+  }
   return result;
  };
  const ranges = index.get(stamp);
@@ -531,12 +539,15 @@ function timeValue(timestamp: string): number {
  * timer, no provider or database work. `cwd` scope (default) matches the
  * header cwd home-portably; sessions with an unknown cwd never match it.
  */
-export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: string; cwd: string }): Promise<AnchorRecallPage> {
+export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: string; cwd: string; excludeFile?: string }): Promise<AnchorRecallPage> {
  const { signal } = options;
  throwIfAborted(signal);
  const scope = options.scope ?? "cwd";
  const wantCwd = homeRelative(options.cwd);
  const files = await listSessionFiles(options.sessionsDir, signal);
+ const exclude = options.excludeFile && path.resolve(options.excludeFile);
+ const nextCache = new Map<string, SessionAnchors>();
+ let remaining = MAX_ANCHOR_CACHE_BYTES;
  const hits: AnchorRecallHit[] = [];
  let index: AnchorIndex | undefined;
  // Scans are sequential within a recall, but concurrent recalls need separate buffers.
@@ -545,6 +556,7 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
 
  for (const session of files) {
   throwIfAborted(signal);
+  if (exclude && path.resolve(session.file) === exclude) continue;
   if (scope === "cwd") {
    let peek = peekedCwdCache.get(session.file);
    if (peek?.stamp !== session.stamp) {
@@ -565,6 +577,10 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
    }
   }
   if (scope === "cwd" && (!loaded.cwd || homeRelative(loaded.cwd) !== wantCwd)) continue;
+  if (loaded.cacheBytes <= remaining) {
+   nextCache.set(session.file, loaded);
+   remaining -= loaded.cacheBytes;
+  }
   for (const anchor of loaded.anchors) {
    if (!matchesKeyword(anchor.data, options.keyword)) continue;
    hits.push({ ...anchor, onBranch: false, sessionId: loaded.sessionId, sessionFile: session.file, cwd: loaded.cwd });
@@ -575,9 +591,7 @@ export async function recallAnchors(options: AnchorRecallQuery & { sessionsDir: 
  await index?.save();
  throwIfAborted(signal);
  const onDisk = new Set(files.map(session => session.file));
- for (const file of sessionAnchorCache.keys()) {
-  if (!onDisk.has(file) && file.startsWith(options.sessionsDir + path.sep)) sessionAnchorCache.delete(file);
- }
+ sessionAnchorCache = nextCache;
  for (const file of peekedCwdCache.keys()) {
   if (!onDisk.has(file) && file.startsWith(options.sessionsDir + path.sep)) peekedCwdCache.delete(file);
  }
