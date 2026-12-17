@@ -576,7 +576,9 @@ can skip maps that exceed the remaining token budget.
 
 1. **Read the branch.** `engine/plan.ts` looks backwards for the newest
    readable `details.block` tagged `engine: "block/1"`. State written by
-   earlier releases is read as extra facts, not rewritten. The block lives in
+   earlier releases is read as extra facts, not rewritten. Pi summary wrappers
+   misclassified as model decisions are filtered on import and when reading
+   an existing block. The block lives in
    Pi's compaction entry; a separate schema-3 snapshot carries issue overrides,
    not the full record. Status, session handoff and the native continuity
    bridge read the block from there.
@@ -601,7 +603,9 @@ can skip maps that exceed the remaining token budget.
    `engine/block.ts` checks each proposed change against its sources. Quoting a
    rule in the history does not make it active. Only later evidence can close
    a peer request. A peer reply is not evidence that a reported technical
-   problem was fixed. A completion supported only by failed commands cannot
+   problem was fixed. A failure can replace one issue with another, but
+   ending the issue requires an eligible citation that is not a failed result.
+   A completion supported only by failed commands cannot
    enter Done or recent history, or retire pending work. A failed attempt that a
    later retry resolved cannot open a new issue on its own. After applying
    changes, only an open issue can supply the blocker. The newest cited
@@ -626,8 +630,9 @@ can skip maps that exceed the remaining token budget.
    issues, decisions and distinct older model rules take turns. Identical
    rules can share a line. Related rewordings use only the space left after
    open work; rules with different exceptions stay eligible in the first
-   pass. The renderer counts omissions without
-   deleting the stored entries. History uses spare space.
+   pass. Spare room can expand decision previews, newest first, without
+   displacing user rules or open issues. The renderer counts omissions
+   without deleting the stored entries. History uses spare space.
    Only then can the modified file list expand, and only if the complete list
    fits. File lists describe the current window. A staged result cannot be
    reused after its base block changes.

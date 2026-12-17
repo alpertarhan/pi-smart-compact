@@ -372,6 +372,11 @@ What to expect:
   with **Done** and **Open Loops**: a successful retry can close an issue
   while the prose still describes it as pending. **Recent record** is history,
   not a second set of active instructions.
+- If the summary model cannot update the handoff, compaction can still finish.
+  **Goal** marks the previous goal as unconfirmed and shows the latest user
+  message from the compacted window when available. Check the conversation
+  that follows before acting. **Recent runs** labels an applied fallback
+  separately from a successful model update.
 - A plan projected below 10% net savings does not start. A finished summary
   that misses its mode target or savings floor is rejected before apply.
 - A manual timeout or failure leaves the conversation unchanged and does not
