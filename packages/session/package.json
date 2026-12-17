@@ -1,6 +1,6 @@
 {
   "name": "pi-smart-session",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Session navigation for Pi Coding Agent. Bookmark milestones, return to an earlier branch and hand off work to a fresh session. Works with or without Smart Compact.",
   "type": "module",
   "license": "MIT",

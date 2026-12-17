@@ -254,9 +254,9 @@ it is not injected into every prompt.
 - **Compaction uses your configured model.** Local cleanup does not.
   Scrubbing reduces exposure but does not guarantee removal of secrets.
   [Storage and privacy](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#storage-and-privacy) · [Security](./SECURITY.md)
-- **11.0.0 ships with a validation exception.** Independent replay, live
-  observation on two machines, live downgrade checks and the target confidence
-  score were not verified for this release. [Release criteria](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/RELEASE.md#4-roll-out-the-rc)
+- **Offline checks do not measure live performance.** The independent replay,
+  two-machine observation, downgrade checks and confidence target have not
+  been verified for 11.1.0. [Release criteria](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/RELEASE.md#4-roll-out-the-rc)
 
 ## Documentation
 

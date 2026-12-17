@@ -10,7 +10,7 @@ import type { CompactConfig, CompressionProfile, EffectiveCompactionMode, Profil
  * `package.json#version`. Do not hand-edit this line for releases; bump
  * package.json and run `bun run sync-version`.
  */
-export const VERSION = "11.0.0";
+export const VERSION = "11.1.0";
 
 export const MEMORY_STATUS_TYPE = "smart-compact-memory-status";
 /** Engine tag a block-engine compaction writes into its details; the base is read back only from entries carrying it. */
