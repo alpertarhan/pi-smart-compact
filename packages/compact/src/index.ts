@@ -18,7 +18,7 @@ import {
 import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
 import { loadConfig, type GlobalConfigPath } from "../../shared/src/utils/config.ts";
 import { effectiveContextWindow, getProviderCaps, safeContextPercent } from "../../shared/src/utils/tokens.ts";
-import { appendMetricsSnapshot, readMetricsLog } from "./utils/cache.ts";
+import { appendMetricsSnapshot } from "./utils/cache.ts";
 import { toolExpiryMetrics } from "./app/steps/metrics.ts";
 import { onRunOutcome, runSmartCompact } from "./app/run-smart-compact.ts";
 import { registerCompactionDelivery } from "./app/compaction-delivery.ts";
@@ -606,9 +606,7 @@ export function registerCompact(pi: ExtensionAPI): void {
  footerStatus.refresh(ctx);
  showReceipt(pi, ctx, appliedReceipt(candidate.details));
     // Every committed summary reports its source: an LLM summary ends the fallback streak.
-    notifySummaryFallback(pi, ctx, sessionId, candidate.details, candidate.details.summarySource === "fallback"
-     ? readMetricsLog(200).filter(entry => entry.sessionId === sessionId && entry.runId !== candidate.runId)
-     : []);
+    notifySummaryFallback(pi, ctx, sessionId, candidate.details);
     // Summary pseudo-anchor (best-effort): recall surface + pivot target for
     // the post-compaction branch. Bookkeeping failures must not fail the commit.
     try {

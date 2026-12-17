@@ -7,8 +7,7 @@ import { home } from "../../../shared/src/infra/paths.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
 import type { LoadedConfig } from "../../../shared/src/utils/config.ts";
 import type { CompactConfig } from "../../../shared/src/types.ts";
-import { readMetricsLog } from "../utils/cache.ts";
-import { formatSummarySplit, summarySourceSplit } from "../domain/telemetry.ts";
+import { recentSessionRuns, sessionSummaries } from "./session-summaries.ts";
 import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
 import { effectiveContextWindow } from "../../../shared/src/utils/tokens.ts";
 import { contextPressure } from "./background-preparation.ts";
@@ -170,11 +169,11 @@ export async function describeEffectiveState(
     if (store.baseUrl) lines.push("Existing server: " + label(store.baseUrl) + "; bank " + label(store.bankId));
     if (config.memoryBackend === "hindsight") lines.push("Hindsight only: no Mnemopi access or local fallback; no server is installed.");
   }
-  const sessionRuns = isUnresolvedSessionId(sessionId) ? [] : readMetricsLog(200).filter(entry => entry?.sessionId === sessionId);
+  const sessionRuns = recentSessionRuns(sessionId);
   const last = sessionRuns.at(-1);
   lines.push(last ? "Last session record: " + label(last.ts) + " · " + label(last.status) + " · " + label(last.engine ?? last.method)
     : "Last session record: none in the recent local log");
-  const split = formatSummarySplit(summarySourceSplit(sessionRuns));
-  if (split) lines.push(split + " this session (applied runs)");
+  const summaries = sessionSummaries(ctx, sessionId, sessionRuns);
+  if (summaries.text) lines.push(summaries.text + " (applied runs)");
   return lines.join("\n");
 }
