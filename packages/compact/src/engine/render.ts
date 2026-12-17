@@ -264,9 +264,10 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
 export function renderHandoff(block: ContinuityBlock, input: RenderInput, measure: LineCost = estimateTokens): RenderResult {
  const result = fitHandoff(block, input, measure, false);
  if (result.tokens <= input.budgetTokens) return result;
- if (input.interruptedResearch) return renderHandoff(block, { ...input, interruptedResearch: undefined }, measure);
- // Only shorten boilerplate once the normal refits fail. Restart with room for the latest user evidence.
+ // Shorten boilerplate before giving up the checkpoint recovery notice.
  const compact = fitHandoff(block, input, measure, true);
+ if (compact.tokens <= input.budgetTokens) return compact;
+ if (input.interruptedResearch) return renderHandoff(block, { ...input, interruptedResearch: undefined }, measure);
  return compact.tokens < result.tokens ? compact : result;
 }
 
