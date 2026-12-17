@@ -13,7 +13,7 @@
   (`smart_recall`, `smart_save_memory`) from `pi-smart-memory`. Both are optional
   and never installed for you; loading one is the opt-in and needs
   no new setting. Tool and command names, stored data and shared settings are unchanged.
-- Install stable `pi-smart-compact` 11.0.0 (`pi install npm:pi-smart-compact`)
+- Install stable `pi-smart-compact` 11.x (`pi install npm:pi-smart-compact`)
   before you add either package. Never run them next to 10.9
   or older, or an earlier 11.0 release candidate that bundled these features: the same tools can register twice.
 - Already on rc.3 or rc.4? Keep the add-ons. Check `pi list` to confirm

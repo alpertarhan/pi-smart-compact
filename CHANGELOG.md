@@ -4,18 +4,35 @@
 
 ## [Unreleased]
 
+## [11.1.0] - 2026-12-17
+
+### Smart Compact
+
 - Confirm the complete rewind before counting research as finished. Avoid competing background preparation and explain how to continue if compaction invalidates a checkpoint.
 - Mark interrupted research in Smart Compact summaries with the topic and recent evidence references when they fit.
 - Show how often research gets another turn after 84% of the model window in interactive status metrics. No warning is sent.
+- Count applied summaries across session branches without losing older runs to other sessions. Label partial counts when the full history is unavailable.
+- Shorten empty sections when a calibrated reader prices a small handoff over budget. Keep pinned files and distinguish quoted user evidence from instructions.
 - Keep issues open when the only evidence for closing them is a failed result. Mark carried goals as unconfirmed on fallback and keep old summary wrappers out of decisions.
 - Show full decisions when space permits. Check the first messages after compaction for lost context and distinguish missing reports from zero scores.
 - Keep file-path instructions and current work visible when old model notes repeat. Recover the exact archived page for ranged and parent-session reads.
 - Use the same evidence and user turn for model selection and compaction. Keep map calls within the selected provider's concurrency limit and preserve batch order.
 - Estimate missing or zero-filled usage without miscounting cache hits. Release all acquired background slots on failure.
 - Record expired tool preparations as discarded spend. Count only applied savings in totals and exclude neutral outcomes from group reliability.
-- Report invalid Memory destinations without silently selecting a different store. Session and Memory remain optional.
+- Apply only the summary the user approved and keep lazy tool selections across tree navigation.
 
-- Update the optional Mnemopi engine to 19.6.1. Use the install command from your installed version of Memory. Compact and Hindsight do not require this component.
+### Optional packages
+
+- `pi-smart-session` 0.1.1 keeps the requested anchor in batched calls, resolves hidden anchors without masking labels and limits how much history recall caches.
+- `pi-smart-memory` 0.1.1 stops on invalid destinations, distinguishes Hindsight replacements from retries and reports unconfirmed indexing without hiding recall results. The optional Mnemopi engine is now 19.6.1. Use the install command from the installed version of Memory.
+
+### Upgrading from 11.0.0
+
+Update Compact first, then update the optional packages you already use and run `/reload`. No data migration is required. Compact and Hindsight do not require Mnemopi.
+
+### Validation limits
+
+The independent four-session replay, multi-day observation on two machines, live downgrade and return checks, and a Data Confidence score of at least 85 have not been verified for this version. Offline checks do not establish model quality or savings.
 
 ## [11.0.0] - 2026-12-14
 

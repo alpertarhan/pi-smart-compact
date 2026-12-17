@@ -78,7 +78,7 @@ Requirements: Pi Coding Agent 1.6.1 or newer, Node.js 22.19 or newer.
 pi install npm:pi-smart-compact
 ```
 
-This guide covers 11.0.0. The command installs npm `latest`.
+This guide covers 11.1.0. The command installs npm `latest`.
 Install Compact before adding Session or Memory to a bundled installation.
 
 Then, inside Pi:
@@ -111,7 +111,7 @@ Without Memory, handoff works from the note, anchors, ledger and `pinPaths` and 
 
 ## Update an existing installation
 
-To move from 10.x or a prerelease to 11.0.0:
+To update to 11.1.0 from 11.0.0, a prerelease or 10.x:
 
 1. Let the active turn and any compaction finish, and let queued notifications
    arrive before restarting. The notification queue is in memory, not persistent.
@@ -122,14 +122,15 @@ To move from 10.x or a prerelease to 11.0.0:
 3. Run `pi list` to check the source. Use `npm:pi-smart-compact` for stable
    updates, not `npm:pi-smart-compact@next` or a pinned release candidate.
 4. Install any missing [optional packages](#install-only-part-of-it) you used
-   before. Keep the ones already installed alongside rc.3 or rc.4.
+   before. If you already use Session or Memory, update those packages
+   separately to get their fixes. Compact does not install them.
 5. Run `/reload` in Pi and check `/smart-compact extensions` and `/smart-compact status`.
 
 The command selects npm `latest`; it does not upgrade Pi itself or your global
 Node.js, Bun or npm. Pi `1.6.1+` and Node.js `22.19+` still apply. The
 `/smart-compact` command, `smart_*` tools and the settings namespace keep their names.
 
-Version 11.0.0 removes several settings and features; see
+If you are upgrading from 10.x, version 11 removed several settings and features; see
 [Migrating to 11](./MIGRATING_TO_V11.md) for the full list. It also changes the memory store:
 
 - The default memory store is now Mnemopi (10.x: the local context graph). After
@@ -1140,7 +1141,7 @@ What is not covered:
 | Edited `settings.json` by hand, tool list or footer not updated | External edits are read on the next operation; tool and footer state refresh on `/reload` or session restore. |
 | Warning line at the top of Settings | Some `settings.json` values were invalid or converted and are being ignored; the line names them. |
 | Fallback in progress or metrics | Intermediate recovery, not an apply result. The final `Smart compact applied` receipt in the transcript discloses fallback use. Generation error details remain in the `m` report of `/smart-compact status` and verbose output. |
-| `Smart Compact: summary fell back to deterministic text (cause: …; summary model …)` | The applied summary is the deterministic fallback, not an LLM summary; it carries no LLM quality score. An isolated fallback is noted once per session and summary model; consecutive fallbacks warn every time. The effective state shows `LLM summaries x/y this session`; the `m` report of `/smart-compact status` shows the literal error. |
+| `Smart Compact: summary fell back to deterministic text (cause: …; summary model …)` | The applied summary is the deterministic fallback, not an LLM summary; it carries no LLM quality score. An isolated fallback is noted once per session and summary model; consecutive fallbacks warn every time. The `m` report of `/smart-compact status` shows the error. `Recent records only` before the summary counts means [the full session could not be counted](./evaluation.md#telemetry-report). |
 | Timeout or yield failure | No Smart Compact summary was applied. During host-triggered compaction, Pi may then produce its own summary; that is a separate outcome. A single `Smart Compact: ...` line explains the failure. Details: the `m` report of `/smart-compact status`. Stack traces: `DEBUG=smart-compact`. |
 | `Cache miss: … tokens re-billed (~$…)` | Pi's own notice, not a compaction failure. The amount is a token-price estimate, not a verified invoice. Smart Compact records rebuild attribution in `status` and the metrics report without a duplicate toast. |
 

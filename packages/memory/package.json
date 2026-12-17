@@ -1,6 +1,6 @@
 {
   "name": "pi-smart-memory",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Project memory for Pi Coding Agent. Save and recall decisions across sessions with local Mnemopi or your Hindsight server. Works with or without Smart Compact.",
   "type": "module",
   "license": "MIT",

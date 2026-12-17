@@ -1,6 +1,6 @@
 {
 	"name": "pi-smart-compact",
-	"version": "11.0.0",
+	"version": "11.1.0",
 	"description": "Smart Compact — stateful compaction for Pi Coding Agent. Track decisions and open work across long sessions and recover archived tool output on demand.",
 	"type": "module",
 	"packageManager": "bun@1.4.5",
