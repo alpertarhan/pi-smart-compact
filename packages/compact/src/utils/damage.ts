@@ -5,10 +5,12 @@
 
 import type { LlmMessage, SmartCompactDetails } from "../../../shared/src/types.ts";
 import { isToolCallBlock } from "../../../shared/src/utils/type-guards.ts";
-import { extractText } from "./extraction.ts";
+import { extractText, isNestedFileCall } from "./extraction.ts";
 import {
   classifyToolOperation,
+  CODEMODE_TOOL,
   extractToolPath,
+  normalizeToolName,
 } from "../domain/tool-semantics.ts";
 import { errorDetail, recordIssue } from "../../../shared/src/utils/issues.ts";
 import { isSharedProjectId } from "../../../shared/src/utils/fingerprint.ts";
@@ -58,57 +60,62 @@ export function detectDamage(
   details: SmartCompactDetails,
 ): DamageReport {
   const signals: RegressionSignal[] = [];
-  const reReadFiles: string[] = [];
-  const reReadCounts = new Map<string, number>();
+  const reReadFiles = new Set<string>();
+  const seenPages = new Set<string>();
+  const repeated = new Set<string>();
+  const pendingScripts = new Set<string>();
   const compactedFiles = new Set(
-    details.modifiedFiles.map((f) => f.toLowerCase()),
-  );
-  const compactedReadFiles = new Set(
-    details.readFiles.map((f) => f.toLowerCase()),
+    [...details.modifiedFiles, ...details.readFiles].map(f => f.toLowerCase()),
   );
 
-  for (let i = 0; i < postMessages.length; i++) {
-    const msg = postMessages[i];
-    const text = extractText(msg.content).toLowerCase();
+  function recordRead(file: string, args: Record<string, unknown>) {
+    const key = file.toLowerCase();
+    if (!compactedFiles.has(key)) return;
+    reReadFiles.add(file);
+    // Paging through a file is normal continuation. Score only a repeated page, once per file.
+    const offset = typeof args.offset === "number" ? args.offset : "";
+    const limit = typeof args.limit === "number" ? args.limit : "";
+    const page = key + "\0" + offset + ":" + limit;
+    if (seenPages.has(page) && !repeated.has(key)) {
+      repeated.add(key);
+      signals.push({
+        type: "re-read",
+        severity: "medium",
+        detail: "Agent repeatedly re-read compacted file: " + file,
+      });
+    }
+    seenPages.add(page);
+  }
 
-    // ── Re-read detection: agent reads files that were in the compacted section ──
-    if (msg.role === "assistant") {
-      const blocks = Array.isArray(msg.content) ? msg.content : [];
-      for (const b of blocks) {
-        if (isToolCallBlock(b)) {
-          const operation = classifyToolOperation(b.arguments, b.name);
-          const fp =
-            operation === "read" ||
-            operation === "search" ||
-            operation === "list"
-              ? extractToolPath(b.arguments)
-              : undefined;
-          if (fp) {
-            const fpLower = fp.toLowerCase();
-            if (
-              compactedFiles.has(fpLower) ||
-              compactedReadFiles.has(fpLower)
-            ) {
-              if (!reReadFiles.includes(fp)) reReadFiles.push(fp);
-              const count = (reReadCounts.get(fpLower) ?? 0) + 1;
-              reReadCounts.set(fpLower, count);
-              // One re-read is normal continuation behavior. Repeated reads of
-              // the same compacted file are a stronger loss signal.
-              if (count === 2) {
-                signals.push({
-                  type: "re-read",
-                  severity: "medium",
-                  detail: "Agent repeatedly re-read compacted file: " + fp,
-                });
-              }
-            }
-          }
+  for (const msg of postMessages) {
+    if (msg.role === "assistant" && Array.isArray(msg.content)) {
+      for (const b of msg.content) {
+        if (!isToolCallBlock(b)) continue;
+        if (normalizeToolName(b.name) === CODEMODE_TOOL) {
+          if (typeof b.id === "string" && b.id.trim()) pendingScripts.add(b.id);
+          continue;
+        }
+        if (b.id) pendingScripts.delete(b.id);
+        const operation = classifyToolOperation(b.arguments, b.name);
+        if (operation === "read" || operation === "search" || operation === "list") {
+          const file = extractToolPath(b.arguments);
+          if (file) recordRead(file, b.arguments);
         }
       }
     }
 
-    // ── Re-question detection: user re-asks about compacted topics ──
+    if (msg.role === "toolResult" && msg.toolCallId && pendingScripts.delete(msg.toolCallId) &&
+        (!msg.toolName || normalizeToolName(msg.toolName) === CODEMODE_TOOL) && Array.isArray(msg.nestedCalls?.calls)) {
+      const seenChildren = new Set<string>();
+      for (const child of msg.nestedCalls.calls) {
+        if (!isNestedFileCall(child, msg.toolCallId) || child.name !== "read" || seenChildren.has(child.id)) continue;
+        seenChildren.add(child.id);
+        recordRead(child.arguments.path, child.arguments);
+      }
+    }
+
     if (msg.role === "user") {
+      const text = extractText(msg.content).toLowerCase();
       for (const pattern of COMPLAINT_PATTERNS) {
         if (pattern.test(text)) {
           signals.push({
@@ -177,7 +184,7 @@ export function detectDamage(
     summary: parts.length
       ? "Damage score: " + damageScore + "/100 — " + parts.join(", ")
       : "No regression signals detected (score: 0)",
-    reReadFiles,
+    reReadFiles: [...reReadFiles],
   };
 }
 
@@ -220,7 +227,7 @@ export function logDamageReport(
   details: SmartCompactDetails,
   projectId?: string,
 ): void {
-  if (projectId && isSharedProjectId(projectId)) return;
+  if (!details.runId?.trim() || (projectId && isSharedProjectId(projectId))) return;
   const entry = {
     ts: new Date().toISOString(),
     runId: details.runId,

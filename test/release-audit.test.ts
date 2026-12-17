@@ -23,7 +23,7 @@ describe("release gate suite coverage", () => {
     try {
       mkdirSync(join(dir, "test"));
       mkdirSync(join(dir, "scripts"));
-      // A passing sentinel, so only the 30 absent suites can make the gate fail.
+      // A passing sentinel, so only the missing suites can make the gate fail.
       writeFileSync(join(dir, "test/removed-names.test.ts"), 'import { test, expect } from "bun:test"; test("sentinel", () => expect(1).toBe(1));');
       copyFileSync(join(repo, "scripts/eval-gate.ts"), join(dir, "scripts/eval-gate.ts"));
       const run = Bun.spawnSync(["bun", "run", "scripts/eval-gate.ts"], { cwd: dir, stdout: "pipe", stderr: "pipe" });

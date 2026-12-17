@@ -1,5 +1,5 @@
 import type { CompactMetricsEntry, PipelinePhaseTiming } from "../../../shared/src/types.ts";
-import { formatSummaryCounts, summarySourceSplit } from "../domain/telemetry.ts";
+import { formatSummaryCounts, summarySourceOf, summarySourceSplit } from "../domain/telemetry.ts";
 import { buildDashboardInsights, type DashboardInsights, metricDuration } from "./dashboard-insights.ts";
 import { readMetricsLog } from "../utils/cache.ts";
 import { readDamageReports } from "../utils/damage.ts";
@@ -22,8 +22,9 @@ function formatMetricRun(entry: CompactMetricsEntry, index: number): string {
   const date = entry.ts ? new Date(entry.ts) : undefined;
   const pad = (value: number) => String(value).padStart(2, "0");
   const when = date ? pad(date.getMonth() + 1) + "/" + pad(date.getDate()) + " " + pad(date.getHours()) + ":" + pad(date.getMinutes()) : "unknown time";
+  const status = entry.status === "success" && summarySourceOf(entry) === "fallback" ? "applied fallback" : entry.status ?? "?";
   return String(index).padStart(2, " ") + ". " + when + " · " + (entry.mode ?? entry.profile ?? "?")
-    + " · " + (entry.engine ?? entry.method ?? "?") + " · " + (entry.status ?? "?")
+    + " · " + (entry.engine ?? entry.method ?? "?") + " · " + status
     + (entry.status === "discarded" ? "" : " · saved " + metricNum(entry.tokensSaved) + "t");
 }
 
@@ -132,8 +133,14 @@ function engineSection(all: CompactMetricsEntry[], damage: () => { runId: string
   const durations = rows.map(metricDuration).filter(Boolean);
   const costs = rows.map(e => e.costUsd).filter((v): v is number => typeof v === "number");
   const tokens = rows.map(e => (e.totalInput ?? 0) + (e.totalOutput ?? 0));
-  const damageByRun = new Map(damage().map(row => [row.runId, row.damageScore]));
-  const scores = rows.flatMap(e => (e.runId && damageByRun.has(e.runId) ? [damageByRun.get(e.runId) as number] : []));
+  const applied = rows.filter(e => e.status === "success");
+  const damageByRun = new Map((applied.length ? damage() : []).map(row => [row.runId, row.damageScore]));
+  const scores = applied.map(e => e.runId ? damageByRun.get(e.runId) : undefined).filter(score => score !== undefined);
+  const high = scores.filter(score => score >= 50).length;
+  const damageSummary = scores.length
+    ? scores.length + " joined, " + high + " at ≥50 (" + metricPct(high / scores.length) + "), mean " + average(scores).toFixed(1)
+      + " · " + (applied.length - scores.length) + " unmeasured"
+    : "not measured (" + applied.length + " applied)";
   const harmRows = rows.filter(e => e.harm);
   const harmTotals = new Map<string, number>();
   for (const e of harmRows) for (const [key, value] of Object.entries(e.harm ?? {})) harmTotals.set(key, (harmTotals.get(key) ?? 0) + value);
@@ -147,7 +154,7 @@ function engineSection(all: CompactMetricsEntry[], damage: () => { runId: string
     "- Duration: p50 " + percentile(durations, 50) + "ms, p95 " + percentile(durations, 95) + "ms",
     "- Cost: " + (costs.length ? "median " + usd(percentile(costs, 50)) + ", total " + usd(costs.reduce((sum, v) => sum + v, 0)) + " over " + costs.length + " priced run(s)" : "no priced runs")
       + " · tokens (in+out): median " + percentile(tokens, 50) + ", total " + tokens.reduce((sum, v) => sum + v, 0),
-    "- Damage: " + scores.length + " joined, " + scores.filter(s => s >= 50).length + " at ≥50 (" + metricPct(scores.length ? scores.filter(s => s >= 50).length / scores.length : 0) + "), mean " + (scores.length ? average(scores).toFixed(1) : "—"),
+    "- Damage: " + damageSummary,
     ...(harmTotals.size ? [
       "",
       "## Strictness harm",

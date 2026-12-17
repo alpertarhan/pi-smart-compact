@@ -469,6 +469,24 @@ describe("metrics reporting", () => {
       expect(report).toContain("- Damage: 2 joined, 1 at ≥50 (50%), mean 45.0");
     });
 
+    it("labels an applied fallback without turning it into a failed run", () => {
+      const applied = row({ engine: "block/1", engineRung: 3, summarySource: "fallback", failureKind: "authentication" });
+      const report = metricsReport.buildMetricsReport([applied, { ...applied, status: "dry-run" }], undefined, () => []);
+      expect(report).toContain("success 1, dry-run 1");
+      expect(report).toContain("block/1 · applied fallback");
+      expect(report).toContain("block/1 · dry-run");
+    });
+
+    it("distinguishes an unmeasured applied run from a zero score", () => {
+      const none = metricsReport.buildMetricsReport(engine, undefined, () => []);
+      expect(none).toContain("- Damage: not measured (3 applied)");
+      const report = metricsReport.buildMetricsReport(engine, undefined, () => [
+        { runId: "a", damageScore: 25 }, { runId: "a", damageScore: 0 },
+        { runId: "d", damageScore: 100 },
+      ]);
+      expect(report).toContain("- Damage: 1 joined, 0 at ≥50 (0%), mean 0.0 · 2 unmeasured");
+    });
+
     it("lists each harm key per 100 runs", () => {
       const report = metricsReport.buildMetricsReport([old, ...engine], undefined, damage);
       expect(report).toContain("## Strictness harm");

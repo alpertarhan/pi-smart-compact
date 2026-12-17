@@ -20,6 +20,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { RunContext } from "../run-context.ts";
 import type {
+  LlmMessage,
   MetricsSnapshot,
   PendingCompaction,
 } from "../../../../shared/src/types.ts";
@@ -32,11 +33,10 @@ import {
   logDamageReport,
   writeRemediationHints,
 } from "../../utils/damage.ts";
-import { sanitizeSmartCompactDetails } from "../../../../shared/src/utils/type-guards.ts";
+import { isRecord, sanitizeSmartCompactDetails } from "../../../../shared/src/utils/type-guards.ts";
 import { recordFailureMetrics } from "./metrics.ts";
 import type { ReducedRc } from "../run-context.ts";
-import { convertToLlm } from "@earendil-works/pi-coding-agent";
-import { asBranchMessage } from "../../infra/ai-messages.ts";
+import { extractText, HISTORY_SUMMARY_RE, isInjectedMessage } from "../../utils/extraction.ts";
 import { clearCompactProgress } from "../../ui/overlays.ts";
 import { formatCompactErrorForUi } from "../../ui/error-format.ts";
 import { branchEntryIds } from "../../../../shared/src/infra/session-identity.ts";
@@ -101,23 +101,10 @@ export async function commitAppliedCompaction(
 /** Run post-compaction damage detection. Best-effort — never throws. */
 export function runDamageDetection(rc: RunContext): void {
   try {
-    const postCompactMsgs = rc.msgs
-      .slice(rc.keepFrom)
-      .map((e) => convertToLlm([asBranchMessage(e.message)]))
-      .flat();
-    if (postCompactMsgs.length <= 2) return;
-
-    const lastCompaction = rc.branch
-      .filter((e: unknown) => (e as { type?: string })?.type === "compaction")
-      .slice(-1)[0] as { details?: unknown } | undefined;
-    if (!lastCompaction?.details) return;
-
-    // The previous compaction may have been written by an older version of
-    // this extension or even a different compaction extension entirely.
-    // detectDamage feeds the details into `new Set(modifiedFiles)` and reads
-    // `topics.toLowerCase().split(...)`, both of which crash on the wrong
-    // shape. Validate before touching it.
-    const safeDetails = sanitizeSmartCompactDetails(lastCompaction.details);
+    const boundary = rc.branch.findLastIndex(e => isRecord(e) && e.type === "compaction");
+    const previous = rc.branch[boundary];
+    if (!isRecord(previous) || !previous.details) return;
+    const safeDetails = sanitizeSmartCompactDetails(previous.details);
     if (!safeDetails) {
       rc.vlog(
         "Damage detection skipped: previous compaction details have an unrecognized shape",
@@ -125,10 +112,27 @@ export function runDamageDetection(rc: RunContext): void {
       return;
     }
 
-    const damage = detectDamage(
-      postCompactMsgs.slice(0, Math.min(15, postCompactMsgs.length)),
-      safeDetails,
-    );
+    // After Pi's leading summary, projected IDs follow branch order, including
+    // retained older turns. Match provenance only; content may be edited or omitted.
+    let next = 0;
+    while (next < rc.msgs.length && rc.msgs[next].id === previous.id) next++;
+    const sample: LlmMessage[] = [];
+    for (let i = 0; i < rc.branch.length && next < rc.msgs.length; i++) {
+      const source = rc.branch[i];
+      if (!isRecord(source) || source.id !== rc.msgs[next].id) continue;
+      const { message, customType } = rc.msgs[next++];
+      if (i <= boundary || source.type !== "message" || !isRecord(source.message) ||
+          source.message.role !== message.role || message.role === "system" ||
+          customType !== undefined || message.customType !== undefined) continue;
+      if (message.role === "user") {
+        const text = extractText(message.content);
+        if (isInjectedMessage(message, text) || HISTORY_SUMMARY_RE.test(text)) continue;
+      }
+      sample.push(message);
+      if (sample.length === 15) break;
+    }
+    if (sample.length < 3) return;
+    const damage = detectDamage(sample, safeDetails);
     if (damage.damageScore > 0) {
       rc.notify("Previous compaction damage: " + damage.summary, "warning");
     }
