@@ -9,13 +9,15 @@
  *   - Re-read signal: agent reads a file that was already summarized.
  *   - User-complaint signal: user message matches a complaint pattern.
  *   - Re-question signal: user mentions a topic from the compacted section.
- *   - Damage score scales with signal severity (high=25, medium=10, low=3).
+ *   - Damage score scales with signal severity (high=25, medium=10, low=0).
  *   - Clean post-compaction history → score 0, "No regression signals".
  *   - Non-matching reads → no false positive.
  */
 
 import { describe, it, expect } from "bun:test";
+import type { NestedToolCallRecord } from "@earendil-works/pi-ai";
 import { detectDamage } from "../src/utils/damage.ts";
+import { makeToolCallMessage, makeToolResultMessage } from "./fixtures.ts";
 import type { LlmMessage, SmartCompactDetails } from "../../shared/src/types.ts";
 
 function userMsg(text: string): LlmMessage {
@@ -54,6 +56,46 @@ function makeDetails(over: Partial<SmartCompactDetails> = {}): SmartCompactDetai
   };
 }
 
+describe("codemode re-reads", () => {
+  const call = makeToolCallMessage("c", "functions.codemode", { code: 'await tools.read({path:"src/old-config.ts"})' });
+  const read = (id: string, offset = 1) => ({ id, name: "read", arguments: { path: "src/auth.ts", offset }, status: "ok" as const });
+  const result = (calls: NestedToolCallRecord[]): LlmMessage => ({
+    ...makeToolResultMessage("c", "codemode", "read src/old-config.ts", true),
+    nestedCalls: { complete: false, calls },
+  });
+
+  it("counts successful children even when the script failed, sharing page identity with direct reads", () => {
+    const pages = [call, result([read("c/1"), read("c/2", 51)])];
+    expect(detectDamage(pages, makeDetails())).toMatchObject({ damageScore: 0, reReadFiles: ["src/auth.ts"] });
+    const direct = assistantToolCall("read", { path: "src/auth.ts", offset: 51 });
+    expect(detectDamage([...pages, direct], makeDetails()).damageScore).toBe(10);
+    expect(detectDamage([call, result([read("c/1"), read("c/2")])], makeDetails()).damageScore).toBe(10);
+  });
+
+  it("counts separate script calls that reuse a parent and child id", () => {
+    const messages = [call, result([read("c/1")]), call, result([read("c/1")])];
+    expect(detectDamage(messages, makeDetails()).damageScore).toBe(10);
+  });
+
+  it("ignores duplicate children and duplicate results for the same parent", () => {
+    const messages = [call, result([read("c/1"), read("c/1")]), result([read("c/2")])];
+    expect(detectDamage(messages, makeDetails())).toMatchObject({ damageScore: 0, reReadFiles: ["src/auth.ts"] });
+  });
+
+  it("requires a preceding matching script and a successful read with its own id and path", () => {
+    const linked = result([read("c/1")]);
+    const other = makeToolCallMessage("c", "bash", { command: "true" });
+    const messages = [
+      linked, call, { ...linked, toolName: "bash" }, other, linked,
+      call, result([
+        read("other/1"), read("c/"), { ...read("c/2"), status: "error" },
+        { ...read("c/3"), name: "write" }, { ...read("c/4"), arguments: undefined },
+      ]),
+    ];
+    expect(detectDamage(messages, makeDetails()).reReadFiles).toEqual([]);
+  });
+});
+
 describe("detectDamage", () => {
   it("reports zero score for a clean post-compaction history", () => {
     const messages: LlmMessage[] = [
@@ -83,6 +125,13 @@ describe("detectDamage", () => {
     expect(report.signals.filter(s => s.type === "re-read")).toHaveLength(1);
     expect(report.damageScore).toBe(10);
     expect(report.summary).toContain("1 re-read");
+  });
+
+  it("keeps a single hint without scoring different read pages", () => {
+    const pages = [{ offset: 1, limit: 50 }, { offset: 51, limit: 50 }, { offset: 51, limit: 20 }]
+      .map(page => assistantToolCall("read", { path: "src/auth.ts", ...page }));
+    expect(detectDamage(pages, makeDetails())).toMatchObject({ damageScore: 0, reReadFiles: ["src/auth.ts"] });
+    expect(detectDamage([...pages, pages[0]], makeDetails()).damageScore).toBe(10);
   });
 
   it("flags a re-read when the agent reads a previously read file too", () => {

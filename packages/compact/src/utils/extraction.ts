@@ -2,6 +2,7 @@
  * Deterministic tool-call indexing, file-operation tracking and error cataloguing.
  */
 
+import type { NestedToolCallRecord } from "@earendil-works/pi-ai";
 import type { LlmMessage, StructuredExtraction } from "../../../shared/src/types.ts";
 import { NO_OP_RE, LIKELY_ERROR_RE, ERROR_RETRY_WINDOW, ERROR_RESOLVE_WINDOW, TRUNC, ID_PREFIX } from "../../../shared/src/constants.ts";
 import { isRecord, isToolCallBlock, isTextBlock } from "../../../shared/src/utils/type-guards.ts";
@@ -146,6 +147,16 @@ export function buildToolCallIndex(msgs: readonly LlmMessage[]): ToolCallIndex {
   return idx;
 }
 
+/** A failed script can have successful children. Pi omits oversized arguments; never infer them from code. */
+export function isNestedFileCall(
+  child: NestedToolCallRecord,
+  parentId: string | undefined,
+): child is NestedToolCallRecord & { arguments: { path: string } } {
+  return !!parentId && child?.status === "ok" && typeof child.id === "string" &&
+    child.id.startsWith(parentId + "/") && child.id.length > parentId.length + 1 &&
+    typeof child.arguments?.path === "string" && !!child.arguments.path.trim();
+}
+
 export function trackFileOps(
   msgs: LlmMessage[],
   _tcIdx?: ToolCallIndex,
@@ -179,13 +190,11 @@ export function trackFileOps(
     if (m.role !== "toolResult") continue;
     const tc = toolCallForResult(tcIdx, m.toolCallId ?? "", i);
     if (!tc) continue;
-    // A failed script can have successful children. Pi omits oversized arguments; never infer them from code.
     if (Array.isArray(m.nestedCalls?.calls) && normalizeToolName(tc.name) === CODEMODE_TOOL &&
       (!m.toolName || normalizeToolName(m.toolName) === CODEMODE_TOOL)) {
       for (const child of m.nestedCalls.calls) {
-        if (child?.status !== "ok" || typeof child.id !== "string" || !child.id.startsWith(m.toolCallId + "/")) continue;
+        if (!isNestedFileCall(child, m.toolCallId)) continue;
         const args = child.arguments;
-        if (!args || typeof args.path !== "string" || !args.path.trim()) continue;
         if (child.name === "read") recordRead(args.path, i);
         if (child.name === "write" && typeof args.content === "string") recordWrite(args.path, i);
         if (child.name === "edit") {
@@ -587,7 +596,7 @@ export function isNonLiveConstraintText(text: string): boolean {
 }
 
 export const HISTORY_SUMMARY_RE =
-  /^(?:The conversation history before this point was compacted|The following is a summary of a branch that this conversation came back from)[\s\S]*<summary>/i;
+  /^\s*(?:The conversation history before this point was compacted|The following is a summary of a branch that this conversation came back from)[\s\S]*<summary>/i;
 
 /** Match the whole turn: a blocker or instruction after a question is still live. */
 export function isProgressCheck(text: string): boolean {

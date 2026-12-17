@@ -328,6 +328,17 @@ have missing batch notes. A missing score means **coverage not measured**,
 not zero or a perfect result. Compare the actual goal, current rules, open
 issues and next action against the source before drawing conclusions.
 
+**Damage** is a separate, delayed check. At the next compaction preparation,
+Smart Compact samples up to 15 eligible messages after the previous compaction
+on that branch, not the tail the new plan will retain. A sample needs at least
+three messages. Extension notices and prior summaries do not count as user
+complaints. Repeated reads are a signal, not proof that context was lost.
+Different pages of a file can be normal follow-up work.
+
+The report joins the latest available score to each applied block run.
+Unmeasured runs do not enter the mean or the share scoring 50 or more.
+A zero means no scored signal in the sample, not that the handoff was complete.
+
 ## Paired continuation and memory evaluation
 
 `task-eval` loads Compact and Memory explicitly for the paired task, without Session.
