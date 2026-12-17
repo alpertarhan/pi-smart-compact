@@ -2,7 +2,11 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-17
+
 - Keep the requested anchor on the branch when viewing or pivoting to the second anchor in a tool batch, including batches that start with a read.
+- Resolve hidden anchors without masking labels. Exclude the current session from previous-session results and limit how much history recall keeps in memory.
+- Preserve top-level prompt cache markers when trimming nested ones.
 
 ## [0.1.0] - 2026-12-14
 

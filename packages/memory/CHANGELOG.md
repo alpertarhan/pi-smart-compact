@@ -2,8 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-17
+
 - Refuse project memory at the home directory or filesystem root, including symlinks and directories that inherit a home Git repository. Existing facts are not migrated.
 - Pause reads, saves and resolution when settings are unreadable or the selected destination or key is invalid. Missing settings still select Mnemopi, and inactive-store settings do not block the selected store.
+- Distinguish Hindsight document replacements from retries. Report unconfirmed indexing without hiding recall results.
+- Update the optional Mnemopi engine to 19.6.1. Use the install command shown for this version of Memory.
 
 ## [0.1.0] - 2026-12-14
 
