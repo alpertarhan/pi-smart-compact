@@ -52,6 +52,12 @@ describe("renderHandoff", () => {
    expect(findSection(parsed, "goal")!.body).toMatch(/unconfirmed/i);
    expect(findSection(parsed, "next-steps")!.body).toMatch(/confirm/i);
   }
+  const interrupted = renderHandoff(emptyBlock(), { ...options, interruptedResearch: { topic: "Review", refs: [] } },
+   s => estimate.text(banner + s));
+  expect(interrupted.tokens).toBe(estimate.text(banner + interrupted.summary));
+  expect(interrupted.tokens).toBeLessThanOrEqual(256);
+  if (unreduced && samples === 3) expect(interrupted).toEqual(out);
+  else expect(interrupted.summary).toMatch(/Interrupted research.*Do not retry rewind/);
  });
 
  it("keeps pins and distinguishes the previous goal from current evidence in a minimum refit", () => {
@@ -70,20 +76,23 @@ describe("renderHandoff", () => {
 
  it.each([false, true])("interrupted research: fit a minimum handoff or preserve its baseline (fallback: %s)", fallback => {
   const options = input({ budgetTokens: 256, done: [], inFlight: [], next: [], files: { modified: [], read: [], deleted: [] },
-   unreduced: fallback ? { lines: [], prose: "" } : null });
+   unreduced: fallback ? { lines: [], prose: "", latestUser: "Check the status." } : null });
   const interruptedResearch = { topic: "Agent text", refs: ["read [source]"] };
-  const dense = (s: string) => Math.ceil(s.length / 2);
+  const banner = fallback ? "⚠ Handoff not updated by the model; previous state carried, notes below.\n\n" : "";
+  const dense = (s: string) => Math.ceil((banner + s).length / 2);
   const baseline = renderHandoff(emptyBlock(), options, dense);
   expect(baseline.tokens).toBeLessThanOrEqual(256);
   const result = renderHandoff(emptyBlock(), { ...options, interruptedResearch }, dense);
-  if (fallback) expect(result).toEqual(baseline);
-  else {
+  if (fallback) {
+   const notice = "- Interrupted research (incomplete): compaction invalidated checkpoint. Do not retry rewind.";
+   expect(dense(baseline.summary + NL + notice)).toBeGreaterThan(256);
+   expect(result).toEqual(baseline);
+  } else {
    expect(result.tokens).toBeLessThanOrEqual(256);
    expect(result.summary).toMatch(/Interrupted research.*incomplete.*invalidated.*Do not retry rewind/);
    expect(result.summary).not.toContain("Agent text");
   }
   const reader = makeReaderTokenEstimator({ provider: "openai", id: "test", api: "openai-completions" }, new TokenCalibrationStore());
-  const banner = fallback ? "⚠ Handoff not updated by the model; previous state carried, notes below.\n\n" : "";
   const real = renderHandoff(emptyBlock(), { ...options, interruptedResearch }, s => reader.text(banner + s));
   expect(real.tokens).toBe(reader.text(banner + real.summary));
   expect(real.tokens).toBeLessThanOrEqual(256);
