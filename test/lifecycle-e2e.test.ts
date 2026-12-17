@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
-import { captureContextTool, fakePi } from "./helpers/fake-pi.ts";
+import { captureContextTool, captureSmartCompactCommand, fakePi } from "./helpers/fake-pi.ts";
 import { buildSessionProjection, collectEntriesForBranchSummary, createEventBus, CURRENT_SESSION_VERSION, SessionManager, type FileEntry } from "@earendil-works/pi-coding-agent";
 import type { Usage } from "@earendil-works/pi-ai";
 import fs from "node:fs";
@@ -10,6 +10,8 @@ import sessionExtension from "../packages/session/src/extension.ts";
 import { branchEntryIds } from "../packages/shared/src/infra/session-identity.ts";
 import { resetLlmClient, setLlmClient } from "../packages/compact/src/infra/llm-client.ts";
 import { REDUCER_PROMPT } from "../packages/compact/src/engine/reduce.ts";
+import * as pendingSlots from "../packages/compact/src/app/pending-slot.ts";
+import { withoutResearchNotice } from "../packages/compact/src/engine/render.ts";
 import { makeAssistantMessage, promptOf } from "../packages/compact/test/fixtures.ts";
 import { buildMetricsReport } from "../packages/compact/src/ui/metrics-report.ts";
 import { __resetProcessCalibrationForTests } from "../packages/compact/src/infra/services.ts";
@@ -639,6 +641,108 @@ describe("extension lifecycle end to end", () => {
       await dispatch(handlers, "session_shutdown", {}, ctx);
     }
   });
+
+  it.each(["equal", "native", "fresh", "overflow", "manual"])(
+    "repriced stale research notice at the apply gate: %s",
+    async mode => {
+      const createSlot = pendingSlots.createPendingSlot;
+      let ref: ReturnType<typeof createSlot> | undefined;
+      const spy = spyOn(pendingSlots, "createPendingSlot").mockImplementation(opts => {
+        const slot = createSlot(opts);
+        if (opts.onExpire) ref = slot;
+        return slot;
+      });
+      const { pi, handlers, tools, commands } = fakePi({ active: ["smart_context", "smart_compact"] });
+      smartCompactExtension(pi);
+      const calls = installLifecycleModel();
+      const notifications: string[] = [];
+      const ctx = {
+        ...fallbackContext("pending-budget-" + mode, true),
+        getSystemPrompt: () => "stable",
+        waitForIdle: async () => {},
+        ui: { notify: (message: string) => notifications.push(message), setWidget() {}, setStatus() {}, custom: async () => null },
+      };
+      ctx.model.contextWindow = ctx.getContextUsage().tokens + 12_000;
+      const branch = ctx.sessionManager.getBranch();
+      const sessionId = ctx.sessionManager.getSessionId();
+      const signal = new AbortController().signal;
+      const press = (name: string, args: Record<string, unknown>) =>
+        captureContextTool(tools, name).execute("cp", args, signal, undefined, ctx);
+      const fire = (reason: string) => dispatch(handlers, "session_before_compact", { type: "session_before_compact", reason, signal }, ctx);
+      // Swap in a summary whose notice removal crosses the reader's 5% JSON-density
+      // threshold, so the shorter text prices higher; the cap is the only variable.
+      const reprice = (cap: "old" | "next") => {
+        const item = ref!.peek(sessionId)!;
+        const marker = item.summary.split("\n").find(line => line.startsWith("- Interrupted research"))!;
+        expect(marker).toContain("OrphanScope");
+        const header = "\n## Critical Context\n" + marker + "\n";
+        const summary = "[".repeat(104) + "X".repeat(2000 - 104 - withoutResearchNotice(header).length) + header;
+        const price = item.usagePricing!.estimate.text;
+        const old = price(summary), next = price(withoutResearchNotice(summary));
+        expect(next).toBeGreaterThan(old);
+        branch.push({ type: "message", id: "later", parentId: branch.at(-1)!.id, timestamp: new Date().toISOString(),
+          message: { role: "user", content: [{ type: "text", text: "Stop; new scope." }] } });
+        expect(item.researchStillActive!(branch)).toBe(false);
+        ref!.set({
+          ...item, summary,
+          details: {
+            ...item.details,
+            estimatedAfterTokens: item.details.estimatedAfterTokens! + old - item.details.summaryTokens!,
+            summaryTokens: old,
+            summaryBudgetTokens: cap === "next" ? next : old,
+          },
+        });
+        return { summary, next };
+      };
+      try {
+        await press("smart_context", { action: "checkpoint", label: "OrphanScope" });
+        const turn = await dispatch(handlers, "turn_end", { type: "turn_end", outcome: "completed", entries: [], context: { pendingMessages: [] }, toolResults: [{ toolCallId: "cp", isError: false }] }, ctx);
+        branch.push({ ...turn.entries[0], id: "cp-real", parentId: branch.at(-1)!.id });
+        if (mode === "manual") {
+          // Dispatch from compact() so the hook sees the command's run ID.
+          let response: Promise<unknown> | undefined;
+          await captureSmartCompactCommand(commands, "smart-compact").handler("fast", {
+            ...ctx,
+            compact() {
+              reprice("old");
+              response = fire("manual");
+            },
+          });
+          expect(await response).toEqual({ cancel: true });
+          expect(notifications.join("\n")).toMatch(/no longer fits the conversation.*Run \/smart-compact again/);
+          expect(calls).toHaveLength(1);
+          expect(ref!.isPresent(sessionId)).toBe(false);
+          return;
+        }
+        const staged = await press("smart_compact", { mode: "fast" });
+        const { summary, next } = reprice(mode === "equal" ? "next" : "old");
+        expect(ctx.getContextUsage().tokens).toBeGreaterThan(ctx.model.contextWindow - ctx.model.maxTokens);
+        // The advisory percent gate blocks a fresh threshold run; overflow ignores it.
+        if (mode === "native" || mode === "overflow") configure({ minContextPercent: 99 });
+        const result = await fire(mode === "overflow" ? "overflow" : "threshold");
+        expect(result?.cancel).not.toBe(true);
+        expect(ref!.isPresent(sessionId)).toBe(false);
+        if (mode === "equal") {
+          expect(result.compaction.details.runId).toBe(staged.details.runId);
+          expect(result.compaction.summary).toBe(withoutResearchNotice(summary));
+          expect(result.compaction.details.summaryTokens).toBe(next);
+          expect(calls).toHaveLength(1);
+        } else if (mode === "native") {
+          expect(result).toBeUndefined();
+          expect(calls).toHaveLength(1);
+        } else {
+          // fresh or overflow: recovery is a new run, never the stale over-cap candidate.
+          expect(result.compaction.details.runId).toBeString();
+          expect(result.compaction.details.runId).not.toBe(staged.details.runId);
+          expect(result.compaction.summary).not.toContain("OrphanScope");
+          expect(calls).toHaveLength(2);
+        }
+      } finally {
+        spy.mockRestore();
+        await dispatch(handlers, "session_shutdown", {}, ctx);
+      }
+    },
+  );
 
   it("leaves foreground work and native delivery ahead of checkpoint admission", async () => {
     const { pi, tools, handlers } = fakePi({ active: ["smart_context", "smart_compact"] });
