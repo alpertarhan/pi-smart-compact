@@ -98,7 +98,7 @@ must not run next to them.
 | `/smart-compact` | Manual command: opens Home in the TUI, prints help otherwise; `run` compacts; see the [command reference](docs/guide.md#command-reference). Bypasses the adaptive pressure gate, not the yield check. |
 | `session_before_compact` | Auto hook. Returns or stages a pending summary, or runs under pressure; the durable commit waits for the matching `session_compact`. |
 | `session_compact_failed` | Clears extension-owned staged state and records one error or cancellation outcome. |
-| `turn_end` | Commits queued local context edits first; background mode tries bounded trimming before non-blocking speculative preparation. |
+| `turn_end` | Proposes local context edits before speculative preparation. Pi commits drafts after all handlers run. |
 | `agent_settled` | Checks background preparation and requests native `ctx.compact()` at the idle pressure gate; does not commit itself. |
 | `session_shutdown` | Cancels speculative work and awaits late preparation plus discard-metric writes; never applies an unconfirmed candidate. |
 | `context` | Confirms committed context edits and refreshes the anchor footer; does not mutate session history. |
@@ -352,6 +352,29 @@ are pressure-independent (including unknown usage); automatic cleanup and
 agent trim/anchor remain pressure-gated. A second active checkpoint is rejected
 at request and commit time. For a pure read-only detour the delivered context
 is the unchanged checkpoint prefix plus one report, without another model call.
+Only a committed rewind ends the compaction cooldown. After the staged leaf,
+the branch must contain the expected edits, report and rewind control record
+in order, with no conflicting edit to the protected prefix or the report.
+A zero-edit return still needs the report and control record.
+
+A valid checkpoint on the snapshot, including the retained tail, adds a
+one-generation interruption notice to Critical Context when space allows.
+The renderer fits the scrubbed topic and up to three matched read-only result
+references within the reader budget. It copies no result bodies into that note and does not
+promote research metadata to the block or the user's goal. The next preview
+and reduction omit the old notice from both the projected summary and
+previous prose. An independently written summary is not rewritten.
+If the checkpoint changes while a summary waits to be applied, drop only
+the notice. Reprice before the apply checks: a shorter summary can cost
+more tokens at a higher punctuation density. Charge only increases.
+
+The wrap-up measurement tracks one checkpoint started during this run.
+It samples eligible tool boundaries at 84% of the actual model window.
+A subsequent turn and context on the same leaf count as a continuation,
+not proof of model delivery. Only a confirmed rewind or an applied
+compaction closes a measured case. The in-memory totals appear only in
+the interactive status view; scheduling and prompt construction do not
+read them.
 
 A conservative read-only tool allowlist plus shared nested-call normalization
 protects side effects. Rewind removes only whole successful, complete,
@@ -506,6 +529,11 @@ Hygiene can still run.
   content fingerprint proves the captured prefix is unchanged; appended tail
   growth must still satisfy the target, minimum yield and response
   reserve.
+- Checkpoint admission checks for existing work both at tool execution
+  and at the completed batch. A queued return or checkpoint draft defers
+  new speculative starts, not expiry or validation. An active research
+  interval ends on rewind, invalidation, idle or 32 completed batches. The
+  interval is a scheduling hint, not a lock or a deadline for rewind.
 
 `contextPressure` supplies execution, status and TUI with the same policy window
 and early/apply gates (288k/320k for a 400k window at default 80%). Roomy history

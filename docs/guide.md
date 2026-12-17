@@ -501,8 +501,8 @@ size, an `artifact-<hash>` ID and short first/last excerpts.
 Use this for a bounded read-only investigation, not periodic cleanup:
 checkpoint → explore → rewind with findings → continue the original task.
 For a purely read-only detour, the delivered context becomes the unchanged
-checkpoint prefix plus one report. Finish the rewind before implementation
-or your final answer; do not wait for context pressure.
+checkpoint prefix plus one report. If the checkpoint is still valid, finish
+before implementation or your final answer; do not wait for context pressure.
 
 Example inputs (one JSON object per call; explore between checkpoint and rewind):
 
@@ -516,17 +516,32 @@ Example inputs (one JSON object per call; explore between checkpoint and rewind)
   still do by default; an early user-requested anchor cleans up only after
   Pi's dialog approval (`requireApproval: true`).
   Research return is a separate operation, not a cleanup trigger.
+- A checkpoint does not lock the context. If compaction is already running
+  or a summary is ready to apply, let it finish before starting research.
+  During research, Smart Compact defers new background preparation until
+  the agent settles or completes 32 batches, whichever comes first. This
+  limit does not expire the checkpoint. Manual compaction, Pi’s threshold
+  checks and overflow recovery can still run.
 - Check `status` when blocked. Tool permissions, prepared/running compaction,
   a pending pivot and signed-thinking safety checks still apply. Keep/report
   findings if blocked; do not loop, silently replace the checkpoint, or claim
   the rewind completed.
-- `checkpoint`, `rewind` and `trim` return **queued**. Pi commits them at the
-  end of the current tool batch.
+- `checkpoint`, `rewind` and `trim` return **queued**, not confirmation.
+  Pi decides which changes to commit at the end of the tool batch.
 - One checkpoint is active at a time and survives reload. A second checkpoint
   is rejected; finish the active one before starting another investigation.
 - New user instructions, a compaction, branch changes or edits to the context
-  before the checkpoint invalidate rewind. It does not silently drop new
-  requirements.
+  before the checkpoint invalidate rewind. Do not retry it or create a new
+  checkpoint for the old work. Report the evidence still available and any
+  open questions in your reply; a summary may not contain every finding.
+- If Smart Compact writes a summary during research, look under **Critical
+  Context** for the interrupted topic and up to three recent read-only
+  result references, space permitting. These identify session entries,
+  not guaranteed `smart_context read` handles. Check **Progress** and
+  **Open Loops** for findings and unfinished work. A fallback can carry
+  older progress; it cannot infer findings that were never recorded.
+  If even the short notice would exceed the budget, Smart Compact omits
+  it. Pi’s own summaries may not mention the checkpoint.
 - Rewind removes successful read-only tool exchanges as complete call/result
   pairs, including supported graph queries, diagnostics and web research.
   It removes intermediate assistant prose, the rewind call itself and any
@@ -559,6 +574,21 @@ Example inputs (one JSON object per call; explore between checkpoint and rewind)
 - `plan` previews a trim without queuing anything: how many outputs it would remove, how
   many are superseded, whether an automatic batch is ready and the cooldown. The saved
   characters appear only in the tool row.
+
+### Would an earlier warning help?
+
+In Pi’s TUI, open `/smart-compact status` and press `m`. **Research wrap-up
+observations** counts the first eligible tool batch per checkpoint at or
+above 84% of the model window. This is a measurement, not a trigger. It
+sends no warning and adds nothing to the model input.
+
+Compare eligible checkpoints with those that reached the next turn’s
+context before interruption. A single large result can cross both 84%
+and Pi’s compaction threshold, leaving no turn to act. Confirmed rewinds
+and applied compactions are counted separately, along with the total
+number of later completed turns for those cases. Not every observation
+has an outcome: a new prompt or an idle agent can end tracking. Counts
+stay in memory for the current session and reset on reload.
 
 ## Session navigation
 

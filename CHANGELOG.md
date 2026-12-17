@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- Confirm the complete rewind before counting research as finished. Avoid competing background preparation and explain how to continue if compaction invalidates a checkpoint.
+- Mark interrupted research in Smart Compact summaries with the topic and recent evidence references when they fit.
+- Show how often research gets another turn after 84% of the model window in interactive status metrics. No warning is sent.
 - Keep issues open when the only evidence for closing them is a failed result. Mark carried goals as unconfirmed on fallback and keep old summary wrappers out of decisions.
 - Show full decisions when space permits. Check the first messages after compaction for lost context and distinguish missing reports from zero scores.
 - Keep file-path instructions and current work visible when old model notes repeat. Recover the exact archived page for ranged and parent-session reads.
