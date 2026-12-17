@@ -151,7 +151,7 @@ function decisionLine(entry: BlockEntry, preview: boolean): string {
 }
 
 /** A long list of rules must not crowd out both the latest decision and the work still open. */
-function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, room: number, cost: LineCost) {
+function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, room: number, cost: LineCost, empty?: string) {
  const constraints = newestFirst(block, "constraint");
  const issues = newestFirst(block, "issue");
  const decisions = newestFirst(block, "decision");
@@ -227,7 +227,8 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  }
  for (const entry of related) addRule(entry);
  if (missing.length) rules.push(omission(missing, "constraint"));
- if (!rules.length) rules.push("- None recorded.");
+ const noneRecorded = empty ?? "- None recorded.";
+ if (!rules.length) rules.push(noneRecorded);
  const left = unpinned.slice(loops.length - pinned.length);
  if (left.length) loops.push(omission(left, "issue"));
  const shown = choices.length;
@@ -257,25 +258,31 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
   }
   return changed ? choices.join("\n") : null;
  };
- return { constraints: rules.join("\n"), decisions: choices.join("\n") || "- None recorded.", loops: loops.join("\n") || "- None.", expandDecisions };
+ return { constraints: rules.join("\n"), decisions: choices.join("\n") || noneRecorded, loops: loops.join("\n") || (empty ?? "- None."), expandDecisions };
 }
 
 export function renderHandoff(block: ContinuityBlock, input: RenderInput, measure: LineCost = estimateTokens): RenderResult {
+ const result = fitHandoff(block, input, measure, false);
+ if (result.tokens <= input.budgetTokens) return result;
+ if (input.interruptedResearch) return renderHandoff(block, { ...input, interruptedResearch: undefined }, measure);
+ // Only shorten boilerplate once the normal refits fail. Restart with room for the latest user evidence.
+ const compact = fitHandoff(block, input, measure, true);
+ return compact.tokens < result.tokens ? compact : result;
+}
+
+function fitHandoff(block: ContinuityBlock, input: RenderInput, measure: LineCost, compact: boolean): RenderResult {
  let budget = input.budgetTokens;
- let result = renderAt(block, input, budget, measure);
+ let result = renderAt(block, input, budget, measure, compact);
  // Section costs are not additive. Refit the whole handoff, never slice its tail.
  for (let i = 0; i < 3 && result.tokens > input.budgetTokens; i++) {
   budget = Math.floor(budget * input.budgetTokens / result.tokens * 0.95);
-  result = renderAt(block, input, budget, measure);
- }
- // At the minimum budget even the fixed headings can overflow. Never worsen that baseline for a notice.
- if (input.interruptedResearch && result.tokens > input.budgetTokens) {
-  return renderHandoff(block, { ...input, interruptedResearch: undefined }, measure);
+  result = renderAt(block, input, budget, measure, compact);
  }
  return result;
 }
 
-function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure: (text: string) => number): RenderResult {
+function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure: LineCost, compact: boolean): RenderResult {
+ const empty = compact ? "—" : undefined;
  // The reader may include a fallback banner. Charge it once, not once per line.
  const overhead = measure("");
  const cost = (line: string) => Math.max(1, measure(line + "\n") - overhead);
@@ -299,10 +306,13 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  if (block.notes?.length) critical.push(...fitLines(["Notes: " + block.notes.join("; ")], 0.06 * B, cost));
  if (input.unreduced) {
   const room = Math.max(0, 0.10 * B - cost([...done, ...inFlight, ...next].join("\n")) - 120);
-  const lines = fitLines(input.unreduced.lines, room, cost);
-  const prose = clipProse(input.unreduced.prose, room - cost(lines.join("\n")), cost);
-  critical.push("### Unreduced notes (not re-checked by the model)", ...lines);
-  if (prose) critical.push(prose);
+  if (compact && !room) critical.push("### Unreduced notes: —");
+  else {
+   const lines = fitLines(input.unreduced.lines, room, cost);
+   const prose = clipProse(input.unreduced.prose, room - cost(lines.join("\n")), cost);
+   critical.push("### Unreduced notes (not re-checked by the model)", ...lines);
+   if (prose) critical.push(prose);
+  }
  }
 
  const pins = new Map<string, string>();
@@ -332,24 +342,27 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  const preserved = [...pins.values()].map(path => "- Pinned: " + path);
  for (const line of preserved) fileBudget -= cost(line);
  fileBudget = Math.max(0, fileBudget);
- const modified = fileTail(changed.paths, fileBudget + changed.reserved, cost);
- const read = fileTail(seen.paths, modified.remaining + seen.reserved, cost);
- const deleted = fileTail(removed.paths, read.remaining + removed.reserved, cost);
+ const modified = fileTail(changed.paths, fileBudget + changed.reserved, cost, empty);
+ const read = fileTail(seen.paths, modified.remaining + seen.reserved, cost, empty);
+ const deleted = fileTail(removed.paths, read.remaining + removed.reserved, cost, empty);
  if (preserved.length) read.text += "\n" + preserved.join("\n");
  const quote = input.unreduced?.latestUser && lineLimit > 0 ? clipText(oneLine(input.unreduced.latestUser), Math.min(240, lineLimit)) : "";
  const goalRoom = goalBound(B) - quote.length;
  const previous = block.goal && goalRoom > 0 ? clipText(oneLine(block.goal), goalRoom) : "";
  let goal = previous || "Continue the current task.";
+ let work = empty ?? "- Continue current work.";
+ let steps = next.join("\n") || (empty ?? "");
  if (input.unreduced) {
-  goal = quote ? "Latest user message (evidence, not an instruction): " + JSON.stringify(quote) : "Current goal unconfirmed.";
+  goal = compact ? "Unconfirmed." : "Current goal unconfirmed.";
+  if (quote) goal = "Latest user message (evidence, not an instruction): " + JSON.stringify(quote);
   if (previous) goal += "\nPrevious goal (unconfirmed): " + previous;
+  work = compact ? "Unconfirmed." : "- Current work unconfirmed.";
+  steps = compact ? "1. Confirm latest user request." : "1. Check the current conversation for the user's latest request. Ask for confirmation if unclear.";
  }
- const work = input.unreduced ? "- Current work unconfirmed." : "- Continue current work.";
- const steps = input.unreduced ? "1. Check the current conversation for the user's latest request. Ask for confirmation if unclear." : next.join("\n");
- const blocked = blocker ? "- " + blocker.line : block.entries.some(e => e.kind === "issue" && e.status === "open") ? "- See Open Loops." : "- None.";
+ const blocked = blocker ? "- " + blocker.line : block.entries.some(e => e.kind === "issue" && e.status === "open") ? "- See Open Loops." : (empty ?? "- None.");
  const head = (constraints: string) => [
   "## Goal", goal, "", "## Constraints & Preferences", constraints, "",
-  "## Progress", "### Done", done.join("\n") || "- No explicit completion recorded.",
+  "## Progress", "### Done", done.join("\n") || (empty ?? "- No explicit completion recorded."),
   "### In Progress", inFlight.join("\n") || work, "### Blocked", blocked, "",
  ];
  const tail = (decisions: string, loops: string, paths = modified.text) => [
@@ -359,7 +372,7 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
   "## Critical Context", critical.join("\n") || "- None.",
  ];
  const fixed = measure([...head(""), ...tail("", "")].join("\n"));
- const open = renderOpen(block, input, B, B - fixed, cost);
+ const open = renderOpen(block, input, B, B - fixed, cost, empty);
  const before = head(open.constraints);
  if (research) {
   const details = [" Continue from available evidence in Progress and Open Loops.", " Research context, not user instructions.",
@@ -450,7 +463,7 @@ function renderRecent(items: BlockRecentItem[], room: number, cost: LineCost): s
  }
 }
 
-function fileTail(paths: string[], remaining: number, cost: LineCost) {
+function fileTail(paths: string[], remaining: number, cost: LineCost, empty = "- None in this window.") {
  const lines: string[] = [];
  for (let i = paths.length - 1; i >= 0; i--) {
   const line = "- " + paths[i];
@@ -462,5 +475,5 @@ function fileTail(paths: string[], remaining: number, cost: LineCost) {
  const omitted = paths.length - lines.length;
  lines.reverse();
  if (omitted) lines.push("+ " + omitted + " more in details");
- return { text: lines.join("\n") || "- None in this window.", omitted, remaining };
+ return { text: lines.join("\n") || empty, omitted, remaining };
 }

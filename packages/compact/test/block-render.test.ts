@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { estimateTokens, makeReaderTokenEstimator, TokenCalibrationStore } from "../../shared/src/utils/tokens.ts";
+import { createUsagePricing } from "../src/app/context-usage.ts";
 import { verifyCompactionYield } from "../src/domain/yield-gate.ts";
 import { findSection, parseSummary } from "../src/domain/summary-parse.ts";
 import { emptyBlock, fitBlock } from "../src/engine/block.ts";
@@ -32,12 +33,48 @@ const BUDGETS = [["aggressive", 3_000], ["balanced", 6_000], ["light", 10_000]] 
 const ELIDED = "chars, full text in source]";
 
 describe("renderHandoff", () => {
+ it.each([[1, "fallback"], [3, "fallback"], [3, "plain"]] as const)("fits the minimum handoff at the calibrated reader price (%i samples, %s)", (samples, mode) => {
+  const reader = { provider: "anthropic", id: "claude-sonnet-4-6", api: "anthropic-messages" };
+  const calibration = new TokenCalibrationStore();
+  for (let i = 0; i < samples; i++) calibration.calibrate(100, 300, reader.provider, reader.id);
+  const { estimate } = createUsagePricing(reader, calibration);
+  const unreduced = mode === "fallback" ? { lines: [], prose: "" } : null;
+  const banner = unreduced ? "⚠ Handoff not updated by the model; previous state carried, notes below.\n\n" : "";
+  const options = input({ budgetTokens: 256, done: [], inFlight: [], next: [], files: { modified: [], read: [], deleted: [] }, unreduced });
+  const out = renderHandoff(emptyBlock(), options, s => estimate.text(banner + s));
+  expect(out.tokens).toBe(estimate.text(banner + out.summary));
+  expect(out.tokens).toBeLessThanOrEqual(256);
+  const parsed = parseSummary(out.summary);
+  for (const kind of ["goal", "constraints", "progress", "decisions", "files-modified", "files-read", "files-deleted", "open-loops", "next-steps", "critical-context"] as const) {
+   expect(findSection(parsed, kind)?.body.trim(), kind).toBeTruthy();
+  }
+  if (unreduced) {
+   expect(findSection(parsed, "goal")!.body).toMatch(/unconfirmed/i);
+   expect(findSection(parsed, "next-steps")!.body).toMatch(/confirm/i);
+  }
+ });
+
+ it("keeps pins and distinguishes the previous goal from current evidence in a minimum refit", () => {
+  const block = emptyBlock();
+  block.goal = "Publish the release.";
+  block.entries = [entry("i1", "issue", { text: "Check CI." })];
+  const options = input({ budgetTokens: 256, pinned: new Set(["i1"]), pinnedPaths: ["src/p.ts"],
+   unreduced: { latestUser: "Wait.", lines: [], prose: "" } });
+  const out = renderHandoff(block, options, text => Math.ceil(text.length / 2));
+  expect(out.tokens).toBeLessThanOrEqual(256);
+  expect(out.summary).toContain('Latest user message (evidence, not an instruction): "Wait."');
+  expect(out.summary).toContain("Previous goal (unconfirmed): Publish the release.");
+  expect(out.summary).toContain("Check CI. [i1]");
+  expect(out.summary).toContain("- Pinned: src/p.ts");
+ });
+
  it.each([false, true])("interrupted research: fit a minimum handoff or preserve its baseline (fallback: %s)", fallback => {
   const options = input({ budgetTokens: 256, done: [], inFlight: [], next: [], files: { modified: [], read: [], deleted: [] },
    unreduced: fallback ? { lines: [], prose: "" } : null });
   const interruptedResearch = { topic: "Agent text", refs: ["read [source]"] };
   const dense = (s: string) => Math.ceil(s.length / 2);
   const baseline = renderHandoff(emptyBlock(), options, dense);
+  expect(baseline.tokens).toBeLessThanOrEqual(256);
   const result = renderHandoff(emptyBlock(), { ...options, interruptedResearch }, dense);
   if (fallback) expect(result).toEqual(baseline);
   else {

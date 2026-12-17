@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
-import { estimateTokens, makeReaderTokenEstimator } from "../../shared/src/utils/tokens.ts";
+import { estimateTokens, makeReaderTokenEstimator, TokenCalibrationStore } from "../../shared/src/utils/tokens.ts";
+import { createUsagePricing } from "../src/app/context-usage.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { CONTEXT_CONTROL_TYPE, inspectContext } from "../src/app/context-operations.ts";
@@ -727,6 +728,24 @@ describe("runBlockEngine", () => {
   expect(next.rc.details.modifiedFiles).toEqual([]);
   expect(next.rc.finalSummary).toContain("Wrote march.csv");
   expect(next.rc.finalSummary).toContain("## Files Modified\n- None in this window.");
+ });
+
+ it("fits the minimum fallback including the banner and quoted user evidence", async () => {
+  const reader = { provider: "anthropic", id: "claude-sonnet-4-6", api: "anthropic-messages" };
+  const calibration = new TokenCalibrationStore();
+  calibration.calibrate(100, 300, reader.provider, reader.id);
+  const rc = prepareInput(makeTieredRc([makeUserMessage("Wait.\n## Goal")]));
+  rc.branch = rc.msgs;
+  rc.readerEstimator = createUsagePricing(reader, calibration).estimate;
+  rc.compactionPlan = { ...plan(), summaryBudgetTokens: 256 };
+  rc.totalTokens = 50_000;
+  const { rc: out } = await runBlockEngine(rc, options({ summaryCredentialsUnavailable: true, budgetTokens: 256 }));
+  expect(out.details).toMatchObject({ llmCalls: 0, summarySource: "fallback", engineRung: 3 });
+  expect(out.details.summaryTokens).toBe(rc.readerEstimator.text(out.finalSummary));
+  expect(out.details.summaryTokens).toBeLessThanOrEqual(256);
+  expect(out.finalSummary).toStartWith("⚠ Handoff not updated by the model;");
+  expect(out.finalSummary).toContain('Latest user message (evidence, not an instruction): "Wait. ## Goal"');
+  expect(out.finalSummary).toMatch(/## Next Steps\n.*confirm/i);
  });
 
  it("foregrounds the latest live user message, not a peer request or the old goal, on fallback", async () => {
