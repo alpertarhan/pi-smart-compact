@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { estimateTokens } from "../../shared/src/utils/tokens.ts";
+import { estimateTokens, makeReaderTokenEstimator, TokenCalibrationStore } from "../../shared/src/utils/tokens.ts";
 import { verifyCompactionYield } from "../src/domain/yield-gate.ts";
 import { findSection, parseSummary } from "../src/domain/summary-parse.ts";
 import { emptyBlock, fitBlock } from "../src/engine/block.ts";
@@ -32,6 +32,44 @@ const BUDGETS = [["aggressive", 3_000], ["balanced", 6_000], ["light", 10_000]] 
 const ELIDED = "chars, full text in source]";
 
 describe("renderHandoff", () => {
+ it.each([false, true])("interrupted research: fit a minimum handoff or preserve its baseline (fallback: %s)", fallback => {
+  const options = input({ budgetTokens: 256, done: [], inFlight: [], next: [], files: { modified: [], read: [], deleted: [] },
+   unreduced: fallback ? { lines: [], prose: "" } : null });
+  const interruptedResearch = { topic: "Agent text", refs: ["read [source]"] };
+  const dense = (s: string) => Math.ceil(s.length / 2);
+  const baseline = renderHandoff(emptyBlock(), options, dense);
+  const result = renderHandoff(emptyBlock(), { ...options, interruptedResearch }, dense);
+  if (fallback) expect(result).toEqual(baseline);
+  else {
+   expect(result.tokens).toBeLessThanOrEqual(256);
+   expect(result.summary).toMatch(/Interrupted research.*incomplete.*invalidated.*Do not retry rewind/);
+   expect(result.summary).not.toContain("Agent text");
+  }
+  const reader = makeReaderTokenEstimator({ provider: "openai", id: "test", api: "openai-completions" }, new TokenCalibrationStore());
+  const banner = fallback ? "⚠ Handoff not updated by the model; previous state carried, notes below.\n\n" : "";
+  const real = renderHandoff(emptyBlock(), { ...options, interruptedResearch }, s => reader.text(banner + s));
+  expect(real.tokens).toBe(reader.text(banner + real.summary));
+  expect(real.tokens).toBeLessThanOrEqual(256);
+  expect(real.summary).toContain("Interrupted research");
+  if (real.summary.includes("Agent text")) expect(real.summary).toContain("not user instructions");
+ });
+
+ it("interrupted research: fit the notice before optional details at the reader's price", () => {
+  const read = (s: string) => Math.ceil(s.length / 2) + (s.includes("result-1") || s.includes("Topic text") ? 500 : 0);
+  const options = input({ budgetTokens: 500, interruptedResearch: { topic: "Topic text", refs: ["read src/a.ts [result-1]"] } });
+  const result = renderHandoff(emptyBlock(), options, read);
+  expect(result.summary).toContain("Interrupted research");
+  expect(result.summary).toMatch(/do not retry rewind/i);
+  expect(result.summary).not.toMatch(/Topic text|result-1/);
+  expect(result.tokens).toBe(read(result.summary));
+  expect(result.tokens).toBeLessThanOrEqual(options.budgetTokens);
+
+  const partial = renderHandoff(emptyBlock(), options, s => read(s.replace("Topic text", "Other text")));
+  expect(partial.summary).toContain("Topic text");
+  expect(partial.summary).not.toContain("result-1");
+  expect(partial.tokens).toBeLessThanOrEqual(options.budgetTokens);
+ });
+
  it("every part at its maximum stays within the budget, at 6,000 and at 3,000 tokens", () => {
   const text = (prefix: string, chars: number) => (prefix + " ").padEnd(chars, "x");
   const maximal = (budgetTokens: number) => {

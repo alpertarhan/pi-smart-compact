@@ -9,6 +9,7 @@ import type { CompactConfig } from "../../shared/src/types.ts";
 import { createModelFeasibilityResolver } from "../src/app/model-feasibility.ts";
 import { deriveProjectId } from "../../shared/src/utils/fingerprint.ts";
 import { emptyBlock } from "../src/engine/block.ts";
+import { renderHandoff, withoutResearchNotice } from "../src/engine/render.ts";
 import { scopedCompactionStateFile } from "../../shared/src/infra/paths.ts";
 
 const previousHome = process.env.HOME;
@@ -207,6 +208,25 @@ describe("planned-request model eligibility", () => {
   expect(reducer.reason).toMatch(/^Reducer: capacity-fixture\/narrow: estimated request needs/);
   expect(eligible(f.reader, "summary")).toMatchObject({ selectable: true, requests: 1 });
   expect(f.authCalls()).toBe(0);
+  });
+
+  it("prices neither the projected interruption nor its previous prose in the next reducer request", async () => {
+    const summary = renderHandoff(emptyBlock(), {
+      budgetTokens: 3000, pinned: new Set(), knownPaths: new Set(), knownCommands: new Set(), anchors: [], backup: null,
+      files: { modified: [], read: [], deleted: [] }, done: [], inFlight: [], next: [], unreduced: null,
+      interruptedResearch: { topic: "Inspect parser", refs: ["read src/parser.ts [abcd]"] },
+    }).summary;
+    const price = async (text: string) => {
+      const f = fixture(1);
+      // A skipped block sends the summary both as projected history and as previous prose.
+      f.manager.appendCompaction(text, f.manager.getLeafId()!, 60_000, { engine: "block/1", block: null } as never);
+      f.appendTurns(12);
+      const eligible = await createModelFeasibilityResolver(f.ctx, f.config, "fast");
+      return eligible(f.reader, "summary").largestRequestTokens;
+    };
+    const expected = await price(withoutResearchNotice(summary));
+    expect(expected).toBeGreaterThan(0);
+    expect(await price(summary)).toBe(expected);
   });
 
   it("prices the base block as the engine adopts it: evidence that left the branch is not in the request", async () => {

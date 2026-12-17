@@ -242,7 +242,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   budgetTokens: options.budgetTokens, pinned, pinnedPaths: options.pinnedPaths, knownPaths: scan.paths, knownCommands: scan.commands,
   backup: rc.backupPath, anchors: options.anchors.filter((anchor) => branchIds.has(anchor.id)),
   files: { modified: scan.fileOps.modified.map((file) => file.path), read: scan.fileOps.read, deleted: scan.fileOps.deleted },
-  ...progress, unreduced,
+  ...progress, unreduced, interruptedResearch: rc.interruptedResearch,
  }, text => rc.readerEstimator.text(banner + text));
  // Keep unconfirmed proposals inspectable without putting them back into the next prompt.
  for (const text of earlier) (imported.notes ??= []).push("Earlier assistant proposal (status unknown): " + clipText(scrub(text), 300));

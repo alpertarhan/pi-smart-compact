@@ -169,6 +169,7 @@ export function stagePendingCompaction(
     runId: rc.runId,
     applyRequested: !rc.flags.skipCompact && !rc.flags.autoTriggered,
     summary: rc.finalSummary,
+    ...(rc.interruptedResearch && { researchStillActive: rc.interruptedResearch.isCurrent }),
     firstKeptEntryId: rc.firstKeptId,
     originBranchHeadId,
     contextSnapshot: fingerprintContext(rc.msgs),

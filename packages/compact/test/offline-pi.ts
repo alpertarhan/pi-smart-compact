@@ -14,12 +14,12 @@ export async function offlineModel(root: string, contextWindow = 200_000) {
   return { model, runtime };
 }
 
-export function offlineTurn(model: Model<Api>, content: ToolCall[] | string) {
+export function offlineTurn(model: Model<Api>, content: ToolCall[] | string, inputTokens = 500) {
   const reason = typeof content === "string" ? "stop" : "toolUse";
   const message: AssistantMessage = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
     content: typeof content === "string" ? [{ type: "text", text: content }] : content,
     stopReason: reason, timestamp: Date.now(),
-    usage: { input: 500, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 505,
+    usage: { input: inputTokens, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: inputTokens + 5,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
   const stream = createAssistantMessageEventStream();
   stream.push({ type: "done", reason, message });

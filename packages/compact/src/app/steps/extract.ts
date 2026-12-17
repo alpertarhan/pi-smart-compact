@@ -8,12 +8,17 @@
  * continuity (project, branch scope, pins).
  */
 
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { TieredRc, ExtractedRc, WindowedRc } from "../run-context.ts";
 import { advance, markMeasuredPhase } from "../run-context.ts";
 import type { PreparedConversationBackup, LlmMessage } from "../../../../shared/src/types.ts";
 import { pruneRedundant } from "../../utils/pruning.ts";
-import { collectToolEvidence } from "../../utils/extraction.ts";
+import { collectToolEvidence, extractText } from "../../utils/extraction.ts";
+import { BLOCK_ENGINE_ID } from "../../../../shared/src/constants.ts";
+import { isRecord } from "../../../../shared/src/utils/type-guards.ts";
 import { deriveProjectId } from "../../../../shared/src/utils/fingerprint.ts";
+import { interruptedResearch } from "../interrupted-research.ts";
+import { withoutResearchNotice } from "../../engine/render.ts";
 import { getPreviousCompactionContext } from "../../utils/helpers.ts";
 import { serializeConversationText, scrubLlmMessages } from "../../infra/ai-messages.ts";
 import { prepareConversationBackup } from "../../utils/backups.ts";
@@ -69,11 +74,28 @@ function prepareScrubbedBackup(
  }) ?? undefined;
 }
 
+/** Preview and execution must omit the same transient line from both host history and clipped prose. */
+export function previousProjection(branch: unknown[]) {
+ const previous = (branch as SessionEntry[]).findLast(entry => entry?.type === "compaction");
+ const details = previous?.details;
+ const ours = isRecord(details) && details.engine === BLOCK_ENGINE_ID;
+ const summary = ours && typeof previous?.summary === "string" ? withoutResearchNotice(previous.summary) : previous?.summary;
+ if (summary === previous?.summary) return { prose: getPreviousCompactionContext(branch) };
+ const project = (message: LlmMessage, entryId: string) => {
+  if (entryId !== previous?.id || message.role !== "user") return message;
+  const text = extractText(message.content);
+  const clean = withoutResearchNotice(text);
+  return clean === text ? message : { ...message, content: clean };
+ };
+ return { prose: getPreviousCompactionContext([{ ...previous, summary }]), project };
+}
+
 export function prepareInput(rc: TieredRc): ExtractedRc {
  const stepStart = Date.now();
 
  const selectedMessages = rc.llmMessages;
- const pruning = pruneRedundant(selectedMessages);
+ const { prose, project } = previousProjection(rc.branch);
+ const pruning = pruneRedundant(project ? selectedMessages.map((message, i) => project(message, rc.llmEntryIds[i])) : selectedMessages);
  const currentKeptEntryIds = pruning.keptIndices
   .map((i) => rc.llmEntryIds[i])
   .filter((id): id is string => typeof id === "string");
@@ -99,7 +121,7 @@ export function prepareInput(rc: TieredRc): ExtractedRc {
 
  const preparedBackup = prepareScrubbedBackup(rc, selectedMessages);
  const backupPath = preparedBackup?.path ?? null;
- const prevContext = rc.services.scrubber.scrubText(getPreviousCompactionContext(rc.branch)).value;
+ const prevContext = rc.services.scrubber.scrubText(prose).value;
 
  // One walk over the pruned, scrubbed messages serves the block scan and the project id.
  const toolEvidence = collectToolEvidence(rc.llmMessages);
@@ -112,6 +134,7 @@ export function prepareInput(rc: TieredRc): ExtractedRc {
   currentKeptEntryIds,
   toolEvidence,
   prevContext,
+  interruptedResearch: interruptedResearch(rc),
   projectId,
   continuityScope,
   loopOverrides,

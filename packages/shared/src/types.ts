@@ -424,6 +424,8 @@ export interface PendingCompaction {
   * once, never twice. Derived from the staging snapshot when absent.
   */
  tailBaselineTokens?: number;
+ /** Runtime only: append-only growth may invalidate the research notice without invalidating this summary. */
+ researchStillActive?: (branch: unknown[]) => boolean;
  summary: string;
  firstKeptEntryId: string;
  /** Branch head that produced this summary; must still be in active ancestry. */

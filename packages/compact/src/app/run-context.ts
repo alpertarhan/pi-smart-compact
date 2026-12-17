@@ -15,6 +15,7 @@ import type {
   UsagePricing, TelemetryFailureKind,
 } from "../../../shared/src/types.ts";
 import type { EngineRunInfo } from "./steps/engine-metrics.ts";
+import type { RenderInput } from "../engine/render.ts";
 import type { PendingSlot, ReaderProof } from "./pending-slot.ts";
 import type { ToolEvidence } from "../utils/extraction.ts";
 import type { PruningResult } from "../utils/pruning.ts";
@@ -203,6 +204,7 @@ interface ExtractedExt extends TieredExt {
   currentKeptEntryIds: string[];
   toolEvidence?: ToolEvidence;
   prevContext: string;
+  interruptedResearch?: RenderInput["interruptedResearch"] & { isCurrent: (branch: unknown[]) => boolean };
   projectId: string;
   continuityScope: ContinuityScope;
   loopOverrides: LoopOverride[];
