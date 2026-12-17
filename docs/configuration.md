@@ -595,10 +595,12 @@ releases are not rewritten.
   Restate the instruction more briefly before relying on it.
 - A stored rule that does not fit the summary stays in `details.block`.
   Pinned issues keep their IDs even when their previews shrink. `pinPaths`
-  still applies. At very small custom targets the headings and pins alone can
-  exceed `summaryBudgetTokens`; the final context and savings checks still apply.
-- A run can still make provider calls. The prerelease engine is under
-  evaluation: review the proposed summary before applying it.
+  still applies. At very small custom targets, the renderer shortens empty
+  sections before giving up space for required content. Headings, pins and
+  fallback evidence can still exceed `summaryBudgetTokens` for a highly
+  calibrated reader. The final context and savings checks still apply.
+- A run can still make provider calls. Review the proposed summary before
+  applying it.
 
 [Processing and fallback](../ARCHITECTURE.md#block-engine) ·
 [Measured behavior](./evaluation.md#block-engine-comparison)
