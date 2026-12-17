@@ -405,6 +405,14 @@ These scripted cases show no benefit, not equivalence for every history.
 Open `/smart-compact status` and press `m` to view the local metrics report
 without writing to the transcript. Without a UI, `status` prints it directly.
 
+The session summary split counts applied Smart Compact summaries across
+branches in the same session file. It does not count native summaries or
+dry runs. Zero-call plans are separate from LLM attempts. **Recent records
+only** means the host cannot establish a complete session total, for example
+after a fork, in memory, or above 100,000 entries. In that case the report
+uses this session’s records from the last 200 local metrics rows. A fallback
+receipt also counts the current compaction once, even if logging failed.
+
 Failures use a stable content-free taxonomy (cancelled, timeout, rate limit,
 authentication, budget, output limit, provider, persistence, validation,
 yield, internal).

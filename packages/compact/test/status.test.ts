@@ -3,9 +3,10 @@ import fs from "node:fs";
 import * as files from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { buildStatus, formatStatusText } from "../src/app/status-data.ts";
 import { deriveProjectIdFromCwd } from "../../shared/src/utils/fingerprint.ts";
-import { scopedCompactionStateFile, sessionsDir, settingsFile } from "../../shared/src/infra/paths.ts";
+import { metricsLogFile, scopedCompactionStateFile, sessionsDir, settingsFile } from "../../shared/src/infra/paths.ts";
 import { resetConfigCache, writeGlobalConfigValue } from "../../shared/src/utils/config.ts";
 import { VERSION } from "../../shared/src/constants.ts";
 import { appendMetricsSnapshot } from "../src/utils/metrics-log.ts";
@@ -140,6 +141,66 @@ describe("status data", () => {
   it("has no loops without a saved state", async () => {
     const data = await buildStatus(context("s-none"), deps());
     expect(data.loops.rows()).toEqual([]);
+  });
+
+  it("counts applied summaries across sibling branches after reload, not just the global metrics tail", async () => {
+    const dir = path.join(root, "summary-sessions");
+    const session = SessionManager.create(cwd, dir);
+    const sessionId = session.getSessionId();
+    const start = session.appendMessage({ role: "user", content: "Start", timestamp: 1 });
+    const details = { method: "eesv", profile: "balanced", totalMessages: 1, topics: [], readFiles: [], modifiedFiles: [] };
+    const rows: string[] = [];
+    function apply(summarySource: string, count: number) {
+      for (let i = 0; i < count; i++) {
+        const runId = "summary-" + rows.length;
+        const engine = summarySource === "zero-call" ? undefined : "block/1";
+        session.appendCompaction("Summary", start, 100, { ...details, runId, summarySource, engine }, true);
+        rows.push(JSON.stringify({ sessionId, runId, summarySource, status: "success" }));
+      }
+    }
+    apply("zero-call", 1);
+    apply("llm", 7);
+    apply("fallback", 2);
+    session.branch(start);
+    rows.push(...Array(129).fill(JSON.stringify({ sessionId: "other", status: "success", method: "eesv" })));
+    apply("llm", 49);
+    apply("fallback", 22);
+    session.appendCompaction("Foreign", start, 100, { runId: "other-extension", method: "eesv", summarySource: "llm" }, true);
+    session.appendCompaction("Native", start, 100, { ...details, runId: "native-run", summarySource: "llm" }, false);
+    fs.mkdirSync(path.dirname(metricsLogFile()), { recursive: true });
+    fs.writeFileSync(metricsLogFile(), rows.join("\n") + "\n");
+    const ctx = context(sessionId) as Parameters<typeof buildStatus>[0];
+    const file = session.getSessionFile()!;
+    const reloaded = SessionManager.open(file, dir, cwd);
+    // Older SDKs can exercise the bounded host path with a fixture count.
+    if (!Reflect.has(reloaded, "getEntryCount")) {
+      const count = reloaded.getEntries().length;
+      Object.assign(reloaded, { getEntryCount: () => count });
+    }
+    Object.assign(ctx, { sessionManager: reloaded });
+    const report = await (await buildStatus(ctx, deps())).metrics();
+    expect(report).toContain("LLM summaries 56/80 (24 deterministic fallback) · 1 zero-call by plan this session (applied runs)");
+    expect(report).not.toContain("Recent records only: LLM summaries");
+
+    const fork = SessionManager.forkFrom(file, cwd, dir);
+    Object.assign(ctx, { sessionManager: fork });
+    await appendMetricsSnapshot(fork.getSessionId(), { status: "success", method: "heuristic" } as never);
+    expect(await (await buildStatus(ctx, deps())).metrics()).toContain("Recent records only: LLM summaries 0/1 (1 deterministic fallback) this session (applied runs)");
+  });
+
+  it("labels recent counts without copying oversized sessions or relying on a count API", async () => {
+    const ctx = context("s-limited") as Parameters<typeof buildStatus>[0];
+    await appendMetricsSnapshot("s-limited", { status: "success", method: "eesv" } as never);
+    let reads = 0;
+    Object.assign(ctx.sessionManager, {
+      getHeader: () => ({ id: "s-limited" }), getSessionFile: () => "limited.jsonl",
+      getEntries: () => { reads++; return []; },
+    });
+    for (const getEntryCount of [undefined, () => 1_000_000]) {
+      Object.assign(ctx.sessionManager, { getEntryCount });
+      expect(await (await buildStatus(ctx, deps())).metrics()).toContain("Recent records only: LLM summaries 1/1 this session");
+    }
+    expect(reads).toBe(0);
   });
 
   it("shows this session's last five runs, newest first", async () => {

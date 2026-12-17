@@ -20,7 +20,7 @@ import {
 import type { ProgressState, SmartCompactDetails } from "../../../shared/src/types.ts";
 import { sanitizeVisible } from "../../../shared/src/ui/tool-rows.ts";
 import type { CompactMetricsEntry, EffectiveCompactionMode } from "../../../shared/src/types.ts";
-import { formatSummarySplit, summarySourceSplit } from "../domain/telemetry.ts";
+import { sessionSummaries } from "../app/session-summaries.ts";
 
 const MODE_LABELS: Record<EffectiveCompactionMode, string> = {
  fast: "Fast",
@@ -118,7 +118,7 @@ export function appliedReceipt(details: SmartCompactDetails): Omit<Receipt, "ver
 }
 
 const notedSummaryFallbacks = new Set<string>();
-// Consecutive fallbacks per session in this process; the metrics log seeds it and can miss runs.
+// Keep warning even when the host history is unavailable and metrics writes fail.
 const fallbackStreaks = new Map<string, number>();
 
 /** Why a committed summary is deterministic text; one wording for notices and the result screen. */
@@ -138,22 +138,21 @@ function generationNote(details: SmartCompactDetails): string {
  * One line for a committed deterministic fallback: cause (first generation
  * fallback) and summary route. Like native skips, an isolated fallback is
  * noted once per session and route; repeated fallbacks (this run and the
- * previous LLM summary attempt) warn every time. Zero-call plans and LLM
- * summaries stay silent and end the streak. `earlier`: this session's prior
- * metrics records; they seed the streak the first time a session is seen.
+ * previous LLM summary attempt) warn every time. Zero-call plans stay
+ * silent; only LLM summaries end the streak.
  */
 export function notifySummaryFallback(
  pi: Pick<ExtensionAPI, "appendEntry">,
  ctx: ExtensionContext,
  sessionId: string,
  details: SmartCompactDetails,
- earlier: readonly CompactMetricsEntry[],
+ recent?: readonly CompactMetricsEntry[],
 ): void {
  if (details.summarySource === "llm") { fallbackStreaks.delete(sessionId); return; }
  if (details.summarySource !== "fallback") return;
- const split = summarySourceSplit([...earlier, { status: "success", summarySource: "fallback" }]);
+ const summaries = sessionSummaries(ctx, sessionId, recent, details);
  const previous = fallbackStreaks.get(sessionId);
- const streak = previous === undefined ? split.consecutiveFallbacks : previous + 1;
+ const streak = previous === undefined ? summaries.consecutiveFallbacks : previous + 1;
  if (previous === undefined && fallbackStreaks.size >= 500) fallbackStreaks.delete(fallbackStreaks.keys().next().value!);
  fallbackStreaks.set(sessionId, streak);
  const repeated = streak >= 2;
@@ -168,7 +167,7 @@ export function notifySummaryFallback(
   text:
    "Smart Compact: " + (repeated ? streak + " summaries in a row fell back" : "summary fell back")
    + " to deterministic text (cause: " + summaryFallbackCause(details) + "; summary model " + route + "). "
-   + formatSummarySplit(split) + " this session. "
+   + summaries.text + ". "
    + (repeated ? "/smart-compact status shows the errors; choose another summary model if this continues." : "Details: /smart-compact status."),
  });
 }

@@ -128,6 +128,24 @@ describe("summary fallback notices", () => {
     expect(calls[1][1]).toContain("LLM summaries 1/4 (3 deterministic fallback) this session");
   });
 
+  it("seeds a repeated warning from committed entries after reload even when metrics writes failed", () => {
+    const { pi, ctx, calls } = ui();
+    const current = { ...fallbackDetails, method: "eesv", engine: "block/1", runId: "summary-current",
+      profile: "balanced", totalMessages: 2, readFiles: [], modifiedFiles: [], topics: [] };
+    const entries = ["llm", "fallback", "zero-call", "fallback"].map((summarySource, i) => ({
+      type: "compaction", fromHook: true, details: { ...current, summarySource, runId: i === 3 ? current.runId : "summary-" + i },
+    }));
+    Object.assign(ctx, { sessionManager: {
+      getHeader: () => ({ id: "s1" }), getSessionFile: () => "test.jsonl",
+      getEntryCount: () => entries.length, getEntries: () => entries,
+    } });
+    notifySummaryFallback(pi, ctx, "s1", current, []);
+    expect(calls[0][0]).toBe("warning");
+    expect(calls[0][1]).toContain("2 summaries in a row fell back");
+    expect(calls[0][1]).toContain("LLM summaries 1/3 (2 deterministic fallback) · 1 zero-call by plan this session");
+    expect(calls[0][1]).not.toContain("Recent records only");
+  });
+
   it("keeps warning on repeated fallbacks when the metrics log misses earlier runs", () => {
     const { pi, ctx, calls } = ui();
     notifySummaryFallback(pi, ctx, "s1", fallbackDetails, []);
