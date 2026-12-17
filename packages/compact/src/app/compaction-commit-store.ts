@@ -16,6 +16,7 @@ interface CompactionCommitStore {
   take(runId: string, sessionId: string): PendingCompaction | null;
   discard(runId: string, reason: CommitDiscardReason): PendingCompaction | null;
   clearSession(sessionId: string, reason?: CommitDiscardReason): PendingCompaction[];
+  hasSession(sessionId: string): boolean;
   size(): number;
 }
 
@@ -88,6 +89,12 @@ export function createCompactionCommitStore(options: {
         if (pending) removed.push(pending);
       }
       return removed;
+    },
+
+    hasSession(sessionId) {
+      sweep();
+      for (const entry of entries.values()) if (entry.pending.sessionId === sessionId) return true;
+      return false;
     },
 
     size() {

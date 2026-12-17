@@ -6,7 +6,7 @@ import { describe, expect, it, setSystemTime } from "bun:test";
 import { captureContextTool, fakePi } from "./helpers/fake-pi.ts";
 import {
   createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager,
-  buildSessionProjection, type AgentSession, type ExtensionContext, type SessionBoundaryDraft,
+  buildSessionProjection, convertToLlm, type AgentSession, type ExtensionContext, type SessionBoundaryDraft, type TurnEndEvent,
 } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import { AUTO_TRIM_BREAK_EVEN_REQUESTS, DEFAULT_CONFIG, FIVE_MINUTES_MS, ONE_HOUR_MS, TRIM_MARKER_MAX_CHARS, TRIM_MARKER_MAX_LINES } from "../packages/shared/src/constants.ts";
@@ -74,7 +74,7 @@ function ids(session: SessionManager) { return buildSessionProjection(session.ge
 /** Independent expectation for a recorded archive: SHA-256 hex and length of the archived text. */
 function archiveOf(id: string, text: string) { return { id, sha256: createHash("sha256").update(text).digest("hex"), chars: text.length }; }
 
-function harness(options: { background?: boolean; canTrim?: boolean; session?: SessionManager; canMutate?: boolean; model?: object } = {}) {
+function harness(options: { pilot?: boolean; compactionBusy?: () => boolean; background?: boolean; canTrim?: boolean; session?: SessionManager; canMutate?: boolean; model?: object } = {}) {
   const session = options.session ?? manager();
   const { pi, tools, handlers } = fakePi({ active: ["smart_context", "smart_navigation"] });
   let tokens = 140_000;
@@ -89,7 +89,7 @@ function harness(options: { background?: boolean; canTrim?: boolean; session?: S
     sessionManager: session, cwd: process.cwd(), hasUI: false, ui: { setStatus() {} },
     model: { contextWindow: 200_000, ...options.model }, getContextUsage: () => ({ tokens }),
   } as unknown as ExtensionContext;
-  const controller = registerSmartContextTool(pi, { config: () => cfg, isPaused: () => paused, canAutoTrim: () => canTrim, canAgentMutate: () => canMutate, onContextChange: () => { changed++; }, onContextEdit: (_ctx, kind) => { edits.push(kind); }, now: () => clock });
+  const controller = registerSmartContextTool(pi, { config: () => cfg, compactionBusy: options.compactionBusy, isPaused: () => paused, canAutoTrim: () => canTrim, canAgentMutate: () => canMutate, onContextChange: () => { changed++; }, onContextEdit: (_ctx, kind) => { edits.push(kind); }, now: () => clock });
   const tool = captureContextTool(tools, "smart_context");
 
   const execute = async (params: ToolCall["arguments"], signal?: AbortSignal) => {
@@ -104,13 +104,22 @@ function harness(options: { background?: boolean; canTrim?: boolean; session?: S
     const resultId = session.appendMessage(result);
     return { response, message, messageEntryId, toolResults: [result], toolResultEntryIds: [resultId] };
   };
-  const boundary = (batch: Awaited<ReturnType<typeof execute>>, overrides: Record<string, unknown> = {}, commit = true) => {
-    const event = {
+  type BoundaryOverrides = Partial<Omit<TurnEndEvent, "context">> & { context?: Partial<TurnEndEvent["context"]> };
+  type BoundaryBatch = Pick<TurnEndEvent, "message" | "messageEntryId" | "toolResults" | "toolResultEntryIds">;
+  const boundary = (batch: BoundaryBatch, overrides: BoundaryOverrides = {}, commit = true) => {
+    const { message, messageEntryId, toolResults, toolResultEntryIds } = batch;
+    const projection = buildSessionProjection(session.getBranch());
+    const llmMessages = convertToLlm(projection.messages);
+    const event: TurnEndEvent = {
       type: "turn_end", outcome: "completed", turnIndex: 0, entries: [], continue: false,
-      context: { pendingMessages: [], contextEntries: buildSessionProjection(session.getBranch()).entries },
-      ...batch, ...overrides
+      message, messageEntryId, toolResults, toolResultEntryIds, ...overrides,
+      context: {
+        pendingMessages: [], contextEntries: projection.entries, contextMessages: projection.messages, llmMessages,
+        canContinue: llmMessages.length > 0 && llmMessages.at(-1)?.role !== "assistant", ...overrides.context,
+      },
     };
     const result = handlers.get("turn_end")![0](event, ctx) as any;
+    if (options.pilot) controller.observeResearch({ ...event, entries: result?.entries ?? event.entries }, ctx);
     if (result?.entries && commit) apply(session, result.entries);
     return result;
   };
@@ -126,15 +135,200 @@ function harness(options: { background?: boolean; canTrim?: boolean; session?: S
       return { messages: [{ role: "system", content: "prompt", timestamp: 0 }, ...projected] };
     },
     /** An ordinary completed (or overridden) turn, not a smart_context request. */
-    turn: (overrides: Record<string, unknown> = {}) => {
+    turn: (overrides: Record<string, unknown> = {}, commit = true) => {
       const leaf = session.getLeafId()!;
-      return boundary({ response: {}, message: assistant(), messageEntryId: leaf, toolResults: [], toolResultEntryIds: [] } as any, overrides);
+      return boundary({ message: assistant(), messageEntryId: leaf, toolResults: [], toolResultEntryIds: [] }, overrides, commit);
     },
     setNow: (value: number) => { clock = value; },
     setCanMutate: (value: boolean) => { canMutate = value; }, setCanTrim: (value: boolean) => { canTrim = value; },
     setActive: (value: boolean) => { pi.setActiveTools(value ? ["smart_context", "smart_navigation"] : ["smart_navigation"]); }, setTokens: (value: number) => { tokens = value; }
   };
 }
+
+describe("passive research wrap-up observation", () => {
+  function research(background = false) {
+    const h = harness({ pilot: true, background });
+    const emit = (name: string, event = {}) => {
+      for (const fn of h.handlers.get(name) ?? []) fn(event, h.ctx);
+    };
+    const stats = () => h.controller.researchStats(h.ctx);
+    const start = async () => h.boundary(await h.execute({ action: "checkpoint" }));
+    const batch = (turnIndex: number, overrides = {}) => {
+      const { call, result } = toolBatch(h.session, "read", "Finding.");
+      const message = h.session.getEntry(call)!;
+      const tool = h.session.getEntry(result)!;
+      return h.turn({ turnIndex, messageEntryId: call, toolResultEntryIds: [result],
+        message: message.type === "message" && message.message, toolResults: [tool.type === "message" && tool.message], ...overrides });
+    };
+    const next = (turnIndex: number) => { emit("turn_start", { turnIndex }); h.nextRequest(); };
+    const compact = () => {
+      const id = h.session.appendCompaction("summary", h.session.getLeafId()!, 180_000);
+      emit("session_compact", { compactionEntry: h.session.getEntry(id) });
+    };
+    return { ...h, emit, stats, start, batch, next, compact };
+  }
+
+  it.each(["settled", "native-hook", "background"] as const)("counts a single point and a confirmed rewind without intervening (%s)", async strategy => {
+    const h = research(strategy === "background");
+    Object.assign(h.cfg, { autoTriggerStrategy: strategy });
+    h.cfg.maxContextTokens = 100_000;
+    h.setTokens(168_000);
+    await h.start();
+    expect(h.stats().eligible).toBe(0);
+    h.setTokens(167_999);
+    expect(h.batch(1)).toBeUndefined();
+    expect(h.stats().eligible).toBe(0);
+    h.setTokens(168_000);
+    const size = h.session.getBranch().length;
+    expect(h.batch(2)).toBeUndefined();
+    expect(h.session.getBranch()).toHaveLength(size + 2);
+    expect(h.stats()).toMatchObject({ eligible: 1, continued: 0 });
+    h.nextRequest(); // a context replay is not a new turn
+    expect(h.stats().continued).toBe(0);
+    h.next(3);
+    h.nextRequest();
+    h.batch(3);
+    h.next(4);
+    const rewind = h.boundary(await h.execute({ action: "rewind", report: "Finding." }), { turnIndex: 4 }, false);
+    expect(h.stats().rewinds).toBe(0);
+    apply(h.session, rewind.entries);
+    h.nextRequest();
+    h.nextRequest();
+    expect(h.stats()).toEqual({ eligible: 1, continued: 1, rewinds: 1, compactions: 0, laterTurns: 2 });
+    expect((await h.execute({ action: "status" })).response.content[0].text).not.toMatch(/wrap-up|laterTurns|continued|eligible/);
+  });
+
+  it.each(["applied", "cancelled", "idle", "retry", "new user", "policy", "navigation", "replaced rewind"])("distinguishes a rapid jump from a normal next context: %s", async ending => {
+    const h = research();
+    await h.start();
+    h.setTokens(199_000);
+    h.batch(1);
+    expect(h.stats().eligible).toBe(1);
+    if (ending === "applied" || ending === "cancelled") h.emit("session_before_compact");
+    if (ending === "cancelled") h.emit("session_compact_failed", { aborted: true });
+    if (ending === "idle") h.emit("agent_settled");
+    if (ending === "retry") h.next(0);
+    if (ending === "policy") h.setCanMutate(false);
+    if (ending === "navigation") h.emit("session_before_tree");
+    if (ending === "new user") h.session.appendMessage({ role: "user", content: "New task.", timestamp: 2 });
+    expect(h.stats().compactions).toBe(0);
+    if (ending !== "applied") h.next(2);
+    if (ending === "replaced rewind") {
+      h.boundary(await h.execute({ action: "rewind", report: "Finding." }), { turnIndex: 2 }, false);
+      h.session.appendCustomEntry(CONTEXT_CONTROL_TYPE, { version: 1, action: "trim", references: [] });
+      h.nextRequest();
+      h.emit("agent_settled");
+    }
+    h.compact();
+    expect(h.stats()).toMatchObject({ continued: ending === "replaced rewind" ? 1 : 0, rewinds: 0,
+      compactions: ending === "applied" ? 1 : 0, laterTurns: 0 });
+  });
+
+  it.each(["unknown", "missing window", "not ours", "no tools", "input", "draft", "stale", "denied", "busy", "aborted", "no continuation", "own trim"])("ignores ineligible boundaries: %s", async reason => {
+    const h = research();
+    if (reason === "not ours") checkpoint(h.session); else await h.start();
+    h.setTokens(180_000);
+    if (reason === "unknown") h.ctx.getContextUsage = () => undefined;
+    if (reason === "missing window") h.ctx.model = undefined;
+    if (reason === "stale") h.session.appendMessage({ role: "user", content: "Change.", timestamp: 3 });
+    if (reason === "denied") h.setActive(false);
+    if (reason === "busy") h.setCanTrim(false);
+    if (reason === "own trim") {
+      toolBatch(h.session, "read", "old detail".repeat(3_000));
+      tail(h.session);
+      const draft = h.boundary(await h.execute({ action: "trim" }), { turnIndex: 1 });
+      expect(draft.entries[0].type).toBe("context_edit");
+    } else h.batch(1, reason === "no continuation" ? { context: { canContinue: false } }
+      : reason === "no tools" ? { toolResults: [] } : reason === "input" ? { context: { pendingMessages: [{}] } }
+      : reason === "draft" ? { entries: [{ type: "custom", customType: "other" }] } : reason === "aborted" ? { outcome: "aborted" } : {});
+    h.next(2);
+    expect(h.stats().eligible).toBe(0);
+  });
+
+  it("does not attribute another checkpoint's confirmed rewind to the observed one", async () => {
+    const h = research();
+    await h.start();
+    h.setTokens(168_000);
+    h.batch(1);
+    h.next(2);
+    checkpoint(h.session, "foreign");
+    h.boundary(await h.execute({ action: "rewind", report: "Separate." }), { turnIndex: 2 });
+    h.nextRequest();
+    expect(h.edits()).toEqual(["rewind"]);
+    expect(h.stats().rewinds).toBe(0);
+  });
+
+  it("drops a later handler's competing draft without losing the next clean opportunity", async () => {
+    const h = research();
+    await h.start();
+    h.setTokens(180_000);
+    h.batch(1);
+    h.session.appendCustomEntry("other-extension", {});
+    h.next(2);
+    expect(h.stats().eligible).toBe(0);
+    h.batch(2);
+    h.next(3);
+    h.compact();
+    expect(h.stats()).toEqual({ eligible: 1, continued: 1, compactions: 1, rewinds: 0, laterTurns: 0 });
+  });
+
+  it("does not add usage reads on ordinary turns, below the threshold or after the first point", async () => {
+    const h = research();
+    let reads = 0;
+    let usage = 100_000;
+    h.ctx.getContextUsage = () => { reads++; return { tokens: usage, percent: usage / 2_000, contextWindow: 200_000 }; };
+    h.batch(0);
+    const ordinary = reads;
+    await h.start();
+    reads = 0;
+    h.batch(1);
+    expect(reads).toBe(ordinary);
+    usage = 168_000;
+    h.batch(2);
+    h.next(3);
+    reads = 0;
+    h.batch(3);
+    expect(reads).toBe(ordinary);
+    expect(h.stats().eligible).toBe(1);
+  });
+
+  it.each(["session_tree", "session_before_switch", "session_before_fork"])("preserves session totals but drops active research on %s", async event => {
+    const h = research(true);
+    h.setTokens(180_000);
+    await h.start();
+    h.batch(1);
+    h.next(2);
+    h.boundary(await h.execute({ action: "rewind", report: "First finding." }), { turnIndex: 2 });
+    h.nextRequest();
+    expect(h.stats().rewinds).toBe(1);
+
+    await h.start();
+    h.batch(1);
+    const totals = h.stats();
+    expect(totals.eligible).toBe(2);
+    const queued = await h.execute({ action: "rewind", report: "Second finding." });
+    h.emit(event);
+    expect(h.stats()).toEqual(totals);
+    expect(h.controller.deferPreparation(h.ctx)).toBe(false);
+    expect(h.boundary(queued, { turnIndex: 2 })).toBeUndefined();
+    h.compact();
+    expect(h.stats()).toEqual(totals);
+    h.emit("session_shutdown");
+    expect(h.stats().eligible).toBe(0);
+  });
+
+  it("does not retain another session's counters or pick up an existing checkpoint on reload", async () => {
+    const h = research();
+    await h.start();
+    h.setTokens(180_000);
+    h.batch(1);
+    expect(h.stats().eligible).toBe(1);
+    expect(h.controller.researchStats({ ...h.ctx, sessionManager: manager() }).eligible).toBe(0);
+    h.emit("session_start");
+    h.batch(2);
+    expect(h.stats().eligible).toBe(0);
+  });
+});
 
 describe("recoverable context edits", () => {
   it("archives only old, successful read-only text without changing original metadata", () => {
@@ -427,6 +621,17 @@ describe("recoverable context edits", () => {
     const before = session.getBranch();
     expect(() => planContextRewind(before, sessionId, cp, "report")).toThrow();
     expect(session.getBranch()).toEqual(before);
+  });
+
+  it("does not reactivate a stale checkpoint when an already edited prefix is restored", () => {
+    const session = manager();
+    const user = session.getLeafId()!;
+    session.appendContextEdit(user, { content: "Original" });
+    checkpoint(session);
+    session.appendContextEdit(user, { content: "Other instructions" });
+    expect(inspectContext(session.getBranch(), session.getSessionId()).checkpoint).toBeNull();
+    session.appendContextEdit(user, { content: "Original" });
+    expect(inspectContext(session.getBranch(), session.getSessionId()).checkpoint).toBeNull();
   });
 
   it("keeps a checkpoint valid when trimming only research after it", () => {
@@ -732,6 +937,37 @@ describe("smart_context boundary lifecycle", () => {
     expect(result.entries.at(-1).content).toContain("already active");
   });
 
+  it("rejects checkpoint admission and a boundary race without cancelling existing work", async () => {
+    let busy = true;
+    const h = harness({ compactionBusy: () => busy });
+    await expect(h.execute({ action: "checkpoint" })).rejects.toThrow(/compaction.*try again/i);
+    busy = false;
+    const queued = await h.execute({ action: "checkpoint" });
+    busy = true;
+    expect(h.boundary(queued).entries.at(-1).content).toMatch(/compaction.*try again/i);
+    expect(h.changes()).toBe(0);
+    expect(inspectContext(h.session.getBranch(), h.session.getSessionId()).checkpoint).toBeNull();
+  });
+
+  it("states the actual stale reason and carries only available findings instead of rebasing", async () => {
+    const h = harness();
+    const cp = await h.execute({ action: "checkpoint" });
+    expect(cp.response.content[0].text).toMatch(/if .*committed/i);
+    h.boundary(cp);
+    const queued = await h.execute({ action: "rewind", report: "First finding." });
+    expect(queued.response.content[0].text).toMatch(/if .*committed/i);
+    h.session.appendMessage({ role: "user", content: "Change of plan.", timestamp: 2 });
+    const notice = h.boundary(queued).entries.at(-1).content;
+    const status = JSON.parse((await h.execute({ action: "status" })).response.content[0].text);
+    expect(status.rewind).toBe(false);
+    for (const message of [notice, status.reason]) {
+      expect(message).toContain("New user instructions");
+      expect(message).toMatch(/do not retry or rebase.*only available findings.*normal response/i);
+    }
+    await expect(h.execute({ action: "rewind", report: "Next finding." })).rejects.toThrow(status.reason);
+    expect(h.changes()).toBe(0);
+  });
+
   it("keeps preparation and signed-thinking guards for pressure-independent rewind", async () => {
     const h = harness({ canTrim: false });
     h.setTokens(1_000);
@@ -899,6 +1135,107 @@ describe("smart_context boundary lifecycle", () => {
     h.nextRequest();
     h.nextRequest();
     expect(h.edits()).toEqual(["trim"]);
+  });
+
+  it.each(["trim only", "missing edit", "reordered", "replacement", "report", "action", "references"])("does not confirm a rewind replaced by a later turn_end handler: %s", async change => {
+    const h = harness();
+    h.boundary(await h.execute({ action: "checkpoint" }));
+    toolBatch(h.session, "read", "DETAIL_TO_REMOVE");
+    const { entries } = h.boundary(await h.execute({ action: "rewind", report: "Evidence." }), {}, false);
+    const original = structuredClone(entries);
+    const control = entries.at(-1);
+    if (change === "trim only") entries.splice(0, entries.length, { ...control, data: { version: 1, action: "trim", references: [] } });
+    if (change === "missing edit") entries.shift();
+    if (change === "reordered") [entries[0], entries[1]] = [entries[1], entries[0]];
+    if (change === "replacement") entries[0].replacement = { content: "substituted" };
+    if (change === "report") entries.at(-2).content = "substituted";
+    if (change === "action") control.data.action = "trim";
+    if (change === "references") control.data.references.length = 0;
+    apply(h.session, entries);
+    h.nextRequest();
+    apply(h.session, original);
+    h.nextRequest();
+    expect(h.edits()).toEqual([]);
+  });
+
+  it.each(["metadata", "target edited again", "contradictory control", "report deleted", "report replaced"])("checks the whole rewind boundary for %s", async change => {
+    const h = harness();
+    checkpoint(h.session);
+    const read = toolBatch(h.session, "read", "DETAIL_TO_REMOVE");
+    const { entries } = h.boundary(await h.execute({ action: "rewind", report: "Evidence." }), {}, false);
+    if (change === "metadata") h.session.appendCustomEntry("other", "before");
+    apply(h.session, entries.slice(0, -1));
+    const report = h.session.getLeafId()!;
+    if (change === "metadata") h.session.appendCustomEntry("other", "between");
+    apply(h.session, entries.slice(-1));
+    if (change === "target edited again") h.session.appendContextEdit(read.result, { content: "Different" });
+    if (change === "contradictory control") h.session.appendCustomEntry(CONTEXT_CONTROL_TYPE, { version: 1, action: "trim", references: [] });
+    if (change === "report deleted") h.session.appendContextEdit(report, null);
+    if (change === "report replaced") h.session.appendContextEdit(report, { content: "Different" });
+    h.nextRequest();
+    expect(h.edits()).toEqual(change === "metadata" ? ["rewind"] : []);
+  });
+
+  it.each(["before", "between", "after"])("rejects protected prefix edits %s the staged rewind entries", async position => {
+    for (const withResearch of [false, true]) {
+      const h = harness();
+      const user = h.session.getLeafId()!;
+      checkpoint(h.session);
+      if (withResearch) toolBatch(h.session, "read", "Research detail");
+      await h.tool.execute("direct", { action: "rewind", report: "Finding." }, undefined, undefined, h.ctx);
+      const { entries } = h.turn({ toolResults: [{ toolCallId: "direct", isError: false }] }, false);
+      expect(entries.length).toBe(withResearch ? 4 : 2);
+      const split = position === "before" ? 0 : position === "between" ? entries.length - 1 : entries.length;
+      apply(h.session, entries.slice(0, split));
+      h.session.appendContextEdit(user, { content: "Different instructions" });
+      if (position === "after") h.session.appendContextEdit(user, { content: "Keep user constraints exactly" });
+      apply(h.session, entries.slice(split));
+      h.nextRequest();
+      expect(h.edits()).toEqual([]);
+    }
+  });
+
+  it("confirms normalized mixed-batch replacements once at idle despite a premature context read", async () => {
+    const h = harness();
+    h.boundary(await h.execute({ action: "checkpoint" }));
+    h.session.appendMessage(assistant(["AGENTS.md", "src/x.ts"].map(path => ({
+      type: "toolCall", id: path, name: "read", arguments: { path },
+    })), "toolUse"));
+    for (const path of ["AGENTS.md", "src/x.ts"]) h.session.appendMessage({
+      role: "toolResult", toolCallId: path, toolName: "read", isError: false, timestamp: 1,
+      content: [{ type: "text", text: path.repeat(1_000) }],
+    });
+    const { entries } = h.boundary(await h.execute({ action: "rewind", report: "Evidence." }), {}, false);
+    expect(entries.some((e: SessionBoundaryDraft) => e.type === "context_edit" && typeof e.replacement?.content === "string")).toBe(true);
+    h.nextRequest();
+    expect(h.edits()).toEqual([]);
+    apply(h.session, entries);
+    h.session.appendCustomEntry("other", {});
+    for (const fn of h.handlers.get("agent_settled") ?? []) fn({}, h.ctx);
+    expect(h.edits()).toEqual(["rewind"]);
+    h.nextRequest();
+    expect(h.edits()).toEqual(["rewind"]);
+  });
+
+  it("keeps a rewind pending across a same-leaf before-compact check", async () => {
+    const h = harness();
+    checkpoint(h.session);
+    const { entries } = h.boundary(await h.execute({ action: "rewind", report: "Finding." }), {}, false);
+    for (const fn of h.handlers.get("session_before_compact")!) fn({}, h.ctx);
+    expect(h.edits()).toEqual([]);
+    apply(h.session, entries);
+    h.nextRequest();
+    expect(h.edits()).toEqual(["rewind"]);
+  });
+
+  it("confirms a report and rewind control with zero edits before compaction", async () => {
+    const h = harness();
+    checkpoint(h.session);
+    await h.tool.execute("direct", { action: "rewind", report: "Nothing to remove." }, undefined, undefined, h.ctx);
+    const { entries } = h.turn({ toolResults: [{ toolCallId: "direct", isError: false }] });
+    expect(entries.map((e: SessionBoundaryDraft) => e.type)).toEqual(["custom_message", "custom"]);
+    for (const fn of h.handlers.get("session_before_compact")!) fn({}, h.ctx);
+    expect(h.edits()).toEqual(["rewind"]);
   });
 
   it("reports a committed rewind as a rewind, not a trim", async () => {
@@ -1344,7 +1681,7 @@ describe("anchor consolidation", () => {
     const result: ToolResultMessage = { role: "toolResult", toolCallId: callId, toolName: "smart_navigation",
       content: response.content, details: response.details, isError: false, timestamp: 1 };
     const resultId = h.session.appendMessage(result);
-    h.boundary({ response, message, messageEntryId, toolResults: [result], toolResultEntryIds: [resultId] });
+    h.boundary({ message, messageEntryId, toolResults: [result], toolResultEntryIds: [resultId] });
     const state = inspectContext(h.session.getBranch(), h.session.getSessionId());
     expect([...state.references]).toEqual([research.result]);
     expect(readContextReference(h.session.getBranch(), h.session.getSessionId(), research.result)).toBe("RECOVERABLE".repeat(3_000));

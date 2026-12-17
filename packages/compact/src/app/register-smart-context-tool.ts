@@ -6,6 +6,7 @@ import type {
  ExtensionContext,
  SessionEntry,
  Theme,
+ TurnEndEvent,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -33,15 +34,17 @@ import {
 } from "../../../shared/src/ui/tool-rows.ts";
 import {
  inspectContext,
+ invalidCheckpoint,
  planContextTrim,
  trimRoi,
 } from "./context-operations.ts";
-import { createTrimQueue, type ManualTrimRequest } from "./context-trim-queue.ts";
+import type { ResearchStats } from "./research-observation.ts";
+import { COMPACTION_BUSY, createTrimQueue, type ManualTrimRequest } from "./context-trim-queue.ts";
 import { dropsChangedThinking } from "./thinking-binding.ts";
 
 const TOOL_NAME = "smart_context";
 const MAX_REPORT_CHARS = 16_000; // fits every report seen in real sessions (longest 12,604); ~4k tokens is small next to what a rewind removes
-const ACTIVE_CHECKPOINT_ERROR = "A checkpoint is already active. Finish it with rewind(report) before starting another.";
+const ACTIVE_CHECKPOINT_ERROR = "A checkpoint is already active. Do not nest checkpoints. Rewind only if the original checkpoint is still valid.";
 // A trim right before compaction rewrites the prompt cache that the compaction then replaces.
 const COMPACTION_DUE_ERROR = "Automatic compaction runs when this turn settles; a trim now would only rewrite the prompt cache it replaces. History left unchanged.";
 
@@ -94,6 +97,9 @@ export function unchangedSince(branch: SessionEntry[], leafId: string): boolean 
 }
 
 type SmartContextController = {
+  deferPreparation(ctx: ExtensionContext): boolean;
+  observeResearch(event: TurnEndEvent, ctx: ExtensionContext): void;
+  researchStats(ctx: ExtensionContext): ResearchStats;
   /** Queue a user-requested trim; it applies at the next natural turn boundary. */
   requestManualTrim(ctx: ExtensionContext): ManualTrimRequest;
   requestAnchorTrim(ctx: ExtensionContext, originId: string, callId?: string, signal?: AbortSignal, userConfirmed?: boolean): ManualTrimRequest;
@@ -103,6 +109,8 @@ type SmartContextController = {
 export function registerSmartContextTool(pi: ExtensionAPI, options: {
   config?: () => CompactConfig;
   canAutoTrim?: (ctx: ExtensionContext) => boolean;
+  compactionBusy?: (ctx: ExtensionContext) => boolean;
+  canObserveRewind?: (ctx: ExtensionContext) => boolean;
   canAgentMutate?: (ctx: ExtensionContext) => boolean;
   isPaused?: (ctx: ExtensionContext) => boolean;
   /** Staging-time signal: fires when turn_end returns context_edit drafts, before the host commits them. */
@@ -123,6 +131,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
     activeTools: () => pi.getActiveTools(),
     isPaused: options.isPaused,
     canAutoTrim: options.canAutoTrim,
+    compactionBusy: options.compactionBusy,
     canAgentMutate: options.canAgentMutate,
     onContextChange: options.onContextChange,
     onContextEdit: options.onContextEdit,
@@ -141,7 +150,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
   registerSessionTool(pi, ["checkpoint", "rewind", "trim"], {
     name: TOOL_NAME,
     label: "Session Context",
-    description: "Bounded read-only research: checkpoint before exploring, then rewind(report) with findings and evidence paths before implementation or your final answer; one active checkpoint. trim reclaims old tool output when cleanup is allowed; status shows whether it is. search and read recover archived evidence (scope=lineage also searches parent sessions). Call checkpoint, rewind and trim directly, outside codemode. Changes apply after the batch; files/processes are never rolled back.",
+    description: "For bounded read-only research, checkpoint before exploring (one active at a time). If still valid, rewind(report) with findings and evidence paths before implementation or your final answer. Never retry or rebase an invalid checkpoint; carry only available findings into your normal response. trim reclaims old tool output when cleanup is allowed; status shows whether it is. search and read recover archived evidence (scope=lineage also searches parent sessions). Call checkpoint, rewind and trim directly, outside codemode. Changes are conditional until committed after the batch; files/processes are never rolled back.",
     parameters: Type.Object({
       action: StringEnum(["status", "plan", "checkpoint", "rewind", "trim", "read", "search"] as const),
       label: Type.Optional(Type.String({ maxLength: 120, description: "Checkpoint label." })),
@@ -253,6 +262,8 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
       if (options.canAgentMutate?.(ctx) === false) {
         throw new Error("Agent-requested context changes are disabled by policy; status, plan, search and read stay available.");
       }
+      if (params.action === "rewind" && !state.checkpoint) throw new Error(state.invalidReason ?? invalidCheckpoint());
+      if (params.action !== "trim" && options.compactionBusy?.(ctx)) throw new Error(COMPACTION_BUSY);
       if (params.action === "trim" && !contextPressure(ctx, config()).cleanup) {
         throw new Error("No context pressure (or usage is unavailable); history left unchanged. Check status. Human commands can request early cleanup.");
       }
@@ -263,7 +274,6 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
       if (options.isPaused?.(ctx)) throw new Error("Context changes are paused while a navigation pivot is pending.");
       if (queue.queued) throw new Error("A context change is already queued; wait for the next turn boundary.");
       if (params.action === "checkpoint" && state.checkpoint) throw new Error(ACTIVE_CHECKPOINT_ERROR);
-      if (params.action === "rewind" && !state.checkpoint) throw new Error(state.invalidReason ?? "No active checkpoint.");
       const report = params.report?.trim() ?? "";
       if (params.action === "rewind" && !report) {
         throw new Error("rewind requires a non-empty report.");
@@ -278,11 +288,12 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
         text: params.action === "rewind" ? text : text.slice(0, 120), signal,
       };
       const next = params.action === "checkpoint"
-        ? "Explore read-only, then call rewind(report) with findings, evidence, constraints and the next step before implementation or your final answer. Do not nest checkpoints. No pressure required."
-        : params.action === "rewind" ? "Stop research here. After the batch, continue the original task from the retained report. Files and processes are not reverted."
+        ? "If the checkpoint is committed, keep research read-only. While it remains valid, rewind(report) with findings, evidence, constraints and the next step. Do not nest checkpoints."
+        : params.action === "rewind" ? "Stop research here. If the rewind is committed, continue from the retained report. Files and processes are not reverted."
         : "Use status to inspect the committed state.";
       const cut = text.length < scrubbed.length ? ` The report was over ${MAX_REPORT_CHARS.toLocaleString("en-US")} characters, so its middle was omitted.` : "";
-      return reply(`${params.action} queued for the completed tool batch. ${next}${cut}`, {
+      const fallback = params.action === "trim" ? "" : " If invalid, do not retry or rebase. Carry only available findings into your normal response.";
+      return reply(`${params.action} queued for the completed tool batch. ${next}${fallback}${cut}`, {
         display: { state: "queued", action: params.action, label: text.slice(0, 120) },
       });
     },
@@ -306,17 +317,32 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
     },
   });
 
-  pi.on("session_start", queue.clear);
+  const resetSession = () => { queue.clear(); queue.research.reset(); };
+  pi.on("session_start", resetSession);
   pi.on("session_before_switch", queue.clear);
   pi.on("session_before_fork", queue.clear);
+  const research = queue.research;
+  const leave = () => { queue.releaseDetour(); research.stop(); };
+  pi.on("session_before_tree", leave);
   pi.on("session_tree", queue.clear);
-  pi.on("session_before_compact", (_event, ctx) => { queue.confirmStaged(ctx); queue.clear(); });
-  pi.on("context", (_event, ctx) => { queue.confirmStaged(ctx); });
+  pi.on("model_select", leave);
+  pi.on("turn_start", (event, ctx) => { research.turnStart(event.turnIndex, ctx); });
+  pi.on("session_compact", (event, ctx) => { queue.releaseDetour(); research.compacted(event, ctx); });
+  pi.on("session_compact_failed", research.stop);
+  pi.on("agent_settled", (event, ctx) => {
+    if (event.aborted) research.stop();
+    queue.settled(ctx);
+  });
+  pi.on("session_before_compact", (_event, ctx) => { queue.beforeCompact(ctx); });
+  pi.on("context", (_event, ctx) => { queue.confirmStaged(ctx); research.context(ctx); });
   pi.on("message_end", queue.messageEnd);
   pi.on("cache_warming_decision", queue.cacheWarmingDecision);
-  pi.on("session_shutdown", queue.clear);
+  pi.on("session_shutdown", resetSession);
   pi.on("turn_end", queue.turnEnd);
   return {
+    deferPreparation: queue.deferPreparation,
+    researchStats: research.stats,
+    observeResearch: (event, ctx) => research.observe(event, ctx, options.canObserveRewind ?? options.canAutoTrim),
     requestManualTrim: ctx => queue.requestTrim(ctx),
     requestAnchorTrim: (ctx, originId, callId, signal, userConfirmed) => queue.requestTrim(ctx, { originId, callId, signal, userConfirmed }),
   };
@@ -336,10 +362,10 @@ function renderSmartContextRow(
   if (!display) return rawFallbackRow(theme, result, expanded);
   const lines: string[] = [];
   if (display.state === "queued") {
-    // Queued edits apply at the turn boundary — never show them as applied.
+    const timing = display.action === "trim" ? "applies at the turn boundary" : "subject to boundary checks";
     lines.push(
       statusLabel(theme, "queued") + " " +
-      theme.fg("muted", String(display.action ?? "change") + " queued — applies at the turn boundary, not yet applied"),
+      theme.fg("muted", `${String(display.action ?? "change")} queued — ${timing}, not yet applied`),
     );
     if (typeof display.label === "string" && display.label) {
       lines.push(theme.fg("dim", summarizeLine(display.label, 120)));

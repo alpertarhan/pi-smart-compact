@@ -603,6 +603,113 @@ describe("extension lifecycle end to end", () => {
     await dispatch(handlers, "session_shutdown", {}, ctx);
   }, 20_000);
 
+  it.each(["unchanged", "assistant", "user", "rewind", "replacement"])("rechecks only the interrupted research notice at apply: %s", async change => {
+    const { pi, handlers, tools } = fakePi({ active: ["smart_context", "smart_compact"] });
+    smartCompactExtension(pi);
+    const calls = installLifecycleModel();
+    const ctx = fallbackContext("pending-research-" + change, true);
+    const branch: any[] = ctx.sessionManager.getBranch();
+    const signal = new AbortController().signal;
+    try {
+      await captureContextTool(tools, "smart_context").execute("cp", { action: "checkpoint", label: "Parser scope" }, signal, undefined, ctx);
+      const turn = await dispatch(handlers, "turn_end", { type: "turn_end", outcome: "completed", entries: [],
+        context: { pendingMessages: [] }, toolResults: [{ toolCallId: "cp", isError: false }] }, ctx);
+      const draft = turn.entries[0];
+      expect(draft.data.action).toBe("checkpoint");
+      branch.push({ ...draft, id: "boundary", parentId: branch.at(-1).id });
+      const staged = await captureContextTool(tools, "smart_compact").execute("stage", { mode: "fast" }, signal, undefined, ctx);
+      if (change === "user" || change === "assistant") {
+        branch.push({ type: "message", id: "later", parentId: "boundary", message: { role: change, content: [{ type: "text", text: "Stop; new scope." }] } });
+      } else if (change !== "unchanged") {
+        const data = change === "rewind" ? { version: 1, action: "rewind", references: [] } : draft.data;
+        branch.push({ ...draft, id: "later", parentId: "boundary", data });
+      }
+      const { compaction } = await dispatch(handlers, "session_before_compact", { reason: "threshold", signal }, ctx);
+      expect(compaction.details.runId).toBe(staged.details.runId);
+      expect(calls).toHaveLength(1);
+      expect(compaction.summary).toContain("Preserve lifecycle continuity");
+      const active = change === "unchanged" || change === "assistant";
+      expect(compaction.summary.includes("Interrupted research")).toBe(active);
+      expect(compaction.summary.includes("Parser scope")).toBe(active);
+      if (change === "user") {
+        const tail = branch.slice(branch.findIndex(entry => entry.id === compaction.firstKeptEntryId));
+        expect(tail.map(entry => entry.id)).toContain("later");
+      }
+    } finally {
+      await dispatch(handlers, "session_shutdown", {}, ctx);
+    }
+  });
+
+  it("leaves foreground work and native delivery ahead of checkpoint admission", async () => {
+    const { pi, tools, handlers } = fakePi({ active: ["smart_context", "smart_compact"] });
+    smartCompactExtension(pi);
+    const calls = installLifecycleModel();
+    const ctx = fallbackContext("priority", true);
+    const signal = new AbortController().signal;
+    const checkpoint = () => captureContextTool(tools, "smart_context").execute("cp", { action: "checkpoint" }, signal, undefined, ctx);
+    try {
+      const staged = await captureContextTool(tools, "smart_compact").execute("stage", { mode: "fast" }, signal, undefined, ctx);
+      await expect(checkpoint()).rejects.toThrow(/compaction.*try again/i);
+      const before = await dispatch(handlers, "session_before_compact", { reason: "manual", signal }, ctx);
+      expect(before.compaction.details.runId).toBe(staged.details.runId);
+      await expect(checkpoint()).rejects.toThrow(/compaction.*try again/i);
+      const notification = { version: 1, sessionId: ctx.sessionManager.getSessionId(), deliver() {}, deferred: false };
+      pi.events.emit("smart-compact:defer-delivery", notification);
+      expect(notification.deferred).toBe(true);
+      await dispatch(handlers, "session_compact_failed", { aborted: true, fromExtension: true }, ctx);
+      // A paused notification outlives the cancelled compaction, but is not itself work.
+      expect((await checkpoint()).content[0].text).toContain("queued");
+      expect(calls).toHaveLength(1);
+    } finally {
+      await dispatch(handlers, "session_shutdown", {}, ctx);
+    }
+  });
+
+  it.each(["no checkpoint", "idle", "rewind", "invalidated", "replaced", "32 batches"])("defers only new speculative starts during research: %s", async scenario => {
+    configure({ autoTriggerStrategy: "background", minContextPercent: 80 });
+    const { pi, tools, handlers } = fakePi({ active: ["smart_context"] });
+    smartCompactExtension(pi);
+    const tool = captureContextTool(tools, "smart_context");
+    const manager = SessionManager.inMemory(cwd);
+    manager.appendMessage({ role: "user", content: "Investigate.", timestamp: 1 });
+    let starts = 0;
+    const ctx = {
+      ...fallbackContext(manager.getSessionId(), false), sessionManager: manager, hasPendingMessages: () => false,
+      modelRegistry: { getAvailable: () => { starts++; return []; } },
+      getContextUsage: () => ({ tokens: 225_000, contextWindow: 300_000, percent: 75 }),
+    };
+    const turn = async (action?: "checkpoint" | "rewind") => {
+      if (action) await tool.execute(action, { action, report: "Done." }, undefined, undefined, ctx);
+      const event = { type: "turn_end", outcome: "completed", entries: [], context: { pendingMessages: [] },
+        toolResults: action ? [{ toolCallId: action, isError: false }] : [] };
+      const result = await dispatch(handlers, "turn_end", event, ctx);
+      if (action && scenario !== "replaced") {
+        expect(result.entries.at(-1).data.action).toBe(action);
+        for (const draft of result.entries) {
+          if (draft.type === "custom") manager.appendCustomEntry(draft.customType, draft.data);
+          if (draft.type === "custom_message") manager.appendCustomMessageEntry(draft.customType, draft.content, draft.display);
+        }
+      }
+      await dispatch(handlers, "context", { messages: [] }, ctx);
+    };
+    try {
+      if (scenario !== "no checkpoint") {
+        await turn("checkpoint");
+        expect(starts).toBe(0);
+        if (scenario === "invalidated") manager.appendMessage({ role: "user", content: "New task.", timestamp: 2 });
+        if (scenario === "idle" || scenario === "rewind") await turn();
+        if (scenario === "rewind") await turn("rewind");
+        if (scenario === "32 batches") for (let i = 1; i < 32; i++) await turn();
+        expect(starts).toBe(0);
+      }
+      if (scenario === "idle") await dispatch(handlers, "agent_settled", {}, ctx);
+      else await turn();
+      expect(starts).toBeGreaterThan(0);
+    } finally {
+      await dispatch(handlers, "session_shutdown", {}, ctx);
+    }
+  });
+
   it("commits local trimming before background preparation can snapshot stale context", async () => {
     const settingsFile = path.join(home, ".pi", "agent", "settings.json");
     const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8"));

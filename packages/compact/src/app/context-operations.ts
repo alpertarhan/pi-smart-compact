@@ -1,4 +1,5 @@
 /** Session-local, append-only context edits. Original evidence stays in Pi's JSONL. */
+import { isDeepStrictEqual } from "node:util";
 import {
   buildSessionProjection, type ProjectedSessionEntry, type SessionBoundaryDraft, type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
@@ -78,6 +79,43 @@ export function contextControlEntry(data: ControlData): SessionBoundaryDraft {
   return { type: "custom", customType: CONTEXT_CONTROL_TYPE, data };
 }
 
+/** Other handlers can interleave metadata or override an edit even after the rewind control. */
+export function matchesRewind(expected: SessionBoundaryDraft[], appended: SessionEntry[], branch: SessionEntry[], prefixLength: number): boolean {
+  let protectedIds: Set<string> | undefined;
+  const targets = new Set(expected.flatMap(entry => entry.type === "context_edit" ? [entry.targetId] : []));
+  let index = 0;
+  for (const entry of appended) {
+    const draft = expected[index];
+    if (entry.type === "context_edit") {
+      if (!targets.has(entry.targetId)) {
+        protectedIds ??= new Set(branch.slice(0, prefixLength).map(entry => entry.id));
+        if (protectedIds.has(entry.targetId)) return false;
+        continue;
+      }
+      if (draft?.type !== "context_edit" || entry.targetId !== draft.targetId) return false;
+      // Pi expands string replacements on tool results to text blocks.
+      const content = draft.replacement?.content;
+      if (!isDeepStrictEqual(entry.replacement, draft.replacement) && !(typeof content === "string"
+        && isDeepStrictEqual(entry.replacement, { content: [{ type: "text", text: content }] }))) return false;
+    } else if (entry.type === "custom_message" && entry.customType === CONTEXT_REPORT_TYPE) {
+      if (draft?.type !== "custom_message" || entry.display !== draft.display
+        || entry.content !== draft.content || entry.details !== draft.details) return false;
+      targets.add(entry.id);
+    } else if (entry.type === "custom" && entry.customType === CONTEXT_CONTROL_TYPE) {
+      if (draft?.type !== "custom" || !isDeepStrictEqual(controlData(entry), draft.data)) return false;
+    } else {
+      if (entry.type === "compaction" || entry.type === "branch_summary" || (entry.type === "message" && draft)) return false;
+      continue;
+    }
+    index++;
+  }
+  return index === expected.length;
+}
+
+export function invalidCheckpoint(reason = "No active checkpoint."): string {
+  return reason + " Do not retry or rebase this checkpoint. Carry only available findings into your normal response.";
+}
+
 /**
  * Memoized `inspectContext`.
  *
@@ -142,18 +180,23 @@ function inspectContextWalk(branch: SessionEntry[], sessionId: string) {
       if (data.action === "rewind") { checkpoint = null; checkpointIndex = -1; invalidReason = undefined; }
     } else if (entry.type === "custom" && entry.customType === CONTEXT_CONTROL_TYPE) {
       checkpoint = null;
-      invalidReason = "Checkpoint metadata is invalid; create a new checkpoint.";
+      invalidReason = "Checkpoint metadata is invalid.";
     }
   }
   if (checkpoint) {
     const { originId } = checkpoint;
+    const earlier = branch.slice(0, checkpointIndex);
     const suffix = branch.slice(checkpointIndex + 1);
-    if (checkpoint.sessionId !== sessionId || !branch.slice(0, checkpointIndex).some(entry => entry.id === originId)) {
+    const edited = new Set(suffix.flatMap(entry => entry.type === "context_edit" ? [entry.targetId] : []));
+    if (checkpoint.sessionId !== sessionId || !earlier.some(entry => entry.id === originId)) {
       invalidReason = "Checkpoint belongs to a different session or branch.";
     } else if (suffix.some(entry => entry.type === "compaction" || entry.type === "branch_summary")) {
       invalidReason = "Compaction or branch navigation occurred after the checkpoint.";
     } else if (suffix.some(entry => entry.type === "message" && entry.message.role === "user")) {
       invalidReason = "New user instructions arrived after the checkpoint.";
+    } else if (edited.size && earlier.some(entry => edited.has(entry.id))) {
+      // A later edit can restore identical bytes, but cannot undo an intervening prefix change.
+      invalidReason = "The checkpoint's earlier context has changed.";
     } else {
       const prefix = contextMessageEntries(branch).slice(0, checkpoint.snapshot.messageCount);
       const current = fingerprintContext(prefix);
@@ -162,7 +205,7 @@ function inspectContextWalk(branch: SessionEntry[], sessionId: string) {
       }
     }
   }
-  return { checkpoint: invalidReason ? null : checkpoint, checkpointIndex, invalidReason, references, archives };
+  return { checkpoint: invalidReason ? null : checkpoint, checkpointIndex, invalidReason: invalidReason && invalidCheckpoint(invalidReason), references, archives };
 }
 
 /** Pi records executed calls, not their results. A script's output is one indivisible archive. */
@@ -682,7 +725,7 @@ export function trimBreakEvenRequests(cost: Partial<ModelCostRates> | undefined,
 export function planContextRewind(branch: SessionEntry[], sessionId: string, checkpointId: string, report: string, readerApi?: string, dropsChangedThinking = false) {
   const state = inspectContext(branch, sessionId);
   if (!state.checkpoint || state.checkpoint.id !== checkpointId) {
-    throw new Error(state.invalidReason ?? "No matching active checkpoint; create one before research.");
+    throw new Error(state.invalidReason ?? invalidCheckpoint("No matching active checkpoint."));
   }
   const research = researchGroups(branch);
   // Our pressure hint describes the discarded detour, not the restored context.

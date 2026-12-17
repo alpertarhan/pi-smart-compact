@@ -189,6 +189,18 @@ describe("status data", () => {
     expect(text).toContain("Smart Compact storage — read-only");
   });
 
+  it("shows passive wrap-up counts only in the human TUI runtime details", async () => {
+    const runtime = { running: false, preparation: "idle", paused: false,
+      research: { eligible: 3, continued: 2, rewinds: 1, compactions: 1, laterTurns: 4 } };
+    const options = Object.assign(deps(), { getRuntimeState: () => runtime });
+    const ctx = context("pilot") as Parameters<typeof buildStatus>[0];
+    const data = await buildStatus(ctx, options);
+    expect(JSON.stringify(data.before)).not.toContain("wrap-up");
+    expect(await data.metrics()).toMatch(/wrap-up.*this session since.*84%.*3 eligible.*2 next.*1 confirmed rewind.*1 applied compaction.*4 later completed turns/i);
+    const other = await buildStatus({ ...ctx, mode: "rpc" }, options);
+    expect(await other.metrics()).not.toContain("wrap-up");
+  });
+
   it("puts the effective state and every recent issue into the m report, while the list keeps five", async () => {
     resetIssuesForTests();
     for (let index = 1; index <= 7; index++) recordIssue({ key: "k" + index, message: "issue number " + index });

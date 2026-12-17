@@ -21,6 +21,8 @@ import {
  contextControlEntry,
  describeTrimSkip,
  inspectContext,
+ invalidCheckpoint,
+ matchesRewind,
  MIN_AUTO_TRIM_SAVING_CHARS,
  planContextRewind,
  planContextTrim,
@@ -28,8 +30,12 @@ import {
  trimEntries,
  trimTokens,
 } from "./context-operations.ts";
+import { createResearchObservation } from "./research-observation.ts";
 import { dropsChangedThinking } from "./thinking-binding.ts";
 import { anchorFromEntry, lastAnchorBoundary } from "../../../shared/src/app/navigation-data.ts";
+
+export const COMPACTION_BUSY = "Compaction work is already pending or running. Try again after it finishes.";
+const MAX_DETOUR_BATCHES = 32;
 
 /** Queued context change; `manual` marks a user/command request, not a tool call. */
 interface QueuedChange {
@@ -65,6 +71,7 @@ interface TrimQueueDependencies {
   cachedPrefix: (branch: SessionEntry[], model: ExtensionContext["model"]) => { since: number; lifetimeMs: number } | null;
   isPaused?: (ctx: ExtensionContext) => boolean;
   canAutoTrim?: (ctx: ExtensionContext) => boolean;
+  compactionBusy?: (ctx: ExtensionContext) => boolean;
   canAgentMutate?: (ctx: ExtensionContext) => boolean;
   /** Staging-time signal: fires when turn_end returns context_edit drafts, before the host commits them. */
   onContextChange?: (ctx: ExtensionContext) => void;
@@ -80,26 +87,58 @@ interface TrimQueueDependencies {
 
 /** The turn-end context queue: one pending change, the latest cache refresh and the staged edit, with the handlers that move them. */
 export function createTrimQueue(deps: TrimQueueDependencies) {
+  const research = createResearchObservation(ctx => deps.config().toolLoading !== "off"
+    && deps.activeTools().includes(deps.toolName) && deps.canAgentMutate?.(ctx) !== false && !deps.isPaused?.(ctx));
   let queued: QueuedChange | null = null;
   // Latest refresh Pi decided to send; it keeps the entry alive past the last response.
   let warm: { sessionId: string; at: number } | null = null;
   // The host commits turn_end drafts only after every handler ran (a later
   // handler may replace them), so confirmation waits for the next branch read.
-  let staged: { sessionId: string; leafId: string; targets: Set<string>; kind: ContextEditKind } | null = null;
+  let staged: ({ sessionId: string; leafId: string } & (
+    | { kind: "trim"; targets: Set<string> }
+    | { kind: "rewind"; expected: SessionBoundaryDraft[]; prefixLength: number }
+  )) | null = null;
+  // A short-lived scheduling hint, never authority to rewind a checkpoint.
+  let detour: { sessionId: string; checkpointId: string; batches: number } | null = null;
+  const releaseDetour = () => { detour = null; };
+  const deferPreparation = (ctx: ExtensionContext) => {
+    if (!detour && !queued && staged?.kind !== "rewind") return false;
+    const sessionId = resolveSessionId(ctx);
+    // The background observer may run before or after the queue's turn_end handler.
+    if (queued?.sessionId === sessionId && queued.action !== "trim") return true;
+    if (staged?.kind === "rewind" && staged.sessionId === sessionId) return true;
+    if (!detour || detour.sessionId !== sessionId) return false;
+    if (!detour.batches || inspectContext(ctx.sessionManager.getBranch(), sessionId).checkpoint?.id === detour.checkpointId) return true;
+    releaseDetour();
+    return false;
+  };
   const confirmStaged = (ctx: ExtensionContext) => {
     const edit = staged;
+    if (!edit) return;
     staged = null;
-    if (!edit || edit.sessionId !== resolveSessionId(ctx)) return;
+    if (edit.sessionId !== resolveSessionId(ctx)) return;
     const branch = ctx.sessionManager.getBranch();
     const leaf = branch.findIndex(entry => entry.id === edit.leafId);
-    if (leaf >= 0 && branch.slice(leaf + 1).some(entry => (entry.type === "context_edit" && edit.targets.has(entry.targetId))
-      || (edit.kind === "rewind" && entry.type === "custom" && entry.customType === CONTEXT_CONTROL_TYPE))) {
+    if (leaf < 0) return;
+    if (edit.kind === "rewind" && leaf === branch.length - 1) {
+      staged = edit;
+      return;
+    }
+    const appended = branch.slice(leaf + 1);
+    if (edit.kind === "rewind" ? matchesRewind(edit.expected, appended, branch, edit.prefixLength)
+      : appended.some(entry => entry.type === "context_edit" && edit.targets.has(entry.targetId))) {
+      if (edit.kind === "rewind") {
+        releaseDetour();
+        research.rewound(ctx);
+      }
       deps.onContextEdit?.(ctx, edit.kind);
     }
   };
-  const clear = () => { queued = null; staged = null; warm = null; };
+  const reset = () => { queued = null; warm = null; releaseDetour(); };
+  const clear = () => { reset(); staged = null; research.stop(); };
   // A real response supersedes any earlier refresh; its own timestamp dates the entry again.
   const messageEnd: ExtensionHandler<MessageEndEvent, MessageEndEventResult> = (event, ctx) => {
+    if (event.message.role === "user") research.stop();
     if (event.message.role === "assistant" && warm?.sessionId === resolveSessionId(ctx)) warm = null;
   };
   const cacheWarmingDecision: ExtensionHandler<CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult> = (event, ctx) => {
@@ -109,8 +148,17 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
     deps.onCacheWarm?.(ctx, warm.at);
   };
   const turnEnd: ExtensionHandler<TurnEndEvent, TurnEndEventResult> = (event, ctx) => {
+    research.turnEnd(event, ctx);
     const request = queued;
     queued = null;
+    if (staged?.kind === "rewind") staged = null;
+    if (detour) {
+      if (event.outcome === "completed") detour.batches++;
+      const config = deps.config();
+      if (detour.sessionId !== resolveSessionId(ctx) || detour.batches >= MAX_DETOUR_BATCHES || deps.isPaused?.(ctx)
+        || !config.autoTrigger || config.autoTriggerStrategy !== "background" || config.toolLoading === "off"
+        || !deps.activeTools().includes(deps.toolName) || deps.canAgentMutate?.(ctx) === false) releaseDetour();
+    }
     if (event.outcome !== "completed" || request?.signal?.aborted) {
       return request ? cancelled(event, "The turn did not complete.") : undefined;
     }
@@ -123,11 +171,12 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
     if (request && !request.manual && deps.canAgentMutate?.(ctx) === false) {
       return cancelled(event, "Agent-requested context changes are disabled by policy.");
     }
-    if (request && !request.manual && request.action !== "checkpoint" && deps.canAutoTrim?.(ctx) === false) {
+    if (request?.action === "checkpoint" && deps.compactionBusy?.(ctx)) return cancelled(event, COMPACTION_BUSY);
+    if (request?.action === "trim" && !request.manual && deps.canAutoTrim?.(ctx) === false) {
       return cancelled(event, "Prepared/running compaction or unavailable recovery tools take priority.");
     }
     const settings = deps.config();
-    const { cleanup: pressure, compaction: urgentPressure } = contextPressure(ctx, settings);
+    const { cleanup: pressure, compaction: urgentPressure } = contextPressure(request ? ctx : research.pressureContext(ctx), settings);
     const due = compactionDue(ctx, settings);
     if (request && !request.manual && !request.userConfirmed && request.action === "trim") {
       if (!pressure) return cancelled(event, "Context pressure cleared; history left unchanged.");
@@ -153,6 +202,15 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
     const branch = ctx.sessionManager.getBranch();
     const sessionId = resolveSessionId(ctx);
     const state = inspectContext(branch, sessionId);
+    research.validated(state.checkpoint?.id);
+    if (detour && state.checkpoint?.id !== detour.checkpointId) releaseDetour();
+    if (request?.action === "rewind") {
+      if (state.checkpoint?.id !== request.checkpointId) {
+        return cancelled(event, state.invalidReason ?? invalidCheckpoint("No matching active checkpoint."));
+      }
+      if (deps.compactionBusy?.(ctx)) return cancelled(event, COMPACTION_BUSY);
+      if (deps.canAutoTrim?.(ctx) === false) return cancelled(event, "Prepared/running compaction or unavailable recovery tools take priority.");
+    }
     // Do not compete with another boundary writer or queued user instructions.
     if (event.entries.length || event.context.pendingMessages.length) {
       return request ? cancelled(event, "Another boundary change or queued input takes priority.") : undefined;
@@ -187,6 +245,10 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
             snapshot: fingerprintContext(contextMessageEntries(branch)),
           }
         })];
+        research.begin(sessionId, request.checkpointId, event.turnIndex);
+        if (settings.autoTrigger && settings.autoTriggerStrategy === "background") {
+          detour = { sessionId, checkpointId: request.checkpointId, batches: 0 };
+        }
       } else if (request?.action === "rewind") {
         entries = planContextRewind(branch, sessionId, request.checkpointId, request.text, ctx.model?.api, dropsChangedThinking(ctx.model, ctx.thinkingLevel)).entries;
       } else {
@@ -230,10 +292,10 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
     // A rewind ends its checkpoint even when it found no output to remove: still a unit boundary.
     if (entries.some(entry => entry.type === "context_edit") || request?.action === "rewind") {
       deps.onContextChange?.(ctx);
-      staged = {
-        sessionId, leafId: branch.at(-1)!.id, kind: request?.action === "rewind" ? "rewind" : "trim",
-        targets: new Set(entries.flatMap(entry => entry.type === "context_edit" ? [entry.targetId] : [])),
-      };
+      const leafId = branch.at(-1)!.id;
+      staged = request?.action === "rewind"
+        ? { sessionId, leafId, kind: "rewind", expected: structuredClone(entries), prefixLength: state.checkpointIndex }
+        : { sessionId, leafId, kind: "trim", targets: new Set(entries.flatMap(entry => entry.type === "context_edit" ? [entry.targetId] : [])) };
     }
     return { entries: [...event.entries, ...entries] };
   };
@@ -285,7 +347,21 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
       queued = change;
     },
     clear,
+    research,
+    beforeCompact(ctx: ExtensionContext) {
+      confirmStaged(ctx);
+      research.checkBoundary(ctx);
+      reset();
+    },
+    settled(ctx: ExtensionContext) {
+      releaseDetour();
+      if (staged?.kind === "rewind") confirmStaged(ctx);
+      research.checkBoundary(ctx);
+      research.stop();
+    },
     confirmStaged,
+    releaseDetour,
+    deferPreparation,
     messageEnd,
     cacheWarmingDecision,
     turnEnd,
