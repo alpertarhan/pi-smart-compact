@@ -65,6 +65,20 @@ function deps(snapshot: Record<string, unknown> = {}) {
   } as never;
 }
 
+const summaryDetails = { method: "eesv", profile: "balanced", totalMessages: 1, topics: [], readFiles: [], modifiedFiles: [] };
+
+function reloadedContext(file: string, dir: string) {
+  const manager = SessionManager.open(file, dir, cwd);
+  // Older SDKs can exercise the bounded host path with a fixture count.
+  if (!Reflect.has(manager, "getEntryCount")) {
+    const count = manager.getEntries().length;
+    Object.assign(manager, { getEntryCount: () => count });
+  }
+  const ctx = context(manager.getSessionId()) as Parameters<typeof buildStatus>[0];
+  Object.assign(ctx, { sessionManager: manager });
+  return ctx;
+}
+
 const rowsOf = (data: Awaited<ReturnType<typeof buildStatus>>, title: string) =>
   [...data.before, ...data.after].find((section) => section.title === title)?.rows ?? [];
 
@@ -148,7 +162,7 @@ describe("status data", () => {
     const session = SessionManager.create(cwd, dir);
     const sessionId = session.getSessionId();
     const start = session.appendMessage({ role: "user", content: "Start", timestamp: 1 });
-    const details = { method: "eesv", profile: "balanced", totalMessages: 1, topics: [], readFiles: [], modifiedFiles: [] };
+    const details = summaryDetails;
     const rows: string[] = [];
     function apply(summarySource: string, count: number) {
       for (let i = 0; i < count; i++) {
@@ -169,15 +183,8 @@ describe("status data", () => {
     session.appendCompaction("Native", start, 100, { ...details, runId: "native-run", summarySource: "llm" }, false);
     fs.mkdirSync(path.dirname(metricsLogFile()), { recursive: true });
     fs.writeFileSync(metricsLogFile(), rows.join("\n") + "\n");
-    const ctx = context(sessionId) as Parameters<typeof buildStatus>[0];
     const file = session.getSessionFile()!;
-    const reloaded = SessionManager.open(file, dir, cwd);
-    // Older SDKs can exercise the bounded host path with a fixture count.
-    if (!Reflect.has(reloaded, "getEntryCount")) {
-      const count = reloaded.getEntries().length;
-      Object.assign(reloaded, { getEntryCount: () => count });
-    }
-    Object.assign(ctx, { sessionManager: reloaded });
+    const ctx = reloadedContext(file, dir);
     const report = await (await buildStatus(ctx, deps())).metrics();
     expect(report).toContain("LLM summaries 56/80 (24 deterministic fallback) · 1 zero-call by plan this session (applied runs)");
     expect(report).not.toContain("Recent records only: LLM summaries");
@@ -186,6 +193,30 @@ describe("status data", () => {
     Object.assign(ctx, { sessionManager: fork });
     await appendMetricsSnapshot(fork.getSessionId(), { status: "success", method: "heuristic" } as never);
     expect(await (await buildStatus(ctx, deps())).metrics()).toContain("Recent records only: LLM summaries 0/1 (1 deterministic fallback) this session (applied runs)");
+  });
+
+  it.each(["fallback", undefined])("counts legacy summaries after reload only with a known source: %s", async summarySource => {
+    const dir = path.join(root, "summary-legacy-" + summarySource);
+    const session = SessionManager.create(cwd, dir);
+    const start = session.appendMessage({ role: "user", content: "Start", timestamp: 1 });
+    const modern = { ...summaryDetails, runId: "modern-run", summarySource: "llm" };
+    session.appendCompaction("Legacy", start, 100, { ...summaryDetails, summarySource }, true);
+    session.appendCompaction("Modern", start, 100, modern, true);
+    session.appendCompaction("Foreign", start, 100, { ...summaryDetails, engine: "foreign/1", summarySource: "llm" }, true);
+    session.appendCompaction("Native", start, 100, { ...summaryDetails, method: "native", summarySource: "llm" }, true);
+    session.appendCompaction("Non-hook", start, 100, { ...summaryDetails, summarySource: "llm" }, false);
+    session.appendCompaction("Malformed", start, 100, { ...summaryDetails, method: "magic", summarySource: "llm" }, true);
+    const id = session.getSessionId();
+    await appendMetricsSnapshot(id, { status: "success", method: "eesv" } as never);
+    await appendMetricsSnapshot(id, { status: "success", ...modern } as never);
+    const ctx = reloadedContext(session.getSessionFile()!, dir);
+    const report = await (await buildStatus(ctx, deps())).metrics();
+    if (summarySource) {
+      expect(report).toContain("LLM summaries 1/2 (1 deterministic fallback) this session (applied runs)");
+      expect(report).not.toContain("Recent records only: LLM summaries");
+    } else {
+      expect(report).toContain("Recent records only: LLM summaries 2/2 this session (applied runs)");
+    }
   });
 
   it("labels recent counts without copying oversized sessions or relying on a count API", async () => {

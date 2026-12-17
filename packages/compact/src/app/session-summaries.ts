@@ -28,7 +28,7 @@ function appliedSummaries(ctx: ExtensionContext, sessionId: string): AppliedRun[
     for (const entry of entries) {
       if (entry.type !== "compaction" || entry.fromHook !== true) continue;
       const details = entry.details;
-      if (!isValidSmartCompactDetails(details) || !details.runId || details.method === "native"
+      if (!isValidSmartCompactDetails(details) || details.method === "native"
         || (details.engine !== undefined && details.engine !== BLOCK_ENGINE_ID)) continue;
       // Session methods are compatibility labels: even a notes-only block records "eesv".
       const summarySource = summarySourceOf({ summarySource: details.summarySource });
