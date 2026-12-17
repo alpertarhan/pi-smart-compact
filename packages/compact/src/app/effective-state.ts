@@ -15,6 +15,7 @@ import { contextPressure } from "./background-preparation.ts";
 import type { SmartExtensions } from "../../../shared/src/app/extensions.ts";
 import { resolveModels } from "./model-routing.ts";
 import type { SmartCompactPolicySnapshot } from "./smart-compact-policy.ts";
+import type { ResearchStats } from "./research-observation.ts";
 import type { ModelFeasibility } from "./model-feasibility.ts";
 
 export interface EffectiveRuntimeState {
@@ -24,6 +25,7 @@ export interface EffectiveRuntimeState {
   compactionReachable?: boolean;
   /** Host prompt-cache ledger lines for the current session, when attached. */
   cacheLedger?: string[];
+  research?: ResearchStats;
 }
 export interface EffectiveReadiness {
   canCompact: boolean;
@@ -145,6 +147,14 @@ export async function describeEffectiveState(
   lines.push("Runtime: " + (runtime ? (runtime.running ? "running" : "idle") + "; preparation " + runtime.preparation : "not attached")
     + "; candidate reuse is revalidated at apply");
   if (runtime?.cacheLedger?.length) lines.push(...runtime.cacheLedger);
+  // Outside the TUI a status report can be saved as a transcript receipt.
+  const research = runtime?.research;
+  if (research && ctx.hasUI && ctx.mode === "tui") {
+    lines.push(`Research wrap-up observations (this session since load/reset, ≥84% of model window): `
+      + `${research.eligible} eligible checkpoints; ${research.continued} next-turn contexts; `
+      + `${research.rewinds} confirmed rewinds, ${research.compactions} applied compactions; `
+      + `${research.laterTurns} later completed turns across those closed cases.`);
+  }
   lines.push("Auto limits: " + Math.min(config.autoTriggerTimeoutMs, AUTO_TRIGGER_TIMEOUT_CAP_MS) / 1_000
     + " s timeout; " + SETTLED_TRIGGER_COOLDOWN_MS / 60_000 + " min cooldown; " + config.pendingTtlMs / 60_000 + " min preparation TTL");
   const backgroundHygiene = policy.autoTrigger && config.autoTriggerStrategy === "background";

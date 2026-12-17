@@ -189,6 +189,8 @@ export function createBackgroundPreparation(options: {
   writeDiscard(old, reason);
   old.controller.abort();
  };
+ const expired = (task: Preparation, config: CompactConfig) =>
+  now() - (task.readyAt ?? task.createdAt) > (options.ttlMs ?? config.pendingTtlMs);
  /** Why the task no longer matches the live session, or null while valid. */
  const invalidationReason = (
   task: Preparation,
@@ -199,7 +201,7 @@ export function createBackgroundPreparation(options: {
   if (!enabled(config)) return "config";
   if (task.sessionId !== resolveSessionId(ctx)) return "session";
   if (task.configSignature !== JSON.stringify(config) || !matchesReader(task.reader, reader ?? readerOf(ctx))) return "config";
-  if (now() - (task.readyAt ?? task.createdAt) > (options.ttlMs ?? config.pendingTtlMs)) return "ttl";
+  if (expired(task, config)) return "ttl";
   const branch = ctx.sessionManager.getBranch();
   const origin = branch.findIndex(entry => entry.id === task.originId);
   // New messages are fine; a new projection/compaction requires a new snapshot.
@@ -208,7 +210,7 @@ export function createBackgroundPreparation(options: {
   ) ? null : "branch";
  };
 
- const observe = (ctx: ExtensionContext, config: CompactConfig): void => {
+ const observe = (ctx: ExtensionContext, config: CompactConfig, deferStart?: (ctx: ExtensionContext) => boolean): void => {
   if (current) {
    const reason = invalidationReason(current, ctx, config);
    if (reason) cancel(reason);
@@ -222,7 +224,7 @@ export function createBackgroundPreparation(options: {
   if (typeof tokens !== "number" || !Number.isFinite(tokens)
    || typeof window !== "number" || !Number.isFinite(window) || window <= 0) return;
   const { startTokens, applyTokens } = preparationWindow(config, window);
-  if (tokens < startTokens || tokens >= applyTokens) return;
+  if (tokens < startTokens || tokens >= applyTokens || deferStart?.(ctx)) return;
 
   const snapshot = snapshotContext(ctx);
   const originId = snapshot.sessionManager.getBranch().at(-1)?.id;
@@ -300,6 +302,12 @@ export function createBackgroundPreparation(options: {
    while (settling.size) await Promise.allSettled([...settling]);
   },
   hasWork: () => current !== null,
+  busy(sessionId: string, config: CompactConfig): boolean {
+   if (current?.sessionId !== sessionId) return false;
+   if (!expired(current, config)) return true;
+   cancel("ttl");
+   return false;
+  },
   /** Stops an unfinished preparation and waits until its run has released its lock slot. */
   async yieldSlot(): Promise<void> {
    if (current?.pending) return;

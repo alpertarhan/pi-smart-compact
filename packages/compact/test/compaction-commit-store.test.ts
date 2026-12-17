@@ -66,6 +66,20 @@ describe("CompactionCommitStore", () => {
     ]);
   });
 
+  it("reports only live candidates for this session without taking or double-discarding them", () => {
+    const discarded: string[] = [];
+    let ttlMs = 300_000;
+    const store = createCompactionCommitStore({ ttlMs: () => ttlMs, onDiscard: (_, reason) => discarded.push(reason) });
+    store.stage(pending("native", "a"));
+    expect(store.hasSession("a")).toBe(true);
+    expect(store.hasSession("b")).toBe(false);
+    ttlMs = 1;
+    Bun.sleepSync(5);
+    expect(store.hasSession("a")).toBe(false);
+    expect(store.take("native", "a")).toBeNull();
+    expect(discarded).toEqual(["expired"]);
+  });
+
   it("clears only one session", () => {
     const discarded: string[] = [];
     const store = createCompactionCommitStore({

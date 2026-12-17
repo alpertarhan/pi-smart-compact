@@ -101,6 +101,31 @@ describe("background preparation", () => {
     expect(worker.take(f.ctx, config)?.runId).toBe(f.pending.runId);
   });
 
+  it("checks session-local preparation admission through TTL, not handoff accounting", async () => {
+    const f = fixture();
+    const discarded: string[] = [];
+    let now = 0;
+    const worker = createBackgroundPreparation({
+      now: () => now, ttlMs: 10, cooldownMs: 0,
+      prepare: async () => ({ ...f.pending, metricsSnapshot: {} as NonNullable<PendingCompaction["metricsSnapshot"]> }),
+      discardRecorder: (_, _snapshot, reason) => { discarded.push(reason); },
+    });
+    const busy = () => worker.busy(f.pending.sessionId, config);
+    worker.observe(f.ctx, config);
+    expect(busy()).toBe(true);
+    expect(worker.busy("another", config)).toBe(false);
+    await flush();
+    expect(busy()).toBe(true);
+    now = 11;
+    expect(busy()).toBe(false);
+    expect(busy()).toBe(false);
+    expect(discarded).toEqual(["ttl"]);
+    worker.observe(f.ctx, config);
+    await flush();
+    expect(worker.take(f.ctx, config)?.runId).toBe(f.pending.runId);
+    expect(busy()).toBe(false);
+  });
+
   it("honors configured TTL and permits append-only anchor metadata", async () => {
     const f = fixture();
     let now = 0;

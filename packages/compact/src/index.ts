@@ -186,11 +186,12 @@ export function registerCompact(pi: ExtensionAPI): void {
    return outcome.kind === "staged" ? outcome.pending : null;
   },
  });
- const observeBackground = (ctx: ExtensionContext): void => {
+ const observeBackground = (ctx: ExtensionContext, deferStart?: (ctx: ExtensionContext) => boolean) => {
   try {
    if (pivotQueued(ctx)) { background.cancel("session"); return; }
    if (pendingRef.isPresent(resolveSessionId(ctx))) { background.cancel("superseded"); return; }
-   background.observe(ctx, automaticConfig());
+   background.observe(ctx, automaticConfig(), deferStart);
+   return true;
   } catch (error) {
    background.cancel("cancelled");
    reportIssue({
@@ -338,6 +339,14 @@ export function registerCompact(pi: ExtensionAPI): void {
   canAgentMutate: () => policy.snapshot().agentToolAccess !== "disabled",
   // Digests point the model at smart_context; like offload, automatic trims need it reachable.
   canAutoTrim,
+  // The admission checks sweep TTLs and can abort a run. Observation must only read live state.
+  canObserveRewind: ctx => !background.hasWork() && !isRunning.isSessionActive(resolveSessionId(ctx))
+   && delivery.gate(ctx)?.phase !== "compacting",
+  compactionBusy: ctx => {
+   const sessionId = resolveSessionId(ctx);
+   return pendingRef.isPresent(sessionId) || background.busy(sessionId, automaticConfig())
+    || isRunning.isSessionActive(sessionId) || commitCandidates.hasSession(sessionId) || delivery.gate(ctx)?.phase === "compacting";
+  },
   onContextChange: ctx => invalidatePreparation(ctx, "branch"),
   onContextEdit: (ctx, kind) => {
    hostCache.noteContextEdit(kind);
@@ -359,6 +368,7 @@ export function registerCompact(pi: ExtensionAPI): void {
    preparation: background.status(resolveSessionId(ctx)),
    compactionReachable: toolExposure.reachable("compaction"),
    paused: pivotQueued(ctx),
+   research: smartContext.researchStats(ctx),
    cacheLedger: hostCache.sessionId() === resolveSessionId(ctx) ? formatCacheLedgerSummary(hostCache.summary()) : [],
   }),
   onGlobalSettingsApplied(paths, ctx) {
@@ -410,7 +420,7 @@ export function registerCompact(pi: ExtensionAPI): void {
   flushIssues(ctx);
   footerStatus.refresh(ctx);
   if (event.entries?.some(entry => entry.type === "context_edit" || entry.type === "compaction")) background.cancel("branch");
-  else observeBackground(ctx);
+  else if (observeBackground(ctx, smartContext.deferPreparation)) smartContext.observeResearch(event, ctx);
  });
 
  pi.on("agent_settled", async (_event, ctx) => {
