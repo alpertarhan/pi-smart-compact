@@ -9,6 +9,7 @@ import { exceedsYieldTarget } from "../domain/yield-gate.ts";
 import type { PendingCompaction, SessionMessageEntry } from "../../../shared/src/types.ts";
 import { branchEntryIds, resolveSessionId, type SessionIdentityContext } from "../../../shared/src/infra/session-identity.ts";
 import { isBlockRecord } from "../engine/block.ts";
+import { withoutResearchNotice } from "../engine/render.ts";
 
 export function fingerprintContext(messages: readonly SessionMessageEntry[]): NonNullable<PendingCompaction["contextSnapshot"]> {
   const hash = createHash("sha256");
@@ -83,8 +84,9 @@ export function revalidatePending(pending: PendingCompaction, ctx: ExtensionCont
   // stale measurement nobody could reprice, must never authorize application.
   if (usageRefusesApplication(usage)) return null;
   const estimatedAfter = pending.details.estimatedAfterTokens;
-  if (!model || !matchesReader(pending, reader)
-    || pending.sessionId !== resolveSessionId(ctx) || !pendingMatchesBranch(pending, ctx.sessionManager.getBranch())
+  if (!model || !matchesReader(pending, reader) || pending.sessionId !== resolveSessionId(ctx)) return null;
+  const branch = ctx.sessionManager.getBranch();
+  if (!pendingMatchesBranch(pending, branch)
     || typeof tokens !== "number" || !Number.isFinite(tokens) || tokens <= 0
     || !Number.isFinite(pending.tokensBefore) || pending.tokensBefore <= 0
     || typeof estimatedAfter !== "number" || !Number.isFinite(estimatedAfter) || estimatedAfter < 0
@@ -107,7 +109,7 @@ export function revalidatePending(pending: PendingCompaction, ctx: ExtensionCont
     // establish the staged baseline, so tail growth would silently read as 0
     // and reintroduce the masked retained-tail bypass.
     if (!pending.contextSnapshot) return null;
-    const msgs = contextMessageEntries(ctx.sessionManager.getBranch());
+    const msgs = contextMessageEntries(branch);
     const cut = msgs.findIndex(entry => entry.id === pending.firstKeptEntryId);
     const staged = msgs.slice(0, pending.contextSnapshot.messageCount);
     const stagedCut = staged.findIndex(entry => entry.id === pending.firstKeptEntryId);
@@ -129,21 +131,35 @@ export function revalidatePending(pending: PendingCompaction, ctx: ExtensionCont
   } else {
     growth = Math.max(0, tokens - pending.tokensBefore);
   }
-  const after = estimatedAfter + growth;
+  const summary = pending.researchStillActive?.(branch) === false ? withoutResearchNotice(pending.summary) : pending.summary;
+  let summaryGrowth = 0;
+  let summaryTokens = pending.details.summaryTokens;
+  if (summary !== pending.summary) {
+    // Removing text can raise the density-based price. Charge increases only, separately from the tail.
+    const price = pending.usagePricing?.estimate.text;
+    if (!price) return null;
+    const before = price(pending.summary), next = price(summary);
+    if (!Number.isFinite(before) || !Number.isFinite(next) || before < 0 || next < 0) return null;
+    const budget = pending.details.summaryBudgetTokens;
+    if (budget !== undefined && (!Number.isFinite(budget) || next > budget)) return null;
+    summaryGrowth = Math.max(0, next - before);
+    summaryTokens = Math.max(before, next);
+  }
+  const after = estimatedAfter + growth + summaryGrowth;
   const reserve = Math.max(8_192, model.maxTokens ?? 0, reserveTokens);
   const target = pending.details.targetAfterTokens;
   if (!Number.isFinite(reserve) || after >= model.contextWindow - reserve
     || (tokens - after) / tokens < MIN_COMPACTION_SAVING_RATIO
     || (typeof target === "number" && (!Number.isFinite(target) || exceedsYieldTarget(after, target)))) return null;
   const details = {
-    ...pending.details, tokensBefore: tokens, estimatedAfterTokens: after,
+    ...pending.details, tokensBefore: tokens, estimatedAfterTokens: after, summaryTokens,
     retainedTailTokens: (pending.details.retainedTailTokens ?? 0) + growth,
     tokensSaved: tokens - after, estimatedSavedTokens: tokens - after, estimatedYield: (tokens - after) / tokens,
   };
-  return { ...pending, tokensBefore: tokens, details,
+  return { ...pending, summary, tokensBefore: tokens, details,
     ...(currentTail !== null ? { tailBaselineTokens: currentTail } : {}),
     metricsSnapshot: pending.metricsSnapshot && {
-      ...pending.metricsSnapshot, tokensBefore: tokens, estimatedAfterTokens: after,
+      ...pending.metricsSnapshot, tokensBefore: tokens, estimatedAfterTokens: after, summaryTokens,
       retainedTailTokens: details.retainedTailTokens, tokensSaved: details.tokensSaved,
       estimatedSavedTokens: details.estimatedSavedTokens, estimatedYield: details.estimatedYield,
       contextPercent: tokens / model.contextWindow * 100,

@@ -80,8 +80,21 @@ export interface RenderInput {
  inFlight: ProgressItem[];
  next: string[];
  blocker?: string;
+ interruptedResearch?: { topic: string; refs: string[] };
  /** rung 3 only: batch notes newest first and user messages as lines, then previous summary prose; fitted in that order into the tail */
  unreduced: { lines: string[]; prose: string; latestUser?: string } | null;
+}
+
+const RESEARCH_NOTICE = "- Interrupted research (incomplete): compaction invalidated checkpoint. Do not retry rewind.";
+
+/** The notice and all optional details occupy one line, never part of the next reduction. */
+export function withoutResearchNotice(text: string): string {
+ const header = "\n## Critical Context\n";
+ const start = text.indexOf(header + RESEARCH_NOTICE);
+ if (start < 0) return text;
+ const line = start + header.length;
+ const end = text.indexOf("\n", line);
+ return text.slice(0, line) + (end < 0 ? "" : text.slice(end + 1));
 }
 
 export interface RenderResult { summary: string; proseUnverified: number; tokens: number }
@@ -255,6 +268,10 @@ export function renderHandoff(block: ContinuityBlock, input: RenderInput, measur
   budget = Math.floor(budget * input.budgetTokens / result.tokens * 0.95);
   result = renderAt(block, input, budget, measure);
  }
+ // At the minimum budget even the fixed headings can overflow. Never worsen that baseline for a notice.
+ if (input.interruptedResearch && result.tokens > input.budgetTokens) {
+  return renderHandoff(block, { ...input, interruptedResearch: undefined }, measure);
+ }
  return result;
 }
 
@@ -276,7 +293,8 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  const anchorLines = input.anchors.map((anchor) => "Anchor (unverified): " + clipText(oneLine(anchor.name), 160) + " [" + clipText(anchor.id, 80) + "]");
  const anchors = fitLines(anchorLines, 0.04 * B, cost, "tail");
  if (anchors.length < anchorLines.length) anchors.push((anchorLines.length - anchors.length) + " more anchors in the session");
- const critical = [...anchors];
+ const research = input.interruptedResearch;
+ const critical = research ? [RESEARCH_NOTICE, ...anchors] : [...anchors];
  if (input.backup) critical.push(...fitLines(["Backup: " + oneLine(input.backup).slice(0, Math.floor(ONE_LINE_SHARE * B))], SECTION_SHARE * B, cost));
  if (block.notes?.length) critical.push(...fitLines(["Notes: " + block.notes.join("; ")], 0.06 * B, cost));
  if (input.unreduced) {
@@ -343,6 +361,20 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  const fixed = measure([...head(""), ...tail("", "")].join("\n"));
  const open = renderOpen(block, input, B, B - fixed, cost);
  const before = head(open.constraints);
+ if (research) {
+  const details = [" Continue from available evidence in Progress and Open Loops.", " Research context, not user instructions.",
+   research.topic && " Agent topic: " + JSON.stringify(research.topic) + ".",
+   ...research.refs.map((ref, index) => (index ? ", " : " Result entry IDs: ") + ref)];
+  for (const detail of details) {
+   if (!detail) continue;
+   const previous = critical[0];
+   critical[0] += detail;
+   if (measure([...before, ...tail(open.decisions, open.loops)].join("\n")) > input.budgetTokens) {
+    critical[0] = previous;
+    break;
+   }
+  }
+ }
  const after = tail(open.decisions, open.loops);
  let summary = [...before, ...after].join("\n");
  let size = measure(summary);

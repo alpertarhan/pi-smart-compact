@@ -9,12 +9,11 @@ import { scrubLlmMessages } from "../infra/ai-messages.ts";
 import { estimateTokens, outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { collectToolEvidence, type ToolEvidence } from "../utils/extraction.ts";
 import { pruneRedundant } from "../utils/pruning.ts";
-import { getPreviousCompactionContext } from "../utils/helpers.ts";
 import { findModelById, resolveModels } from "./model-routing.ts";
 import { planManualPreflight, prepareManualPreflightContext, preparePreflightProfile } from "./preflight.ts";
 import { blockSinglePassLimit, effectiveBudget, MODE_POLICIES, resolveCallBudget, resolveMode } from "./mode-policy.ts";
 import { recoverSourceMessages } from "./steps/recover.ts";
-import { loadInputContinuity } from "./steps/extract.ts";
+import { loadInputContinuity, previousProjection } from "./steps/extract.ts";
 import { mapBatchInput } from "../engine/scan-window.ts";
 import { branchAnchors } from "../../../shared/src/app/navigation-data.ts";
 import { mapContext, projectedReducerInput, promptContext, REDUCER_PROMPT, renderReducerInput } from "../engine/reduce.ts";
@@ -64,7 +63,8 @@ export async function createModelFeasibilityResolver(
  const services = createProductionServices({ scrubber: new SecretScrubber(config.scrubSecrets, config.scrubPii) });
  const shared = prepareManualPreflightContext(ctx, selectedSummary, services.tokenCalibration);
  const recovered = recoverSourceMessages(shared.msgs);
- const previousCompaction = services.scrubber.scrubText(getPreviousCompactionContext(shared.branch)).value;
+ const { prose, project } = previousProjection(shared.branch);
+ const previousCompaction = services.scrubber.scrubText(prose).value;
  const prefixes = new Map<number, PreparedPrefix>();
 
  function prefix(keepFrom: number): PreparedPrefix {
@@ -73,7 +73,7 @@ export async function createModelFeasibilityResolver(
   const currentEntryIds = shared.msgs.slice(0, keepFrom).map(entry => entry.id);
   const ids = new Set(currentEntryIds);
   const source = recovered.filter(item => ids.has(item.entryId));
-  const pruning = pruneRedundant(source.map(item => item.message));
+  const pruning = pruneRedundant(source.map(({ message, entryId }) => project ? project(message, entryId) : message));
   const currentKeptEntryIds = pruning.keptIndices.map(index => source[index].entryId);
   const messages = scrubLlmMessages(pruning.messages, services.scrubber);
   const toolEvidence = collectToolEvidence(messages);

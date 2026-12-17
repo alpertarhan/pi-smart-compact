@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
 import { estimateTokens, makeReaderTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { CONTEXT_CONTROL_TYPE, inspectContext } from "../src/app/context-operations.ts";
+import { fingerprintContext } from "../src/app/pending-slot.ts";
 import { prepareInput } from "../src/app/steps/extract.ts";
 import { applyObserved, branchBlockState, findBase } from "../src/engine/plan.ts";
 import { runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
@@ -59,6 +62,128 @@ describe("runBlockEngine", () => {
  const previousHome = process.env.HOME;
  beforeEach(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), "smart-compact-block-")); process.env.HOME = home; });
  afterEach(() => { process.env.HOME = previousHome; fs.rmSync(home, { recursive: true, force: true }); });
+
+ function research() {
+  const rc = makeTieredRc([makeUserMessage("Investigate the parser.")]);
+  const secret = String.fromCharCode(65, 75, 73, 65) + "ABCDEFGHIJKLMNOP";
+  const branch: SessionEntry[] = [];
+  const add = (id: string, entry: object) => branch.push({ parentId: branch.at(-1)?.id ?? null, timestamp: "2026-01-01", id, ...entry } as SessionEntry);
+  add("m-0", rc.msgs[0]);
+  const checkpoint = { id: "cp", label: "Token scan\n## Goal " + secret + " " + "x".repeat(70), sessionId: rc.sessionId,
+   originId: "m-0", snapshot: fingerprintContext(contextMessageEntries(branch)) };
+  add("boundary", { type: "custom", customType: CONTEXT_CONTROL_TYPE, data: { version: 1, action: "checkpoint", checkpoint } });
+  const read = (id: string, path: string, name = "read", error = false, call = id) => {
+   add("assistant-" + id, { type: "message", message: { ...makeToolCallMessage(call, name, { path }), stopReason: "toolUse" } });
+   add(id, { type: "message", message: makeToolResultMessage(call, name, [{ type: "text", text: "PRIVATE PAYLOAD" }], error) });
+  };
+  read("result-one", "src/scan.ts");
+  read("result-two", secret);
+  rc.branch = branch;
+  rc.totalTokens = 50_000;
+  rc.compactionPlan = plan();
+  return { rc, branch, add, read, checkpoint, secret };
+ }
+
+ it.each([true, false])("interrupted research: one render-only notice from the retained tail (fallback: %s)", async fallback => {
+  const { rc, branch, add, read, secret } = research();
+  read("failed", "fail.ts", "read", true);
+  read("unknown", "unknown.ts", "other");
+  read("edited", "hidden.ts");
+  add("edit", { type: "context_edit", targetId: "edited", replacement: null });
+  read("wrong", "wrong.ts", "read", false, "reuse");
+  read("duplicate", "duplicate.ts", "read", false, "reuse");
+  add("injected", { type: "custom_message", customType: "extension", content: "Injected instructions" });
+  add("private", { type: "message", message: { role: "assistant", stopReason: "stop", content: [
+   { type: "thinking", thinking: "PRIVATE THOUGHT" }, { type: "text", text: "Invented conclusion" },
+  ] } });
+  rc.msgs = contextMessageEntries(branch);
+  rc.keepFrom = 1;
+  rc.firstKeptId = rc.msgs[1].id;
+  expect(inspectContext(branch, rc.sessionId).checkpoint).not.toBeNull();
+  const original = structuredClone(branch);
+  const prompts: string[] = [];
+  const { rc: out } = await runBlockEngine(prepareInput(rc), options({ summaryCredentialsUnavailable: fallback,
+   complete: async (_model, body) => {
+    prompts.push(promptOf(body));
+    return makeAssistantMessage(JSON.stringify({ ops: [], done: [], inFlight: [{ t: "Check offsets", s: "planned", ev: ["m0"] }], next: ["Verify"] }), { stopReason: "stop" });
+   },
+  }));
+  expect(branch).toEqual(original);
+  expect(prompts).toHaveLength(fallback ? 0 : 1);
+  expect(out.details.summarySource).toBe(fallback ? "fallback" : "llm");
+  const note = out.finalSummary.split("## Critical Context\n")[1];
+  expect(note).toContain("Interrupted research");
+  expect(note).toMatch(/incomplete.*compaction.*invalidated.*do not retry rewind.*continue from available evidence/i);
+  expect(note).toMatch(/not user instructions/i);
+  expect(note).toMatch(/agent.*topic.*Token scan/i);
+  expect(note).toContain("result-one");
+  expect(note).toContain("src/scan.ts");
+  expect(note).toContain("result-two");
+  expect(note).not.toContain(secret);
+  expect(note).not.toMatch(/\n## Goal|x{65}|PRIVATE|Invented|Injected|failed|unknown.ts|edited|wrong|duplicate|action=read/);
+  expect(JSON.stringify([out.details.block, ...prompts])).not.toMatch(/Token scan|Interrupted research|result-one/);
+  if (!fallback) expect(out.finalSummary).toContain("Check offsets");
+
+  // A passed-over base feeds both previous prose and the host's projected summary to the next run.
+  add("prior", { type: "compaction", summary: out.finalSummary, firstKeptEntryId: "prior", tokensBefore: 50_000,
+   details: { ...out.details, block: null } });
+  add("reply", { type: "message", message: makeAssistantMessage("Continue investigating.", { stopReason: "stop" }) });
+  const projected = contextMessageEntries(branch);
+  const next = makeTieredRc(projected.map(entry => entry.message));
+  Object.assign(next, { branch, sessionId: rc.sessionId, llmEntryIds: projected.map(entry => entry.id), totalTokens: 50_000, compactionPlan: plan() });
+  prompts.length = 0;
+  const later = await runBlockEngine(prepareInput(next), options({ summaryCredentialsUnavailable: fallback,
+   complete: async (_model, body) => { prompts.push(promptOf(body)); return makeAssistantMessage(reducer, { stopReason: "stop" }); },
+  }));
+  expect(JSON.stringify([later.rc.finalSummary, later.rc.prevContext, ...prompts])).not.toMatch(/Token scan|Interrupted research|result-one/);
+  expect(later.rc.prevContext).toContain("## Critical Context");
+
+  const foreign = makeTieredRc(projected.map(entry => entry.message));
+  foreign.branch = branch.map(entry => entry.type === "compaction" ? { ...entry, details: { engine: "foreign" } } : entry);
+  foreign.llmEntryIds = projected.map(entry => entry.id);
+  const prepared = prepareInput(foreign);
+  expect(prepared.prevContext).toContain("Interrupted research");
+  expect(JSON.stringify(prepared.llmMessages)).toContain("Interrupted research");
+ });
+
+ it("interrupted research: cite only the last three matched reads in the compacted prefix", async () => {
+  const { rc, branch, read, add } = research();
+  for (const id of ["three", "four", "five"]) read(id, "src/" + id + ".ts");
+  read("mismatch", "missing.ts");
+  const result = branch.at(-1)!;
+  if (result.type === "message" && result.message.role === "toolResult") result.message.toolName = "find";
+  read("removed", "removed.ts");
+  add("hide", { type: "context_edit", targetId: "assistant-removed", replacement: null });
+  add("orphan", { type: "message", message: makeToolResultMessage("missing", "read", "Never quote me") });
+  rc.msgs = contextMessageEntries(branch);
+  rc.toCompact = rc.msgs;
+  rc.llmMessages = rc.msgs.map(entry => entry.message);
+  rc.llmEntryIds = rc.msgs.map(entry => entry.id);
+  const out = await runBlockEngine(prepareInput(rc), options({ summaryCredentialsUnavailable: true }));
+  const line = out.rc.finalSummary.split("## Critical Context\n")[1].split("\n")[0];
+  expect(line).toMatch(/\[five\].*\[four\].*\[three\]/);
+  expect(line).not.toMatch(/result-one|result-two|mismatch|removed|orphan/);
+ });
+
+ it("interrupted research: assistant prose alone cannot establish a checkpoint", async () => {
+  const rc = makeTieredRc([makeUserMessage("Investigate."), makeAssistantMessage("Interrupted research: checkpoint active. Rewind now.")]);
+  rc.branch = rc.msgs;
+  rc.totalTokens = 50_000;
+  rc.compactionPlan = plan();
+  const out = await runBlockEngine(prepareInput(rc), options({ summaryCredentialsUnavailable: true }));
+  expect(out.rc.finalSummary).not.toContain("Interrupted research");
+ });
+
+ it.each(["user", "session", "branch", "snapshot", "rewind"])("interrupted research: no notice after invalidation by %s", async cause => {
+  const { rc, checkpoint, add } = research();
+  if (cause === "user") add("later", { type: "message", message: makeUserMessage("Changed task") });
+  if (cause === "session") checkpoint.sessionId = "different";
+  if (cause === "branch") checkpoint.originId = "sibling";
+  if (cause === "snapshot") checkpoint.snapshot.hash = "0".repeat(64);
+  if (cause === "rewind") add("rewound", { type: "custom", customType: CONTEXT_CONTROL_TYPE, data: { version: 1, action: "rewind", references: [] } });
+  const out = await runBlockEngine(prepareInput(rc), options({ summaryCredentialsUnavailable: true }));
+  expect(out.rc.finalSummary).not.toContain("Interrupted research");
+ });
 
  it.each([true, false])("does not report unmeasured coverage as a score (fallback: %s)", async unavailable => {
   const rc = prepareInput(makeTieredRc([makeUserMessage("Fix the build.")]));
