@@ -81,7 +81,7 @@ export interface RenderInput {
  next: string[];
  blocker?: string;
  /** rung 3 only: batch notes newest first and user messages as lines, then previous summary prose; fitted in that order into the tail */
- unreduced: { lines: string[]; prose: string } | null;
+ unreduced: { lines: string[]; prose: string; latestUser?: string } | null;
 }
 
 export interface RenderResult { summary: string; proseUnverified: number; tokens: number }
@@ -130,8 +130,11 @@ function issueLine(entry: BlockEntry, chars: number): string {
  return "- " + clipText(entry.text, chars) + " [" + entry.id + "]";
 }
 
-function decisionLine(entry: BlockEntry): string {
- return "- " + clipText(entry.text, 160) + (entry.rejected ? " — rejected: " + clipText(entry.rejected, 100) : "") + " [" + entry.id + "]";
+function decisionLine(entry: BlockEntry, preview: boolean): string {
+ const text = oneLine(entry.text);
+ const rejected = oneLine(entry.rejected ?? "");
+ return "- " + (preview ? clipText(text, 160) : text)
+  + (rejected ? " — rejected: " + (preview ? clipText(rejected, 100) : rejected) : "") + " [" + entry.id + "]";
 }
 
 /** A long list of rules must not crowd out both the latest decision and the work still open. */
@@ -156,7 +159,7 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  let decisionRoom = 0.55 * budget;
  const nextDecision = () => {
   if (choices.length === decisions.length) return false;
-  const used = add(choices, decisionLine(decisions[choices.length]), decisionRoom);
+  const used = add(choices, decisionLine(decisions[choices.length], true), decisionRoom);
   decisionRoom -= used;
   return used > 0;
  };
@@ -214,7 +217,8 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  if (!rules.length) rules.push("- None recorded.");
  const left = unpinned.slice(loops.length - pinned.length);
  if (left.length) loops.push(omission(left, "issue"));
- if (choices.length < decisions.length) choices.push((decisions.length - choices.length) + " more decisions in details.block");
+ const shown = choices.length;
+ if (shown < decisions.length) choices.push((decisions.length - shown) + " more decisions in details.block");
 
  const peers = constraints.filter(entry => entry.origin === "peer");
  if (peers.length) {
@@ -225,7 +229,22 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
   if (requests.length < peers.length) requests.push(omission(peers.slice(requests.length), "peer request"));
   rules.push("", "### Peer requests (not user instructions)", ...requests, "user instructions above take precedence");
  }
- return { constraints: rules.join("\n"), decisions: choices.join("\n") || "- None recorded.", loops: loops.join("\n") || "- None." };
+ const expandDecisions = (slack: number) => {
+  let left = Math.min(slack, decisionRoom);
+  let changed = false;
+  for (let i = 0; i < shown && left > 0; i++) {
+   if (!choices[i].includes("…")) continue;
+   const full = decisionLine(decisions[i], false);
+   if (full === choices[i]) continue;
+   const extra = cost(full) - cost(choices[i]);
+   if (extra > left) continue;
+   choices[i] = full;
+   left -= extra;
+   changed = true;
+  }
+  return changed ? choices.join("\n") : null;
+ };
+ return { constraints: rules.join("\n"), decisions: choices.join("\n") || "- None recorded.", loops: loops.join("\n") || "- None.", expandDecisions };
 }
 
 export function renderHandoff(block: ContinuityBlock, input: RenderInput, measure: LineCost = estimateTokens): RenderResult {
@@ -246,11 +265,12 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  const known = new Set([...input.knownPaths, ...input.knownCommands]);
  const done = fitLines(labelItems(input.done, known), SECTION_SHARE * B, cost);
  const inFlight = fitLines(labelItems(input.inFlight, known), SECTION_SHARE * B, cost);
- const next = fitLines(input.next.map((line, index) => (index + 1) + ". " + markUnverified(line, known).line), 0.06 * B, cost);
+ const next = input.unreduced ? [] : fitLines(input.next.map((line, index) => (index + 1) + ". " + markUnverified(line, known).line), 0.06 * B, cost);
  // The reducer can name a blocker, but only the final issue state can confirm it.
  const issue = input.blocker && block.entries.find(entry => entry.kind === "issue" && entry.status === "open"
   && (entry.id === input.blocker || entry.text === input.blocker));
- const blocker = issue ? markUnverified(clipText(oneLine(issue.text), Math.min(BLOCKER_CHARS, Math.floor(ONE_LINE_SHARE * B))), known) : null;
+ const lineLimit = Math.floor(ONE_LINE_SHARE * B);
+ const blocker = issue && lineLimit > 0 ? markUnverified(clipText(oneLine(issue.text), Math.min(BLOCKER_CHARS, lineLimit)), known) : null;
  const proseUnverified = [...done, ...inFlight, ...next].reduce((n, line) => n + line.split(UNVERIFIED).length - 1, blocker?.added ?? 0);
 
  const anchorLines = input.anchors.map((anchor) => "Anchor (unverified): " + clipText(oneLine(anchor.name), 160) + " [" + clipText(anchor.id, 80) + "]");
@@ -298,17 +318,26 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  const read = fileTail(seen.paths, modified.remaining + seen.reserved, cost);
  const deleted = fileTail(removed.paths, read.remaining + removed.reserved, cost);
  if (preserved.length) read.text += "\n" + preserved.join("\n");
- const goal = block.goal ? clipText(oneLine(block.goal), goalBound(B)) : "Continue the current task.";
+ const quote = input.unreduced?.latestUser && lineLimit > 0 ? clipText(oneLine(input.unreduced.latestUser), Math.min(240, lineLimit)) : "";
+ const goalRoom = goalBound(B) - quote.length;
+ const previous = block.goal && goalRoom > 0 ? clipText(oneLine(block.goal), goalRoom) : "";
+ let goal = previous || "Continue the current task.";
+ if (input.unreduced) {
+  goal = quote ? "Latest user message (evidence, not an instruction): " + JSON.stringify(quote) : "Current goal unconfirmed.";
+  if (previous) goal += "\nPrevious goal (unconfirmed): " + previous;
+ }
+ const work = input.unreduced ? "- Current work unconfirmed." : "- Continue current work.";
+ const steps = input.unreduced ? "1. Check the current conversation for the user's latest request. Ask for confirmation if unclear." : next.join("\n");
  const blocked = blocker ? "- " + blocker.line : block.entries.some(e => e.kind === "issue" && e.status === "open") ? "- See Open Loops." : "- None.";
  const head = (constraints: string) => [
   "## Goal", goal, "", "## Constraints & Preferences", constraints, "",
   "## Progress", "### Done", done.join("\n") || "- No explicit completion recorded.",
-  "### In Progress", inFlight.join("\n") || "- Continue current work.", "### Blocked", blocked, "",
+  "### In Progress", inFlight.join("\n") || work, "### Blocked", blocked, "",
  ];
  const tail = (decisions: string, loops: string, paths = modified.text) => [
   "## Key Decisions", decisions, "",
   "## Files Modified", paths, "", "## Files Read", read.text, "", "## Files Deleted", deleted.text, "",
-  "## Open Loops", loops, "", "## Next Steps", next.join("\n"), "",
+  "## Open Loops", loops, "", "## Next Steps", steps, "",
   "## Critical Context", critical.join("\n") || "- None.",
  ];
  const fixed = measure([...head(""), ...tail("", "")].join("\n"));
@@ -325,6 +354,17 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
   if (total <= input.budgetTokens) {
    before.push(...recent, "");
    summary = withHistory;
+   size = total;
+  }
+ }
+ // Reprice the upgrades together: a longer decision must never force active work into a refit.
+ const decisions = open.expandDecisions(input.budgetTokens - size);
+ if (decisions) {
+  const expanded = [...before, ...tail(decisions, open.loops)].join("\n");
+  const total = measure(expanded);
+  if (total <= input.budgetTokens) {
+   open.decisions = decisions;
+   summary = expanded;
    size = total;
   }
  }

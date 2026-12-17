@@ -19,9 +19,10 @@ import { estimateTokens, outputCeiling } from "../../../shared/src/utils/tokens.
 import { extractText } from "../utils/extraction.ts";
 import { paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
+import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { appendRecent, applyOps, clipText, fitBlock, boundGoal, quotableLiterals, resolveLiteral, currentProgress, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { blockIssues, findBase, planWindow, type PlanOptions } from "./plan.ts";
-import { groupForDisplay, renderHandoff } from "./render.ts";
+import { groupForDisplay, renderHandoff, type RenderInput } from "./render.ts";
 import { literalKey, mapBatchInput, meshReplies, type ScanResult } from "./scan-window.ts";
 import { emptyLiteralCounters, groupingCandidates, projectedReducerInput, promptContext, REDUCER_PROMPT, renderReducerInput, resolveLiterals, runLadder, runMaps, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
 
@@ -75,6 +76,7 @@ function evidenceContext(pinned: ReadonlySet<string>, scan: ScanResult, messages
   isUser: (index) => scan.steering.some((candidate) => candidate.m === index && candidate.origin === "user"),
   peerSender: (index, expected) => scan.steering.find(candidate => candidate.m === index && candidate.origin === "peer" && (!expected || candidate.from === expected))?.from ?? null,
   isErrorResult: (index) => messages[index]?.role === "toolResult" && Boolean(messages[index].isError),
+  failedResults: scan.failedResults,
   facts: scan.promptFacts,
   literals: scan.literals,
   scrub,
@@ -209,7 +211,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const nominated = output ? (output.quotes ?? []).map(ref => Number(ref.slice(1))) : null;
  const wrote = scan.fileOps.modified.slice().sort((a, b) => b.lastModifiedIndex - a.lastModifiedIndex).map((file) => file.path);
  for (const entry of imported.entries) entry.text = scrub(entry.text);
- const { earlier, recentDone, ...progress } = currentProgress(imported, narrative, ctx, rc.llmMessages, scan.failedResults);
+ const { earlier, recentDone, ...progress } = currentProgress(imported, narrative, ctx, rc.llmMessages);
  appendRecent(imported, { ...narrative, done: recentDone }, scan.quotes, nominated, wrote);
  fitBlock(imported);
  // Issues that stay open generation after generation (3.6): all open ones past three generations, free-form ones past two.
@@ -218,10 +220,21 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
 
  // Rung 3 (4.4): batch notes newest first, the newest 6 user messages, then the previous summary prose.
  // A single batch has no note: the reducer read the rendered batch directly, and it is not carried here.
- const noteLines = (mapped ? notes : []).map((note, index) => (note.startsWith("batch ") ? note : "batch " + (index + 1) + ": " + note)).reverse();
- const userLines = scan.steering.filter((candidate) => candidate.origin === "user").slice(-6).reverse()
-  .map((candidate) => "user message, not a constraint: " + clipText(scrub(textOf(rc.llmMessages[candidate.m])), 240));
- const unreduced = notesOnly ? { lines: [...noteLines, ...userLines].flatMap((line) => line.split(NL)), prose } : null;
+ let unreduced: RenderInput["unreduced"] = null;
+ if (notesOnly) {
+  const noteLines = (mapped ? notes : []).map((note, index) => (note.startsWith("batch ") ? note : "batch " + (index + 1) + ": " + note)).reverse();
+  const users = scan.quotes.filter(quote => quote.origin === "user");
+  const userLines = users.slice(-6).reverse().map(quote => "user message, not a constraint: " + clipText(quote.text, 240));
+  // A restored transcript can supply old rules but is not a new request from the user.
+  const quotes = new Map(users.map(quote => [entryIds[quote.m], quote.text]));
+  let latestUser: string | undefined;
+  for (let i = branch.length - 1; i >= 0 && latestUser === undefined && quotes.size; i--) {
+   const source = branch[i];
+   if (isRecord(source) && source.type === "message" && typeof source.id === "string"
+     && isRecord(source.message) && source.message.role === "user") latestUser = quotes.get(source.id);
+  }
+  unreduced = { lines: [...noteLines, ...userLines].flatMap(line => line.split(NL)), prose, latestUser };
+ }
  const banner = notesOnly ? "⚠ Handoff not updated by the model; previous state carried, notes below." + NL + NL : "";
  if (earlier.size) (imported.notes ??= []).push("Earlier assistant proposals, status unknown: " + earlier.size + " in details.block.notes");
  const view = candidates ? groupForDisplay(imported, duplicates, candidates, pinned) : imported;

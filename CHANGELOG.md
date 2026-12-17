@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Keep issues open when the only evidence for closing them is a failed result. Mark carried goals as unconfirmed on fallback and keep old summary wrappers out of decisions.
+- Show full decisions when space permits. Check the first messages after compaction for lost context and distinguish missing reports from zero scores.
 - Keep file-path instructions and current work visible when old model notes repeat. Recover the exact archived page for ranged and parent-session reads.
 - Use the same evidence and user turn for model selection and compaction. Keep map calls within the selected provider's concurrency limit and preserve batch order.
 - Estimate missing or zero-filled usage without miscounting cache hits. Release all acquired background slots on failure.

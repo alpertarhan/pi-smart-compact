@@ -8,7 +8,7 @@ import { estimateTokens, outputCeiling } from "../../../shared/src/utils/tokens.
 import { extractText } from "../utils/extraction.ts";
 import { applyLoopOverrides, isCompactionStateRecord, loadScopedLoopOverrides } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
-import { emptyBlock, importLegacyState, isBlockRecord, readableRecent } from "./block.ts";
+import { adoptBlock, emptyBlock, importLegacyState, isBlockRecord } from "./block.ts";
 import { mapBatchInput, scanWindow, type ScanInput, type ScanResult } from "./scan-window.ts";
 import { promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, renderReducerInput, type ReducerInput } from "./reduce.ts";
 
@@ -90,7 +90,7 @@ export function findBase(branch: readonly unknown[]): { base: ContinuityBlock | 
   if (baseAt < 0 && details?.engine === BLOCK_ENGINE_ID) {
    // A block the engine cannot read is passed over and counted: a wrong rejection would cost every generation since.
    if (isBlockRecord(details.block)) {
-    base = readableRecent(details.block);
+    base = adoptBlock(details.block);
     baseAt = i;
     baseEntryId = (entry as { id?: string }).id ?? null;
     break;

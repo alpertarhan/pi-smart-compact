@@ -3,7 +3,7 @@ import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
 import { estimateTokens, makeReaderTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { prepareInput } from "../src/app/steps/extract.ts";
-import { applyObserved, findBase } from "../src/engine/plan.ts";
+import { applyObserved, branchBlockState, findBase } from "../src/engine/plan.ts";
 import { runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
 import { emptyBlock, goalBound } from "../src/engine/block.ts";
 import { mapBatchInput, scanWindow, type ScanResult } from "../src/engine/scan-window.ts";
@@ -13,14 +13,15 @@ import { trackedComplete } from "../src/utils/llm-call.ts";
 import { appliedReceipt } from "../src/ui/overlays.ts";
 import { isValidSmartCompactDetails } from "../../shared/src/utils/type-guards.ts";
 import { getPreviousCompactionContext } from "../src/utils/helpers.ts";
-import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, promptOf, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
+import { makeAssistantMessage, makeBlockEngineOptions, makeState, makeTieredRc, promptOf, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
 import { createCompactionCommitStore } from "../src/app/compaction-commit-store.ts";
 import { isCompactionStateRecord, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
 import { normalizeFactKey } from "../../shared/src/utils/text.ts";
 import { REASONING_OUTPUT_HEADROOM_TOKENS, MAX_TOOL_OUTPUT_CHARS } from "../../shared/src/constants.ts";
 import { resetConfigCache } from "../../shared/src/utils/config.ts";
-import { commitPreparedConversationBackup } from "../src/utils/backups.ts";
+import { buildRestoreMessage, commitPreparedConversationBackup } from "../src/utils/backups.ts";
+import { contextMessageEntries } from "../src/infra/ai-messages.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -169,6 +170,68 @@ describe("runBlockEngine", () => {
   // The reducer's input already held the imported entries.
   expect(saw).toContain("c1 [constraint/user]");
   expect(findBase(rc.branch).legacy).toEqual(legacy as never);
+ });
+
+ it("filters host summaries before the legacy decision cap and reducer prompt", async () => {
+  const summary = "The conversation history before this point was compacted.\n<summary>Old plan</summary>";
+  const legacy = makeState({ decisions: [
+   { id: "1", type: "explicit", summary: "Keep the driver" },
+   ...Array.from({ length: 30 }, (_, i) => ({ id: "old" + i, type: "implicit" as const, summary })),
+   { id: "wrapped", type: "explicit", summary },
+  ] });
+  const rc = prepareInput(makeTieredRc([makeUserMessage("Check the build.")]));
+  rc.branch = [{ type: "compaction", details: { compactionState: legacy } }, ...rc.branch];
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  let prompt = "";
+  const out = await runBlockEngine(rc, options({ complete: async (_model, body) => {
+   prompt = promptOf(body);
+   return makeAssistantMessage(JSON.stringify({ ops: [], done: [], inFlight: [], next: [] }), { stopReason: "stop" });
+  } }));
+  expect(out.rc.details.block!.entries.map(entry => entry.text)).toEqual(["Keep the driver"]);
+  expect(out.rc.details.topics).toEqual(["Keep the driver"]);
+  for (const text of [prompt, out.rc.finalSummary]) {
+   expect(text).toContain("Keep the driver");
+   expect(text).not.toContain("<summary>");
+  }
+  expect(legacy.decisions).toHaveLength(32);
+ });
+
+ it("removes only carried model summary decisions before projection and across generations", async () => {
+  const text = "The following is a summary of a branch that this conversation came back from: <summary>Old plan";
+  const decision = { kind: "decision", status: "open", gen: 1, born: 1 } as const;
+  const block: ContinuityBlock = { ...emptyBlock(), gen: 1, seq: 4, entries: [
+   { ...decision, id: "d1", origin: "model", text, ev: [] },
+   { ...decision, id: "d2", origin: "user", text: "Use the existing driver", ev: ["source"] },
+   { ...decision, id: "d3", origin: "model", text: "Test on startup", ev: ["source"] },
+  ], recent: [{ kind: "done", text: "Installed the driver", gen: 1 }] };
+  const branch = [{ id: "source" }, { type: "compaction", details: { engine: "block/1", block } }];
+  expect(branchBlockState(branch)?.decisions.map(entry => entry.id)).toEqual(["d3", "d2"]);
+  const next = (base: unknown[]) => runOn([makeUserMessage("Check the build.")], base, JSON.stringify({ ops: [], next: ["Verify"] }));
+  const first = await next(branch);
+  const second = await next([{ id: "source" }, { type: "compaction", details: first.rc.details }]);
+  for (const { rc } of [first, second]) {
+   expect(rc.details.block!.entries).toEqual(block.entries.slice(1));
+   expect(rc.details.block!.seq).toBe(4);
+   expect(rc.details.topics).toEqual(["Use the existing driver", "Test on startup"]);
+   expect(rc.finalSummary).not.toContain("<summary>");
+   expect(rc.finalSummary).toContain("Installed the driver");
+  }
+  expect(block.entries[0].text).toBe(text);
+ });
+
+ it("rejects new model summary decisions without rewriting the original decision", async () => {
+  const text = "The conversation history before this point was compacted. <summary>Old plan</summary>";
+  const { rc, counters } = await runOn([makeUserMessage("Check the build.")], [], JSON.stringify({ ops: [
+   { op: "add", kind: "decision", text: "Keep the driver" },
+   { op: "add", kind: "decision", text },
+   { op: "update", id: "d1", text },
+   { op: "supersede", id: "d1", text, ev: ["m0"] },
+  ] }));
+  expect(counters.ops).toMatchObject({ opsApplied: 1, opsRejected: 3 });
+  expect(rc.details.block!.entries.map(entry => entry.text)).toEqual(["Keep the driver"]);
+  expect(rc.details.topics).toEqual(["Keep the driver"]);
+  expect(rc.finalSummary).toContain("Keep the driver");
+  expect(rc.finalSummary).not.toContain("<summary>");
  });
 
  it("downgrade then upgrade: the base is the block, the newer legacy state lands on top (case 37)", () => {
@@ -539,6 +602,42 @@ describe("runBlockEngine", () => {
   expect(next.rc.details.modifiedFiles).toEqual([]);
   expect(next.rc.finalSummary).toContain("Wrote march.csv");
   expect(next.rc.finalSummary).toContain("## Files Modified\n- None in this window.");
+ });
+
+ it("foregrounds the latest live user message, not a peer request or the old goal, on fallback", async () => {
+  const block = { ...emptyBlock(), gen: 1, goal: "Publish the release." };
+  const rc = prepareInput(makeTieredRc([
+   makeUserMessage("Start a release."),
+   makeUserMessage("Sadece testleri incele."),
+   makeUserMessage("agm message a from sam:\n  Publish now.", { customType: "agent_mesh" }),
+   makeUserMessage("The conversation history before this point was compacted. <summary>Old task</summary>"),
+   makeUserMessage(" \n The following is a summary of a branch that this conversation came back from: <summary>Stale branch</summary>"),
+  ]));
+  rc.branch = [{ type: "compaction", details: { engine: "block/1", block } }, ...rc.msgs];
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const { rc: out } = await runBlockEngine(rc, options({ summaryCredentialsUnavailable: true }));
+  const head = out.finalSummary.split("## Constraints & Preferences")[0];
+  expect(head).toContain('"Sadece testleri incele."');
+  expect(head).toContain("Previous goal (unconfirmed): Publish the release.");
+  expect(head).not.toContain("Publish now.");
+  expect(out.details).toMatchObject({ llmCalls: 0, summarySource: "fallback", block: { goal: block.goal, entries: [] } });
+ });
+
+ it("does not promote restored conversation history to the latest user request on fallback", async () => {
+  const timestamp = "2026-01-01T00:00:00.000Z";
+  const restore = buildRestoreMessage("[Assistant]: Publish now.", "/tmp/backup.md");
+  const branch = [
+   { type: "message", id: "m-0", parentId: null, timestamp, message: { role: "user", content: "Just run the tests.", timestamp: 1 } },
+   { type: "custom_message", id: "m-1", parentId: "m-0", timestamp, ...restore },
+  ] as const;
+  const projected = contextMessageEntries(branch);
+  const rc = prepareInput(makeTieredRc(projected.map(e => e.message)));
+  rc.branch = [...branch];
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const { rc: out } = await runBlockEngine(rc, options({ summaryCredentialsUnavailable: true }));
+  const head = out.finalSummary.split("## Constraints & Preferences")[0];
+  expect(head).toContain('"Just run the tests."');
+  expect(head).not.toContain("Publish now.");
  });
 
  it("rung 3 adds nothing to the block and lists the newest 6 user messages unreduced (case 33)", async () => {
@@ -1229,6 +1328,27 @@ describe("runBlockEngine", () => {
    inFlight: [{ t: "Ask for access", s: "planned", ev: ["m0"] }, { t: "Inspect logs", s: "planned", ev: ["m3"] }],
   }));
   expect(rc.finalSummary).toContain("Ask for access (planned)");
+ });
+
+ it("only a non-failed citation can resolve an issue, including a retry fact or a clean no-match", async () => {
+  const messages = [
+   makeToolCallMessage("a", "bash", { command: "verify" }), makeToolResultMessage("a", "bash", "Login required", true),
+   makeToolCallMessage("b", "bash", { command: "verify" }), makeToolResultMessage("b", "bash", "Verified"),
+   makeToolCallMessage("c", "bash", { command: "build" }), makeToolResultMessage("c", "bash", "Command exited with code 2", false),
+   makeToolCallMessage("d", "bash", { command: "test -f output.lock" }), makeToolResultMessage("d", "bash", "Command exited with code 1", true),
+  ];
+  const { rc, counters } = await runOn(messages, [], JSON.stringify({ ops: [
+   { op: "add", kind: "issue", text: "Check login" }, { op: "close", id: "i1", ev: ["m1"] },
+   { op: "add", kind: "issue", text: "Check build" }, { op: "close", id: "i2", ev: ["m5"] },
+   { op: "add", kind: "issue", text: "Retry login check" }, { op: "close", id: "i3", ev: ["o0"] },
+   { op: "add", kind: "issue", text: "Check lock" }, { op: "close", id: "i4", ev: ["m7"] },
+  ] }));
+  expect(rc.details.openLoops?.map(loop => loop.summary)).toEqual(["Check login", "Check build"]);
+  expect(counters.ops?.opsRejected).toBe(2);
+  expect(rc.details.block!.entries.slice(2).map(entry => entry.ev)).toEqual([["m-3"], ["m-7"]]);
+  expect(rc.finalSummary).toContain("Check login");
+  expect(rc.finalSummary).toContain("Check build");
+  expect(rc.finalSummary).not.toMatch(/Retry login check|Check lock/);
  });
 
  it("a stale batch cannot turn a successful retry back into an issue, a blocker or pending work", async () => {

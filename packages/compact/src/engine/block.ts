@@ -12,7 +12,7 @@ import type { BlockEntry, BlockKind, BlockOrigin, BlockRecentItem, ContinuityBlo
 import type { BlockLiteral, BlockOp, ProgressItem, ReducerOutput } from "./types.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
-import { isNonLiveConstraintText } from "../utils/extraction.ts";
+import { HISTORY_SUMMARY_RE, isNonLiveConstraintText } from "../utils/extraction.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
 
 const OPS_CAP = 40;
@@ -67,6 +67,8 @@ export interface EvidenceContext {
  peerSender: (index: number, expected?: string) => null | string;
  /** True for a tool result at an index that carries isError. */
  isErrorResult: (index: number) => boolean;
+ /** Scan verdicts include shell failures without isError and exclude clean no-match exits. */
+ failedResults: ReadonlySet<number>;
  literals: ReadonlyMap<string, BlockLiteral>;
  /** the window's observed facts: an issue opened from one of them carries its signature, so code can close it */
  facts: readonly ObservedFact[];
@@ -158,10 +160,15 @@ export function isBlockRecord(value: unknown): value is ContinuityBlock {
  return (block.seq as number) > largest;
 }
 
-/** The block as the run adopts it: a history line that cannot be read is dropped, never the block or an entry. */
-export function readableRecent(block: ContinuityBlock): ContinuityBlock {
- if (!block.recent?.some((item) => !isRecentItem(item))) return block;
- return { ...block, recent: block.recent.filter(isRecentItem) };
+const isSummaryDecision = (kind: BlockKind, source?: Sourced) =>
+ kind === "decision" && source?.origin === "model" && HISTORY_SUMMARY_RE.test(source.text);
+
+/** Older versions could mistake a Pi summary for a decision. Leave the session record intact. */
+export function adoptBlock(block: ContinuityBlock): ContinuityBlock {
+ const stale = (entry: BlockEntry) => entry.status === "open" && isSummaryDecision(entry.kind, entry);
+ if (block.entries.some(stale)) block = { ...block, entries: block.entries.filter(entry => !stale(entry)) };
+ if (block.recent?.some(item => !isRecentItem(item))) block = { ...block, recent: block.recent.filter(isRecentItem) };
+ return block;
 }
 
 export function foldRepeatedSentences(text: string, source: "assistant" | "quote" = "quote"): string {
@@ -231,7 +238,7 @@ function lastStoredIndex(entry: BlockEntry, ctx: EvidenceContext): number {
 }
 
 /** Where a done item's citations confirm it (at) and end (latest), or null when only failed results back it. */
-function doneVerdict(item: ProgressItem, ctx: EvidenceContext, messages: readonly LlmMessage[], failedResults: ReadonlySet<number>) {
+function doneVerdict(item: ProgressItem, ctx: EvidenceContext, messages: readonly LlmMessage[]) {
  const indexes = evIndexesOf(item, ctx);
  let at = -1;
  let failed = false;
@@ -240,7 +247,7 @@ function doneVerdict(item: ProgressItem, ctx: EvidenceContext, messages: readonl
   latest = Math.max(latest, i);
   const message = messages[i];
   if (message?.role === "toolResult") {
-   if (failedResults.has(i)) failed = true;
+   if (ctx.failedResults.has(i)) failed = true;
    else at = Math.max(at, i);
   } else if (ctx.isUser(i)) at = Math.max(at, i);
  }
@@ -248,7 +255,7 @@ function doneVerdict(item: ProgressItem, ctx: EvidenceContext, messages: readonl
 }
 
 /** A later request can legitimately repeat a completed task. */
-export function currentProgress(block: ContinuityBlock, output: ReducerOutput, ctx: EvidenceContext, messages: readonly LlmMessage[], failedResults: ReadonlySet<number>) {
+export function currentProgress(block: ContinuityBlock, output: ReducerOutput, ctx: EvidenceContext, messages: readonly LlmMessage[]) {
  const resolved = new Map<string, number>();
  const active = new Set<string>();
  const record = (text: string, at: number) => {
@@ -259,7 +266,7 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
  let confirmedAt = -1;
  const done: { item: ProgressItem; at: number }[] = [];
  for (const item of output.done) {
-  const verdict = doneVerdict(item, ctx, messages, failedResults);
+  const verdict = doneVerdict(item, ctx, messages);
   if (!verdict) continue;
   for (const i of verdict.indexes) if (messages[i]?.role === "assistant") reports.add(i);
   if (verdict.at >= 0) record(item.t, verdict.at);
@@ -362,7 +369,7 @@ function entryText(op: BlockOp, ctx: EvidenceContext): Sourced | undefined {
  const literal = "lit" in op && op.lit ? resolveLiteral(ctx.literals, op.lit) : undefined;
  if (literal) return literal;
  const text = "text" in op && typeof op.text === "string" ? op.text.trim() : "";
- return text ? { text: storedText(text, "decision", ctx.scrub), origin: "model" } : undefined;
+ return text ? { text, origin: "model" } : undefined;
 }
 
 /**
@@ -405,6 +412,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
 
  const validatedText = (kind: BlockKind, source: Sourced | undefined) => {
   if (kind === "decision" && (source?.role ? source.origin !== "user" : source?.origin === "peer")) return;
+  if (isSummaryDecision(kind, source)) return;
   if (kind !== "constraint") return source && storedText(source.text, kind, ctx.scrub);
   if (source?.role !== "constraint" || (source.origin !== "user" && source.origin !== "peer")) {
    bump("textOnlyConstraintOpsRejected");
@@ -484,15 +492,14 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  };
 
  /** H3, H4, H5 for a close or a supersede; returns the entry or null after rejecting. */
- const authorisedEnd = (op: { id: string; ev: string[] }, verb: "close" | "supersede"): BlockEntry | null => {
+ const authorisedEnd = (op: Extract<BlockOp, { op: "close" | "supersede" }>): BlockEntry | null => {
   const entry = byId.get(op.id);
   if (!entry || ctx.pinned?.has(entry.id)) {
    bump("opsRejected");
    return null;
   }
-  if (verb === "close" && entry.status !== "open") return null; // no-op, not a reject
-  if (verb === "supersede" && entry.status !== "open") {
-   bump("opsRejected");
+  if (entry.status !== "open") {
+   if (op.op === "supersede") bump("opsRejected");
    return null;
   }
   const indexes = evIndexesOf(op, ctx).filter((index) => ctx.entryIds[index]);
@@ -504,13 +511,16 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   if (entry.kind === "issue") {
    const failure = entry.sig ? ctx.facts.findLast(fact => fact.kind === "open" && fact.sig === entry.sig) : undefined;
    const last = entry.sig ? failure?.m ?? -1 : lastStoredIndex(entry, ctx);
-   if (!indexes.some(index => failure ? index > last : index >= last)) {
+   // A later failure may replace the issue with another issue, but it cannot prove a fix.
+   const staysOpen = op.op === "supersede" && (op.kind ?? entry.kind) === "issue";
+   if (!indexes.some(index => (failure ? index > last : index >= last)
+     && (staysOpen || !ctx.failedResults.has(index)))) {
     bump("opsRejected");
     return null;
    }
   }
   // A passing run can resolve a reported issue without releasing the peer's instructions.
-  const fixed = verb === "close" && entry.kind === "issue" && entry.origin === "peer" &&
+  const fixed = op.op === "close" && entry.kind === "issue" && entry.origin === "peer" &&
    ctx.facts.some(fact => (fact.ok || fact.kind === "closed") && (entry.sig ? fact.sig === entry.sig : fact.nonReplyCommand) &&
     indexes.includes(fact.m) && fact.m > lastEvidence(entry));
   if (entry.kind === "constraint" || (entry.origin === "peer" && !fixed)) {
@@ -526,7 +536,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  };
 
  const close = (op: Extract<BlockOp, { op: "close" }>) => {
-  const entry = authorisedEnd(op, "close");
+  const entry = authorisedEnd(op);
   if (!entry) return;
   entry.status = "closed";
   entry.closedGen = block.gen;
@@ -536,7 +546,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  };
 
  const supersede = (op: Extract<BlockOp, { op: "supersede" }>) => {
-  const entry = authorisedEnd(op, "supersede");
+  const entry = authorisedEnd(op);
   if (!entry) return;
   const source = entryText(op, ctx);
   const kind = op.kind ?? entry.kind;
@@ -580,6 +590,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   const entry = byId.get(op.id);
   const indexes = evIndexesOf(op, ctx);
   const evidenced = entry && !entry.by && entry.status === "closed" && entry.closedGen === block.gen - 1
+   && !isSummaryDecision(entry.kind, entry)
    && (entry.kind === "issue" ? indexes.some((index) => ctx.isErrorResult(index)) && !unrelatedOrResolved(entry, indexes) : laterAuthority(entry, indexes));
   if (!evidenced) {
    bump("reopenOpsRejected");
@@ -866,7 +877,8 @@ export function importLegacyState(base: ContinuityBlock, state: {
   if (loop.status === "resolved" || loop.type === "bugfix") continue;
   add("issue", clipText(loop.summary, ENTRY_TEXT_CAP), "model");
  }
- for (const decision of state.decisions.slice(-DECISIONS_KEPT)) {
+ const decisions = state.decisions.filter(item => !HISTORY_SUMMARY_RE.test(item.summary));
+ for (const decision of decisions.slice(-DECISIONS_KEPT)) {
   add("decision", clipText(decision.summary, ENTRY_TEXT_CAP), "model");
  }
  return block;

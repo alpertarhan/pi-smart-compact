@@ -21,6 +21,7 @@ function ctx(over: Partial<EvidenceContext> = {}): EvidenceContext {
   isUser: (index) => index === 1 || index === 4 || index === 5,
   peerSender: (index) => (index === 2 ? "sc-techlead" : index === 3 ? "someone-else" : null),
   isErrorResult: (index) => index === 2 && false,
+  failedResults: new Set(),
   facts: [],
   literals,
   scrub: (text) => text,
@@ -215,6 +216,34 @@ describe("applyOps: update, close, supersede", () => {
     expect(block.entries[2].status).toBe("closed");
   });
 
+  it("requires the same issue citation to be current, on the branch and not failed", () => {
+    const block = seeded();
+    block.entries[2].sig = "test";
+    const context = ctx({
+      entryIds: ["e0", "e1", "e2", null, "e4", "e5"],
+      failedResults: new Set([2, 4]),
+      facts: [
+        { id: "o0", kind: "open", tool: "bash", sig: "test", text: "fail", m: 2 },
+        { id: "o1", kind: "open", tool: "bash", sig: "lint", text: "lint failed", m: 4 },
+      ],
+    });
+    const close = (ev: string[]) => run(block, [{ op: "close", id: "i3", ev }], context);
+    expect(close(["m1", "m3", "o1"]).opsRejected).toBe(1);
+    expect(block.entries[2].ev).toEqual(["e0"]);
+    expect(close(["o1", "m5"]).opsApplied).toBe(1);
+    expect(run(seeded(), [{ op: "supersede", id: "i3", text: "Lint failed", ev: ["o1"] }], context).opsApplied).toBe(1);
+  });
+
+  it("does not turn a failure into a decision that retires the issue", () => {
+    const block = seeded();
+    const replace = (ref: string) => run(block,
+      [{ op: "supersede", id: "i3", kind: "decision", text: "Retire the parser", ev: [ref] }],
+      ctx({ failedResults: new Set([2]) }));
+    expect(replace("m2").opsRejected).toBe(1);
+    expect(ids(block)).toEqual(["c1:open", "c2:open", "i3:open"]);
+    expect(replace("m5").opsApplied).toBe(1);
+  });
+
   it("uses evidence order, not op order, for a repeated unsigned issue and its closure", () => {
     for (const closeFirst of [true, false]) {
       for (const newer of [true, false]) {
@@ -384,6 +413,15 @@ describe("applyOps: reopen (B5, case 35)", () => {
     Object.assign(block.entries[2], { status, closedGen });
     return block;
   }
+
+  it("does not reopen a closed model decision that quotes a host summary", () => {
+    const block = seeded();
+    const text = "The conversation history before this point was compacted. <summary>Old goal</summary>";
+    block.entries.push({ id: "d4", kind: "decision", origin: "model", text, status: "closed", ev: [], gen: 2, born: 1, closedGen: 2 });
+    const counters = run(block, [{ op: "reopen", id: "d4", ev: ["m5"] }]);
+    expect(counters.reopenOpsRejected).toBe(1);
+    expect(block.entries[3]).toMatchObject({ status: "closed", text });
+  });
 
   it("reopens an issue of the previous generation on an error result of this window", () => {
     const block = withTombstone(2);
