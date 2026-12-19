@@ -10,11 +10,6 @@ of the prompt, and gives Pi a way to read the original evidence again.
 
 ![Smart Compact turns a desk full of session notes into a working folio with a thread back to archived evidence.](https://raw.githubusercontent.com/alpertarhan/pi-smart-compact/main/docs/assets/banner.png?v=3)
 
-**78.8% fewer compaction request bytes than native Pi** on 53 offline
-replays with scripted responses and Pi's tail budget adjusted to match
-Block. Same starting history, same first message kept raw.
-[See all three engines and the limits of the measurement.](#benchmarks)
-
 ## Get started
 
 Pi 1.6.1+ · Node.js 22.19+ · No memory server, extra runtime or add-on required.
@@ -76,48 +71,43 @@ do different jobs:
 
 ## Benchmarks
 
+### Local processing time
+
+We measured [Smart Compact 11.1.0](https://github.com/alpertarhan/pi-smart-compact/tree/v11.1.0)
+with Bun 1.4.5 on one machine. Each row covers 25 samples of one operation
+on synthetic data, **not end-to-end compaction time**.
+
+| Operation | Median | p95 |
+| --- | ---: | ---: |
+| Scan a 5,000-message window | 6.952 ms | 7.426 ms |
+| Pack 5,000 messages into batches | 1.286 ms | 1.501 ms |
+| Render a 500-entry handoff with 500 file paths | 0.257 ms | 0.271 ms |
+| Prune 20 MB of tool history | 40.150 ms | 46.050 ms |
+
+Run [`bun run bench`](https://github.com/alpertarhan/pi-smart-compact/blob/v11.1.0/bench/hot-paths.bench.ts)
+in a checkout to measure your machine. For your own sessions, open
+`/smart-compact status` and press **m**.
+
 ### Native Pi vs. EESV vs. Block
 
-We replayed **104 compaction points from 13 coding sessions** offline.
-At **53 points**, EESV and Block kept the same first raw message. We
-adjusted Pi's recent-message budget to keep that message too. This subset
-includes the first compaction from every session and favors smaller inputs.
+**Historical offline comparison, not an 11.1.0 benchmark.** We replayed
+104 compaction points from 13 coding sessions with scripted model replies.
+At 53 points, the previous EESV engine and Block kept the same first raw
+message. We adjusted Pi's tail budget to match it. This subset favors
+smaller inputs.
 
 | Engine | Client calls | Total request bytes | Median bytes per compaction |
 | --- | ---: | ---: | ---: |
 | Native Pi 1.6.1 | 102 | 23,017,915 | 395,454 |
 | Smart Compact · EESV | 155 | 8,704,818 | 151,177 |
-| **Smart Compact 11 · Block (v2)** | **67** | **4,885,782** | **83,099** |
+| **Smart Compact 11.0.0-rc.4 · Block** | **67** | **4,885,782** | **83,099** |
 
-Block used **78.8% fewer request bytes than native Pi** and **43.9% fewer
-than EESV**. It sent less data than native Pi in 53 of 53 comparisons
-and less than EESV in 51 of 53. EESV is the previous four-stage engine.
-Block is the second generation of Smart Compact; its record format is
-`block/1`. There is no engine switch.
+On those 53 points, Block used **78.8% fewer input bytes than native Pi**
+and **43.9% fewer than EESV**. The figures measure serialized model-client
+input, not network traffic, provider tokens, price or answer quality.
+Block is the current engine; EESV is not a selectable mode.
 
-**What about the other points?** One EESV summary failed verification.
-Across all 103 completed comparisons with Pi's usual tail budget, Block
-used 11.43 MB, EESV 20.18 MB and native Pi 50.30 MB. The engines kept
-different amounts of recent history in that comparison.
-
-We counted serialized input to a scripted model client. Short scripted
-replies also kept later requests small. This measures neither network
-traffic, provider tokens, price nor answer quality. The sessions are
-historical, not an independent holdout. [Revisions, method and full results](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/evaluation.md#native-pi-eesv-and-block)
-
-### Local processing time
-
-| Operation | Median | p95 |
-| --- | ---: | ---: |
-| Scan a 5,000-message window | 6.614 ms | 6.962 ms |
-| Pack 5,000 messages into batches | 1.224 ms | 1.386 ms |
-| Render a 500-entry handoff with 500 file paths | 0.187 ms | 0.230 ms |
-| Prune 20 MB of tool history | 38.314 ms | 40.673 ms |
-
-Measured on the 11.0.0-rc.4 build with Bun 1.4.5. These are individual
-local operations, **not end-to-end compaction times**. Run
-[`bun run bench`](https://github.com/alpertarhan/pi-smart-compact/blob/main/bench/hot-paths.bench.ts) in a checkout to measure
-your machine. For your own sessions, open `/smart-compact status` and press **m**.
+[All 103 completed comparisons, the excluded point and the method](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/evaluation.md#native-pi-eesv-and-block)
 
 ## For coding agents
 

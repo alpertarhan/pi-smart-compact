@@ -181,9 +181,8 @@ tails make this a comparison of whole policies, not equal amounts of history.
   entry IDs agree. The p95 is the nearest rank across point totals.
 - **Limits.** This measures input preparation on historical branches. It
   does not test a live model's judgment or whether the next turn succeeds.
-  The sessions are not an independent holdout. The synthetic local timings
-  in the [README](../README.md#benchmarks) come from the separate rc.4
-  `bun run bench` run, not from this replay.
+  The sessions are not an independent holdout. The [local timings](../README.md#local-processing-time)
+  come from a separate `bun run bench` run on synthetic data, not this replay.
 
 ## Block engine comparison
 
