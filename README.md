@@ -1,27 +1,37 @@
 # Smart Compact
 
-**A one-line instruction should outlast a 10,000-line build log.**
+**The context compiler for [Pi Coding Agent](https://github.com/earendil-works/pi).**
 
-Smart Compact helps [Pi Coding Agent](https://github.com/earendil-works/pi)
-keep track of decisions, constraints and unfinished work in long sessions.
-It replaces eligible tool output with short markers, lets Pi retrieve the
-evidence later and summarizes earlier turns as the context fills up.
+> Do not change the public API.
 
-[Get started](#get-started) · [Commands](#commands) · [Optional packages](#optional-packages) · [For coding agents](#for-coding-agents) · [Benchmarks](#benchmarks) · [User guide](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md)
+**Six words set the spec.** A million tokens of build output don't get a vote.
+
+Smart Compact compiles hours of code, commands and conversation into a
+working set for Pi's next turn: the decisions that stand, the fixes that
+held up and the work still open. When Pi needs proof, it can search archived
+tool output and read the exact lines.
+
+**The summary is a view, not the state.** A decision can fall out of the
+prompt without falling out of the record.
+
+[Get started](#get-started) · [See the handoff](#what-survives-compaction) · [Commands](#commands) · [Optional packages](#optional-packages) · [Benchmarks](#benchmarks) · [For coding agents](#for-coding-agents) · [User guide](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md)
 
 ![Smart Compact turns a desk full of session notes into a working folio with a thread back to archived evidence.](https://raw.githubusercontent.com/alpertarhan/pi-smart-compact/main/docs/assets/banner.png?v=3)
 
+**53 matched comparisons. 53 smaller inputs.** In our [scripted offline replay](#native-pi-vs-eesv-vs-block),
+Smart Compact's Block engine (11.0.0-rc.4) used **78.8% fewer input bytes
+than native Pi** across the matched set.
+
 ## Get started
-
-**Compact alone** handles cleanup, compaction and recovery. Add
-[Session](#session-navigation) for anchors and handoff or [Memory](#project-memory)
-for facts you want Pi to recall in later sessions.
-
-Compact requires Pi 1.6.1+ and Node.js 22.19+. It needs neither Bun nor a memory server.
 
 ```sh
 pi install npm:pi-smart-compact
 ```
+
+That's the whole install for compaction, cleanup and recovery. You need
+Pi 1.6.1+ and Node.js 22.19+. No Bun, memory server or separate model
+required. Add [Session](#session-navigation) for anchors and handoff or
+[Memory](#project-memory) for facts you want Pi to recall in later sessions.
 
 1. Start Pi or run `/reload` in an existing session.
 2. Open `/smart-compact` to see Home. Choose **Status** to check the active
@@ -35,50 +45,59 @@ session. This uses your configured model. With the default approval setting,
 **A** applies, **C** or **Esc** cancels, and **Enter never applies**.
 Automatic compaction does not wait for this review.
 
-**Upgrading from 11.0.0?** Update to [Compact 11.1.0](https://github.com/alpertarhan/pi-smart-compact/releases/tag/v11.1.0)
-first, then update the add-ons you use (Session 0.1.1, Memory 0.1.1) and
-run `/reload`. No data migration is required. The install commands here
-follow npm `latest`. Check `pi list` for [pinned versions](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#update-an-existing-installation).
-
-**Coming from 10.x or an 11.0 prerelease before rc.3?** Replace the old
-bundle before installing add-ons to avoid registering tools twice.
-The old local memory graph stays on disk. Its facts are not migrated.
-[Migration guide](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/MIGRATING_TO_V11.md)
+Already using Smart Compact? [Check the upgrade steps](#upgrading-an-existing-installation).
 
 ## What survives compaction
 
-Imagine you're halfway through fixing a CSV exporter. The last test run
-filled the terminal. An hour ago you said:
-*Keep the public API exactly as is.*
+> We investigated two bugs in the CSV exporter.
 
-| What happened | What Pi needs after compaction |
-| --- | --- |
-| You ruled out changing the public API. | A constraint, even if later discussion suggested a new parameter. |
-| The totals test failed, then passed on retry. | The successful retry under **Done**, with the failure kept as history. |
-| Row 402 still drops February 29. | An open issue and a concrete next step. |
-| A successful build printed thousands of lines. | A marker for the archived output, if the result was eligible for cleanup. |
+An accurate recap. A terrible handoff. One bug is fixed. The other still
+deletes a day every four years.
 
-This is the intended result, not a guarantee. Here's what happens to the history:
+Here's what Pi needs instead:
 
-1. **Cleanup makes room without a model call.** It replaces eligible older
-   results with retrieval markers. Recent turns, instructions and errors stay
-   protected. Before the compaction threshold, automatic cleanup weighs
-   expected savings against the cost of rebuilding the prompt cache. If the
-   cache has expired, cleanup can run earlier. When idle compaction is due,
-   it takes priority.
-2. **Compaction updates a structured record.** The Block engine gives rules,
-   decisions and issues stable IDs. It checks proposed changes against cited
-   evidence and gives direct user instructions priority over repeated notes.
-   Pi gets the summary plus as many recent messages as the budget allows.
-3. **Recovery lets you check the details.** Ask Pi to search the archive
-   for a literal string, then read the matching lines with `smart_context`.
-   For the conversation before compaction, use `/smart-compact undo` to view
-   a backup or restore it into a new session. Backups are on by default.
+```text
+Constraint   Do not change the public API.
+Done         Fixed the totals calculation. The failing test now passes.
+Open         Row 402 still drops February 29.
+Next         Write a regression test for row 402 before touching the date logic.
+```
+
+This example draws on [two live runs of the export scenario](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/evaluation.md#live-model--2026-12-12-to-2026-12-13)
+on an earlier build. Both handoffs put the totals fix under **Done** and
+row 402 under **Next Steps**.
+
+### How the engine makes that distinction
+
+**The model proposes. Code checks the evidence.** The Block engine gives
+rules, decisions and issues stable IDs across compactions. It checks each
+proposed change against the cited messages. A failed command alone can't
+close an issue. A later successful retry of the same command can.
+
+**The handoff fits the model that reads it.** Smart Compact renders the
+record to that model's token budget. Direct instructions and open work get
+space before repeated notes. Pi keeps the most recent turns verbatim.
+
+**The log can leave the prompt without leaving the session.** Cleanup runs
+locally, with no model call. It replaces eligible older results with short
+markers and protects recent turns, instructions and errors. Ask Pi to search
+for a literal string and read the matching lines with `smart_context`.
+
+To revisit the conversation before compaction, use `/smart-compact undo`
+to inspect a backup or restore it in a new session. Backups are on by default.
 
 [Inside the Block engine](https://github.com/alpertarhan/pi-smart-compact/blob/main/ARCHITECTURE.md#block-engine) ·
 [Cleanup policy](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#clean-up-tool-output) ·
 [Retrieving evidence](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#retrieve-archived-output) ·
 [Recovery](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#recovery)
+
+### When fewer tokens cost more
+
+Removing an old log can invalidate everything cached after it. Below the
+compaction threshold, Smart Compact leaves a warm cache alone unless it
+[estimates the savings will cover the rewrite](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/configuration.md#automatic-trim-timing)
+within 24 requests. If the cache has expired, automatic cleanup can run
+earlier. When idle compaction is due, it takes priority.
 
 ## Commands
 
@@ -113,6 +132,18 @@ and `undo` for `restore`.
 [Command reference](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#command-reference) ·
 [Automatic timing and cooldown](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/configuration.md#automatic-strategies) ·
 [Modes and budgets](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/configuration.md#modes-and-budgets)
+
+## Upgrading an existing installation
+
+**Upgrading from 11.0.0?** Update to [Compact 11.1.0](https://github.com/alpertarhan/pi-smart-compact/releases/tag/v11.1.0)
+first, then update the add-ons you use (Session 0.1.1, Memory 0.1.1) and
+run `/reload`. No data migration is required. The install commands here
+follow npm `latest`. Check `pi list` for [pinned versions](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#update-an-existing-installation).
+
+**Coming from 10.x or an 11.0 prerelease before rc.3?** Replace the old
+bundle before installing add-ons to avoid registering tools twice.
+The old local memory graph stays on disk. Its facts are not migrated.
+[Migration guide](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/MIGRATING_TO_V11.md)
 
 ## Optional packages
 
@@ -252,9 +283,11 @@ history queries, set `agentToolAccess` to `"disabled"` instead.
 
 ### Local processing time
 
-We measured [Smart Compact 11.1.0](https://github.com/alpertarhan/pi-smart-compact/tree/v11.1.0)
-with Bun 1.4.5 on one machine. Each row covers 25 samples of one operation
-on synthetic data, **not end-to-end compaction time**.
+[Smart Compact 11.1.0](https://github.com/alpertarhan/pi-smart-compact/tree/v11.1.0)
+scanned **5,000 messages in under 7 ms** and pruned **20 MB of tool history
+in just over 40 ms**. These are medians from 25 samples per operation on
+one machine with Bun 1.4.5. The fixtures are synthetic and the timings
+exclude model calls.
 
 | Operation | Median | p95 |
 | --- | ---: | ---: |
@@ -269,11 +302,13 @@ in a checkout to measure your machine. For your own sessions, open
 
 ### Native Pi vs. EESV vs. Block
 
-**Historical offline comparison, not an 11.1.0 benchmark.** We replayed
-104 compaction points from 13 coding sessions with scripted model replies.
-At 53 points, the previous EESV engine and Block kept the same first raw
-message. We adjusted Pi's tail budget to match it. This subset favors
-smaller inputs.
+**How much input does it take to compact the same stretch of history?**
+
+We replayed 104 compaction points from 13 coding sessions with scripted
+model replies. At 53 points, Block and our previous engine, EESV, kept
+the same first message verbatim. We adjusted native Pi's budget to match
+that boundary. This subset favors smaller inputs. The replay used
+**11.0.0-rc.4**, not 11.1.0.
 
 | Engine | Client calls | Total request bytes | Median bytes per compaction |
 | --- | ---: | ---: | ---: |
@@ -281,10 +316,14 @@ smaller inputs.
 | Smart Compact · EESV | 155 | 8,704,818 | 151,177 |
 | **Smart Compact 11.0.0-rc.4 · Block** | **67** | **4,885,782** | **83,099** |
 
-On those 53 points, Block used **78.8% fewer input bytes than native Pi**
-and **43.9% fewer than EESV**. The figures measure serialized model-client
-input, not network traffic, provider tokens, price or answer quality.
-Block is the current engine; EESV is not a selectable mode.
+**Block used the fewest calls and the fewest input bytes.** It beat
+native Pi on input size at **53 of 53** points and EESV at **51 of 53**.
+Across the full matched set, that works out to **78.8% fewer bytes than
+native Pi** and **43.9% fewer than EESV**.
+
+We measured serialized input at the model client, not provider tokens,
+cost or answer quality. Block is the current engine. EESV is no longer
+selectable.
 
 [All 103 completed comparisons, the excluded point and the method](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/evaluation.md#native-pi-eesv-and-block)
 
