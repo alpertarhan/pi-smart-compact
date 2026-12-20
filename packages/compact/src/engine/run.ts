@@ -71,8 +71,25 @@ export interface EngineCounters {
 }
 
 function evidenceContext(pinned: ReadonlySet<string>, scan: ScanResult, messages: LlmMessage[], entryIds: readonly (string | null)[], scrub: (text: string) => string): EvidenceContext {
+ const { resultSignatures, promptFacts } = scan;
+ const factMessages = new Map<string, number>();
+ const open = new Map<string, number>();
+ for (const fact of promptFacts) {
+  factMessages.set(fact.id, fact.m);
+  const sig = resultSignatures.get(fact.m);
+  if (sig && fact.kind === "open") open.set(sig, fact.m);
+ }
+ // A closed fact still names a real retry, but a later failure can make its task pending again.
+ const resolvedFailures = new Set<string>();
+ for (const fact of promptFacts) {
+  if (fact.kind !== "closed") continue;
+  const sig = resultSignatures.get(fact.m);
+  if (sig && (open.get(sig) ?? -1) > fact.m) continue;
+  resolvedFailures.add(fact.id);
+  if (fact.from !== undefined) resolvedFailures.add("m" + fact.from);
+ }
  return {
-  entryIds, pinned,
+  entryIds, pinned, resultSignatures, factMessages, resolvedFailures,
   isUser: (index, text) => scan.quotes.some(quote => quote.m === index && quote.origin === "user" && (text === undefined || quote.text === text)),
   peerSender: (index, expected) => scan.steering.find(candidate => candidate.m === index && candidate.origin === "peer" && (!expected || candidate.from === expected))?.from ?? null,
   isErrorResult: (index) => messages[index]?.role === "toolResult" && Boolean(messages[index].isError),

@@ -69,6 +69,9 @@ export interface EvidenceContext {
  isErrorResult: (index: number) => boolean;
  /** Scan verdicts include shell failures without isError and exclude clean no-match exits. */
  failedResults: ReadonlySet<number>;
+ resultSignatures: ReadonlyMap<number, string>;
+ factMessages: ReadonlyMap<string, number>;
+ resolvedFailures: ReadonlySet<string>;
  literals: ReadonlyMap<string, BlockLiteral>;
  /** the window's observed facts: an issue opened from one of them carries its signature, so code can close it */
  facts: readonly ObservedFact[];
@@ -216,16 +219,14 @@ function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number[] {
  for (const ref of refs) {
   if (typeof ref !== "string") continue;
   // A fact is cited by its id in the input and resolves to the message that carries it.
-  const index = messageIndex(ref) ?? ctx.facts.find((fact) => fact.id === ref)?.m ?? null;
+  const index = messageIndex(ref) ?? ctx.factMessages.get(ref) ?? null;
   if (index !== null && index < ctx.entryIds.length) out.push(index);
  }
  return out;
 }
 
-/** A closed fact names the successful retry at m, but the failure it replaced at from. */
-function onlyResolvedFailures(ev: string[] | undefined, facts: readonly ObservedFact[]): boolean {
- return Array.isArray(ev) && ev.length > 0 && ev.every(ref => facts.some(fact =>
-  fact.kind === "closed" && (ref === fact.id || (fact.from !== undefined && ref === "m" + fact.from))));
+function onlyResolvedFailures(ev: string[] | undefined, ctx: EvidenceContext): boolean {
+ return Array.isArray(ev) && ev.length > 0 && ev.every(ref => ctx.resolvedFailures.has(ref));
 }
 
 function lastCitationIndex(item: { ev?: string[] }, ctx: EvidenceContext): number {
@@ -248,21 +249,30 @@ function lastStoredIndex(entry: BlockEntry, ctx: EvidenceContext): number {
  return last;
 }
 
-/** A later cited failure defeats an earlier success, regardless of citation order. */
+/** Only a later cited user turn or success of the same operation can resolve a failure. */
+function unresolvedAttempt(indexes: number[], ctx: EvidenceContext): boolean {
+ if (!indexes.some(i => ctx.failedResults.has(i))) return false;
+ const latest = new Map<string, number>();
+ let lastUser = -1;
+ for (const i of indexes) {
+  const sig = ctx.resultSignatures.get(i);
+  if (sig !== undefined) latest.set(sig, Math.max(i, latest.get(sig) ?? -1));
+  else if (ctx.isUser(i)) lastUser = Math.max(lastUser, i);
+ }
+ for (const i of latest.values()) if (i > lastUser && ctx.failedResults.has(i)) return true;
+ return false;
+}
+
 function doneVerdict(item: ProgressItem, ctx: EvidenceContext, messages: readonly LlmMessage[]) {
  const indexes = evIndexesOf(item, ctx);
+ if (unresolvedAttempt(indexes, ctx)) return null;
  let at = -1;
- let failed = -1;
  let latest = -1;
  for (const i of indexes) {
   latest = Math.max(latest, i);
-  const message = messages[i];
-  if (message?.role === "toolResult") {
-   if (ctx.failedResults.has(i)) failed = Math.max(failed, i);
-   else at = Math.max(at, i);
-  } else if (ctx.isUser(i)) at = Math.max(at, i);
+  if (messages[i]?.role === "toolResult" || ctx.isUser(i)) at = Math.max(at, i);
  }
- return failed > at ? null : { indexes, at, latest };
+ return { indexes, at, latest };
 }
 
 /** A later request can legitimately repeat a completed task. */
@@ -276,7 +286,8 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
  const reports = new Set<number>();
  let confirmedAt = -1;
  const done: { item: ProgressItem; at: number }[] = [];
- for (const item of output.done) {
+ for (const group of Map.groupBy(output.done, item => oneLine(item.t)).values()) {
+  const item = group.length === 1 ? group[0] : { ...group[0], ev: group.flatMap(row => Array.isArray(row.ev) ? row.ev : []) };
   const verdict = doneVerdict(item, ctx, messages);
   if (!verdict) continue;
   for (const i of verdict.indexes) if (messages[i]?.role === "assistant") reports.add(i);
@@ -285,7 +296,8 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
   // An unconfirmed report can still be dated for display without cancelling work.
   done.push({ item: { ...item, supported: verdict.at >= 0 }, at: verdict.at < 0 ? verdict.latest : verdict.at });
  }
- const recentDone = done.map(({ item }) => item);
+ // History keeps the newest ties from the tail; the summary lists newest first.
+ const recentDone = done.sort((a, b) => a.at - b.at).map(({ item }) => item);
  done.sort((a, b) => b.at - a.at);
  for (const entry of block.entries) {
   if (entry.kind !== "issue") continue;
@@ -296,7 +308,7 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
    record(entry.text, at < 0 ? ctx.entryIds.length : at);
   }
  }
- for (const item of output.inFlight) if (onlyResolvedFailures(item.ev, ctx.facts)) record(item.t, lastCitationIndex(item, ctx));
+ for (const item of output.inFlight) if (onlyResolvedFailures(item.ev, ctx)) record(item.t, lastCitationIndex(item, ctx));
  // A redacted match can protect open work, never prove two tasks were both completed.
  const stillOpen = (key: string) => active.has(key) || (active.size > 0 && active.has(oneLine(ctx.scrub(key))));
  const pending = output.inFlight.filter(item => {
@@ -310,7 +322,7 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
  if (reports.size && confirmedAt >= 0) {
   for (const item of pending) {
    for (const index of evIndexesOf(item, ctx)) {
-    if (index > confirmedAt) movedOn = true;
+    if (item.s === "planned" && index > confirmedAt) movedOn = true;
     if (index >= confirmedAt || !reports.has(index)) continue;
     const sole = item.s === "planned" && item.ev?.length === 1 && !proposals.has(index);
     proposals.set(index, sole ? item : null);
@@ -542,8 +554,16 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    const last = entry.sig ? failure?.m ?? -1 : lastStoredIndex(entry, ctx);
    // A later failure may replace the issue with another issue, but it cannot prove a fix.
    const staysOpen = op.op === "supersede" && (op.kind ?? entry.kind) === "issue";
-   if (!indexes.some(index => (failure ? index > last : index >= last)
-     && (staysOpen || !ctx.failedResults.has(index)))) {
+   const evidence = ctx.failedResults.has(last) ? [...indexes, last] : indexes;
+   const current = indexes.some(index => {
+    if (failure ? index <= last : index < last) return false;
+    if (staysOpen) return true;
+    if (ctx.failedResults.has(index)) return false;
+    if (!entry.sig || ctx.isUser(index)) return true;
+    const sig = ctx.resultSignatures.get(index);
+    return sig === entry.sig || (sig?.startsWith("free\0") && entry.sig.startsWith(sig + "\0"));
+   });
+   if (!current || (!staysOpen && unresolvedAttempt(evidence, ctx))) {
     bump("opsRejected");
     return null;
    }
@@ -666,7 +686,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    continue;
   }
   if ((op.op === "add" || op.op === "supersede") && (op.kind ?? byId.get(op.id)?.kind) === "issue"
-    && onlyResolvedFailures(op.ev, ctx.facts)) {
+    && onlyResolvedFailures(op.ev, ctx)) {
    bump("opsSkipped");
    continue;
   }
