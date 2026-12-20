@@ -7,6 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import smartCompactExtension from "../src/index.ts";
 import sessionExtension from "../packages/session/src/extension.ts";
+import { extensionLinks } from "../packages/shared/src/app/extensions.ts";
+import { collectHandoffSources } from "../packages/session/src/app/session-handoff.ts";
 import { branchEntryIds } from "../packages/shared/src/infra/session-identity.ts";
 import { resetLlmClient, setLlmClient } from "../packages/compact/src/infra/llm-client.ts";
 import { REDUCER_PROMPT } from "../packages/compact/src/engine/reduce.ts";
@@ -422,6 +424,28 @@ describe("extension lifecycle end to end", () => {
 
     await dispatch(handlers, "session_shutdown", {}, ctx);
   }, 20_000);
+
+  it("checks scrubbed decisions against the same source for Session and native compaction", async () => {
+    configure({ scrubPii: true });
+    const { pi, handlers } = fakePi();
+    smartCompactExtension(pi);
+    const session = SessionManager.inMemory(cwd);
+    const first = session.appendMessage({ role: "user", content: "Ask build@example.org first.", timestamp: 1 });
+    const text = "Ask [REDACTED:email] first.";
+    const block = { v: 1, gen: 1, seq: 2, goal: null, cover: { from: first, to: first }, entries: [
+      { id: "d1", kind: "decision", origin: "user", text, status: "open", ev: [first], wholeTurnId: first, gen: 1, born: 1 },
+    ] };
+    session.appendCompaction("Smart summary", first, 1_000, { engine: "block/1", block });
+    const ctx = { cwd, hasUI: false, sessionManager: session, ui: { notify() {}, setWidget() {}, setStatus() {} } };
+    const { ledger } = await collectHandoffSources(ctx, { pinPaths: [] }, { state: extensionLinks(pi).compact });
+    const native = session.appendCompaction("Pi summary", first, 1_000);
+    await dispatch(handlers, "session_compact", { type: "session_compact", fromExtension: false, compactionEntry: session.getEntry(native) }, ctx);
+    const result = await dispatch(handlers, "before_agent_start", { type: "before_agent_start" }, ctx);
+    for (const capsule of [ledger, result?.message?.content]) {
+      expect(capsule).toContain("User: " + text);
+      expect(capsule).not.toContain("build@example.org");
+    }
+  });
 
   it("keeps a dismissed block issue out of Pi's next continuity capsule", async () => {
     const { pi, handlers } = fakePi();

@@ -63,6 +63,9 @@ export interface EvidenceContext {
  entryIds: readonly (string | null)[];
  /** A live user turn, optionally matching its entire scrubbed text. */
  isUser: (index: number, wholeText?: string) => boolean;
+ /** Source entry id to the last occurrence of the same original words in this window. */
+ latestUserTurn: ReadonlyMap<string, number>;
+ ambiguousUserText: ReadonlySet<string>;
  /** Sender of the agent_mesh message at an index, or null when it is not one. */
  peerSender: (index: number, expected?: string) => null | string;
  /** True for a tool result at an index that carries isError. */
@@ -240,8 +243,13 @@ export function decisionOrigin(entry: BlockEntry): BlockOrigin | undefined {
  return entry.origin;
 }
 
+export function decisionNotice(entry: BlockEntry): string | undefined {
+ if (entry.sourceMismatch === true && !decisionOrigin(entry)) return "Decision withheld: verify the original message [" + entry.id + "]";
+}
+
 function lastStoredIndex(entry: BlockEntry, ctx: EvidenceContext): number {
- let last = -1;
+ // A carried decision may have been reaffirmed without a duplicate add.
+ let last = entry.wholeTurnId && decisionOrigin(entry) === "user" ? ctx.latestUserTurn.get(entry.wholeTurnId) ?? -1 : -1;
  for (const id of entry.ev) {
   const index = ctx.entryIds.indexOf(id);
   if (index > last && (!userDecision(entry) || ctx.isUser(index))) last = index;
@@ -390,7 +398,8 @@ export function isCompleteOp(op: BlockOp, literals?: EvidenceContext["literals"]
 
 function entryText(op: BlockOp, ctx: EvidenceContext): Sourced | undefined {
  const literal = "lit" in op && op.lit ? resolveLiteral(ctx.literals, op.lit) : undefined;
- if (literal) return literal;
+ // A citation can bind this operation to a different occurrence of a shared literal.
+ if (literal) return { ...literal };
  const text = "text" in op && typeof op.text === "string" ? op.text.trim() : "";
  return text ? { text, origin: "model" } : undefined;
 }
@@ -418,10 +427,20 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  };
  const bump = (key: CounterKey) => { counters[key]++; };
  // A map span or sentence ID may omit a condition in the same user turn.
- const wholeUserChoice = (source?: Sourced, previous?: BlockEntry) => {
+ const wholeUserChoice = (op: BlockOp, source?: Sourced, previous?: BlockEntry) => {
   const index = ctx.entryIds.indexOf(source?.entryId ?? "");
-  if (source?.origin === "user" && source.role === "constraint" && index >= 0
-   && ctx.isUser(index, source.text) && (!previous || index > lastEvidence(previous))) return true;
+  // A mapped prefix may share a literal ID with a different, complete turn.
+  const cited = evIndexesOf(op, ctx).reduce((last, i) => i > last && ctx.isUser(i) ? i : last, -1);
+  const prior = previous && userDecision(previous) ? lastEvidence(previous) : -1;
+  if (source?.origin === "user" && source.role === "constraint" && index > prior && ctx.isUser(index, source.text)) {
+   if (cited < 0 && !ctx.ambiguousUserText.has(source.text)) return true;
+   const id = ctx.entryIds[cited];
+   if (id && cited > prior && ctx.isUser(cited, source.text)) {
+    const latest = ctx.latestUserTurn.get(id);
+    if (latest !== undefined) source.entryId = ctx.entryIds[latest] ?? id;
+    return true;
+   }
+  }
   bump("userDecisionOpsRejected");
   return false;
  };
@@ -435,7 +454,10 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   // User rules retain their source. Peer requests need its date only in this window.
   if (source?.origin === "user" && source.entryId && ctx.entryIds.includes(source.entryId)) {
    ids.add(source.entryId);
-   if (userDecision(entry)) entry.wholeTurnId = source.entryId;
+   if (userDecision(entry)) {
+    entry.wholeTurnId = source.entryId;
+    delete entry.sourceMismatch;
+   }
   }
   if (source?.origin === "peer" && entry.origin === "peer") {
    const at = ctx.entryIds.indexOf(source.entryId ?? "");
@@ -452,9 +474,9 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   const notes = block.notes ??= [];
   if (!notes.includes(note)) notes.unshift(note);
  };
- const validatedText = (kind: BlockKind, source: Sourced | undefined, previous?: BlockEntry) => {
-  const prior = previous && userDecision(previous) ? previous : undefined;
-  if ((prior || (kind === "decision" && source?.origin === "user")) && !wholeUserChoice(source, prior)) return;
+ const validatedText = (op: BlockOp, kind: BlockKind, source: Sourced | undefined, previous?: BlockEntry) => {
+  if (((previous && userDecision(previous)) || (kind === "decision" && source?.origin === "user"))
+   && !wholeUserChoice(op, source, previous)) return;
   if (kind === "decision") {
    if (source?.origin === "user") return wholeText(source, "Decision", ENTRY_TEXT_CAP);
    if (source?.role || source?.origin === "peer" || isSummaryDecision(kind, source)) return;
@@ -473,7 +495,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  };
  const add = (op: Extract<BlockOp, { op: "add" }>) => {
   const source = entryText(op, ctx);
-  const text = validatedText(op.kind, source);
+  const text = validatedText(op, op.kind, source);
   if (text === undefined || !source) return bump("opsRejected");
   if (op.kind === "constraint") {
    const key = oneLine(text);
@@ -500,7 +522,8 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   // Identical clipped prefixes can conceal different choices or exceptions.
   if (!twin && op.kind !== "constraint" && !text.endsWith("…") && !rejected?.endsWith("…")) {
    const same = (entry: BlockEntry) => entry.kind === op.kind && entry.origin === source.origin
-    && entry.from === source.from && entry.messageId === source.messageId && entry.text === text && entry.rejected === rejected;
+    && entry.from === source.from && entry.messageId === source.messageId && entry.text === text && entry.rejected === rejected
+    && (!userDecision(entry) || !entry.wholeTurnId || ctx.latestUserTurn.get(entry.wholeTurnId) === ctx.latestUserTurn.get(source.entryId ?? ""));
    if (op.kind === "issue" && block.entries.some(entry => entry.closedGen === block.gen && same(entry)
      && (!sig || !entry.sig || sig === entry.sig) && lastCitationIndex(op, ctx) <= lastStoredIndex(entry, ctx))) return bump("opsSkipped");
    if (!sig) twin = block.entries.find(entry => entry.status === "open" && !entry.sig && same(entry));
@@ -599,7 +622,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   if (!entry) return;
   const source = entryText(op, ctx);
   const kind = op.kind ?? entry.kind;
-  const text = validatedText(kind, source ?? entry, entry);
+  const text = validatedText(op, kind, source ?? entry, entry);
   if (text === undefined) return bump("opsRejected");
   if (entry.kind === "constraint" && source?.entryId && !laterAuthority(entry, [ctx.entryIds.indexOf(source.entryId)])) return bump("opsRejected");
   const next: BlockEntry = {
@@ -664,9 +687,10 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    return bump("opsRejected");
   }
   if (source || userDecision(entry)) {
-   const text = validatedText(entry.kind, source, entry);
+   const text = validatedText(op, entry.kind, source, entry);
    if (text === undefined) return bump("opsRejected");
    if (entry.kind === "constraint" && text !== entry.text && !laterAuthority(entry, [ctx.entryIds.indexOf(source?.entryId ?? "")])) return bump("opsRejected");
+   if (entry.kind === "decision" && text !== entry.text) delete entry.rejected;
    entry.text = text;
   }
   if (typeof op.rejected === "string") entry.rejected = storedText(op.rejected, "rejected", ctx.scrub);

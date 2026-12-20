@@ -3,7 +3,7 @@ import type { ProgressItem } from "./types.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
 import { decisionSource } from "../domain/summary-parse.ts";
-import { clipText, decisionOrigin, foldRepeatedSentences, goalBound, oneLine, ONE_LINE_SHARE, quotableLiterals, SECTION_SHARE } from "./block.ts";
+import { clipText, decisionNotice, decisionOrigin, foldRepeatedSentences, goalBound, oneLine, ONE_LINE_SHARE, quotableLiterals, SECTION_SHARE } from "./block.ts";
 
 /** A suggestion never changes stored entries or hides a rule edited since the reducer saw it. */
 export function groupForDisplay(block: ContinuityBlock, groups: string[][], candidates: ReadonlyMap<string, string>, pinned: ReadonlySet<string>): ContinuityBlock {
@@ -145,6 +145,8 @@ function issueLine(entry: BlockEntry, chars: number): string {
 }
 
 function decisionLine(entry: BlockEntry, preview: boolean, modelOnly: boolean): string {
+ const notice = decisionNotice(entry);
+ if (notice) return "- " + notice;
  const text = oneLine(entry.text);
  const rejected = oneLine(entry.rejected ?? "");
  const origin = decisionOrigin(entry);

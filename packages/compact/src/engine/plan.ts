@@ -1,15 +1,17 @@
 /** Model selection and execution must price the same history, including overrides and surviving evidence. */
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { CompactionState, ContinuityBlock, ContinuityScope, LoopOverride, OpenLoop } from "../../../shared/src/types.ts";
+import type { BlockEntry, CompactionState, ContinuityBlock, ContinuityScope, LoopOverride, OpenLoop, SessionMessageEntry } from "../../../shared/src/types.ts";
 import type { SmartCompactServices } from "../infra/services.ts";
 import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { BLOCK_ENGINE_ID, VERSION } from "../../../shared/src/constants.ts";
+import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
 import { estimateTokens, outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
 import { applyLoopOverrides, isCompactionStateRecord, loadScopedLoopOverrides } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
-import { adoptBlock, decisionOrigin, emptyBlock, importLegacyState, isBlockRecord } from "./block.ts";
-import { mapBatchInput, scanWindow, type ScanInput, type ScanResult } from "./scan-window.ts";
+import { isRecord } from "../../../shared/src/utils/type-guards.ts";
+import { adoptBlock, decisionNotice, decisionOrigin, emptyBlock, importLegacyState, isBlockRecord } from "./block.ts";
+import { isLiveUserTurn, mapBatchInput, scanWindow, type ScanInput, type ScanResult } from "./scan-window.ts";
 import { promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, renderReducerInput, type ReducerInput } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
@@ -37,22 +39,84 @@ interface WindowPlanInput extends Pick<ScanInput, "messages" | "entryIds" | "bra
  inputBudget: number;
 }
 
-function branchIdSet(branch: readonly unknown[]) {
- // An entry without an id is on no one's branch: it must not make an id-less anchor or evidence id count as present.
- return new Set((branch as readonly { id?: string }[]).map(entry => typeof entry?.id === "string" ? entry.id : null));
+/** An older writer can change a decision without clearing the whole-turn id it doesn't know about. */
+function carriedEntries(
+ branch: readonly unknown[], entries: readonly BlockEntry[], scrubber?: SmartCompactServices["scrubber"],
+ window?: { entryIds: ScanInput["entryIds"]; quotes: ScanResult["quotes"] },
+) {
+ const branchIds = new Set<string | null>();
+ const turns = new Map<string, string | undefined>();
+ for (const entry of entries) {
+  if (entry.kind === "decision" && entry.origin === "user" && entry.wholeTurnId) turns.set(entry.wholeTurnId, undefined);
+ }
+ if (window) for (const { origin, m } of window.quotes) {
+  const id = window.entryIds[m];
+  if (origin === "user" && id) turns.set(id, undefined);
+ }
+ // Pi retains the source id across edits. Only the last replacement is visible.
+ const edits = new Map<string, unknown>();
+ if (window || turns.size) {
+  for (let i = branch.length - 1; i >= 0; i--) {
+   const source = branch[i];
+   if (!isRecord(source) || typeof source.id !== "string") continue;
+   if (window) branchIds.add(source.id);
+   if (source.type === "context_edit" && typeof source.targetId === "string" && turns.has(source.targetId) && !edits.has(source.targetId)) {
+    edits.set(source.targetId, isRecord(source.replacement) ? source.replacement.content : null);
+   }
+   if (!turns.has(source.id) || source.type !== "message" || source.customType !== undefined) continue;
+   const { message } = source as Partial<SessionMessageEntry>;
+   if (message?.role !== "user") continue;
+   const text = extractText(edits.has(source.id) ? edits.get(source.id) : message.content);
+   if (isLiveUserTurn(message, text)) turns.set(source.id, text);
+  }
+ }
+ // Two originals can have the same redacted text. Only ids and positions leave this scope.
+ const latestUserTurn = new Map<string, number>();
+ if (window) {
+  const last = new Map<string, number>();
+  for (const { origin, m, text } of window.quotes) {
+   const id = window.entryIds[m];
+   if (origin === "user" && id) last.set(turns.get(id) ?? text, m);
+  }
+  for (const [id, text] of turns) {
+   if (text !== undefined) latestUserTurn.set(id, last.get(text) ?? -1);
+  }
+ }
+ const copies = entries.map(entry => {
+  const copy = { ...entry };
+  if (entry.kind !== "decision" || entry.origin !== "user" || !entry.wholeTurnId) return copy;
+  const turn = turns.get(entry.wholeTurnId);
+  if (turn !== undefined) {
+   const visible = scrubber?.scrubText(turn).value ?? turn;
+   if (turn === entry.text) copy.text = visible;
+   if (visible === copy.text) return copy;
+   // A less restrictive reader must not unmask a previous writer's quote.
+   if (entry.text.includes("[REDACTED:") && new SecretScrubber(true, true).scrubText(turn).value === entry.text) return copy;
+  }
+  if (turn !== undefined || edits.has(entry.wholeTurnId)) copy.sourceMismatch = true;
+  delete copy.wholeTurnId;
+  return copy;
+ });
+ return { entries: copies, branchIds, latestUserTurn };
 }
 
 export function planWindow(input: WindowPlanInput) {
  const { found, branch, messages, entryIds, toolEvidence, loopOverrides, prose, readerEstimator, services, options } = input;
  const base = found.base ?? emptyBlock();
+ const scrub = (text: string) => services.scrubber.scrubText(text).value;
+ const scan = scanWindow({
+  messages, toolEvidence, entryIds, branch, navigationEnabled: options.navigationEnabled,
+  batchMaxTokens: options.batchMaxTokens, maxMaps: options.maxMaps,
+  estimator: readerEstimator, scrubText: scrub,
+ });
+ const { entries, branchIds, latestUserTurn } = carriedEntries(branch, base.entries, services.scrubber, { entryIds, quotes: scan.quotes });
  // This generation: the base plus one; a legacy state lands on it before any model call.
  const block: ContinuityBlock = {
   ...base, gen: base.gen + 1, notes: [],
-  entries: base.entries.map((entry) => ({ ...entry })),
+  entries,
   recent: base.recent?.map((item) => ({ ...item })),
  };
  // Ids the branch still contains: evidence and anchors that left the path are dropped, never refused (4.5).
- const branchIds = branchIdSet(branch);
  let danglingEv = 0;
  for (const entry of block.entries) {
   const kept = entry.ev.filter((id) => branchIds.has(id));
@@ -61,12 +125,6 @@ export function planWindow(input: WindowPlanInput) {
   if (entry.wholeTurnId && !kept.includes(entry.wholeTurnId)) delete entry.wholeTurnId;
  }
  const imported = found.legacy ? importLegacyState(block, found.legacy, options.budgetTokens) : block;
- const scrub = (text: string) => services.scrubber.scrubText(text).value;
- const scan = scanWindow({
-  messages, toolEvidence, entryIds, branch, navigationEnabled: options.navigationEnabled,
-  batchMaxTokens: options.batchMaxTokens, maxMaps: options.maxMaps,
-  estimator: readerEstimator, scrubText: scrub,
- });
  const { pinned, priorities } = applyIssueOverrides(imported, loopOverrides);
  const observed = applyObserved(imported, scan, pinned, entryIds);
  const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
@@ -76,7 +134,7 @@ export function planWindow(input: WindowPlanInput) {
   focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned,
  };
  const direct = options.summaryCredentialsUnavailable ? undefined : tryDirectPair(scan, fields, input);
- return { block: imported, branchIds, danglingEv, scan, pinned, priorities, observed, fields, direct, scrub };
+ return { block: imported, branchIds, latestUserTurn, danglingEv, scan, pinned, priorities, observed, fields, direct, scrub };
 }
 
 /** The base: the latest compaction entry on this branch whose details carry a readable block, the newest legacy entry after it for import, and how many block entries newer than the base were passed over. */
@@ -140,26 +198,21 @@ export function blockIssues(block: ContinuityBlock, priorities?: ReadonlyMap<str
 export function branchBlockState(
  branch: readonly unknown[],
  scope?: Pick<ContinuityScope, "projectId" | "sessionId" | "branchAncestryIds">,
+ scrubber?: SmartCompactServices["scrubber"],
 ): CompactionState | null {
  const { base, legacy } = findBase(branch);
  if (!base || legacy) return null;
  const open = base.entries.filter(entry => entry.status === "open").reverse();
- let branchIds: Set<string | null> | undefined;
+ const { entries: decisions } = carriedEntries(branch, open.filter(entry => entry.kind === "decision" && entry.origin !== "peer"), scrubber);
  const loops = blockIssues(base);
  const overrides = scope && loops.length ? loadScopedLoopOverrides(scope, scope.branchAncestryIds) : null;
  return {
   goal: base.goal, openLoops: overrides?.length ? applyLoopOverrides(loops, overrides) : loops,
   constraints: open.filter(entry => entry.kind === "constraint" && entry.origin === "user")
    .map(entry => ({ id: entry.id, text: entry.text, category: "requirement", confidence: 1, origin: "human" })),
-  decisions: open.filter(entry => entry.kind === "decision" && entry.origin !== "peer")
-   .map(entry => {
-    let origin = decisionOrigin(entry);
-    if (origin === "user" && entry.wholeTurnId) {
-     branchIds ??= branchIdSet(branch);
-     if (!branchIds.has(entry.wholeTurnId)) origin = undefined;
-    }
-    return { id: entry.id, summary: entry.text, type: "implicit", origin };
-   }),
+  decisions: decisions.map(entry => ({
+   id: entry.id, summary: decisionNotice(entry) ?? entry.text, type: "implicit", origin: decisionOrigin(entry),
+  })),
   modifiedFiles: [], readFiles: [], deletedFiles: [], unresolvedErrors: [], resolvedErrors: [],
   topics: [], nextActions: [], criticalContext: [], sessionType: "discussion", compactionVersion: VERSION,
  };

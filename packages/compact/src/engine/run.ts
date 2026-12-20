@@ -23,7 +23,7 @@ import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { appendRecent, applyOps, clipText, fitBlock, boundGoal, quotableLiterals, resolveLiteral, currentProgress, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { blockIssues, findBase, planWindow, type PlanOptions } from "./plan.ts";
 import { groupForDisplay, renderHandoff, type RenderInput } from "./render.ts";
-import { literalKey, mapBatchInput, meshReplies, type ScanResult } from "./scan-window.ts";
+import { literalKey, mapBatchInput, meshReplies } from "./scan-window.ts";
 import { emptyLiteralCounters, groupingCandidates, projectedReducerInput, promptContext, REDUCER_PROMPT, renderReducerInput, resolveLiterals, runLadder, runMaps, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
@@ -70,7 +70,20 @@ export interface EngineCounters {
  peerOpenOver2: number;
 }
 
-function evidenceContext(pinned: ReadonlySet<string>, scan: ScanResult, messages: LlmMessage[], entryIds: readonly (string | null)[], scrub: (text: string) => string): EvidenceContext {
+function evidenceContext(
+ { pinned, scan, latestUserTurn, scrub }: ReturnType<typeof planWindow>,
+ messages: LlmMessage[], entryIds: readonly (string | null)[],
+): EvidenceContext {
+ const users = new Map<number, string>();
+ const seen = new Set<string>();
+ const ambiguousUserText = new Set<string>();
+ for (const { origin, m, text } of scan.quotes) {
+  if (origin !== "user") continue;
+  users.set(m, text);
+  if (latestUserTurn.get(entryIds[m] ?? "") !== m) continue;
+  if (seen.has(text)) ambiguousUserText.add(text);
+  seen.add(text);
+ }
  const { resultSignatures, promptFacts } = scan;
  const factMessages = new Map<string, number>();
  const open = new Map<string, number>();
@@ -90,7 +103,8 @@ function evidenceContext(pinned: ReadonlySet<string>, scan: ScanResult, messages
  }
  return {
   entryIds, pinned, resultSignatures, factMessages, resolvedFailures,
-  isUser: (index, text) => scan.quotes.some(quote => quote.m === index && quote.origin === "user" && (text === undefined || quote.text === text)),
+  latestUserTurn, ambiguousUserText,
+  isUser: (index, text) => text === undefined ? users.has(index) : users.get(index) === text,
   peerSender: (index, expected) => scan.steering.find(candidate => candidate.m === index && candidate.origin === "peer" && (!expected || candidate.from === expected))?.from ?? null,
   isErrorResult: (index) => messages[index]?.role === "toolResult" && Boolean(messages[index].isError),
   failedResults: scan.failedResults,
@@ -108,10 +122,11 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const entryIds = rc.currentKeptEntryIds as readonly (string | null)[];
  // Without summary credentials nothing is called: the carried block and the unreduced notes are the handoff.
  const noSummary = options.summaryCredentialsUnavailable === true;
- const { block: imported, branchIds, danglingEv, scan, pinned, priorities, observed, fields, direct, scrub } = planWindow({
+ const plan = planWindow({
   found, branch, messages: rc.llmMessages, entryIds, toolEvidence: rc.toolEvidence, loopOverrides: rc.loopOverrides, prose: rc.prevContext,
   readerEstimator: rc.readerEstimator, services: rc.services, options, inputBudget: rc.services.budget.remainingInputTokens(),
  });
+ const { block: imported, branchIds, danglingEv, scan, pinned, priorities, observed, fields, direct, scrub } = plan;
  rc.toolEvidence = undefined;
  const prose = fields.prose;
 
@@ -187,7 +202,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
    scan.literals.set("L" + scan.literals.size, literal);
   }
  }
- const ctx = evidenceContext(pinned, scan, rc.llmMessages, entryIds, scrub);
+ const ctx = evidenceContext(plan, rc.llmMessages, entryIds);
 
  const input = direct?.input ?? renderReducerInput({ ...fields, notes, direct: !mapped });
  // Rung 2 retries on the map model: without its credentials that call cannot succeed.

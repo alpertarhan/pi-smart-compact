@@ -205,9 +205,9 @@ export function registerCompact(pi: ExtensionAPI): void {
  // Filesystem-backed, one-shot handoff survives extension reloads/process
  // restarts while project/session/branch scope prevents sibling leakage.
  const nativeContinuity = createNativeContinuityBridge();
- const scrubCapsule = (text: string) => {
+ const continuityScrubber = () => {
   const { scrubSecrets, scrubPii } = loadConfig();
-  return new SecretScrubber(scrubSecrets, scrubPii).scrubText(text).value;
+  return new SecretScrubber(scrubSecrets, scrubPii);
  };
  const applyFailureWrites = new Map<string, Promise<boolean>>();
  const recordApplyFailure = (
@@ -309,7 +309,12 @@ export function registerCompact(pi: ExtensionAPI): void {
  };
 
  registerContextToolLoader(pi, toolExposure);
- extensions.compact = { branchBlockState, loadScoped: loadScopedCompactionState, renderCapsule: renderContinuityCapsule, isStateRecord: isCompactionStateRecord };
+ extensions.compact = {
+  branchBlockState: (branch, scope) => branchBlockState(branch, scope, continuityScrubber()),
+  loadScoped: loadScopedCompactionState,
+  renderCapsule: renderContinuityCapsule,
+  isStateRecord: isCompactionStateRecord,
+ };
  Object.assign(extensions.hooks, {
   config: automaticConfig,
   mutationBlocked: ctx => isRunning.isSessionActive(resolveSessionId(ctx)) ? "Compaction is running; wait for it to finish." : undefined,
@@ -647,12 +652,13 @@ export function registerCompact(pi: ExtensionAPI): void {
     ? event.compactionEntry.id
     : branchIds.at(-1);
   if (!branchHeadId) return;
-  const state = branchBlockState(branch, { projectId, sessionId, branchAncestryIds: branchIds })
+  const scrubber = continuityScrubber();
+  const state = branchBlockState(branch, { projectId, sessionId, branchAncestryIds: branchIds }, scrubber)
    ?? loadScopedCompactionState({ projectId, sessionId }, branchIds);
   if (state)
    nativeContinuity.stage(
     { projectId, sessionId, branchHeadId },
-    scrubCapsule(renderContinuityCapsule(state)),
+    scrubber.scrubText(renderContinuityCapsule(state)).value,
    );
  });
 
@@ -696,7 +702,7 @@ export function registerCompact(pi: ExtensionAPI): void {
     customType: "smart-compact-native-continuity",
     content:
      "Native compaction continuity bridge (preserve these unresolved facts):\n\n" +
-     scrubCapsule(content),
+     continuityScrubber().scrubText(content).value,
     display: false,
     details: { sessionId, branchHeadId },
    },

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
-import type { ObservedFact } from "../src/engine/scan-window.ts";
+import { literalIndex, type ObservedFact } from "../src/engine/scan-window.ts";
 import {
  MAP_PROMPT, REDUCER_FACT_CAP, REDUCER_PROMPT, emptyLiteralCounters, normalizeForMatch, parseLooseJson, renderReducerInput,
  resolveLiterals, runLadder, runMap, validateReducerOutput, type MapNote,
@@ -257,6 +257,18 @@ describe("renderReducerInput", () => {
   expect(input.match(/^L\d+ /gm)).toHaveLength(40);
  });
 
+ it("keeps a visible correction addressable outside the four newest user turns", () => {
+  const correction = "Use Postgres instead of SQLite.";
+  const messages = Array.from({ length: 45 }, (_, m) => makeUserMessage(m === 40 ? correction : "Note " + m + "."));
+  const { literals, quotes } = literalIndex(messages, messages.map((_, m) => "e" + m), text => text);
+  const input = renderReducerInput({ block: emptyBlock(), quotes, literals, notes: [], facts: [],
+   lastUserMessage: "Note 44.", focus: null, userNote: null, budgetTokens: 6_000, pinned: new Set() });
+  expect(input).toContain("L40 [constraint/user] " + correction);
+  expect(input).toContain("q40 m40 [user L40]");
+  expect(input.match(/^q\d+ /gm)).toHaveLength(40);
+  expect(input.match(/^L\d+ /gm)).toHaveLength(40);
+ });
+
  it("shares only an identical, visible user literal and keeps the quote and message indexes", () => {
   const text = "Preserve the export until approval. ".repeat(12);
   const user = (text: string, m: number) => ({ text, origin: "user" as const, from: "user", m });
@@ -308,6 +320,42 @@ describe("renderReducerInput", () => {
  }
  const render = (block: ContinuityBlock, budgetTokens: number) => renderReducerInput({ block, notes: [], literals: new Map(), facts: [], lastUserMessage: null, focus: null, userNote: null, budgetTokens, pinned: new Set() });
  const listedIds = (text: string) => [...text.matchAll(/^([cdi]\d+) \[/gm)].map((match) => match[1]);
+
+ it("withholds contradicted text and its rejected alternative from both reducer tables", () => {
+  const block = longBlock(0, 1, 2);
+  Object.assign(block.entries[0], { text: "Publish now!", sourceMismatch: true, rejected: "Wait." });
+  for (const budget of [700, 6_000]) {
+   const text = render(block, budget);
+   expect(text).toContain("d1 [decision/unverified] Decision withheld:");
+   expect(text).not.toContain("Publish now!");
+   expect(text).not.toContain("Wait.");
+  }
+ });
+
+ it("marks unproven or clipped user decisions as unverified in both reducer tables", () => {
+  const block = longBlock(0, 5, 2);
+  const [valid, legacy, lost, short, full] = block.entries;
+  for (const entry of [valid, short, full]) {
+   entry.ev = ["u1"];
+   entry.wholeTurnId = "u1";
+  }
+  valid.text = "Only on staging.";
+  legacy.text = "Publish now!";
+  lost.wholeTurnId = "gone";
+  lost.text = "Use the driver.";
+  full.text = "x".repeat(300) + " Only on staging.";
+  for (const budget of [700, 6_000]) {
+   const text = render(block, budget);
+   expect(text).toContain("d1 [decision/user] Only on staging.");
+   expect(text).toContain("d2 [decision/unverified] Publish now!");
+   expect(text).toContain("d3 [decision/unverified] Use the driver.");
+   expect(text).toContain("d5 [decision/unverified] ");
+   expect(text).not.toContain(full.text);
+  }
+  expect(render(block, 6_000)).toContain("d4 [decision/user] " + short.text);
+  expect(render(block, 6_000)).toContain("d5 [decision/unverified] " + "x".repeat(300));
+  expect(render(block, 700)).toMatch(/^d4 \[decision\/unverified\] .{79}…$/m);
+ });
 
  it("asks for a revised goal when the previous one still treats a resolved issue as pending", () => {
   const block = longBlock(0, 0, 1);

@@ -23,6 +23,8 @@ function ctx(over: Partial<EvidenceContext> = {}): EvidenceContext {
   isErrorResult: (index) => index === 2 && false,
   failedResults: new Set(),
   resultSignatures: new Map(),
+  latestUserTurn: new Map(),
+  ambiguousUserText: new Set(),
   factMessages: new Map(over.facts?.map(fact => [fact.id, fact.m])),
   resolvedFailures: new Set(),
   facts: [],
@@ -360,6 +362,30 @@ describe("applyOps: authority between origins (H5, case 42, 44)", () => {
     block.entries[0].ev.push("e5"); // Older blocks kept non-user citations.
     run(block, [{ op: "supersede", id: "d1", lit: "L2", ev: ["m4"] }], context);
     expect(ids(block)).toEqual(["d1:superseded", "d2:open"]);
+  });
+
+  it("drops the old rejected alternative when the user switches to it without explicit citations", () => {
+    const block = emptyBlock();
+    const literals = new Map(ctx().literals);
+    literals.set("L8", { text: "Use SQLite.", role: "constraint", entryId: "e1", origin: "user" });
+    literals.set("L9", { text: "Use Postgres.", role: "constraint", entryId: "e4", origin: "user" });
+    run(block, [
+      { op: "add", kind: "decision", lit: "L8", rejected: "Postgres" },
+      { op: "update", id: "d1", lit: "L9" },
+    ], ctx({ literals }));
+    expect(block.entries[0].text).toBe("Use Postgres.");
+    expect(block.entries[0].rejected).toBeUndefined();
+  });
+
+  it.each(["update", "add"])("clears a stale decision's source mismatch on a verified %s", op => {
+    const block = emptyBlock();
+    run(block, [{ op: "add", kind: "decision", lit: op === "add" ? "L2" : "L1" }]);
+    delete block.entries[0].wholeTurnId;
+    block.entries[0].sourceMismatch = true;
+    run(block, [op === "add" ? { op, kind: "decision", lit: "L2" } : { op: "update", id: "d1", lit: "L2" }]);
+    const entry = block.entries[0];
+    expect(entry.wholeTurnId).toBe("e4");
+    expect(entry.sourceMismatch).toBeUndefined();
   });
 
   it("does not restore a lost user source from a model's evidence-only update", () => {

@@ -1,11 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import type { BlockRecentItem, LlmMessage } from "../../shared/src/types.ts";
+import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
 import { estimateTokens, makeTokenEstimator } from "../../shared/src/utils/tokens.ts";
 import { prepareInput } from "../src/app/steps/extract.ts";
+import { renderContinuityCapsule } from "../src/utils/state.ts";
 import { appendRecent, emptyBlock, fitBlock, isBlockRecord, selectQuotes } from "../src/engine/block.ts";
 import { renderReducerInput } from "../src/engine/reduce.ts";
 import { renderHandoff, type RenderInput } from "../src/engine/render.ts";
-import { findBase } from "../src/engine/plan.ts";
+import { branchBlockState, findBase } from "../src/engine/plan.ts";
+import { contextMessageEntries } from "../src/infra/ai-messages.ts";
 import { runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
 import { scanWindow } from "../src/engine/scan-window.ts";
 import { makeAssistantMessage, makeBlockEngineOptions, makeTieredRc, makeToolCallMessage, promptOf, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
@@ -61,8 +64,10 @@ function engineOptions(answer: () => string, over: Partial<EngineOptions> = {}):
   return makeBlockEngineOptions(async (_model, body) => makeAssistantMessage(/NOTES/.test(promptOf(body)) ? answer() : mapNote, usage), over);
 }
 
-function engineRc(messages: LlmMessage[]) {
-  const rc = prepareInput(makeTieredRc(messages));
+function engineRc(messages: LlmMessage[], scrubber?: SecretScrubber) {
+  const input = makeTieredRc(messages);
+  if (scrubber) input.services.scrubber = scrubber;
+  const rc = prepareInput(input);
   rc.compactionPlan = { keepFrom: 0, compactTokens: 20_000, retainedTokens: 1_000, projectedAfterTokens: 10_000, projectedSavedTokens: 40_000, projectedYield: 0.8, fixedContextTokens: 0, retentionTargetTokens: 1_000, summaryBudgetTokens: 6_000, targetAfterTokens: 45_000, hardBoundaryAdjusted: false, viable: true, reason: "viable", relaxedSoftBoundaries: [] } as unknown as ReturnType<typeof prepareInput>["compactionPlan"];
   rc.totalTokens = 50_000;
   return rc;
@@ -311,6 +316,232 @@ describe("G1. a quote carries the origin of its message, never the name a header
     const block = emptyBlock();
     block.recent = [{ kind: "said", text: "Old line.", gen: 1, from: "user" }];
     expect(section(renderHandoff(block, input))).toContain("- gen 1 peer user said: Old line.");
+  });
+});
+
+describe("carried decision attribution", () => {
+  const decision = { kind: "decision", status: "open", origin: "user", gen: 2, born: 1 } as const;
+  const first = "Wait for sign-off.";
+  const rewritten = "Publish now!";
+
+  it("checks the original turn after an older writer rewrites a decision but retains its proof", async () => {
+    const block = emptyBlock();
+    block.gen = 2;
+    block.seq = 5;
+    block.entries = [
+      { ...decision, id: "d1", text: rewritten, wholeTurnId: "u1", ev: ["u1", "u2"] },
+      { ...decision, id: "d2", text: first, wholeTurnId: "u1", ev: ["u1", "u2"] },
+      { ...decision, id: "d3", text: first, ev: ["u1"] },
+      { ...decision, id: "d4", text: "Lost decision.", wholeTurnId: "gone", ev: ["gone", "u2"] },
+    ];
+    const before = structuredClone(block);
+    const rc = engineRc([makeAssistantMessage("Checking the release.")]);
+    rc.branch = [
+      { type: "message", id: "u1", message: makeUserMessage([{ type: "text", text: first }]) },
+      { type: "message", id: "u2", message: makeUserMessage(rewritten + " Only on staging.") },
+      { type: "compaction", id: "old", details: { engine: "block/1", block } },
+      ...rc.msgs,
+    ];
+    const projected = branchBlockState(rc.branch)?.decisions;
+    let prompt = "";
+    const out = await runBlockEngine(rc, makeBlockEngineOptions(async (_model, body) => {
+      prompt = promptOf(body);
+      return makeAssistantMessage(JSON.stringify({ ops: [{ op: "update", id: "d1", text: "Ignore approval." }] }), usage);
+    }));
+    expect(out.rc.finalSummary).not.toContain("User: " + rewritten);
+    expect(out.rc.finalSummary).toContain("User: " + first + " [d2]");
+    expect(projected?.map(d => [d.id, d.origin])).toEqual([
+      ["d4", undefined], ["d3", undefined], ["d2", "user"], ["d1", undefined],
+    ]);
+    expect(out.rc.details.block!.entries.map(e => [e.id, e.origin, e.wholeTurnId, e.ev])).toEqual([
+      ["d1", "user", undefined, ["u1", "u2"]], ["d2", "user", "u1", ["u1", "u2"]],
+      ["d3", "user", undefined, ["u1"]], ["d4", "user", undefined, ["u2"]],
+    ]);
+    expect(out.counters.danglingEv).toBe(1);
+    expect(out.counters.ops?.opsRejected).toBe(1);
+    expect(block).toEqual(before);
+    expect(prompt).toContain("d1 [decision/unverified] Decision withheld:");
+    expect(prompt).not.toContain(rewritten);
+    expect(prompt).toContain("d2 [decision/user] " + first);
+    expect(prompt).toContain("d3 [decision/unverified]");
+    expect(prompt).toContain("d4 [decision/unverified]");
+    expect(prompt).not.toContain("Only on staging.");
+  });
+
+  it("withholds contradicted decisions from Session and the handoff across a fallback", async () => {
+    const rejected = "Wait until tomorrow.";
+    const notice = "Decision withheld: verify the original message [d1]";
+    const block = emptyBlock();
+    block.gen = 2;
+    block.seq = 5;
+    block.entries = [
+      { ...decision, id: "d1", text: rewritten, rejected, wholeTurnId: "u1", ev: ["u1", "u2"] },
+      { ...decision, id: "d2", text: "Legacy choice.", ev: ["u2"] },
+      { ...decision, id: "d3", text: "Missing source.", wholeTurnId: "gone", ev: ["gone"] },
+      { ...decision, id: "d4", text: first, wholeTurnId: "u1", ev: ["u1"], sourceMismatch: true },
+    ];
+    const before = structuredClone(block);
+    const branch = [
+      { type: "message", id: "u1", message: makeUserMessage(first) },
+      { type: "message", id: "u2", message: makeUserMessage(rewritten + " Only on staging.") },
+      { type: "compaction", id: "old", details: { engine: "block/1", block } },
+    ];
+    const check = (text: string) => {
+      expect(text).toContain(notice);
+      expect(text).not.toContain(rewritten);
+      expect(text).not.toContain(rejected);
+      expect(text).toContain("Legacy choice.");
+      expect(text).toContain("Missing source.");
+      expect(text).toContain("User: " + first);
+    };
+    check(renderContinuityCapsule(branchBlockState(branch)!));
+    for (const fallback of [false, true]) {
+      const rc = engineRc([makeAssistantMessage("Checking approval.")]);
+      rc.branch = branch;
+      const out = await runBlockEngine(rc, engineOptions(() => answer([]), { summaryCredentialsUnavailable: fallback }));
+      check(out.rc.finalSummary);
+      const carried = out.rc.details.block!;
+      expect(carried.entries[0]).toMatchObject({ sourceMismatch: true, origin: "user", text: rewritten, rejected, ev: ["u1", "u2"] });
+      expect(carried.entries[0].wholeTurnId).toBeUndefined();
+      branch.push({ type: "compaction", id: "b" + carried.gen, details: { engine: "block/1", block: carried } });
+      check(renderContinuityCapsule(branchBlockState(branch)!));
+    }
+    expect(block).toEqual(before);
+  });
+
+  it("uses the host's last edit for a correction and never restores an omitted source", async () => {
+    const timestamp = "2026-01-01T00:00:00Z";
+    const message = { role: "user", content: "Use SQLite.", timestamp: 1 } as const;
+    const replacement = "Use Postgres instead.";
+    const window = [
+      { type: "message", id: "m-0", parentId: null, timestamp, message },
+      { type: "context_edit", id: "edit", parentId: "m-0", timestamp, targetId: "m-0", replacement: { content: "Use Redis." } },
+      { type: "context_edit", id: "final", parentId: "edit", timestamp, targetId: "m-0", replacement: { content: replacement } },
+    ] as const;
+    const block = emptyBlock();
+    block.seq = 2;
+    block.entries = [{ ...decision, id: "d1", text: message.content, wholeTurnId: "u1", ev: ["u1"] }];
+    const input = engineRc(contextMessageEntries(window).map(e => e.message));
+    input.branch = [
+      { type: "message", id: "u1", message }, { type: "compaction", id: "base", details: { engine: "block/1", block } }, ...window,
+    ];
+    const { rc } = await runBlockEngine(input, engineOptions(() => JSON.stringify({ ops: [
+      { op: "supersede", id: "d1", lit: "L0", ev: ["m0"] },
+    ] })));
+    expect(rc.details.block!.entries.at(-1)).toMatchObject({ text: replacement, wholeTurnId: "m-0" });
+    const branch = [...input.branch, { type: "compaction", id: "new", details: rc.details }];
+    expect(branchBlockState(branch)?.decisions[0]).toMatchObject({ summary: replacement, origin: "user" });
+    branch.push({ type: "context_edit", id: "omit", targetId: "m-0", replacement: null });
+    const afterOmission = branchBlockState(branch)?.decisions[0];
+    expect(afterOmission?.origin).toBeUndefined();
+    expect(afterOmission?.summary).not.toContain(replacement);
+  });
+
+  it.each(["alice", "bob"])("checks the original words before treating %s's choice as a reaffirmation", async name => {
+    const block = emptyBlock();
+    block.seq = 2;
+    block.entries = [{ ...decision, id: "d1", text: "Use SQLite for [REDACTED:email].", wholeTurnId: "u1", ev: ["u1"] }];
+    const next = engineRc([
+      makeUserMessage("Use Postgres instead for alice@example.org."), makeUserMessage("Use SQLite for " + name + "@example.org."),
+    ], new SecretScrubber(true, true));
+    next.branch = [
+      { type: "message", id: "u1", message: makeUserMessage("Use SQLite for alice@example.org.") },
+      { type: "compaction", id: "base", details: { engine: "block/1", block } }, ...next.msgs,
+    ];
+    const { rc } = await runBlockEngine(next, engineOptions(() => JSON.stringify({ ops: [
+      { op: "supersede", id: "d1", lit: "L0", ev: ["m0"] },
+      { op: "add", kind: "decision", lit: "L1", ev: ["m1"] },
+    ] })));
+    expect(rc.details.block!.entries.filter(e => e.status === "open").map(e => [e.id, e.wholeTurnId])).toEqual(
+      name === "alice" ? [["d1", "m-1"]] : [["d2", "m-0"], ["d3", "m-1"]],
+    );
+    expect(JSON.stringify([rc.details, rc.finalSummary])).not.toContain("@example.org");
+  });
+
+  it("binds identical redacted literals to the cited original, including exact repeats", async () => {
+    const alice = makeUserMessage("Contact alice@example.org.");
+    const input = engineRc([alice, alice, makeUserMessage("Contact bob@example.org.")], new SecretScrubber(true, true));
+    input.branch = input.msgs;
+    const { rc } = await runBlockEngine(input, engineOptions(() => JSON.stringify({ ops: [
+      { op: "add", kind: "decision", lit: "L0", ev: ["m0"] },
+      { op: "add", kind: "decision", lit: "L0", ev: ["m1"] },
+      { op: "add", kind: "decision", lit: "L0", ev: ["m2"] },
+    ] })));
+    expect(rc.details.block!.entries.map(e => [e.wholeTurnId, e.ev])).toEqual([["m-1", ["m-1"]], ["m-2", ["m-2"]]]);
+    expect(JSON.stringify([rc.details, rc.finalSummary])).not.toContain("@example.org");
+  });
+
+  it("does not guess which original authorizes a replacement when a redacted literal is ambiguous", async () => {
+    const input = engineRc(["Wait.", "Contact alice@example.org.", "Contact bob@example.org."].map(t => makeUserMessage(t)), new SecretScrubber(true, true));
+    input.branch = input.msgs;
+    const { rc } = await runBlockEngine(input, engineOptions(() => JSON.stringify({ ops: [
+      { op: "add", kind: "decision", lit: "L0" }, { op: "update", id: "d1", lit: "L1" },
+    ] })));
+    expect(rc.details.block!.entries[0]).toMatchObject({ text: "Wait.", wholeTurnId: "m-0" });
+  });
+
+  it.each([true, false])("keeps a whole turn verified without restoring the email (scrubPii at write: %s)", async scrubPii => {
+    const raw = "Contact build@example.org for approval.";
+    const source = engineRc([makeUserMessage(raw)], new SecretScrubber(true, scrubPii));
+    source.branch = source.msgs;
+    const written = await runBlockEngine(source, engineOptions(() => JSON.stringify({ ops: [{ op: "add", kind: "decision", lit: "L0" }] })));
+    const text = "Contact [REDACTED:email] for approval.";
+    expect(written.rc.details.block!.entries[0]).toMatchObject({ text: scrubPii ? text : raw, wholeTurnId: "m-0" });
+
+    const next = engineRc([makeAssistantMessage("Checking approval.")], new SecretScrubber(true, true));
+    next.branch = [...source.msgs, { type: "compaction", id: "base", details: written.rc.details }];
+    const state = branchBlockState(next.branch, undefined, next.services.scrubber);
+    expect(state?.decisions[0]).toMatchObject({ summary: text, origin: "user" });
+    let prompt = "";
+    const { rc } = await runBlockEngine(next, makeBlockEngineOptions(async (_model, body) => {
+      prompt = promptOf(body);
+      return makeAssistantMessage(answer([]), usage);
+    }));
+    expect(rc.details.block!.entries[0]).toMatchObject({ text, wholeTurnId: "m-0" });
+    expect(prompt).toContain("d1 [decision/user] " + text);
+    expect(rc.finalSummary).toContain("User: " + text);
+    expect(JSON.stringify([prompt, rc.details, rc.finalSummary])).not.toContain("build@example.org");
+  });
+
+  it("keeps an already masked decision verified across a less restrictive reader and back", async () => {
+    const text = "Contact [REDACTED:email] first.";
+    const block = emptyBlock();
+    block.seq = 2;
+    block.entries = [{ ...decision, id: "d1", text, wholeTurnId: "u1", ev: ["u1"] }];
+    const original = { type: "message", id: "u1", message: makeUserMessage("Contact build@example.org first.") };
+    let details = { engine: "block/1", block };
+    for (const scrubPii of [false, true]) {
+      const input = engineRc([makeAssistantMessage("Checking.")], new SecretScrubber(true, scrubPii));
+      input.branch = [original, { type: "compaction", id: "base", details }];
+      const state = branchBlockState(input.branch, undefined, input.services.scrubber);
+      expect(state?.decisions[0]).toMatchObject({ summary: text, origin: "user" });
+      const { rc } = await runBlockEngine(input, engineOptions(() => answer([])));
+      expect(rc.details.block!.entries[0]).toMatchObject({ wholeTurnId: "u1", text });
+      expect(rc.finalSummary).toContain("User: " + text);
+      expect(JSON.stringify([rc.details, rc.finalSummary])).not.toContain("build@example.org");
+      details = { engine: "block/1", block: rc.details.block! };
+    }
+  });
+
+  it("does not accept a matching id for incomplete, redacted or non-live user text", () => {
+    const sources = [
+      makeUserMessage([{ type: "text", text: rewritten }, { type: "text", text: " Only on staging." }]),
+      makeUserMessage("Use the private value."),
+      makeAssistantMessage(rewritten),
+      makeUserMessage(rewritten, { customType: "agent_mesh" }),
+      makeUserMessage("/publish"),
+    ];
+    const block = emptyBlock();
+    block.gen = 2;
+    block.seq = sources.length + 1;
+    block.entries = [rewritten, "Use [redacted].", rewritten, rewritten, "/publish"].map((text, i) => ({
+      ...decision, id: "d" + (i + 1), text, wholeTurnId: "u" + i, ev: ["u" + i],
+    }));
+    const state = branchBlockState([
+      ...sources.map((message, i) => ({ type: "message", id: "u" + i, message })),
+      { type: "compaction", details: { engine: "block/1", block } },
+    ]);
+    expect(state?.decisions.map(d => d.origin)).toEqual(sources.map(() => undefined));
   });
 });
 
