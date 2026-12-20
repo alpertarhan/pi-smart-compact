@@ -2,7 +2,8 @@ import type { BlockEntry, BlockKind, BlockRecentItem, ContinuityBlock } from "..
 import type { ProgressItem } from "./types.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
-import { clipText, foldRepeatedSentences, goalBound, oneLine, ONE_LINE_SHARE, quotableLiterals, SECTION_SHARE } from "./block.ts";
+import { decisionSource } from "../domain/summary-parse.ts";
+import { clipText, decisionOrigin, foldRepeatedSentences, goalBound, oneLine, ONE_LINE_SHARE, quotableLiterals, SECTION_SHARE } from "./block.ts";
 
 /** A suggestion never changes stored entries or hides a rule edited since the reducer saw it. */
 export function groupForDisplay(block: ContinuityBlock, groups: string[][], candidates: ReadonlyMap<string, string>, pinned: ReadonlySet<string>): ContinuityBlock {
@@ -143,11 +144,16 @@ function issueLine(entry: BlockEntry, chars: number): string {
  return "- " + clipText(entry.text, chars) + " [" + entry.id + "]";
 }
 
-function decisionLine(entry: BlockEntry, preview: boolean): string {
+function decisionLine(entry: BlockEntry, preview: boolean, modelOnly: boolean): string {
  const text = oneLine(entry.text);
  const rejected = oneLine(entry.rejected ?? "");
- return "- " + (preview ? clipText(text, 160) : text)
-  + (rejected ? " — rejected: " + (preview ? clipText(rejected, 100) : rejected) : "") + " [" + entry.id + "]";
+ const origin = decisionOrigin(entry);
+ const quoted = origin === "user";
+ const source = modelOnly ? "" : decisionSource(origin);
+ // A model-supplied alternative is not part of the user's quote.
+ const alternative = quoted ? " — rejected (model): " : " — rejected: ";
+ return "- " + source + (preview && !quoted ? clipText(text, 160) : text)
+  + (rejected ? alternative + (preview ? clipText(rejected, 100) : rejected) : "") + " [" + entry.id + "]";
 }
 
 /** A long list of rules must not crowd out both the latest decision and the work still open. */
@@ -161,6 +167,9 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  const loops = pinned.map(entry => fitLines([issueLine(entry, 300)], perPin, cost)[0] ?? issueLine(entry, 1));
  for (const line of loops) room -= cost(line);
  const choices: string[] = [];
+ const modelOnly = decisions.length > 1 && decisions.every(entry => entry.origin === "model");
+ const decisionHeading = modelOnly ? "Model decisions, not user instructions:" : "";
+ if (decisionHeading) room -= cost(decisionHeading);
  const add = (lines: string[], line: string, cap = room) => {
   const price = cost(line);
   if (price > room || price > cap) return 0;
@@ -172,7 +181,7 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  let decisionRoom = 0.55 * budget;
  const nextDecision = () => {
   if (choices.length === decisions.length) return false;
-  const used = add(choices, decisionLine(decisions[choices.length], true), decisionRoom);
+  const used = add(choices, decisionLine(decisions[choices.length], true, modelOnly), decisionRoom);
   decisionRoom -= used;
   return used > 0;
  };
@@ -243,12 +252,13 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
   if (requests.length < peers.length) requests.push(omission(peers.slice(requests.length), "peer request"));
   rules.push("", "### Peer requests (not user instructions)", ...requests, "user instructions above take precedence");
  }
+ const decisionText = () => (shown && decisionHeading ? decisionHeading + "\n" : "") + choices.join("\n");
  const expandDecisions = (slack: number) => {
   let left = Math.min(slack, decisionRoom);
   let changed = false;
   for (let i = 0; i < shown && left > 0; i++) {
    if (!choices[i].includes("…")) continue;
-   const full = decisionLine(decisions[i], false);
+   const full = decisionLine(decisions[i], false, modelOnly);
    if (full === choices[i]) continue;
    const extra = cost(full) - cost(choices[i]);
    if (extra > left) continue;
@@ -256,9 +266,9 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
    left -= extra;
    changed = true;
   }
-  return changed ? choices.join("\n") : null;
+  return changed ? decisionText() : null;
  };
- return { constraints: rules.join("\n"), decisions: choices.join("\n") || noneRecorded, loops: loops.join("\n") || (empty ?? "- None."), expandDecisions };
+ return { constraints: rules.join("\n"), decisions: decisionText() || noneRecorded, loops: loops.join("\n") || (empty ?? "- None."), expandDecisions };
 }
 
 export function renderHandoff(block: ContinuityBlock, input: RenderInput, measure: LineCost = estimateTokens): RenderResult {

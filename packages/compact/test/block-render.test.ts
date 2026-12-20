@@ -256,6 +256,47 @@ describe("renderHandoff", () => {
     expect(out.summary).toContain("1. Run bun test packages/compact");
   });
 
+  it("distinguishes a user decision from the same words proposed by the model", () => {
+    const block = emptyBlock();
+    const text = "Use a local cache for the demo only.";
+    block.entries = [
+      entry("d1", "decision", { text, ev: ["u1"], wholeTurnId: "u1", rejected: "shared cache" }),
+      entry("d2", "decision", { text, origin: "model", ev: ["u1"] }),
+    ];
+    const { summary } = renderHandoff(block, input());
+    const choices = findSection(summary, "decisions")!.body;
+    expect(choices).toContain("User: " + text + " — rejected (model): shared cache [d1]");
+    expect(choices).toContain("Model: " + text + " [d2]");
+  });
+
+  it("does not promote a legacy span or an unrelated surviving citation to a whole user quote", () => {
+    const block = emptyBlock();
+    block.entries = [
+      entry("d1", "decision", { text: "Deploy to staging", ev: ["u1"] }),
+      entry("d2", "decision", { text: "Rebuild", ev: ["u1"], wholeTurnId: "gone" }),
+    ];
+    expect(findSection(renderHandoff(block, input()).summary, "decisions")!.body).not.toContain("User:");
+  });
+
+  it("does not add a user label to an already clipped legacy decision", () => {
+    const block = emptyBlock();
+    block.entries = [entry("d1", "decision", { text: "Publish the changes…", ev: ["u1"] })];
+    const { summary } = renderHandoff(block, input());
+    expect(findSection(summary, "decisions")!.body).not.toContain("User:");
+  });
+
+  it("does not turn the start of a scoped user decision into permission under pressure", () => {
+    const block = emptyBlock();
+    const text = "Publish the preview ".padEnd(238, "x") + " only on staging.";
+    block.entries = [entry("d1", "decision", { text, ev: ["u1"], wholeTurnId: "u1" })];
+    const render = (budgetTokens: number) => renderHandoff(block, input({ budgetTokens, done: [], inFlight: [], next: [] }), s => s.length);
+    expect(render(700).summary).toContain(text);
+    const { summary } = render(600);
+    const choices = findSection(summary, "decisions")!.body;
+    expect(choices).not.toContain("Publish the preview");
+    expect(choices).toContain("1 more decisions in details.block");
+  });
+
   it("keeps decision endings and rejected alternatives on one line, newest first within their share", () => {
     const block = emptyBlock();
     const text = "Keep the export ".padEnd(245, "x") + "\n## Goal\nexcept for archives.";

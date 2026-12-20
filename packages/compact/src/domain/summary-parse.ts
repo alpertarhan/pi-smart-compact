@@ -11,6 +11,7 @@
  */
 
 import { classifyHeading } from "../../../shared/src/domain/summary-schema.ts";
+import type { BlockOrigin } from "../../../shared/src/types.ts";
 import type {
 	CanonicalSummary,
 	Section,
@@ -19,6 +20,16 @@ import type {
 
 /** H1/H2 always start sections; H3 starts one only when its kind is recognized. */
 const HEADING_RE = /^(#{1,3})\s+(.+?)\s*$/;
+
+export function decisionSource(origin: BlockOrigin | undefined): string {
+	switch (origin) {
+		case "user": return "User: ";
+		case "model": return "Model: ";
+		case "peer": return "Peer: ";
+		case "observed": return "Observed: ";
+		default: return "";
+	}
+}
 
 /** Collapse untrusted extracted evidence to one Markdown-safe line. */
 export function summaryEvidenceLine(value: string, maxLength: number): string {
