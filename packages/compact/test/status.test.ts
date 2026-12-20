@@ -96,6 +96,17 @@ describe("status data", () => {
     expect(loadScopedCompactionState({ projectId, sessionId: "block-status" }, ["B"])).toBeNull();
   });
 
+  it("previews the auto mode and its configured budgets independently of the trigger", async () => {
+    const ctx = context("s-mode") as Parameters<typeof buildStatus>[0];
+    fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+    await writeGlobalConfigValue("profiles.aggressive.summaryBudgetTokens", 3500);
+    ctx.getContextUsage = () => ({ tokens: 80_000, contextWindow: 100_000, percent: 85 });
+    const fast = await buildStatus(ctx, deps({ autoTrigger: false }));
+    expect(await fast.metrics()).toContain("Mode: auto → fast · 3,500 summary / 10,000 recent tokens");
+    ctx.getContextUsage = () => ({ tokens: 80_000, contextWindow: 100_000, percent: 84.99 });
+    expect(await (await buildStatus(ctx, deps())).metrics()).toContain("Mode: auto → balanced · 6,000 summary / 20,000 recent tokens");
+  });
+
   it("names the mode and the trigger, then the agent tool in its three states", async () => {
     const on = await buildStatus(context("s-state"), deps());
     expect(rowsOf(on, "State")[0]?.value).toBe("auto · When idle");

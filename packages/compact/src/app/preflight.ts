@@ -1,4 +1,4 @@
-import { contextUsage, createUsagePricing, estimateReaderMessageTokens } from "./context-usage.ts";
+import { contextUsage, createUsagePricing, estimateReaderMessageTokens, readerPercent } from "./context-usage.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { PROFILES } from "../../../shared/src/constants.ts";
@@ -13,7 +13,6 @@ import { computeToolCharPercentage } from "../utils/helpers.ts";
 import {
   getProviderCaps,
   makeTokenEstimator,
-  safeContextPercent,
   type TokenCalibrationStore,
   type TokenEstimator,
 } from "../../../shared/src/utils/tokens.ts";
@@ -83,7 +82,7 @@ export function prepareManualPreflightContext(
       : { provider: summaryModel.provider, id: summaryModel.id, api: summaryModel.api, input: summaryModel.input },
     tokenCalibration,
   );
-  const totalTokens = contextUsage(ctx, usagePricing)?.tokens ?? 0;
+  const usage = contextUsage(ctx, usagePricing);
   const modelContextWindow = ctx.model?.contextWindow;
   const readerEstimator = ctx.model
     ? usagePricing.estimate
@@ -93,9 +92,9 @@ export function prepareManualPreflightContext(
     msgs,
     messageTokens: estimateReaderMessageTokens(readerEstimator, msgs),
     readerEstimator,
-    totalTokens,
+    totalTokens: usage?.tokens ?? 0,
     modelContextWindow,
-    contextPercent: safeContextPercent(totalTokens, modelContextWindow),
+    contextPercent: readerPercent(usage, modelContextWindow),
     toolPercent: computeToolCharPercentage(msgs),
   };
 }

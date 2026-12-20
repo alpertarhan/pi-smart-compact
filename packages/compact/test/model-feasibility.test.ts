@@ -7,6 +7,8 @@ import { buildSessionContext, SessionManager, type ExtensionContext } from "@ear
 import { DEFAULT_CONFIG, PROFILES } from "../../shared/src/constants.ts";
 import type { CompactConfig } from "../../shared/src/types.ts";
 import { createModelFeasibilityResolver } from "../src/app/model-feasibility.ts";
+import { prepareManualPreflightContext } from "../src/app/preflight.ts";
+import { TokenCalibrationStore } from "../../shared/src/utils/tokens.ts";
 import { deriveProjectId } from "../../shared/src/utils/fingerprint.ts";
 import { emptyBlock } from "../src/engine/block.ts";
 import { renderHandoff, withoutResearchNotice } from "../src/engine/render.ts";
@@ -78,6 +80,15 @@ function fixture(turns = 64) {
 }
 
 describe("planned-request model eligibility", () => {
+  it("uses the same reader percentage as execution at the auto mode boundary", () => {
+    const { ctx, reader } = fixture(0);
+    const calibration = new TokenCalibrationStore();
+    for (const percent of [84.99, 85, null]) {
+      ctx.getContextUsage = () => ({ percent, tokens: 200_000, contextWindow: 250_000 });
+      expect(prepareManualPreflightContext(ctx, reader, calibration).contextPercent).toBe(percent ?? 80);
+    }
+  });
+
   it.each([0, 1, 8])("offers models without a phantom request when %i turns fit in the retained tail", async turns => {
     const f = fixture(turns);
     const eligible = await createModelFeasibilityResolver(f.ctx, f.config);

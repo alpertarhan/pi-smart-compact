@@ -11,6 +11,7 @@ import { recentSessionRuns, sessionSummaries } from "./session-summaries.ts";
 import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
 import { effectiveContextWindow } from "../../../shared/src/utils/tokens.ts";
 import { contextPressure } from "./background-preparation.ts";
+import { MODE_POLICIES, resolveMode } from "./mode-policy.ts";
 import type { SmartExtensions } from "../../../shared/src/app/extensions.ts";
 import { resolveModels } from "./model-routing.ts";
 import type { SmartCompactPolicySnapshot } from "./smart-compact-policy.ts";
@@ -127,6 +128,12 @@ export async function describeEffectiveState(
   const gateWindow = pressure.policyWindow;
   const tokens = pressure.tokens;
   if (typeof window === "number" && Number.isFinite(window) && window > 0 && gateWindow !== null) {
+    if (config.mode === "auto" && pressure.readerPercent !== null) {
+      const mode = resolveMode(config.mode, pressure.readerPercent);
+      const profile = config.profiles[MODE_POLICIES[mode].profile];
+      lines.push("Mode: auto → " + mode + " · " + profile.summaryBudgetTokens.toLocaleString("en-US")
+        + " summary / " + profile.keepRecentTokens.toLocaleString("en-US") + " recent tokens");
+    }
     const gates = { startTokens: pressure.cleanupTokens!, applyTokens: pressure.compactionTokens! };
     lines.push("Cleanup gate: ≥" + gates.startTokens.toLocaleString("en-US") + " tokens; policy usage "
       + (pressure.percent === null ? "unknown" : pressure.percent.toFixed(1) + "%"));
