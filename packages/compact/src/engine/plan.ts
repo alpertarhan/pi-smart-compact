@@ -8,7 +8,7 @@ import { estimateTokens, outputCeiling } from "../../../shared/src/utils/tokens.
 import { extractText } from "../utils/extraction.ts";
 import { applyLoopOverrides, isCompactionStateRecord, loadScopedLoopOverrides } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
-import { adoptBlock, emptyBlock, importLegacyState, isBlockRecord } from "./block.ts";
+import { adoptBlock, decisionOrigin, emptyBlock, importLegacyState, isBlockRecord } from "./block.ts";
 import { mapBatchInput, scanWindow, type ScanInput, type ScanResult } from "./scan-window.ts";
 import { promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, renderReducerInput, type ReducerInput } from "./reduce.ts";
 
@@ -37,6 +37,11 @@ interface WindowPlanInput extends Pick<ScanInput, "messages" | "entryIds" | "bra
  inputBudget: number;
 }
 
+function branchIdSet(branch: readonly unknown[]) {
+ // An entry without an id is on no one's branch: it must not make an id-less anchor or evidence id count as present.
+ return new Set((branch as readonly { id?: string }[]).map(entry => typeof entry?.id === "string" ? entry.id : null));
+}
+
 export function planWindow(input: WindowPlanInput) {
  const { found, branch, messages, entryIds, toolEvidence, loopOverrides, prose, readerEstimator, services, options } = input;
  const base = found.base ?? emptyBlock();
@@ -47,8 +52,7 @@ export function planWindow(input: WindowPlanInput) {
   recent: base.recent?.map((item) => ({ ...item })),
  };
  // Ids the branch still contains: evidence and anchors that left the path are dropped, never refused (4.5).
- // An entry without an id is on no one's branch: it must not make an id-less anchor or evidence id count as present.
- const branchIds = new Set((branch as Array<{ id?: string }>).map((entry) => (typeof entry?.id === "string" ? entry.id : null)));
+ const branchIds = branchIdSet(branch);
  let danglingEv = 0;
  for (const entry of block.entries) {
   const kept = entry.ev.filter((id) => branchIds.has(id));
@@ -140,6 +144,7 @@ export function branchBlockState(
  const { base, legacy } = findBase(branch);
  if (!base || legacy) return null;
  const open = base.entries.filter(entry => entry.status === "open").reverse();
+ let branchIds: Set<string | null> | undefined;
  const loops = blockIssues(base);
  const overrides = scope && loops.length ? loadScopedLoopOverrides(scope, scope.branchAncestryIds) : null;
  return {
@@ -147,7 +152,14 @@ export function branchBlockState(
   constraints: open.filter(entry => entry.kind === "constraint" && entry.origin === "user")
    .map(entry => ({ id: entry.id, text: entry.text, category: "requirement", confidence: 1, origin: "human" })),
   decisions: open.filter(entry => entry.kind === "decision" && entry.origin !== "peer")
-   .map(entry => ({ id: entry.id, summary: entry.text, type: "implicit" })),
+   .map(entry => {
+    let origin = decisionOrigin(entry);
+    if (origin === "user" && entry.wholeTurnId) {
+     branchIds ??= branchIdSet(branch);
+     if (!branchIds.has(entry.wholeTurnId)) origin = undefined;
+    }
+    return { id: entry.id, summary: entry.text, type: "implicit", origin };
+   }),
   modifiedFiles: [], readFiles: [], deletedFiles: [], unresolvedErrors: [], resolvedErrors: [],
   topics: [], nextActions: [], criticalContext: [], sessionType: "discussion", compactionVersion: VERSION,
  };

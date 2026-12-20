@@ -628,6 +628,7 @@ export interface CompactionState {
   summary: string;
   userResponse?: string;
   type: "explicit" | "implicit";
+  origin?: BlockOrigin;
  }>;
  constraints: Array<{
   id: string;

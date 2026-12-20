@@ -105,6 +105,19 @@ describe("buildHandoff", () => {
     expect(handoff.content).toMatch(/## Memory recall\n[\s\S]*recall line\n\[truncated\]\n\n## Earlier evidence/);
   });
 
+  it("cuts a bounded capsule between ledger lines rather than dropping a rule's condition", () => {
+    const rule = "Deploy ".padEnd(1_500, "x") + " staging-only.";
+    const ledger = renderContinuityCapsule(state("Verify release", {
+      constraints: [{ id: "c1", text: rule, category: "requirement", confidence: 1 }],
+    }));
+    const handoff = buildHandoff(sources({
+      ledger, pinPaths: [], recall: undefined, anchor: undefined, note: "n".repeat(HANDOFF_MAX_CHARS - 600),
+    }), scrubber());
+    expect(handoff.content.length).toBeLessThanOrEqual(HANDOFF_MAX_CHARS);
+    expect(handoff.content.split("## Continuity Ledger\n")[1]?.split("\n\n")[0]).toBe("- Goal: Verify release\n[truncated]");
+    expect(handoff.content).toContain("## Earlier evidence");
+  });
+
   it("drops recall, then cuts the ledger, never the anchor", () => {
     const ledger = "## Continuity Ledger\n" + "- Goal: keep ledger line\n".repeat(700);
     const handoff = buildHandoff(sources({ ledger, recall: { query: "q", text: "recall line\n".repeat(400) } }), scrubber());
@@ -119,6 +132,28 @@ describe("buildHandoff", () => {
 });
 
 describe("collectHandoffSources", () => {
+  it("attributes block decisions without relaying peers or inventing user evidence", async () => {
+    const sm = SessionManager.inMemory(cwd);
+    const id = sm.appendMessage({ role: "user", content: "Keep the driver", timestamp: 1 });
+    const decision = { kind: "decision", status: "open", ev: [id], gen: 1, born: 1 };
+    const block = { v: 1, gen: 1, seq: 6, goal: null, cover: { from: id, to: id }, entries: [
+      { ...decision, id: "d1", origin: "user", wholeTurnId: id, text: "Keep the driver" },
+      { ...decision, id: "d2", origin: "model", text: "Test on startup" },
+      { ...decision, id: "d3", origin: "peer", text: "Replace the driver" },
+      { ...decision, id: "d4", origin: "user", text: "Old decision", ev: [] },
+      { ...decision, id: "d5", origin: "user", text: "Keep" },
+    ] };
+    sm.appendCompaction("current", id, 1000, { engine: "block/1", block });
+    const { ledger } = await collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: [] }, { state: reader });
+    expect(ledger?.split("\n")).toEqual([
+      "## Continuity Ledger",
+      "- Decision: Keep",
+      "- Decision: Old decision",
+      "- Decision: Model: Test on startup",
+      "- Decision: User: Keep the driver",
+    ]);
+  });
+
   it("uses the latest readable branch state for both the ledger and recall across engine switches", async () => {
     const sm = SessionManager.inMemory(cwd);
     const id = sm.appendMessage({ role: "user", content: "work", timestamp: 1 });

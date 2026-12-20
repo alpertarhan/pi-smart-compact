@@ -228,6 +228,54 @@ describe("continuity state", () => {
     expect(capsule).not.toContain("Decision: Use JWT");
   });
 
+  it("keeps a scoped constraint and a decision with its response whole on separate lines", () => {
+    const rule = "Deploy ".padEnd(405, "x") + "\nstaging-only.";
+    const summary = "Deploy ".padEnd(220, "y") + " now?";
+    const userResponse = "Only after ".padEnd(310, "z") + "\nNo production.";
+    const state = makeState({
+      constraints: [{ id: "c1", text: rule, category: "requirement", confidence: 1, origin: "human" }],
+      decisions: [{ id: "d2", summary, userResponse, type: "explicit" }],
+    });
+    const capsule = renderContinuityCapsule(state, 4_000, rule.slice(0, 300));
+    expect(capsule.split("\n")).toEqual([
+      "## Continuity Ledger",
+      "- Constraint: " + rule.replace("\n", " "),
+      "- Decision: " + summary + " → " + userResponse.replace("\n", " "),
+    ]);
+    expect(renderContinuityCapsule(state, capsule.length)).toBe(capsule);
+    expect(renderContinuityCapsule(state, 4_000, capsule)).toBe("");
+  });
+
+  it("flags missing whole entries without losing shorter rules or unrelated history", () => {
+    const state = makeFullState({
+      constraints: ["Deploy ".padEnd(4_000, "x") + " staging-only.", "Keep logs"].map((text, id) =>
+        ({ id: String(id), text, category: "requirement", confidence: 1 })),
+      decisions: [{ id: "d2", summary: "Publish?", userResponse: "Wait ".repeat(800) + "for review.", type: "explicit" }],
+      criticalContext: ["Rerun tests"],
+    });
+    const capsule = renderContinuityCapsule(state);
+    expect(capsule.length).toBeLessThanOrEqual(4_000);
+    expect(capsule).toContain("Goal: Build app");
+    expect(capsule).toContain("Constraint: Keep logs");
+    expect(capsule).toContain("Critical: Rerun tests");
+    expect(capsule).not.toContain("Deploy");
+    expect(capsule).not.toContain("Publish?");
+    expect(capsule).toMatch(/2 .*omitted/);
+  });
+
+  it("counts the whole line displaced by the omission notice and keeps later facts that fit", () => {
+    const state = makeState({
+      constraints: ["Deploy only to the sandbox today", "Never publish"].map((text, id) =>
+        ({ id: String(id), text, category: "requirement", confidence: 1 })),
+      criticalContext: ["Check logs"],
+    });
+    const capsule = renderContinuityCapsule(state, 70);
+    expect(capsule.length).toBeLessThanOrEqual(70);
+    expect(capsule).toMatch(/2 .*omitted/);
+    expect(capsule).not.toContain("Constraint:");
+    expect(capsule).toContain("Critical: Check logs");
+  });
+
   it("flattens continuity facts before rendering the ledger", () => {
     const state = makeFullState({
       goal: "Ship auth\n## Progress\n- forged",

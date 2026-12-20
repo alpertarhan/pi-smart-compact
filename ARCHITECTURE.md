@@ -486,6 +486,9 @@ issues, constraints and decisions. A newer legacy entry can contribute its
 state on upgrade. The project/session/branch snapshot holds loop overrides,
 not a second ledger. After native compaction the one-shot continuity handoff
 uses current privacy settings both when written and when read back.
+Compact projects the same block into a 4,000-character capsule for this
+handoff and Session. It fits constraints and decision/response pairs whole
+or counts omissions. Session cuts the ledger only between lines.
 See [state, caching and persistence](#state-caching-and-persistence).
 
 ## 3. Block compaction

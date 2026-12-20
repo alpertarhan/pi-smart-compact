@@ -330,6 +330,24 @@ describe("runBlockEngine", () => {
   expect(legacy.decisions).toHaveLength(32);
  });
 
+ it("labels a projected user decision only while its exact turn remains on the full branch", () => {
+  const decision = { kind: "decision", status: "open", gen: 1, born: 1 } as const;
+  const block: ContinuityBlock = { ...emptyBlock(), gen: 1, seq: 3, entries: [
+   { ...decision, id: "d1", origin: "user", text: "Keep the driver", wholeTurnId: "u1", ev: ["u1", "u2"] },
+   { ...decision, id: "d2", origin: "model", text: "Test on startup", ev: [] },
+  ] };
+  const before = structuredClone(block);
+  const tail = [{ id: "u2" }, { id: "base", type: "compaction", details: { engine: "block/1", block } }];
+  expect(branchBlockState(tail)?.decisions.map(d => [d.summary, d.origin])).toEqual([
+   ["Test on startup", "model"], ["Keep the driver", undefined],
+  ]);
+  const branch = [{ id: "u1", type: "message", message: makeUserMessage("Keep the driver") },
+   ...Array.from({ length: 512 }, (_, i) => ({ id: "m" + i })), ...tail];
+  const scope = { projectId: "project", sessionId: "session", branchAncestryIds: branch.slice(-512).map(e => e.id) };
+  expect(branchBlockState(branch, scope)?.decisions[1].origin).toBe("user");
+  expect(block).toEqual(before);
+ });
+
  it("removes only carried model summary decisions before projection and across generations", async () => {
   const text = "The following is a summary of a branch that this conversation came back from: <summary>Old plan";
   const decision = { kind: "decision", status: "open", gen: 1, born: 1 } as const;
