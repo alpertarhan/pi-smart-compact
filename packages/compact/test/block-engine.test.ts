@@ -1086,6 +1086,36 @@ describe("runBlockEngine", () => {
   expect(passed.counters.autoClosed).toBe(1);
  });
 
+ it("does not turn a mapped prefix into a user decision or replace a decision with it", async () => {
+  const prefix = "Deploy to staging";
+  const full = prefix + " only after approval.";
+  const rc = prepareInput(makeTieredRc([makeUserMessage("Wait."), makeAssistantMessage("x".repeat(500)), makeUserMessage(full)]));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  let prompt = "";
+  const out = await runBlockEngine(rc, options({ batchMaxTokens: 60, singlePassMaxTokens: 0,
+   complete: async (_, body, { phase }) => {
+    if (phase === "assemble") prompt = promptOf(body);
+    const note = { lits: [{ m: "m2", role: "constraint", q: prefix, s: [0, prefix.length] }] };
+    const ops = [
+     { op: "add", kind: "decision", lit: "L0" },
+     { op: "supersede", id: "d1", lit: "L2", ev: ["m2"] },
+     { op: "add", kind: "decision", lit: "L2" },
+     { op: "add", kind: "decision", lit: "L1" },
+    ];
+    return makeAssistantMessage(JSON.stringify(phase === "batch" ? note : { ops }), { stopReason: "stop" });
+   },
+  }));
+  expect(prompt).toContain("L2");
+  expect(out.rc.details.block!.entries.map(e => [e.text, e.status])).toEqual([["Wait.", "open"], [full, "open"]]);
+ });
+
+ it("does not promote the first sentence of a conditional user turn to a decision", async () => {
+  const { rc } = await runOn([makeUserMessage("Deploy to staging! Only after approval.")], [], JSON.stringify({
+   ops: [{ op: "add", kind: "decision", lit: "L0.1" }],
+  }));
+  expect(rc.details.block!.entries).toEqual([]);
+ });
+
  it("keeps planned work visible without promoting it to completion in this or the next handoff", async () => {
   const plan = "Deploy the worker";
   const planned = await runOn([makeUserMessage("Prepare a deploy.")], [], JSON.stringify({

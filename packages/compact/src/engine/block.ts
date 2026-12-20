@@ -61,8 +61,8 @@ export interface EvidenceContext {
  pinned?: ReadonlySet<string>;
  /** Parallel to the window messages: the branch entry id of each, or null when it is not on the branch. */
  entryIds: readonly (string | null)[];
- /** Whether the message at an index is a user-role, non-injected message. */
- isUser: (index: number) => boolean;
+ /** A live user turn, optionally matching its entire scrubbed text. */
+ isUser: (index: number, wholeText?: string) => boolean;
  /** Sender of the agent_mesh message at an index, or null when it is not one. */
  peerSender: (index: number, expected?: string) => null | string;
  /** True for a tool result at an index that carries isError. */
@@ -85,6 +85,7 @@ export interface OpCounters {
  closeOpsRejectedNoEvidence: number;
  textOnlyConstraintOpsRejected: number;
  supersedeOpsRejected: number;
+ userDecisionOpsRejected: number;
  reopenOpsRejected: number;
  /** an update that would change an entry's origin (H5), and peer evidence over an entry it has no authority over (H5) */
  originChangeOpsRejected: number;
@@ -96,7 +97,7 @@ type CounterKey = keyof OpCounters;
 function emptyCounters(): OpCounters {
  return {
   opsApplied: 0, opsRejected: 0, opsInvalid: 0, opsSkipped: 0, validOpsDiscarded: 0,
-  closeOpsRejectedNoEvidence: 0, textOnlyConstraintOpsRejected: 0, supersedeOpsRejected: 0, reopenOpsRejected: 0,
+  closeOpsRejectedNoEvidence: 0, textOnlyConstraintOpsRejected: 0, supersedeOpsRejected: 0, userDecisionOpsRejected: 0, reopenOpsRejected: 0,
   originChangeOpsRejected: 0, peerAuthorityOpsRejected: 0,
  };
 }
@@ -231,9 +232,14 @@ function lastCitationIndex(item: { ev?: string[] }, ctx: EvidenceContext): numbe
  return evIndexesOf(item, ctx).reduce((last, index) => Math.max(last, index), -1);
 }
 
+const userDecision = (entry: BlockEntry) => entry.kind === "decision" && entry.origin === "user";
+
 function lastStoredIndex(entry: BlockEntry, ctx: EvidenceContext): number {
  let last = -1;
- for (const id of entry.ev) last = Math.max(last, ctx.entryIds.indexOf(id));
+ for (const id of entry.ev) {
+  const index = ctx.entryIds.indexOf(id);
+  if (index > last && (!userDecision(entry) || ctx.isUser(index))) last = index;
+ }
  return last;
 }
 
@@ -394,15 +400,26 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   });
  };
  const bump = (key: CounterKey) => { counters[key]++; };
+ // A map span or sentence ID may omit a condition in the same user turn.
+ const wholeUserChoice = (source?: Sourced, previous?: BlockEntry) => {
+  const index = ctx.entryIds.indexOf(source?.entryId ?? "");
+  if (source?.origin === "user" && source.role === "constraint" && index >= 0
+   && ctx.isUser(index, source.text) && (!previous || index > lastEvidence(previous))) return true;
+  bump("userDecisionOpsRejected");
+  return false;
+ };
  const openEntries = (kind: BlockKind) => block.entries.filter((entry) => entry.kind === kind && entry.status === "open");
  const appendEv = (entry: BlockEntry, op: BlockOp, source?: Sourced) => {
   const ids = new Set(entry.ev);
   for (const index of evIndexesOf(op, ctx)) {
    const id = ctx.entryIds[index];
-   if (id) ids.add(id);
+   if (id && (!userDecision(entry) || (!source && ctx.isUser(index)))) ids.add(id);
   }
   // User rules retain their source. Peer requests need its date only in this window.
-  if (source?.origin === "user" && source.entryId && ctx.entryIds.includes(source.entryId)) ids.add(source.entryId);
+  if (source?.origin === "user" && source.entryId && ctx.entryIds.includes(source.entryId)) {
+   ids.add(source.entryId);
+   if (userDecision(entry)) entry.wholeTurnId = source.entryId;
+  }
   if (source?.origin === "peer" && entry.origin === "peer") {
    const at = ctx.entryIds.indexOf(source.entryId ?? "");
    peerSources.set(entry.id, at < 0 ? ctx.entryIds.length : Math.max(at, peerSources.get(entry.id) ?? -1));
@@ -410,20 +427,27 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   entry.ev = [...ids];
  };
 
- const validatedText = (kind: BlockKind, source: Sourced | undefined) => {
-  if (kind === "decision" && (source?.role ? source.origin !== "user" : source?.origin === "peer")) return;
-  if (isSummaryDecision(kind, source)) return;
+ // A prefix can authorize the very action the final clause forbids.
+ const wholeText = (source: Sourced, label: string, limit: number) => {
+  const text = ctx.scrub(source.text);
+  if (text.length <= limit) return text;
+  const note = label + " over " + limit + " characters not applied. Check the source message.";
+  const notes = block.notes ??= [];
+  if (!notes.includes(note)) notes.unshift(note);
+ };
+ const validatedText = (kind: BlockKind, source: Sourced | undefined, previous?: BlockEntry) => {
+  const prior = previous && userDecision(previous) ? previous : undefined;
+  if ((prior || (kind === "decision" && source?.origin === "user")) && !wholeUserChoice(source, prior)) return;
+  if (kind === "decision") {
+   if (source?.origin === "user") return wholeText(source, "Decision", ENTRY_TEXT_CAP);
+   if (source?.role || source?.origin === "peer" || isSummaryDecision(kind, source)) return;
+  }
   if (kind !== "constraint") return source && storedText(source.text, kind, ctx.scrub);
   if (source?.role !== "constraint" || (source.origin !== "user" && source.origin !== "peer")) {
    bump("textOnlyConstraintOpsRejected");
    return;
   }
-  // A prefix can authorize the very action the final clause forbids.
-  const text = ctx.scrub(source.text);
-  if (text.length <= CONSTRAINT_STORE_CAP) return text;
-  const note = "Rule over " + CONSTRAINT_STORE_CAP + " characters not applied. Restate it briefly.";
-  const notes = block.notes ??= [];
-  if (!notes.includes(note)) notes.unshift(note);
+  return wholeText(source, "Rule", CONSTRAINT_STORE_CAP);
  };
 
  const failureSignature = (op: BlockOp) => {
@@ -523,9 +547,9 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   const fixed = op.op === "close" && entry.kind === "issue" && entry.origin === "peer" &&
    ctx.facts.some(fact => (fact.ok || fact.kind === "closed") && (entry.sig ? fact.sig === entry.sig : fact.nonReplyCommand) &&
     indexes.includes(fact.m) && fact.m > lastEvidence(entry));
-  if (entry.kind === "constraint" || (entry.origin === "peer" && !fixed)) {
+  if (entry.kind === "constraint" || userDecision(entry) || (entry.origin === "peer" && !fixed)) {
    if (!laterAuthority(entry, indexes)) {
-    bump("supersedeOpsRejected");
+    bump(userDecision(entry) ? "userDecisionOpsRejected" : "supersedeOpsRejected");
     // H5: evidence from an agent_mesh message acted on an entry it has no authority over.
     if (indexes.some((index) => ctx.peerSender(index) !== null)) bump("peerAuthorityOpsRejected");
     bump("opsRejected");
@@ -550,7 +574,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   if (!entry) return;
   const source = entryText(op, ctx);
   const kind = op.kind ?? entry.kind;
-  const text = validatedText(kind, source ?? entry);
+  const text = validatedText(kind, source ?? entry, entry);
   if (text === undefined) return bump("opsRejected");
   if (entry.kind === "constraint" && source?.entryId && !laterAuthority(entry, [ctx.entryIds.indexOf(source.entryId)])) return bump("opsRejected");
   const next: BlockEntry = {
@@ -614,10 +638,10 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    bump("originChangeOpsRejected");
    return bump("opsRejected");
   }
-  if (source) {
-   const text = validatedText(entry.kind, source);
+  if (source || userDecision(entry)) {
+   const text = validatedText(entry.kind, source, entry);
    if (text === undefined) return bump("opsRejected");
-   if (entry.kind === "constraint" && text !== entry.text && !laterAuthority(entry, [ctx.entryIds.indexOf(source.entryId ?? "")])) return bump("opsRejected");
+   if (entry.kind === "constraint" && text !== entry.text && !laterAuthority(entry, [ctx.entryIds.indexOf(source?.entryId ?? "")])) return bump("opsRejected");
    entry.text = text;
   }
   if (typeof op.rejected === "string") entry.rejected = storedText(op.rejected, "rejected", ctx.scrub);

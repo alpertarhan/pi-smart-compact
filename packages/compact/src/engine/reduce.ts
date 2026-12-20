@@ -280,6 +280,7 @@ export async function runMap(
 export const REDUCER_PROMPT = [
  "Update the previous handoff. Emit ops only for changes. Set goal when missing or changed: the user's task, not a status check or the next step.",
  "Resolve in order: a fix or successful retry closes an error; a reversal supersedes a decision. Facts o<n> override notes.",
+ "Change a user decision only on a later user instruction; use its literal in lit for a replacement. User decisions require a whole turn, not a span or sentence ID.",
  "For batches marked not summarized, only their o<n> facts are known.",
  "Every close and supersede needs evidence ids from the notes. If you cannot cite evidence, leave the entry open.",
  "Use update to clarify the same issue (keeps its pin and command); supersede only for a different problem, citing its failure.",

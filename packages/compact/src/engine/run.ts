@@ -73,7 +73,7 @@ export interface EngineCounters {
 function evidenceContext(pinned: ReadonlySet<string>, scan: ScanResult, messages: LlmMessage[], entryIds: readonly (string | null)[], scrub: (text: string) => string): EvidenceContext {
  return {
   entryIds, pinned,
-  isUser: (index) => scan.steering.some((candidate) => candidate.m === index && candidate.origin === "user"),
+  isUser: (index, text) => scan.quotes.some(quote => quote.m === index && quote.origin === "user" && (text === undefined || quote.text === text)),
   peerSender: (index, expected) => scan.steering.find(candidate => candidate.m === index && candidate.origin === "peer" && (!expected || candidate.from === expected))?.from ?? null,
   isErrorResult: (index) => messages[index]?.role === "toolResult" && Boolean(messages[index].isError),
   failedResults: scan.failedResults,

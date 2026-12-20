@@ -629,7 +629,12 @@ can skip maps that exceed the remaining token budget.
    run, not the number of batches. The reducer reads notes in batch order;
    a skipped or failed batch gets a marker, not an invented summary.
    `engine/block.ts` checks each proposed change against its sources. Quoting a
-   rule in the history does not make it active. Only later evidence can close
+   rule in the history does not make it active. Closing a user decision
+   needs a later user citation. A new or rewritten user decision must
+   match the entire scrubbed turn, not a selected span or one sentence.
+   The optional `wholeTurnId` ties attribution to that exact evidence ID;
+   legacy citations alone do not prove the quote was complete. An overlong
+   user decision is refused with a note, not stored as a prefix. Only later evidence can close
    a peer request. A peer reply is not evidence that a reported technical
    problem was fixed. A failure can replace one issue with another, but
    ending the issue requires an eligible citation that is not a failed result.

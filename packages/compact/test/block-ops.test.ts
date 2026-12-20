@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { appendRecent, applyOps, boundGoal, emptyBlock, fitBlock, goalBound, importLegacyState, isBlockRecord, quotableLiterals, selectQuotes, type EvidenceContext } from "../src/engine/block.ts";
-import { validateReducerOutput } from "../src/engine/reduce.ts";
+import { REDUCER_PROMPT, validateReducerOutput } from "../src/engine/reduce.ts";
 import { findBase } from "../src/engine/plan.ts";
 import type { BlockEntry, ContinuityBlock } from "../../shared/src/types.ts";
 import type { BlockLiteral, BlockOp, ReducerOutput } from "../src/engine/types.ts";
@@ -135,6 +135,23 @@ describe("applyOps: add", () => {
     literals.set("L8", { ...literals.get("L6")!, entryId: "e4" });
     run(block, [{ op: "add", kind: "decision", lit: "L6" }, { op: "add", kind: "decision", lit: "L8" }], { ...context, literals });
     expect(block.entries.map(entry => entry.ev)).toEqual([["e1", "e4"]]);
+  });
+
+  it("keeps a user decision whole or omits it without replacing the prior choice", () => {
+    const block = emptyBlock();
+    const literals = new Map(ctx().literals);
+    const exact = "Approve the export ".padEnd(300, "x");
+    literals.set("L8", { text: exact, role: "constraint", origin: "user", entryId: "e1" });
+    literals.set("L9", { text: exact + " for staging only.", role: "constraint", origin: "user", entryId: "e4" });
+    const counts = run(block, [
+      { op: "add", kind: "decision", lit: "L8" },
+      { op: "add", kind: "decision", lit: "L9" },
+      { op: "update", id: "d1", lit: "L9" },
+      { op: "supersede", id: "d1", lit: "L9", ev: ["m4"] },
+    ], ctx({ literals }));
+    expect(counts).toMatchObject({ opsApplied: 1, opsRejected: 3 });
+    expect(block.entries).toEqual([expect.objectContaining({ status: "open", text: exact, ev: ["e1"] })]);
+    expect(block.notes).toEqual([expect.stringMatching(/Decision.*300.*not applied/)]);
   });
 
   it("ignores a duplicate of an open constraint", () => {
@@ -310,6 +327,81 @@ describe("applyOps: update, close, supersede", () => {
 });
 
 describe("applyOps: authority between origins (H5, case 42, 44)", () => {
+  it("asks the reducer to cite the user's own reversal rather than paraphrase a replacement", () => {
+    expect(REDUCER_PROMPT).toContain("Change a user decision only on a later user instruction; use its literal in lit for a replacement.");
+  });
+
+  it("only a later user can end a user decision, not a peer, assistant or tool result", () => {
+    const context = ctx({
+      peerSender: index => index === 3 ? "reviewer" : null,
+      facts: [{ id: "o0", kind: "closed", tool: "bash", text: "passed", m: 2 }],
+    });
+    const block = emptyBlock();
+    run(block, [{ op: "add", kind: "decision", lit: "L1" }], context);
+    const counts = run(block, [
+      { op: "close", id: "d1", ev: ["m1", "o0"] },
+      { op: "close", id: "d1", ev: ["m3"] },
+      { op: "supersede", id: "d1", lit: "L2", ev: ["m0", "m3"] },
+    ], context);
+    expect(counts).toMatchObject({ opsRejected: 3, peerAuthorityOpsRejected: 2 });
+    expect(ids(block)).toEqual(["d1:open"]);
+    expect(run(block, [{ op: "close", id: "d1", ev: ["m4"] }], context).opsApplied).toBe(1);
+    expect(ids(block)).toEqual(["d1:closed"]);
+  });
+
+  it("does not let a model citation date a user decision after its correction", () => {
+    const block = emptyBlock();
+    const context = ctx({ isUser: i => i === 1 || i === 4 });
+    run(block, [{ op: "add", kind: "decision", lit: "L1", ev: ["m5"] }], context);
+    expect(block.entries[0].ev).toEqual(["e1"]);
+    block.entries[0].ev.push("e5"); // Older blocks kept non-user citations.
+    run(block, [{ op: "supersede", id: "d1", lit: "L2", ev: ["m4"] }], context);
+    expect(ids(block)).toEqual(["d1:superseded", "d2:open"]);
+  });
+
+  it("does not restore a lost user source from a model's evidence-only update", () => {
+    const block = emptyBlock();
+    run(block, [{ op: "add", kind: "decision", lit: "L1" }]);
+    block.entries[0].ev = [];
+    const counts = run(block, [{ op: "update", id: "d1", ev: ["m0"] }]);
+    expect(block.entries[0].ev).toEqual([]);
+    expect(counts).toMatchObject({ opsRejected: 1, userDecisionOpsRejected: 1 });
+  });
+
+  it("requires a fresh user literal to rewrite a user decision even with a later user citation", () => {
+    const block = emptyBlock();
+    run(block, [{ op: "add", kind: "decision", lit: "L2" }]);
+    const before = structuredClone(block);
+    const literals = new Map(ctx().literals);
+    literals.set("L8", { text: "git push", role: "command", entryId: "e5", origin: "user" });
+    const counts = run(block, [
+      { op: "add", kind: "decision", lit: "L8" },
+      { op: "update", id: "d1", rejected: "Use a release branch.", ev: ["m0"] },
+      { op: "update", id: "d1", lit: "L1", ev: ["m5"] },
+      { op: "update", id: "d1", lit: "L8", ev: ["m5"] },
+      { op: "supersede", id: "d1", lit: "L1", ev: ["m5"] },
+      { op: "supersede", id: "d1", lit: "L8", ev: ["m5"] },
+      { op: "supersede", id: "d1", kind: "issue", lit: "L3", ev: ["m5"] },
+      { op: "supersede", id: "d1", text: "Use a release branch.", ev: ["m5"] },
+    ], ctx({ literals }));
+    expect(counts.opsRejected).toBe(8);
+    expect(block).toEqual(before);
+    expect(run(block, [{ op: "update", id: "d1", lit: "L5" }]).opsApplied).toBe(1);
+    expect(block.entries[0]).toMatchObject({ text: "Ask the lead first.", ev: ["e4", "e5"] });
+  });
+
+  it("still accepts a passing result to close a user-reported issue", () => {
+    const block = emptyBlock();
+    const literals = new Map(ctx().literals);
+    literals.set("L8", { text: "The tests fail.", role: "error", origin: "user", entryId: "e1" });
+    const counts = run(block, [
+      { op: "add", kind: "issue", lit: "L8" },
+      { op: "close", id: "i1", ev: ["o0"] },
+    ], ctx({ literals, facts: [{ id: "o0", kind: "closed", tool: "bash", text: "passed", m: 2 }] }));
+    expect(counts.opsApplied).toBe(2);
+    expect(ids(block)).toEqual(["i1:closed"]);
+  });
+
   it("does not turn a peer request into a decision by inheriting its text", () => {
     const block = seeded();
     const counts = run(block, [{ op: "supersede", id: "c2", kind: "decision", ev: ["m2"] }]);

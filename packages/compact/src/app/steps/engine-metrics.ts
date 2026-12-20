@@ -37,6 +37,7 @@ export function engineFields(info: EngineRunInfo | undefined, batchCalls: number
    opsSkipped: ops.opsSkipped,
    closeOpsRejectedNoEvidence: ops.closeOpsRejectedNoEvidence,
    supersedeOpsRejected: ops.supersedeOpsRejected,
+   userDecisionOpsRejected: ops.userDecisionOpsRejected,
    textOnlyConstraintOpsRejected: ops.textOnlyConstraintOpsRejected,
    "peerOpsRejected.origin-change": ops.originChangeOpsRejected,
    "peerOpsRejected.authority": ops.peerAuthorityOpsRejected,
