@@ -110,7 +110,7 @@ function fitLines(lines: string[], capTokens: number, price: LineCost, keep: "he
   const cost = price(line);
   if (used + cost > capTokens) {
    if (!kept.length && keep === "head" && capTokens > 8) {
-    const suffix = / (?:\(planned\)|\[[cdi]\d+\])$/.exec(line)?.[0] ?? "";
+    const suffix = / (?:\((?:planned|unconfirmed)\)|\[[cdi]\d+\])$/.exec(line)?.[0] ?? "";
     let length = Math.floor((capTokens - 2) * line.length / cost) - suffix.length;
     while (length > 0) {
      const part = clipText(line, length) + suffix;
@@ -437,12 +437,13 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
 }
 
 function labelItems(items: ProgressItem[], known: ReadonlySet<string>): string[] {
- return items.map(item => "- " + markUnverified(item.t, known).line + (item.s === "planned" ? " (planned)" : ""));
+ return items.map(item => "- " + markUnverified(item.t, known).line
+  + (item.s === "planned" ? " (planned)" : item.supported === false ? " (unconfirmed)" : ""));
 }
 
 function recentLine(item: BlockRecentItem): string {
  const label = "- gen " + item.gen + " ";
- if (item.kind === "done") return label + "done: " + item.text;
+ if (item.kind === "done") return label + "done: " + item.text + (item.by === "outcome" && item.supported !== true ? " (unconfirmed)" : "");
  // Only a user turn is "user said", whatever name a peer header claims.
  const sender = item.origin === "user" ? "user" : "peer " + (item.from ?? "peer");
  return label + sender + " said: " + (item.by === "filled" ? foldRepeatedSentences(item.text) : item.text);

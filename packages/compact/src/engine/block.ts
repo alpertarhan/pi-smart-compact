@@ -248,21 +248,21 @@ function lastStoredIndex(entry: BlockEntry, ctx: EvidenceContext): number {
  return last;
 }
 
-/** Where a done item's citations confirm it (at) and end (latest), or null when only failed results back it. */
+/** A later cited failure defeats an earlier success, regardless of citation order. */
 function doneVerdict(item: ProgressItem, ctx: EvidenceContext, messages: readonly LlmMessage[]) {
  const indexes = evIndexesOf(item, ctx);
  let at = -1;
- let failed = false;
+ let failed = -1;
  let latest = -1;
  for (const i of indexes) {
   latest = Math.max(latest, i);
   const message = messages[i];
   if (message?.role === "toolResult") {
-   if (ctx.failedResults.has(i)) failed = true;
+   if (ctx.failedResults.has(i)) failed = Math.max(failed, i);
    else at = Math.max(at, i);
   } else if (ctx.isUser(i)) at = Math.max(at, i);
  }
- return failed && at < 0 ? null : { indexes, at, latest };
+ return failed > at ? null : { indexes, at, latest };
 }
 
 /** A later request can legitimately repeat a completed task. */
@@ -283,7 +283,7 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
   if (verdict.at >= 0) record(item.t, verdict.at);
   confirmedAt = Math.max(confirmedAt, verdict.at);
   // An unconfirmed report can still be dated for display without cancelling work.
-  done.push({ item, at: verdict.at < 0 ? verdict.latest : verdict.at });
+  done.push({ item: { ...item, supported: verdict.at >= 0 }, at: verdict.at < 0 ? verdict.latest : verdict.at });
  }
  const recentDone = done.map(({ item }) => item);
  done.sort((a, b) => b.at - a.at);
@@ -845,7 +845,8 @@ export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said
    && ((item.messageId !== undefined && kept.messageId === item.messageId) || kept.text === item.text)));
  const keep = new Set(rankByLiterals(output.done.map((item) => item.t)).slice(0, RECENT_DONE_PER_GEN));
  const outcomes = output.done.filter((_item, index) => keep.has(index))
-  .map((item) => ({ kind: "done" as const, text: clipText(oneLine(item.t), ENTRY_TEXT_CAP), gen: block.gen, by: "outcome" as const }));
+  .map((item) => ({ kind: "done" as const, text: clipText(oneLine(item.t), ENTRY_TEXT_CAP), gen: block.gen, by: "outcome" as const,
+   ...(item.supported ? { supported: true as const } : {}) }));
  // The modified files come newest first; the lines are stored oldest first, as everything in a generation is.
  const wrote_ = wrote.slice(0, WROTE_PER_GEN).reverse()
   .filter((path) => !output.done.some((item) => item.t.includes(path) || item.t.includes(path.slice(path.lastIndexOf("/") + 1))))

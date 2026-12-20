@@ -563,6 +563,8 @@ export interface BlockRecentItem {
  messageId?: string;
  /** how the line got there: a quote the reducer nominated, code filled, or code chose as the generation's rules; an outcome the reducer wrote or code took from a modified file */
  by?: "nominated" | "filled" | "rules" | "outcome" | "file";
+ /** For outcomes only: a live user or non-failed tool result was cited, not just a model report. */
+ supported?: true;
  /** said only: who said it, read from the message. A line without it is shown as a peer line, whatever its name. */
  origin?: "peer" | "user";
 }
