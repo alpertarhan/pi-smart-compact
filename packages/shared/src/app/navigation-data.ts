@@ -194,7 +194,20 @@ function resolveAnchor(sm: NavigationSession, target: string): { anchor?: Anchor
 }
 
 export function findAnchor(sm: NavigationSession, target: string): AnchorRecord | undefined {
- return resolveAnchor(sm, target).anchor;
+ const { anchor, pivot } = resolveAnchor(sm, target);
+ // A raw entry ID or label can resolve to a pivot without an anchor.
+ if (anchor || pivot !== null) return anchor;
+ if (target !== "latest" && target !== "latest-compaction" && target !== "compaction") return undefined;
+
+ const branch = sm.getBranch();
+ for (let i = branch.length - 1; i >= 0; i--) {
+  const entry = branch[i]!;
+  const data = anchorFromEntry(entry);
+  if (data && (target === "latest" || data.synthetic)) {
+   return { id: entry.id, data, onBranch: true, timestamp: entry.timestamp };
+  }
+ }
+ return undefined;
 }
 
 export function resolveAnchorTarget(sm: NavigationSession, target: string): string | null {

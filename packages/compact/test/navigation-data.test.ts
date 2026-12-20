@@ -143,6 +143,25 @@ describe("resolveAnchorTarget", () => {
       { anchor: { name, targetId, summary: `${name} summary`, synthetic: true } });
   }
 
+  it("never replaces exact names, labels or raw entry IDs with view aliases", () => {
+    const sm = SessionManager.inMemory();
+    const raw = sm.appendMessage({ role: "user", content: "start", timestamp: 1 });
+    sm.appendLabelChange(raw, "latest");
+    const hidden = addSynthetic(sm, "compaction", "missing-entry");
+    addSynthetic(sm, "first");
+    addSynthetic(sm, "second");
+
+    expect(findAnchor(sm, "compaction")?.id).toBe(hidden);
+    expect(resolveAnchorTarget(sm, "compaction")).toBeNull();
+    expect(findAnchor(sm, "latest")).toBeUndefined();
+    expect(resolveAnchorTarget(sm, "latest")).toBe(raw);
+
+    const getEntry = sm.getEntry.bind(sm);
+    spyOn(sm, "getEntry").mockImplementation(id => id === "latest-compaction" ? getEntry(raw) : getEntry(id));
+    expect(findAnchor(sm, "latest-compaction")).toBeUndefined();
+    expect(resolveAnchorTarget(sm, "latest-compaction")).toBe("latest-compaction");
+  });
+
   it("resolves the oldest synthetic anchor by name even when lists hide it", () => {
     const sm = SessionManager.inMemory();
     const start = sm.appendMessage({ role: "user", content: "start", timestamp: 1 });

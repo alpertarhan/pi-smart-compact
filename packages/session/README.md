@@ -13,6 +13,7 @@ Installing the package is the opt-in: no extra enabled setting. It registers onl
 ## Commands and handoff
 
 - `/smart-session` opens the anchor list in the TUI.
+- `smart_navigation(action="view", target="latest")` reads this branch's newest anchor. Use `latest-compaction` or `compaction` for its newest compaction anchor. Exact IDs, names and labels take precedence. These shortcuts never redirect a pivot.
 - `/smart-session handoff [dry-run] [-- note]` prepares a new session. Use `dry-run` to preview the seed without opening it.
 - With Compact, `/smart-compact context` and `/smart-compact handoff` open the same actions.
 
