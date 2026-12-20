@@ -671,7 +671,9 @@ can skip maps that exceed the remaining token budget.
    open work; rules with different exceptions stay eligible in the first
    pass. Spare room can expand decision previews, newest first, without
    displacing user rules or open issues. The renderer counts omissions
-   without deleting the stored entries. History uses spare space.
+   without deleting the stored entries. Open work can borrow from the
+   initial 16% path allowance, leaving a 4% path allowance plus reserved
+   pins when available. History uses spare space.
    Only then can the modified file list expand, and only if the complete list
    fits. File lists describe the current window. A staged result cannot be
    reused after its base block changes.

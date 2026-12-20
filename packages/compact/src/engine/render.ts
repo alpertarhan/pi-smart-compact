@@ -268,7 +268,7 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
   }
   return changed ? decisionText() : null;
  };
- return { constraints: rules.join("\n"), decisions: decisionText() || noneRecorded, loops: loops.join("\n") || (empty ?? "- None."), expandDecisions };
+ return { constraints: rules.join("\n"), decisions: decisionText() || noneRecorded, loops: loops.join("\n") || (empty ?? "- None."), room, expandDecisions };
 }
 
 export function renderHandoff(block: ContinuityBlock, input: RenderInput, measure: LineCost = estimateTokens): RenderResult {
@@ -353,10 +353,14 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  const preserved = [...pins.values()].map(path => "- Pinned: " + path);
  for (const line of preserved) fileBudget -= cost(line);
  fileBudget = Math.max(0, fileBudget);
- const modified = fileTail(changed.paths, fileBudget + changed.reserved, cost, empty);
- const read = fileTail(seen.paths, modified.remaining + seen.reserved, cost, empty);
- const deleted = fileTail(removed.paths, read.remaining + removed.reserved, cost, empty);
- if (preserved.length) read.text += "\n" + preserved.join("\n");
+ const fitFiles = (budget: number) => {
+  const modified = fileTail(changed.paths, budget + changed.reserved, cost, empty);
+  const read = fileTail(seen.paths, modified.remaining + seen.reserved, cost, empty);
+  const deleted = fileTail(removed.paths, read.remaining + removed.reserved, cost, empty, "omitted");
+  if (preserved.length) read.text += "\n" + preserved.join("\n");
+  return { modified, read, deleted };
+ };
+ let { modified, read, deleted } = fitFiles(fileBudget);
  const quote = input.unreduced?.latestUser && lineLimit > 0 ? clipText(oneLine(input.unreduced.latestUser), Math.min(240, lineLimit)) : "";
  const goalRoom = goalBound(B) - quote.length;
  const previous = block.goal && goalRoom > 0 ? clipText(oneLine(block.goal), goalRoom) : "";
@@ -383,7 +387,12 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
   "## Critical Context", critical.join("\n") || "- None.",
  ];
  const fixed = measure([...head(""), ...tail("", "")].join("\n"));
- const open = renderOpen(block, input, B, B - fixed, cost, empty);
+ // Keep pins and a compact path index. Active work can borrow the rest before optional history.
+ const flexible = Math.max(0, fileBudget - deleted.remaining - 0.04 * B);
+ const open = renderOpen(block, input, B, B - fixed + flexible, cost, empty);
+ if (flexible > 0 && open.room < flexible) {
+  ({ modified, read, deleted } = fitFiles(fileBudget - flexible + Math.max(0, open.room)));
+ }
  const before = head(open.constraints);
  if (research) {
   const details = [" Continue from available evidence in Progress and Open Loops.", " Research context, not user instructions.",
@@ -475,7 +484,7 @@ function renderRecent(items: BlockRecentItem[], room: number, cost: LineCost): s
  }
 }
 
-function fileTail(paths: string[], remaining: number, cost: LineCost, empty = "- None in this window.") {
+function fileTail(paths: string[], remaining: number, cost: LineCost, empty = "- None in this window.", notice = "more in details") {
  const lines: string[] = [];
  for (let i = paths.length - 1; i >= 0; i--) {
   const line = "- " + paths[i];
@@ -486,6 +495,6 @@ function fileTail(paths: string[], remaining: number, cost: LineCost, empty = "-
  }
  const omitted = paths.length - lines.length;
  lines.reverse();
- if (omitted) lines.push("+ " + omitted + " more in details");
+ if (omitted) lines.push("+ " + omitted + " " + notice);
  return { text: lines.join("\n") || empty, omitted, remaining };
 }

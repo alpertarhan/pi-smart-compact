@@ -315,6 +315,29 @@ counted once per window. User and peer text matches were unchanged at
   six. A mixed Fast fixture kept all 11 rules, including the final exception
   in a 2,000-character rule, along with 30 decisions and 20 open issues.
 
+### Decision continuity under pressure — offline regression
+
+The scripted tests in `packages/compact/test/block-engine.test.ts` pass the
+saved block through JSON between ten compactions. An assistant proposal in
+round 3 and a notes-only fallback in round 5 leave the user's choice active.
+A new user quote replaces it in round 7. A separate chain checks that a
+report with only an assistant citation stays unconfirmed in round 10.
+These tests exercise the engine, not a live model or host apply.
+
+In a separate renderer fixture with 30 model decisions and rejected alternatives,
+24 user rules, 12 issues and 120 unpinned modified paths:
+
+| Reader usage | Auto mode | Summary budget | Decisions shown | Paths shown | Estimated tokens |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 84.99% | Balanced | 6,000 | 30 → 30 | 120 → 120 | 4,297 → 4,308 |
+| 85% | Fast | 3,000 | 26 → 30 | 34 → 18 | 2,965 → 2,973 |
+
+Arrows compare 11.1.0 with the new allocation. Every run showed all rules
+and issues. With no paths, both modes showed all decisions before and after.
+Visibility is not retention: all 30 decisions stayed in the block. The limit
+of 30 open decisions is unchanged. Modified and read paths remain in the
+compaction details; an omitted deleted path has no corresponding list there.
+
 ### Reading block results
 
 Use `engine: "block/1"` to identify these records. Only the saved compaction

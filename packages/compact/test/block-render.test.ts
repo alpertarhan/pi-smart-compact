@@ -402,6 +402,48 @@ describe("renderHandoff", () => {
     expect(out.summary).not.toContain(ELIDED);
   });
 
+  it("keeps active decisions ahead of unpinned paths in Fast", () => {
+    const block = emptyBlock();
+    block.goal = "Continue the queue migration.";
+    block.entries = [
+      ...Array.from({ length: 30 }, (_, n) => entry("d" + (n + 1), "decision", {
+        origin: "model",
+        text: "Queue " + (n + 1) + " keeps its own timeout and retry budget to prevent a slow consumer from blocking unrelated background jobs.",
+        rejected: "Sharing the retry counter would turn a local error into a global outage.",
+      })),
+      ...Array.from({ length: 24 }, (_, n) => entry("c" + (31 + n), "constraint", {
+        text: "Keep queue " + (n + 1) + " on the old transport until its migration is reviewed and explicitly approved.",
+      })),
+      ...Array.from({ length: 12 }, (_, n) => entry("i" + (55 + n), "issue", {
+        text: "Queue " + (n + 1) + " still fails to resume after the staging consumer restarts. Verify against a second worker.",
+      })),
+    ];
+    const paths = Array.from({ length: 120 }, (_, i) => "packages/runner/src/queues/queue-" + i + "/consumer.ts");
+    for (const modified of [paths, []]) {
+      const out = renderHandoff(block, input({
+        budgetTokens: 3000, done: [], inFlight: [], next: ["Check staging"],
+        files: { modified, read: [], deleted: [] }, pinnedPaths: modified.slice(0, 1),
+      }));
+      expect(out.tokens).toBeLessThanOrEqual(3000);
+      expect(findSection(out.summary, "decisions")!.body.match(/\[d\d+\]/g)).toHaveLength(30);
+      for (const item of block.entries) expect(out.summary).toContain("[" + item.id + "]");
+      if (modified.length) {
+        expect(out.summary).toContain(paths[0]);
+        expect(out.summary).toContain(paths.at(-1)!);
+        expect(out.summary).toContain("more in details");
+      }
+    }
+  });
+
+  it("does not direct the reader to a nonexistent deleted file list", () => {
+    const deleted = Array.from({ length: 100 }, (_, i) => "archive/old-packages/entry-" + i + ".ts");
+    const { summary } = renderHandoff(emptyBlock(), input({ budgetTokens: 3000, files: { modified: [], read: [], deleted } }));
+    const section = findSection(summary, "files-deleted")!.body;
+    expect(section).toContain(deleted.at(-1)!);
+    expect(section).toContain("omitted");
+    expect(section).not.toContain("in details");
+  });
+
   it("fits mixed active work in Fast without dropping an exception or altering the block", () => {
     const block = emptyBlock();
     const end = "İstisna: arşivdeki satırları asla dışa aktarma.";
