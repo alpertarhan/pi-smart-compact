@@ -142,7 +142,9 @@ export function buildHandoff(
   const index = sections.findIndex(section => section.key === key);
   if (index < 0) continue;
   const text = sections[index].text;
-  const keep = text.length - excess - TRUNCATED.length - 1;
+  const limit = text.length - excess - TRUNCATED.length - 1;
+  // A partial ledger line can lose the exception to a rule.
+  const keep = key === "ledger" ? text.lastIndexOf("\n", limit) : limit;
   // Keep the heading plus what fits; a section whose heading cannot survive is dropped.
   if (keep > Math.max(0, text.indexOf("\n"))) sections[index] = { key, text: `${text.slice(0, keep).trimEnd()}\n${TRUNCATED}` };
   else {

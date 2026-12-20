@@ -29,7 +29,7 @@ import {
  scopedCompactionStateFile,
 } from "../../../shared/src/infra/paths.ts";
 import { writeJsonSync, readJsonSync } from "../../../shared/src/infra/fs.ts";
-import { summaryEvidenceLine } from "../domain/summary-parse.ts";
+import { decisionSource, summaryEvidenceLine } from "../domain/summary-parse.ts";
 
 function getStatePath(projectId: string, state?: CompactionState): string {
  if (!state?.scope) return compactionStateFile(projectId);
@@ -597,32 +597,51 @@ export function renderContinuityCapsule(
  existing = "",
 ): string {
  const haystack = normalizeFactKey(existing);
- const lines: string[] = ["## Continuity Ledger"];
- const add = (label: string, value: string, maxLength: number = TRUNC.MESSAGE) => {
-  const text = summaryEvidenceLine(value, maxLength);
-  if (!text || haystack.includes(normalizeFactKey(text))) return;
-  const line = "- " + label + ": " + text;
-  if (lines.join("\n").length + line.length + 1 <= maxChars) lines.push(line);
+ const lines = ["## Continuity Ledger"];
+ let room = Math.min(maxChars, TRUNC.CONTINUITY_CAPSULE) - lines[0].length;
+ const append = (line: string) => {
+  if (line.length + 1 <= room) {
+   lines.push(line);
+   room -= line.length + 1;
+   return true;
+  }
+  return false;
  };
- if (state.goal) add("Goal", state.goal);
- for (const item of state.constraints) add("Constraint", item.text);
+ const add = (label: string, text: string) =>
+  !text || haystack.includes(normalizeFactKey(text)) || append("- " + label + ": " + text);
+ const history = (label: string, value: string) => add(label, summaryEvidenceLine(value, TRUNC.MESSAGE));
+ if (state.goal) history("Goal", state.goal);
+
+ // A missing condition can reverse a rule. Never show a prefix or half a dialog.
+ let omitted = 0;
+ const whole = (label: string, value: string, response = "", source = "") => {
+  if (value.length > TRUNC.CONTINUITY_CAPSULE || response.length > TRUNC.CONTINUITY_CAPSULE) {
+   omitted++;
+   return;
+  }
+  const text = summaryEvidenceLine(value, value.length);
+  const answer = summaryEvidenceLine(response, response.length);
+  if (!add(label, (text ? source + text : "") + (answer ? " → " + answer : ""))) omitted++;
+ };
+ for (const item of state.constraints) whole("Constraint", item.text);
  for (const item of state.decisions) {
-  // Truncating the combined line can cut the answer in half.
-  const question = summaryEvidenceLine(item.summary, TRUNC.DECISION_SUMMARY);
-  const answer = item.userResponse
-   ? summaryEvidenceLine(item.userResponse, TRUNC.USER_RESPONSE)
-   : "";
-  const decisionLine = question + (answer ? " → " + answer : "");
-  if (decisionLine) add("Decision", decisionLine, decisionLine.length);
+  if (item.origin !== "peer") whole("Decision", item.summary, item.userResponse, decisionSource(item.origin));
+ }
+ while (omitted) {
+  const notice = `[${omitted} ${omitted === 1 ? "entry" : "entries"} omitted]`;
+  if (append(notice)) break;
+  if (lines.length === 1) return "";
+  room += lines.pop()!.length + 1;
+  omitted++;
  }
  for (const item of state.unresolvedErrors)
-  add("Unresolved error", item.message);
+  history("Unresolved error", item.message);
  for (const item of state.resolvedErrors.slice(-5))
-  add("Resolved error", item.message);
+  history("Resolved error", item.message);
  for (const item of state.openLoops.filter(
   (loop) => loop.status !== "resolved",
  ))
-  add("Open loop", item.summary);
- for (const item of state.criticalContext) add("Critical", item);
+  history("Open loop", item.summary);
+ for (const item of state.criticalContext) history("Critical", item);
  return lines.length > 1 ? lines.join("\n") : "";
 }
