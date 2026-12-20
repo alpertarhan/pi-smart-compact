@@ -375,7 +375,15 @@ What to expect:
   Compare **Goal** and **In Progress**
   with **Done** and **Open Loops**: a successful retry can close an issue
   while the prose still describes it as pending. **Recent record** is history,
-  not a second set of active instructions.
+  not a second set of active instructions. Treat process and worktree status
+  as the last observation; recheck it before resuming work.
+- **Key Decisions** distinguishes user quotes from model choices. New user
+  decisions must quote a whole user message of at most 300 characters. Use
+  a short, self-contained message for a correction. A rejected
+  alternative beside a user quote is the model's account. In **Done** and
+  **Recent record**, `(unconfirmed)` means there was no supporting user or
+  non-failed tool result on record. A citation alone cannot prove a claim:
+  one passing test is not a passing suite. Older history may have no marker.
 - If the summary model cannot update the handoff, compaction can still finish.
   **Goal** marks the previous goal as unconfirmed and shows the latest user
   message from the compacted window when available. Check the conversation
@@ -573,8 +581,10 @@ Example inputs (one JSON object per call; explore between checkpoint and rewind)
 - **Files, processes, Git state and external effects are never rolled back.**
 - The report is written by the agent and is not verified. Reports longer
   than 16,000 characters are shortened head-and-tail with the omission
-  marked; they are never rejected for length. It should include findings with evidence paths/identifiers,
-  constraints, failed attempts and the next step. More than 512 eligible messages requires a normal compaction.
+  marked; they are never rejected for length. Put risks and constraints first.
+  Plain text works, for example: "Staging only. The queue stalled after a retry
+  (worker.log:42). Restart didn't help. Cause unknown. No files changed. Next:
+  check the retry limit." More than 512 eligible messages requires a normal compaction.
 - `plan` previews a trim without queuing anything: how many outputs it would remove, how
   many are superseded, whether an automatic batch is ready and the cooldown. The saved
   characters appear only in the tool row.

@@ -154,7 +154,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
     parameters: Type.Object({
       action: StringEnum(["status", "plan", "checkpoint", "rewind", "trim", "read", "search"] as const),
       label: Type.Optional(Type.String({ maxLength: 120, description: "Checkpoint label." })),
-      report: Type.Optional(Type.String({ minLength: 1, maxLength: AGENT_TEXT_MAX_CHARS, description: `Rewind report: findings, evidence, failed attempts, next step. Up to ${MAX_REPORT_CHARS.toLocaleString("en-US")} characters are kept; longer text loses its middle.` })),
+      report: Type.Optional(Type.String({ minLength: 1, maxLength: AGENT_TEXT_MAX_CHARS, description: `Rewind report: lead with constraints and risks. Include findings, evidence, uncertainties, failed attempts, side effects and next step as relevant. Up to ${MAX_REPORT_CHARS.toLocaleString("en-US")} characters are kept; longer text loses its middle.` })),
       id: Type.Optional(Type.String({ minLength: 1, maxLength: 128, description: "Source ID." })),
       query: Type.Optional(Type.String({ minLength: 1, maxLength: 200, description: "Literal text." })),
       line: Type.Optional(Type.Integer({ minimum: 1, description: "Read from line." })),
