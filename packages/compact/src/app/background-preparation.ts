@@ -1,5 +1,5 @@
 /** Opt-in speculative preparation. Application stays in Pi's native compaction lifecycle. */
-import { readerUsage } from "./context-usage.ts";
+import { readerPercent, readerUsage } from "./context-usage.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { LONG_CONTEXT_PRICING_THRESHOLD_TOKENS, MIN_TOKEN_THRESHOLD, SETTLED_TRIGGER_COOLDOWN_MS } from "../../../shared/src/constants.ts";
 import { resolveSessionId, isUnresolvedSessionId } from "../../../shared/src/infra/session-identity.ts";
@@ -57,7 +57,8 @@ export function contextPressure(
  ctx: Pick<ExtensionContext, "model" | "getContextUsage">,
  config: Pick<CompactConfig, "minContextPercent" | "prepareContextPercent" | "maxContextTokens">,
 ) {
- const raw = readerUsage(ctx)?.tokens;
+ const usage = readerUsage(ctx);
+ const raw = usage?.tokens;
  const tokens = typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : null;
  const rawWindow = effectiveContextWindow(ctx.model, config);
  const policyWindow = typeof rawWindow === "number" && Number.isFinite(rawWindow) && rawWindow > 0 ? rawWindow : null;
@@ -66,6 +67,7 @@ export function contextPressure(
  const compactionTokens = gates ? Math.ceil(Math.max(MIN_TOKEN_THRESHOLD, gates.applyTokens)) : null;
  return {
   tokens, modelWindow: ctx.model?.contextWindow ?? null, policyWindow,
+  readerPercent: tokens === null ? null : readerPercent(usage, ctx.model?.contextWindow),
   percent: tokens !== null && policyWindow !== null ? tokens / policyWindow * 100 : null,
   cleanupTokens, compactionTokens,
   cleanup: tokens !== null && cleanupTokens !== null && tokens >= cleanupTokens,

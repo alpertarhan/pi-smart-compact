@@ -355,6 +355,9 @@ threshold.
 After an applied compaction the run's receipt stays in the transcript (`Smart compact
 applied — …`: estimates, never the measured context). The receipt is not sent to the model.
 Press `m` in `/smart-compact status` to view metrics without adding a transcript entry.
+When usage is known, the report shows which mode `auto` would choose now and
+its summary and recent-message budgets. It uses the reader's context percentage,
+not the trigger cap. You can check this even with automatic compaction off.
 In print mode the report goes to stdout.
 
 Review keys: `A` applies. `C` or `Esc` cancels. `Enter` never applies. `D`

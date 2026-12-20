@@ -14,6 +14,7 @@ import { getProcessTokenCalibration } from "../infra/services.ts";
 import { createHash } from "node:crypto";
 import {
   makeReaderTokenEstimator,
+  safeContextPercent,
   thinkingRetentionKnown,
   type ReaderIdentity,
   type TokenCalibrationStore,
@@ -306,6 +307,13 @@ export function readerUsage(
     { provider: model.provider, id: model.id, api: model.api, input: model.input },
     calibration ?? getProcessTokenCalibration(),
   ));
+}
+
+/** Mode selection uses the reader's window, not the configurable trigger cap. */
+export function readerPercent(usage: ReturnType<typeof readerUsage>, window?: number): number {
+  const reported = usage?.percent;
+  return typeof reported === "number" && Number.isFinite(reported) && reported >= 0
+    ? reported : safeContextPercent(usage?.tokens, window);
 }
 
 function hasThinking(message: unknown): boolean {

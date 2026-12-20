@@ -3,7 +3,7 @@
  * the auto-trigger hard-timeout bail-out, the result screen with the apply trigger, and cleanup.
  */
 
-import { readerUsage } from "./context-usage.ts";
+import { readerPercent, readerUsage } from "./context-usage.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
 import type { Cell, PendingCompaction, SmartCompactDetails } from "../../../shared/src/types.ts";
@@ -16,7 +16,6 @@ import { blockSinglePassLimit, MODE_POLICIES, resolveMode } from "./mode-policy.
 import { clearCompactProgress, showProgressOverlay, showResultScreen } from "../ui/overlays.ts";
 import * as log from "../../../shared/src/utils/logger.ts";
 import { shortReason, type RunOutcome } from "./footer-status.ts";
-import { safeContextPercent } from "../../../shared/src/utils/tokens.ts";
 
 import type {
  Notifier, RcBase, ReducedRc, WindowedRc,
@@ -126,11 +125,7 @@ function makeBase(opts: SmartCompactOptions): RcBase {
   isUsingOAuth: (model) => usesOAuth(opts.ctx, model),
  });
  const usage = readerUsage(opts.ctx, entryServices.tokenCalibration);
- const reportedPercent = usage?.percent;
- const contextPercent = Number.isFinite(reportedPercent) && (reportedPercent ?? 0) >= 0
-  ? reportedPercent as number
-  : safeContextPercent(usage?.tokens, opts.ctx.model?.contextWindow);
- const mode = resolveMode(requestedMode, contextPercent);
+ const mode = resolveMode(requestedMode, readerPercent(usage, opts.ctx.model?.contextWindow));
  const profile = MODE_POLICIES[mode].profile;
  return {
   runId: randomUUID(),
