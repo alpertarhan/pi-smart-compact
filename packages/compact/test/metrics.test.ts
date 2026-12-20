@@ -370,7 +370,7 @@ describe("metrics reporting", () => {
       ops: {
         opsApplied: 4, opsRejected: 1, opsInvalid: 2, opsSkipped: 1, validOpsDiscarded: 0,
         closeOpsRejectedNoEvidence: 1, textOnlyConstraintOpsRejected: 0, supersedeOpsRejected: 0, reopenOpsRejected: 0,
-        originChangeOpsRejected: 0, peerAuthorityOpsRejected: 1,
+        originChangeOpsRejected: 0, peerAuthorityOpsRejected: 1, userDecisionOpsRejected: 1,
       },
       literals: { nearMisses: 1, wholeMessage: 2, rejectedNoSource: 3, rejectedEmpty: 1, redacted: 1, constraintsLost: 0, malformed: 0 },
       autoClosed: 2, reopened: 1, danglingEv: 5, mapCalls: 3, mapFallbacks: 1, basesSkipped: 1, mapsSkipped: 2, rung: 2 as const, parseFailures: 2,
@@ -400,7 +400,7 @@ describe("metrics reporting", () => {
       expect(row.harm).toMatchObject({
         "literalsRejected.no-source": 3, literalsWholeMessage: 2, literalNearMisses: 1, literalsRedacted: 1,
         constraintsLostToLiteral: 0, validOpsDiscarded: 0, opsInvalid: 2, closeOpsRejectedNoEvidence: 1,
-        "peerOpsRejected.authority": 1, danglingEv: 5, neverClosedIssues: 1, freeFormIssuesCarried2: 1, "customOmitted.compaction": 2,
+        userDecisionOpsRejected: 1, "peerOpsRejected.authority": 1, danglingEv: 5, neverClosedIssues: 1, freeFormIssuesCarried2: 1, "customOmitted.compaction": 2,
       });
     });
 

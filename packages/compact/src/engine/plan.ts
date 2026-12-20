@@ -54,6 +54,7 @@ export function planWindow(input: WindowPlanInput) {
   const kept = entry.ev.filter((id) => branchIds.has(id));
   danglingEv += entry.ev.length - kept.length;
   entry.ev = kept;
+  if (entry.wholeTurnId && !kept.includes(entry.wholeTurnId)) delete entry.wholeTurnId;
  }
  const imported = found.legacy ? importLegacyState(block, found.legacy, options.budgetTokens) : block;
  const scrub = (text: string) => services.scrubber.scrubText(text).value;

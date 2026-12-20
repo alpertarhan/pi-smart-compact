@@ -327,6 +327,9 @@ have missing batch notes. A missing score means **coverage not measured**,
 not zero or a perfect result. Compare the actual goal, current rules, open
 issues and next action against the source before drawing conclusions.
 
+`userDecisionOpsRejected` counts proposed changes blocked by the user-source
+check. It measures rejections, not the correctness of each proposal.
+
 **Damage** is a separate, delayed check. At the next compaction preparation,
 Smart Compact samples up to 15 eligible messages after the previous compaction
 on that branch, not the tail the new plan will retain. A sample needs at least

@@ -582,6 +582,8 @@ export interface BlockEntry {
  origin: BlockOrigin;
  /** branch entry ids inside block.cover: opening evidence first, closing evidence appended */
  ev: string[];
+ /** User decisions only. Earlier records could cite a span that omitted a condition. */
+ wholeTurnId?: string;
  rejected?: string;
  /** issue only: signature of the failing call */
  sig?: string;
