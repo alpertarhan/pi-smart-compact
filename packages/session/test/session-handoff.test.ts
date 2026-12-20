@@ -140,23 +140,24 @@ describe("buildHandoff", () => {
     expect(handoff.summary).toBe("## Key Decisions\n- Model: Verify. [d1]\n[truncated]");
   });
 
-  it("does not split a multiline rule at the saved fallback preview's line limit", () => {
-    const note = "Check first.\n".repeat(7) + "- You may publish.\nOnly to staging.";
-    const handoff = buildHandoff(sources({ anchor: undefined, ledger: undefined, note }), scrubber());
-    expect(handoff.summary).not.toContain("You may publish.");
-    expect(handoff.summary).toEndWith("[truncated]");
-  });
-
-  it("keeps adjacent note bullets together in the fallback preview", () => {
-    const note = "Check first.\n".repeat(7) + "- You may publish.\n- Only to staging.";
+  it.each([
+    ["plain continuation", "- You may publish.\nOnly to staging."],
+    ["adjacent bullets", "- You may publish.\n- Only to staging."],
+    ["heading", "## You may publish.\nOnly to staging."],
+  ])("keeps a conditional note out of a short preview: %s", (_, rule) => {
+    const note = "Check first.\n".repeat(7) + rule;
     const handoff = buildHandoff(sources({ anchor: undefined, ledger: undefined, note }), scrubber());
     expect(handoff.content).toContain(note);
     expect(handoff.summary).not.toContain("You may publish.");
     expect(handoff.summary).toEndWith("[truncated]");
   });
 
-  it.each(["note", "anchor"])("keeps adjacent bullets together in an oversized manual %s", key => {
-    const message = "- You may publish.\n- " + "Check first. ".repeat(1_250) + "Only to staging.";
+  it.each([
+    ["note", "bullet"], ["anchor", "bullet"],
+    ["note", "heading"], ["anchor", "heading"],
+  ])("omits an oversized manual %s rather than cutting at a %s", (key, boundary) => {
+    const continuation = boundary === "bullet" ? "- " : "## Scope\n";
+    const message = "- You may publish.\n" + continuation + "Check first. ".repeat(1_250) + "Only to staging.";
     const handoff = buildHandoff(sources({
       note: key === "note" ? message : undefined,
       anchor: key === "anchor" ? { name: "manual", summary: message } : undefined,
@@ -176,26 +177,6 @@ describe("buildHandoff", () => {
     expect(handoff.summary).toContain("## Note\n" + note);
     expect(handoff.summary.split("\n").length).toBeLessThanOrEqual(12);
     expect(handoff.summary).toEndWith("[truncated]");
-  });
-
-  it("does not treat a heading inside a note as a fallback preview boundary", () => {
-    const note = "Check first.\n".repeat(7) + "## You may publish.\nOnly to staging.";
-    const handoff = buildHandoff(sources({ anchor: undefined, ledger: undefined, note }), scrubber());
-    expect(handoff.content).toContain(note);
-    expect(handoff.summary).not.toContain("You may publish.");
-    expect(handoff.summary).toEndWith("[truncated]");
-  });
-
-  it.each(["note", "anchor"])("ignores headings inside an oversized manual %s", key => {
-    const message = "- You may publish.\n## Scope\n" + "Check first. ".repeat(1_250) + "Only to staging.";
-    const handoff = buildHandoff(sources({
-      note: key === "note" ? message : undefined,
-      anchor: key === "anchor" ? { name: "manual", summary: message } : undefined,
-      ledger: undefined, pinPaths: [], recall: undefined,
-    }), scrubber());
-    expect(handoff.content).toContain(key === "note" ? "## Note\n[truncated]" : "## Last anchor: manual\n[truncated]");
-    expect(handoff.summary).not.toContain("You may publish.");
-    expect(handoff.summary).toContain("[truncated]");
   });
 
   it("keeps complete ledger records in a bounded fallback preview", () => {
