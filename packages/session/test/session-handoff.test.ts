@@ -8,7 +8,7 @@ import sessionExtension from "../src/extension.ts";
 import memoryExtension from "../../memory/src/extension.ts";
 import { HANDOFF_MAX_CHARS } from "../../shared/src/constants.ts";
 import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
-import { ANCHOR_CUSTOM_TYPE, listAnchors, resolveAnchorTarget } from "../../shared/src/app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, ANCHOR_SUMMARY_LIMIT, listAnchors, resolveAnchorTarget } from "../../shared/src/app/navigation-data.ts";
 import { buildHandoff, collectHandoffSources, type CompactStateReader, type HandoffSources } from "../src/app/session-handoff.ts";
 import type { CompactionState } from "../../shared/src/types.ts";
 import { resetConfigCache, writeGlobalConfigValue } from "../../shared/src/utils/config.ts";
@@ -116,6 +116,93 @@ describe("buildHandoff", () => {
     expect(handoff.content.length).toBeLessThanOrEqual(HANDOFF_MAX_CHARS);
     expect(handoff.content.split("## Continuity Ledger\n")[1]?.split("\n\n")[0]).toBe("- Goal: Verify release\n[truncated]");
     expect(handoff.content).toContain("## Earlier evidence");
+  });
+
+  it("cuts the seed before a multiline anchor rule when the ledger no longer fits", () => {
+    const prefix = "## Constraints & Preferences\n- Keep logs. [c1]";
+    const summary = prefix + "\n- You may publish.\n" + "Check first. ".repeat(100) + "Only to staging. [c2]";
+    const handoff = buildHandoff(sources({
+      anchor: { name: "reviewed", summary }, note: "n".repeat(HANDOFF_MAX_CHARS - 900),
+      pinPaths: [], recall: undefined,
+    }), scrubber());
+    expect(handoff.content.length).toBeLessThanOrEqual(HANDOFF_MAX_CHARS);
+    expect(handoff.content).not.toContain("## Continuity Ledger");
+    expect(handoff.content.includes("You may publish.")).toBe(false);
+    expect(handoff.content).toContain("## Last anchor: reviewed\n" + prefix + "\n[truncated]\n\n## Earlier evidence");
+    expect(handoff.summary).toBe(summary);
+  });
+
+  it("bounds the saved handoff summary separately without splitting a decision", () => {
+    const summary = "## Key Decisions\n- Model: Verify. [d1]\n- User: You may publish. " + "Check first. ".repeat(940) + "Only to staging. [d2]";
+    const handoff = buildHandoff(sources({ anchor: { name: "reviewed", summary } }), scrubber());
+    expect(handoff.content.includes(summary)).toBe(true);
+    expect(handoff.summary.length).toBeLessThanOrEqual(ANCHOR_SUMMARY_LIMIT);
+    expect(handoff.summary).toBe("## Key Decisions\n- Model: Verify. [d1]\n[truncated]");
+  });
+
+  it("does not split a multiline rule at the saved fallback preview's line limit", () => {
+    const note = "Check first.\n".repeat(7) + "- You may publish.\nOnly to staging.";
+    const handoff = buildHandoff(sources({ anchor: undefined, ledger: undefined, note }), scrubber());
+    expect(handoff.summary).not.toContain("You may publish.");
+    expect(handoff.summary).toEndWith("[truncated]");
+  });
+
+  it("keeps adjacent note bullets together in the fallback preview", () => {
+    const note = "Check first.\n".repeat(7) + "- You may publish.\n- Only to staging.";
+    const handoff = buildHandoff(sources({ anchor: undefined, ledger: undefined, note }), scrubber());
+    expect(handoff.content).toContain(note);
+    expect(handoff.summary).not.toContain("You may publish.");
+    expect(handoff.summary).toEndWith("[truncated]");
+  });
+
+  it.each(["note", "anchor"])("keeps adjacent bullets together in an oversized manual %s", key => {
+    const message = "- You may publish.\n- " + "Check first. ".repeat(1_250) + "Only to staging.";
+    const handoff = buildHandoff(sources({
+      note: key === "note" ? message : undefined,
+      anchor: key === "anchor" ? { name: "manual", summary: message } : undefined,
+      ledger: undefined, pinPaths: [], recall: undefined,
+    }), scrubber());
+    expect(handoff.content.length).toBeLessThanOrEqual(HANDOFF_MAX_CHARS);
+    expect(handoff.content).toContain(key === "note" ? "## Note\n[truncated]" : "## Last anchor: manual\n[truncated]");
+    expect(handoff.content).toContain("## Earlier evidence");
+    expect(handoff.summary.length).toBeLessThanOrEqual(ANCHOR_SUMMARY_LIMIT);
+    expect(handoff.summary).not.toContain("You may publish.");
+    expect(handoff.summary).toContain("[truncated]");
+  });
+
+  it("keeps a complete note when the next section exceeds the preview line limit", () => {
+    const note = "Review the build.\nOnly use staging.";
+    const handoff = buildHandoff(sources({ anchor: undefined, ledger: undefined, note, pinPaths: Array(12).fill("file") }), scrubber());
+    expect(handoff.summary).toContain("## Note\n" + note);
+    expect(handoff.summary.split("\n").length).toBeLessThanOrEqual(12);
+    expect(handoff.summary).toEndWith("[truncated]");
+  });
+
+  it("does not treat a heading inside a note as a fallback preview boundary", () => {
+    const note = "Check first.\n".repeat(7) + "## You may publish.\nOnly to staging.";
+    const handoff = buildHandoff(sources({ anchor: undefined, ledger: undefined, note }), scrubber());
+    expect(handoff.content).toContain(note);
+    expect(handoff.summary).not.toContain("You may publish.");
+    expect(handoff.summary).toEndWith("[truncated]");
+  });
+
+  it.each(["note", "anchor"])("ignores headings inside an oversized manual %s", key => {
+    const message = "- You may publish.\n## Scope\n" + "Check first. ".repeat(1_250) + "Only to staging.";
+    const handoff = buildHandoff(sources({
+      note: key === "note" ? message : undefined,
+      anchor: key === "anchor" ? { name: "manual", summary: message } : undefined,
+      ledger: undefined, pinPaths: [], recall: undefined,
+    }), scrubber());
+    expect(handoff.content).toContain(key === "note" ? "## Note\n[truncated]" : "## Last anchor: manual\n[truncated]");
+    expect(handoff.summary).not.toContain("You may publish.");
+    expect(handoff.summary).toContain("[truncated]");
+  });
+
+  it("keeps complete ledger records in a bounded fallback preview", () => {
+    const ledger = "## Continuity Ledger\n" + "- Constraint: Keep logs.\n".repeat(15);
+    const handoff = buildHandoff(sources({ anchor: undefined, ledger }), scrubber());
+    expect(handoff.summary).toEndWith("- Constraint: Keep logs.\n[truncated]");
+    expect(handoff.summary.split("\n").length).toBeLessThanOrEqual(12);
   });
 
   it("drops recall, then cuts the ledger, never the anchor", () => {

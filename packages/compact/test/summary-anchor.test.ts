@@ -5,7 +5,7 @@
 // recall shows all of them, which is the handoff value.
 import { describe, expect, it } from "bun:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { ANCHOR_CUSTOM_TYPE, anchorFromEntry, getAnchors, listAnchors } from "../../shared/src/app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, ANCHOR_SUMMARY_LIMIT, anchorFromEntry, getAnchors, listAnchors } from "../../shared/src/app/navigation-data.ts";
 import { buildSummaryAnchor } from "../src/app/summary-anchor.ts";
 
 /** Apply the built entry through the writable session manager, like index.ts does via sendMessage. */
@@ -85,6 +85,66 @@ describe("buildSummaryAnchor", () => {
     appendSummaryAnchor(sm, { summary: "S".repeat(20_000) });
     const record = getAnchors(sm).at(-1)!;
     expect(record.data.summary.length).toBeLessThanOrEqual(12_000);
+  });
+
+  it("omits a whole decision when the anchor limit would remove its condition", () => {
+    const sm = seeded();
+    const permission = "\n- User: You may publish.";
+    const prefix = "## Goal\nVerify release\n\n## Key Decisions\n- Model: Test first. [d1]".padEnd(ANCHOR_SUMMARY_LIMIT - permission.length);
+    appendSummaryAnchor(sm, { summary: prefix + permission + " Only to staging. [d2]" });
+    const { summary } = getAnchors(sm).at(-1)!.data;
+    expect(summary.length).toBeLessThanOrEqual(ANCHOR_SUMMARY_LIMIT);
+    expect(summary.includes("You may publish.")).toBe(false);
+    expect(summary).toEndWith("Test first. [d1]\n[truncated]");
+  });
+
+  it("keeps multiline constraints together even when a continuation looks like a bullet", () => {
+    const sm = seeded();
+    const prefix = "## Goal\nVerify release\n\n## Constraints & Preferences\n- Keep the logs. [c1]";
+    const rule = "\n- You may publish.\n- Only to staging. " + "More detail. ".repeat(1_000) + "[c2]";
+    appendSummaryAnchor(sm, { summary: prefix + rule });
+    expect(getAnchors(sm).at(-1)!.data.summary).toBe(prefix + "\n[truncated]");
+  });
+
+  it("ignores an embedded Progress heading until the constraint ends", () => {
+    const sm = seeded();
+    const prefix = "## Goal\nVerify\n\n## Constraints & Preferences\n- Keep logs. [c8]";
+    const permission = " You may publish.\n## Progress\n";
+    const start = (prefix + "\n- ").padEnd(ANCHOR_SUMMARY_LIMIT - 20 - permission.length, "x");
+    const summary = start + permission + "Only to QA. [c9]\n\n## Progress\n### Done\n- Finished.";
+    appendSummaryAnchor(sm, { summary });
+    expect(getAnchors(sm).at(-1)!.data.summary).toBe(prefix + "\n[truncated]");
+  });
+
+  it.each(["Only to QA.", "- Only to QA."])("does not cut an older rule before a continuation: %s", continuation => {
+    const sm = seeded();
+    const prefix = "## Goal\nCheck\n\n## Constraints & Preferences\n- Keep logs. [c1]";
+    const end = "You may publish; see [c3]\n" + continuation + " [c9]";
+    const start = (prefix + "\n- ").padEnd(ANCHOR_SUMMARY_LIMIT - end.length, "x");
+    appendSummaryAnchor(sm, { summary: start + end + "\n\n## Progress\n### Done\n- Done." });
+    expect(getAnchors(sm).at(-1)!.data.summary).toBe(prefix + "\n[truncated]");
+  });
+
+  it("keeps a complete section when the next heading exceeds the remaining space", () => {
+    const sm = seeded();
+    const prefix = "## Goal\nCheck\n\n## Constraints & Preferences\n- Keep logs. [c1]\n\n## Progress\n### Done\n- Done.";
+    const progress = prefix.padEnd(ANCHOR_SUMMARY_LIMIT - 16, "x");
+    appendSummaryAnchor(sm, { summary: progress + "\n\n## Key Decisions\n- Model: Verify. [d1]" });
+    expect(getAnchors(sm).at(-1)!.data.summary).toBe(progress + "\n[truncated]");
+  });
+
+  it("does not parse arbitrary Markdown as a rendered summary", () => {
+    const sm = seeded();
+    const summary = "## Notes\n- You may publish. [c3]\n## Scope\n" + "Check first. ".repeat(930) + "Only to staging.";
+    appendSummaryAnchor(sm, { summary });
+    expect(getAnchors(sm).at(-1)!.data.summary).toBe("[truncated]");
+  });
+
+  it("does not split adjacent bullets in unstructured summary text", () => {
+    const sm = seeded();
+    const summary = "Release notes\n- You may publish.\n- " + "Check first. ".repeat(930) + "Only to staging.";
+    appendSummaryAnchor(sm, { summary });
+    expect(getAnchors(sm).at(-1)!.data.summary).toBe("[truncated]");
   });
 
   it("suffixes a duplicate name instead of dropping or overwriting the anchor", () => {
