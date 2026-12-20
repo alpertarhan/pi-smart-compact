@@ -15,7 +15,7 @@ import type {
  ProviderCapabilities,
  SessionMessageEntry,
 } from "../../../../shared/src/types.ts";
-import { MODE_POLICIES, modeFromLegacyProfile } from "../mode-policy.ts";
+import { adaptiveKeepTarget, MODE_POLICIES, modeFromLegacyProfile } from "../mode-policy.ts";
 import {
  advancePastToolCallBoundary,
  buildToolCallBoundaryIndex,
@@ -167,12 +167,7 @@ export function planCompactionWindow(
    ? totalTokens / allMessageTokens
    : 1;
  const fixedContextTokens = Math.max(0, totalTokens - allMessageTokens);
- const adaptiveKeepTokens = modelContextWindow
-  ? Math.min(
-   profileCfg.keepRecentTokens * 2,
-   Math.max(profileCfg.keepRecentTokens, modelContextWindow * 0.04),
-  )
-  : profileCfg.keepRecentTokens;
+ const adaptiveKeepTokens = adaptiveKeepTarget(profileCfg.keepRecentTokens, modelContextWindow);
  const targetPercent = MODE_POLICIES[mode].targetContextPercent;
  // Execution/preflight callers provide a calibrated upper bound. Direct
  // planner consumers retain the conservative legacy floor.
