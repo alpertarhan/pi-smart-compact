@@ -355,9 +355,11 @@ threshold.
 After an applied compaction the run's receipt stays in the transcript (`Smart compact
 applied — …`: estimates, never the measured context). The receipt is not sent to the model.
 Press `m` in `/smart-compact status` to view metrics without adding a transcript entry.
-When usage is known, the report shows which mode `auto` would choose now and
-its summary and recent-message budgets. It uses the reader's context percentage,
-not the trigger cap. You can check this even with automatic compaction off.
+When usage is known, the report shows which mode `auto` would choose now,
+using the reader's context percentage rather than the trigger cap. The
+recent-token preset is a starting point: a large reader window can raise
+the manual target, and message boundaries affect how much stays. You can
+check this even with automatic compaction off.
 In print mode the report goes to stdout.
 
 Review keys: `A` applies. `C` or `Esc` cancels. `Enter` never applies. `D`
@@ -379,11 +381,17 @@ What to expect:
   as the last observation; recheck it before resuming work.
 - **Key Decisions** distinguishes user quotes from model choices. New user
   decisions must quote a whole user message of at most 300 characters. Use
-  a short, self-contained message for a correction. A rejected
-  alternative beside a user quote is the model's account. In **Done** and
-  **Recent record**, `(unconfirmed)` means there was no supporting user or
-  non-failed tool result on record. A citation alone cannot prove a claim:
-  one passing test is not a passing suite. Older history may have no marker.
+  a short, self-contained message for a correction. If a user decision
+  does not fit, the summary counts it as omitted rather than cutting off
+  a condition. A missing source removes the `User:` label. If you see
+  `Decision withheld`, Pi omitted the source or its text no longer matches.
+  Check the original conversation before acting. A rejected alternative
+  beside a quote is the model's account.
+- In **Done** and **Recent record**, `(unconfirmed)` means neither a user
+  citation nor a successful tool result supports the report. A passing
+  lint check cannot clear a failed test. Even a valid citation cannot
+  prove a broader claim: one passing test is not a passing suite.
+  Older history may have no marker.
 - If the summary model cannot update the handoff, compaction can still finish.
   **Goal** marks the previous goal as unconfirmed and shows the latest user
   message from the compacted window when available. Check the conversation
@@ -622,7 +630,9 @@ anchor** at the post-compaction boundary automatically: the summary becomes a
 recall surface and pivot target without a manual step. In-session lists show
 only the newest two synthetic anchors; cross-session recall shows all of them.
 You can still open older anchors by name or entry ID. If a name is also a
-Pi label, use the entry ID to select the hidden anchor.
+Pi label, use the entry ID to select the hidden anchor. A compaction anchor
+can be shorter than the applied summary. If it is marked `[truncated]`,
+check the original session before relying on an omitted decision.
 
 ### User-guided early anchors
 
