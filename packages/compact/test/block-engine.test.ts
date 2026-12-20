@@ -1134,6 +1134,52 @@ describe("runBlockEngine", () => {
   expect(rc.details.block!.entries).toEqual([]);
  });
 
+ it.each([true, false])("uses the last cited test result for completion (retry failed: %s)", async failed => {
+  const attempt = (id: string, error: boolean) => [
+   makeToolCallMessage(id, "bash", { command: "bun test" }),
+   makeToolResultMessage(id, "bash", error ? "1 fail" : "1 pass", error),
+  ];
+  const t = "Suite passed";
+  const { rc } = await runOn([...attempt("a", !failed), ...attempt("b", failed)], [], JSON.stringify({
+   done: [{ t, s: "observed", ev: ["m3", "m1"] }], inFlight: [{ t, s: "planned" }],
+  }));
+  expect(rc.finalSummary.split("### Done")[1].split("###")[0].includes(t)).toBe(!failed);
+  expect(rc.details.block?.recent?.some(item => item.text === t) ?? false).toBe(!failed);
+  expect(rc.finalSummary.includes(t + " (planned)")).toBe(failed);
+ });
+
+ it("keeps a reported outcome unconfirmed through compaction and aging, without retiring pending work", async () => {
+  const claim = "All suites passed";
+  const { rc } = await runOn([
+   makeToolCallMessage("a", "bash", { command: "bun test one.test.ts" }),
+   makeToolResultMessage("a", "bash", "1 pass"),
+   makeAssistantMessage(claim),
+  ], [], JSON.stringify({
+   done: [
+    { t: claim, s: "observed", ev: ["m2"], supported: true },
+    { t: "One test passed", s: "observed", ev: ["m1"] },
+   ],
+   inFlight: [{ t: claim, s: "planned" }],
+  }));
+  expect(rc.finalSummary).toContain("### Done\n- " + claim + " (unconfirmed)\n- One test passed\n");
+  expect(rc.finalSummary).toContain(claim + " (planned)");
+  let latest = rc;
+  for (let gen = 2; gen <= 10; gen++) {
+   const branch = [{ id: "b" + gen, type: "compaction", details: JSON.parse(JSON.stringify(latest.details)) }];
+   latest = (await runOn([makeUserMessage("Continue.")], branch, JSON.stringify({ next: ["Check progress."] }))).rc;
+  }
+  expect(latest.details.block?.gen).toBe(10);
+  expect(latest.finalSummary).toContain("gen 1 done: " + claim + " (unconfirmed)");
+  expect(latest.finalSummary).toContain("gen 1 done: One test passed\n");
+ });
+
+ it("retains the caveat when an uncited outcome is clipped", async () => {
+  const { rc } = await runOn([makeAssistantMessage("Working on the suite.")], [], JSON.stringify({
+   done: [{ t: "All tests passed " + "with extra checks ".repeat(100), s: "observed" }],
+  }));
+  expect(rc.finalSummary).toMatch(/### Done\n- All tests passed .*… \(unconfirmed\)\n/);
+ });
+
  it("keeps planned work visible without promoting it to completion in this or the next handoff", async () => {
   const plan = "Deploy the worker";
   const planned = await runOn([makeUserMessage("Prepare a deploy.")], [], JSON.stringify({

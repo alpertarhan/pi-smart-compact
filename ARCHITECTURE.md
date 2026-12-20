@@ -642,8 +642,11 @@ can skip maps that exceed the remaining token budget.
    problem was fixed. A failure can replace one issue with another, but
    ending the issue requires an eligible citation that is not a failed result.
    A completion supported only by failed commands cannot
-   enter Done or recent history, or retire pending work. A failed attempt that a
-   later retry resolved cannot open a new issue on its own. After applying
+   enter Done or recent history, or retire pending work. A later cited
+   failure also outweighs an earlier success. Without a user
+   or non-failed tool citation, a report stays unconfirmed in both sections.
+   The engine derives this signal; the reducer cannot assert it.
+   A failure resolved by a later retry cannot open an issue on its own. After applying
    changes, only an open issue can supply the blocker. The newest cited
    results lead the progress section. An exact task name drops out of pending
    work on closure, not replacement, unless newer evidence or an open issue

@@ -7,7 +7,7 @@ export type BlockOp =
  | { op: "reopen"; id: string; ev: string[] }
  | { op: "supersede"; id: string; kind?: BlockKind; lit?: string; text?: string; ev: string[] };
 
-export interface ProgressItem { t: string; s: "observed" | "planned"; ev?: string[] }
+export interface ProgressItem { t: string; s: "observed" | "planned"; ev?: string[]; supported?: boolean }
 
 export interface ReducerOutput {
  goal?: { lit: string } | { text: string };
