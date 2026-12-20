@@ -79,12 +79,14 @@ export function previousProjection(branch: unknown[]) {
  const previous = (branch as SessionEntry[]).findLast(entry => entry?.type === "compaction");
  const details = previous?.details;
  const ours = isRecord(details) && details.engine === BLOCK_ENGINE_ID;
- const summary = ours && typeof previous?.summary === "string" ? withoutResearchNotice(previous.summary) : previous?.summary;
- if (summary === previous?.summary) return { prose: getPreviousCompactionContext(branch) };
+ const original = ours && typeof previous?.summary === "string" ? previous.summary : "";
+ const summary = withoutResearchNotice(original);
+ if (summary === original) return { prose: getPreviousCompactionContext(branch) };
  const project = (message: LlmMessage, entryId: string) => {
   if (entryId !== previous?.id || message.role !== "user") return message;
   const text = extractText(message.content);
-  const clean = withoutResearchNotice(text);
+  // The newline after a final notice belongs to the host's wrapper.
+  const clean = text.includes(original) ? text.replace(original, () => summary) : withoutResearchNotice(text);
   return clean === text ? message : { ...message, content: clean };
  };
  return { prose: getPreviousCompactionContext([{ ...previous, summary }]), project };
