@@ -6,7 +6,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { CONTEXT_CONTROL_TYPE, inspectContext } from "../src/app/context-operations.ts";
 import { fingerprintContext } from "../src/app/pending-slot.ts";
-import { prepareInput } from "../src/app/steps/extract.ts";
+import { prepareInput, previousProjection } from "../src/app/steps/extract.ts";
 import { applyObserved, branchBlockState, findBase } from "../src/engine/plan.ts";
 import { runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
 import { emptyBlock, goalBound } from "../src/engine/block.ts";
@@ -145,6 +145,14 @@ describe("runBlockEngine", () => {
   const prepared = prepareInput(foreign);
   expect(prepared.prevContext).toContain("Interrupted research");
   expect(JSON.stringify(prepared.llmMessages)).toContain("Interrupted research");
+ });
+
+ it("removes a final research notice without consuming the host wrapper's newline", () => {
+  const kept = "## Goal\nReview $&.\n## Critical Context\n";
+  const summary = kept + "- Interrupted research (incomplete): compaction invalidated checkpoint. Do not retry rewind.";
+  const { project } = previousProjection([{ type: "compaction", id: "prior", summary, details: { engine: "block/1" } }]);
+  const wrap = (text: string) => "<summary>\n" + text + "\n</summary>";
+  expect(project!(makeUserMessage(wrap(summary)), "prior").content).toBe(wrap(kept));
  });
 
  it("interrupted research: cite only the last three matched reads in the compacted prefix", async () => {
