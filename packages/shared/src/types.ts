@@ -586,6 +586,8 @@ export interface BlockEntry {
  ev: string[];
  /** User decisions only. Earlier records could cite a span that omitted a condition. */
  wholeTurnId?: string;
+ /** A live source contradicted this user decision before its stale proof was removed. */
+ sourceMismatch?: true;
  rejected?: string;
  /** issue only: signature of the failing call */
  sig?: string;

@@ -1142,6 +1142,55 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.block!.entries.map(e => [e.text, e.status])).toEqual([["Wait.", "open"], [full, "open"]]);
  });
 
+ it.each(["supersede", "update"])("binds the %s literal to the latest cited user turn, not an earlier matching prefix", async op => {
+  const first = makeUserMessage("Use SQLite.");
+  const prior = await runOn([first], [], JSON.stringify({ ops: [{ op: "add", kind: "decision", lit: "L0" }] }), ["first"]);
+  const { rc, counters } = await runOn([
+   makeUserMessage("Use Redis."), makeUserMessage("Use Redis. Only in staging."), makeAssistantMessage("OK."),
+  ], [
+   { id: "first", type: "message", message: first }, { id: "base", type: "compaction", details: prior.rc.details },
+  ], JSON.stringify({ ops: [
+   { op, id: "d1", lit: "L0", ev: ["m1"] },
+   { op, id: "d1", lit: "L0", ev: ["m1", "m0"] },
+   { op, id: "d1", lit: "L1", ev: ["m2", "m1", "m0"] },
+  ] }));
+  expect(counters.ops?.userDecisionOpsRejected).toBe(2);
+  expect(rc.details.block!.entries.filter(e => e.status === "open")).toEqual([
+   expect.objectContaining({ text: "Use Redis. Only in staging.", wholeTurnId: "m-1" }),
+  ]);
+ });
+
+ it("does not add an unconditional decision from a prefix of the cited user turn", async () => {
+  const { rc } = await runOn([makeUserMessage("Use Redis."), makeUserMessage("Use Redis. Only in staging.")], [],
+   JSON.stringify({ ops: [{ op: "add", kind: "decision", lit: "L0", ev: ["m1"] }] }));
+  expect(rc.details.block!.entries).toEqual([]);
+ });
+
+ it.each(["update", "supersede", "close"])("a later exact reaffirmation of a carried choice defeats a stale %s", async op => {
+  const first = makeUserMessage("Use SQLite.");
+  const prior = await runOn([first], [], JSON.stringify({ ops: [{ op: "add", kind: "decision", lit: "L0" }] }), ["first"]);
+  const { rc } = await runOn([makeUserMessage("Switch to Redis."), first], [
+   { id: "first", type: "message", message: first }, { id: "base", type: "compaction", details: prior.rc.details },
+  ], JSON.stringify({ ops: [{ op, id: "d1", ev: ["m0"], ...(op === "close" ? {} : { lit: "L0" }) }] }));
+  expect(rc.details.block!.entries).toEqual([expect.objectContaining({ id: "d1", status: "open", text: "Use SQLite." })]);
+ });
+
+ it.each(["update", "supersede"])("a fresh literal repeated after the cited turn still authorizes %s", async op => {
+  const choice = makeUserMessage("Use Redis.");
+  const { rc } = await runOn([makeUserMessage("Use SQLite."), choice, choice], [], JSON.stringify({ ops: [
+   { op: "add", kind: "decision", lit: "L0" }, { op, id: "d1", ev: ["m1"], lit: "L1" },
+  ] }));
+  expect(rc.details.block!.entries.at(-1)).toMatchObject({ text: "Use Redis.", wholeTurnId: "m-2" });
+ });
+
+ it("does not let a fresh repeat rescue an update citing stale user evidence", async () => {
+  const choice = makeUserMessage("Use Redis.");
+  const { rc } = await runOn([choice, makeUserMessage("Use SQLite."), choice], [], JSON.stringify({ ops: [
+   { op: "add", kind: "decision", lit: "L1" }, { op: "update", id: "d1", ev: ["m0"], lit: "L0" },
+  ] }));
+  expect(rc.details.block!.entries[0].text).toBe("Use SQLite.");
+ });
+
  it("does not promote the first sentence of a conditional user turn to a decision", async () => {
   const { rc } = await runOn([makeUserMessage("Deploy to staging! Only after approval.")], [], JSON.stringify({
    ops: [{ op: "add", kind: "decision", lit: "L0.1" }],

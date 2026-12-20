@@ -474,8 +474,8 @@ function isSlashCommand(text: string): boolean {
 }
 
 /** A user turn in the user's own live words: not a host summary, an injected message, a slash command or carried non-live text. */
-function isLiveUserTurn(message: LlmMessage, text: string): boolean {
- return !HISTORY_SUMMARY_RE.test(text) && !isInjectedMessage(message) && Boolean(text.trim()) && !isSlashCommand(text) && !isNonLiveConstraintText(text);
+export function isLiveUserTurn(message: LlmMessage, text: string): boolean {
+ return !HISTORY_SUMMARY_RE.test(text) && !isInjectedMessage(message, text) && Boolean(text.trim()) && !isSlashCommand(text) && !isNonLiveConstraintText(text);
 }
 
 /** Identical words from different speakers do not carry the same authority. */

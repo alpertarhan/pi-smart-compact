@@ -7,12 +7,12 @@
 
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import type { AssistantMessage, TextContent } from "@earendil-works/pi-ai";
-import type { ContinuityBlock, LlmChunk, LlmMessage } from "../../../shared/src/types.ts";
+import type { BlockEntry, ContinuityBlock, LlmChunk, LlmMessage } from "../../../shared/src/types.ts";
 import type { BlockLiteral, BlockOp, ReducerOutput } from "./types.ts";
 import { getProviderCaps } from "../../../shared/src/utils/tokens.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { extractText } from "../utils/extraction.ts";
-import { clipText, isCompleteOp, goalBound, LITERAL_PREVIEW, MAP_NOTE_MAX_TOKENS, literalParts, oneLine, resolveLiteral } from "./block.ts";
+import { clipText, decisionNotice, decisionOrigin, isCompleteOp, goalBound, LITERAL_PREVIEW, MAP_NOTE_MAX_TOKENS, literalParts, oneLine, resolveLiteral } from "./block.ts";
 import { mapBatchInput, peerBlocks, type ObservedFact, type SaidCandidate, type ScanResult } from "./scan-window.ts";
 
 const NL = String.fromCharCode(10);
@@ -360,10 +360,18 @@ export function renderReducerInput(input: ReducerInput): string {
  // Older entries get a bounded index; the block itself never loses an open rule to this limit.
  const kindOrder: Record<ContinuityBlock["entries"][number]["kind"], number> = { constraint: 0, issue: 1, decision: 2 };
  const older = open.slice(0, Math.max(0, open.length - newest.length)).sort((a, b) => kindOrder[a.kind] - kindOrder[b.kind]);
- const entryLine = (entry: ContinuityBlock["entries"][number]) =>
-  entry.id + " [" + entry.kind + "/" + entry.origin + (entry.from ? "/" + entry.from : "") + (entry.sig ? " sig " + entry.sig.split(NUL).join(" ") : "") + "] " + oneLine(entry.text).slice(0, LITERAL_PREVIEW) + (entry.rejected ? " — rejected: " + oneLine(entry.rejected) : "") + " ev " + entry.ev.join(",");
+ const entryLine = (entry: BlockEntry, short: boolean) => {
+  const origin = decisionOrigin(entry);
+  const notice = decisionNotice(entry);
+  const text = notice ?? oneLine(entry.text);
+  const partial = entry.kind === "decision" && origin === "user" && text.length > (short ? SHORT_TEXT : LITERAL_PREVIEW);
+  const label = entry.id + " [" + entry.kind + "/" + (partial ? "unverified" : origin ?? "unverified");
+  if (short) return label + "] " + clipText(text, SHORT_TEXT);
+  const source = (entry.from ? "/" + entry.from : "") + (entry.sig ? " sig " + entry.sig.split(NUL).join(" ") : "");
+  const rejected = !notice && entry.rejected ? " — rejected: " + oneLine(entry.rejected) : "";
+  return label + source + "] " + text.slice(0, LITERAL_PREVIEW) + rejected + " ev " + entry.ev.join(",");
+ };
  const candidates = groupingCandidates(input.block, input.budgetTokens);
- const shortLine = (entry: ContinuityBlock["entries"][number]) => entry.id + " [" + entry.kind + "/" + entry.origin + "] " + clipText(oneLine(entry.text), SHORT_TEXT);
  const tombstones = input.block.entries.filter((entry) => entry.status !== "open" && entry.closedGen === input.block.gen - 1);
  // The earlier batch may still plan work that a later batch already resolved.
  const resolved = input.block.entries.filter(entry => entry.kind === "issue" && entry.status === "closed" && entry.closedGen === input.block.gen);
@@ -377,7 +385,7 @@ export function renderReducerInput(input: ReducerInput): string {
   const start = room ? (input.block.gen % Math.ceil(rest.length / room)) * room : 0;
   listed = [...pinned, ...rest.slice(start, start + room), ...rest.slice(0, Math.max(0, start + room - rest.length))];
  }
- const olderLines = listed.map(shortLine).join(NL) + (listed.length < older.length
+ const olderLines = listed.map(entry => entryLine(entry, true)).join(NL) + (listed.length < older.length
   ? NL + (older.length - listed.length) + " more open entries not listed; " + open.length + " open in all" : "");
  // Only the visible table can supply a quote. A peer may have the same words as the user.
  const quotes = input.quotes ?? [];
@@ -385,11 +393,13 @@ export function renderReducerInput(input: ReducerInput): string {
  if (quotes.length > 40 || input.lastUserMessage && input.literals.size > 40) {
   for (let i = quotes.length - 1; i >= 0 && recent.size < 4; i--) if (quotes[i].origin === "user") recent.add(i);
  }
- const latest = new Set(Array.from(recent, i => quotes[i].text));
- const priority = (literal: BlockLiteral) => literal.role !== "constraint" ? 0 : literal.origin === "user" && latest.has(literal.text) ? 2 : 1;
- const literals = [...input.literals].sort((a, b) => priority(b[1]) - priority(a[1])).slice(0, 40);
  const visible = new Set(recent);
  for (let i = quotes.length - 1; i >= 0 && visible.size < 40; i--) visible.add(i);
+ // A visible correction needs its whole-turn literal, not just a quote index.
+ const preferred = new Set<string>();
+ for (const i of quotes.length > 40 ? visible : recent) if (quotes[i].origin === "user") preferred.add(quotes[i].text);
+ const priority = (literal: BlockLiteral) => literal.role !== "constraint" ? 0 : literal.origin === "user" && preferred.has(literal.text) ? 2 : 1;
+ const literals = [...input.literals].sort((a, b) => priority(b[1]) - priority(a[1])).slice(0, 40);
  const transcript = new Map<string, number>();
  if (input.direct) {
   for (const quote of quotes) {
@@ -415,9 +425,9 @@ export function renderReducerInput(input: ReducerInput): string {
  const lastId = last && transcript.has(last) ? userLiterals.get(last) : undefined;
  const sections = [
   "PREVIOUS HANDOFF (gen " + input.block.gen + ", goal: " + (input.block.goal ? clipText(oneLine(input.block.goal), goalBound(input.budgetTokens)) : "none") + ")",
-  ...newest.map(entryLine),
+  ...newest.map(entry => entryLine(entry, false)),
   older.length ? olderLines : "",
-  tombstones.length ? "Closed last generation (reopen if this window shows the problem again):" + NL + tombstones.map(entryLine).join(NL) : "",
+  tombstones.length ? "Closed last generation (reopen if this window shows the problem again):" + NL + tombstones.map(entry => entryLine(entry, false)).join(NL) : "",
   candidates.size > 1 ? 'For display only, optionally include "duplicates": [["c2","c1"]] in the JSON. Group equivalent model rules or decisions, clearest id first. Never group different conditions, exceptions, identifiers or alternatives.' : "",
   "NOTES (in window order):",
   ...input.notes.map((note, index) => "Batch " + (index + 1) + ":" + NL + note),
