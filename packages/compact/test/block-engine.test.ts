@@ -1842,8 +1842,10 @@ describe("runBlockEngine", () => {
  });
 });
 
-const runOn = async (messages: LlmMessage[], compactions: unknown[], reducer: string) => {
- const rc = prepareInput(makeTieredRc(messages));
+const runOn = async (messages: LlmMessage[], compactions: unknown[], reducer: string, entryIds?: string[]) => {
+ const tiered = makeTieredRc(messages);
+ if (entryIds) tiered.llmEntryIds = entryIds;
+ const rc = prepareInput(tiered);
  rc.branch = [...(rc.branch as unknown[]), ...compactions];
  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
  return runBlockEngine(rc, options({ complete: async (_m, body) => /NOTES/.test(promptOf(body)) ? makeAssistantMessage(reducer, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) : makeAssistantMessage(mapNote, { stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }) }));
@@ -1884,6 +1886,36 @@ describe("generations and the extract step (goal-continuity, constraint-origin, 
    expect(active).toContain(expected);
    expect(active).not.toContain(gen < 6 ? revised : first);
    branch.push(entry("b" + gen, out.rc.details));
+  }
+ });
+
+ it("carries a user decision through an assistant proposal and notes-only fallback until the user reverses it", async () => {
+  const first = "Use SQLite for local storage.";
+  const proposal = "Switch to Redis.";
+  const revised = "Use Postgres instead of SQLite.";
+  const branch: unknown[] = [];
+  for (let gen = 1; gen <= 10; gen++) {
+   const message = gen === 3 ? makeAssistantMessage(proposal) : makeUserMessage(gen === 1 ? first : gen === 7 ? revised : "Continue.");
+   const ops = gen === 1 ? [{ op: "add", kind: "decision", lit: "L0" }]
+    : gen === 3 ? [{ op: "supersede", id: "d1", text: proposal, ev: ["m0"] }]
+    : gen === 7 ? [{ op: "supersede", id: "d1", lit: "L0", ev: ["m0"] }] : [];
+   const id = "turn-" + gen;
+   branch.push({ type: "message", id, message });
+   const { rc, counters } = await runOn([message], branch, gen === 5 ? "not json" : JSON.stringify({ ops, next: ["Verify storage."] }), [id]);
+   branch.push(entry("b" + gen, JSON.parse(JSON.stringify(rc.details))));
+   if (gen === 5) expect(counters.rung).toBe(3);
+   if (![1, 3, 5, 7, 10].includes(gen)) continue;
+   const block = rc.details.block!;
+   const text = gen < 7 ? first : revised;
+   const active = gen < 7 ? "d1" : "d2";
+   expect(block.gen).toBe(gen);
+   expect(block.entries.filter(e => e.kind === "decision" && e.status === "open")).toEqual([
+    expect.objectContaining({ id: active, origin: "user", text, ev: [gen < 7 ? "turn-1" : "turn-7"] }),
+   ]);
+   const decisions = rc.finalSummary.split("## Key Decisions\n")[1].split("\n## Files Modified")[0];
+   expect(decisions).toContain("User: " + text + " [" + active + "]");
+   expect(decisions).not.toContain(proposal);
+   expect(decisions).not.toContain(gen < 7 ? revised : first);
   }
  });
 

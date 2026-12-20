@@ -234,6 +234,11 @@ function lastCitationIndex(item: { ev?: string[] }, ctx: EvidenceContext): numbe
 
 const userDecision = (entry: BlockEntry) => entry.kind === "decision" && entry.origin === "user";
 
+export function decisionOrigin(entry: BlockEntry): BlockOrigin | undefined {
+ if (userDecision(entry) && (!entry.wholeTurnId || !entry.ev.includes(entry.wholeTurnId))) return;
+ return entry.origin;
+}
+
 function lastStoredIndex(entry: BlockEntry, ctx: EvidenceContext): number {
  let last = -1;
  for (const id of entry.ev) {
