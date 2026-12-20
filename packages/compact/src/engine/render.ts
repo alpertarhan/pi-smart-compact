@@ -2,7 +2,7 @@ import type { BlockEntry, BlockKind, BlockRecentItem, ContinuityBlock } from "..
 import type { ProgressItem } from "./types.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
-import { decisionSource } from "../domain/summary-parse.ts";
+import { decisionSource, RESPONSE_SEPARATOR } from "../domain/summary-parse.ts";
 import { clipText, decisionNotice, decisionOrigin, foldRepeatedSentences, goalBound, oneLine, ONE_LINE_SHARE, quotableLiterals, SECTION_SHARE } from "./block.ts";
 
 /** A suggestion never changes stored entries or hides a rule edited since the reducer saw it. */
@@ -154,8 +154,10 @@ function decisionLine(entry: BlockEntry, preview: boolean, modelOnly: boolean): 
  const source = modelOnly ? "" : decisionSource(origin);
  // A model-supplied alternative is not part of the user's quote.
  const alternative = quoted ? " — rejected (model): " : " — rejected: ";
- return "- " + source + (preview && !quoted ? clipText(text, 160) : text)
-  + (rejected ? alternative + (preview ? clipText(rejected, 100) : rejected) : "") + " [" + entry.id + "]";
+ // A missing source can hide a condition; a legacy response can reverse the proposal.
+ const shorten = preview && entry.origin !== "user" && !text.includes(RESPONSE_SEPARATOR);
+ return "- " + source + (shorten ? clipText(text, 160) : text)
+  + (rejected ? alternative + (shorten ? clipText(rejected, 100) : rejected) : "") + " [" + entry.id + "]";
 }
 
 /** A long list of rules must not crowd out both the latest decision and the work still open. */
@@ -181,25 +183,36 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  };
  // A decision log on its own should not consume more than the old block share.
  let decisionRoom = 0.55 * budget;
- const nextDecision = () => {
-  if (choices.length === decisions.length) return false;
-  const used = add(choices, decisionLine(decisions[choices.length], true, modelOnly), decisionRoom);
-  decisionRoom -= used;
-  return used > 0;
+ let decisionIndex = 0;
+ const selected: BlockEntry[] = [];
+ const nextDecision = (deferUnverified: boolean) => {
+  while (decisionIndex < decisions.length && room >= 1 && decisionRoom >= 1) {
+   const entry = decisions[decisionIndex];
+   // A decision with no surviving proof waits for live rules and pending issues.
+   if (deferUnverified && entry.origin === "user" && !decisionOrigin(entry)) return true;
+   decisionIndex++;
+   const used = add(choices, decisionLine(entry, true, modelOnly), decisionRoom);
+   if (!used) continue;
+   selected.push(entry);
+   decisionRoom -= used;
+   return true;
+  }
+  return false;
  };
  const nextIssue = () => {
   const index = loops.length - pinned.length;
   return index < unpinned.length && add(loops, issueLine(unpinned[index], 300)) > 0;
  };
  let moreIssues = nextIssue();
- let moreDecisions = nextDecision();
+ let moreDecisions = nextDecision(true);
 
  const rules: string[] = [];
  const missing: BlockEntry[] = [];
  // A clipped instruction can mean the opposite of its missing exception. A shorter one may still fit.
  const addRule = (entry: BlockEntry) => {
   const origin = entry.origin === "model" ? " (carried from an earlier version, not a user quote)" : "";
-  if (room <= 0 || !add(rules, "- " + entry.text + origin + " [" + entry.id + "]")) missing.push(entry);
+  // A continuation must not look like another record when an anchor is shortened.
+  if (room <= 0 || !add(rules, "- " + entry.text.replaceAll("\n", "\n  ") + origin + " [" + entry.id + "]")) missing.push(entry);
  };
  const carried: BlockEntry[] = [];
  const related: BlockEntry[] = [];
@@ -233,7 +246,7 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  let index = 0;
  while (moreIssues || moreDecisions || index < carried.length) {
   moreIssues = moreIssues && nextIssue();
-  moreDecisions = moreDecisions && nextDecision();
+  moreDecisions = moreDecisions && nextDecision(moreIssues);
   if (index < carried.length) addRule(carried[index++]);
  }
  for (const entry of related) addRule(entry);
@@ -260,7 +273,7 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
   let changed = false;
   for (let i = 0; i < shown && left > 0; i++) {
    if (!choices[i].includes("…")) continue;
-   const full = decisionLine(decisions[i], false, modelOnly);
+   const full = decisionLine(selected[i], false, modelOnly);
    if (full === choices[i]) continue;
    const extra = cost(full) - cost(choices[i]);
    if (extra > left) continue;

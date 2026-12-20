@@ -14,6 +14,7 @@ import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { HISTORY_SUMMARY_RE, isNonLiveConstraintText } from "../utils/extraction.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
+import { labelledEvidence } from "../domain/summary-parse.ts";
 
 const OPS_CAP = 40;
 /** The goal is one line of the handoff: text past its bound is the previous summary's prose, not a direction. */
@@ -915,13 +916,12 @@ export function fitBlock(block: ContinuityBlock): void {
 }
 
 // ── Legacy import (spec 4.5) ────────────────────────────────────────────────
-// legacy-import: remove in 11.1.0
 
 /** Import the structured state of an rc.1 or 10.9.0 entry into a copy of the base block, before any model call. */
 export function importLegacyState(base: ContinuityBlock, state: {
  goal: string | null;
  constraints: Array<{ text: string; origin?: "human" }>;
- decisions: Array<{ summary: string }>;
+ decisions: Array<{ summary: string; userResponse?: string }>;
  unresolvedErrors: Array<{ message: string; tool: string }>;
  openLoops: Array<{ type: string; status: string; summary: string }>;
 }, budgetTokens = Number.POSITIVE_INFINITY): ContinuityBlock {
@@ -952,8 +952,14 @@ export function importLegacyState(base: ContinuityBlock, state: {
   add("issue", clipText(loop.summary, ENTRY_TEXT_CAP), "model");
  }
  const decisions = state.decisions.filter(item => !HISTORY_SUMMARY_RE.test(item.summary));
- for (const decision of decisions.slice(-DECISIONS_KEPT)) {
-  add("decision", clipText(decision.summary, ENTRY_TEXT_CAP), "model");
+ let omitted = 0;
+ for (const { summary, userResponse } of decisions.slice(-DECISIONS_KEPT)) {
+  const text = typeof userResponse === "string" && userResponse.trim()
+   ? labelledEvidence(summary, userResponse)
+   : clipText(summary, ENTRY_TEXT_CAP);
+  if (text.length > ENTRY_TEXT_CAP) omitted++;
+  else add("decision", text, "model");
  }
+ if (omitted) (block.notes ??= []).push("Legacy decision/response pairs omitted for length: " + omitted);
  return block;
 }
