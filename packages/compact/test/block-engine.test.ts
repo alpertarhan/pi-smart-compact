@@ -1104,6 +1104,21 @@ describe("runBlockEngine", () => {
   expect(passed.counters.autoClosed).toBe(1);
  });
 
+ it("keeps unshown modified and read paths in the saved details", async () => {
+  const paths = Array.from({ length: 120 }, (_, i) => "packages/runner/src/queues/" + "worker/".repeat(10) + i + ".ts");
+  const read = "src/worker.ts";
+  const rc = prepareInput(makeTieredRc([makeToolCallMessage("r", "read", { path: read }), makeToolResultMessage("r", "read", "ok"),
+   ...paths.flatMap(path => [makeToolCallMessage(path, "write", { path, content: "done" }), makeToolResultMessage(path, "write", "ok")])]));
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ budgetTokens: 3_000, batchMaxTokens: 50_000,
+   complete: async () => makeAssistantMessage(JSON.stringify({ next: ["Review changes."] }), { stopReason: "stop" }),
+  }));
+  expect(out.rc.finalSummary).not.toContain(paths[0]);
+  expect(out.rc.finalSummary).toContain("more in details");
+  expect(out.rc.details.modifiedFiles).toEqual(paths);
+  expect(out.rc.details.readFiles).toEqual([read]);
+ });
+
  it("does not turn a mapped prefix into a user decision or replace a decision with it", async () => {
   const prefix = "Deploy to staging";
   const full = prefix + " only after approval.";
