@@ -839,6 +839,10 @@ Limits you may hit when asking the agent to use these tools:
 - `smart_navigation`: an anchor name is 1–120 characters and must be unique; `view` and
   `recall` list 10 anchors per page by default (maximum 100). Anchor summaries are kept to
   12,000 characters and pivot carryover or next message to 16,000, with the omission marked.
+  With `action="view"`, `target="latest"` reads the newest anchor on this branch;
+  `latest-compaction` and `compaction` read its newest compaction anchor, even if
+  hidden from the list. Exact IDs, names and labels win. These shortcuts do not
+  apply to `pivot`.
 
 ## Memory: what is stored where
 

@@ -7,9 +7,43 @@ import {
   type AgentSession,
 } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
-import { anchorFromEntry } from "../packages/shared/src/app/navigation-data.ts";
+import { NAVIGATION_TOOL_NAME, anchorFromEntry } from "../packages/shared/src/app/navigation-data.ts";
+import { addAnchor } from "../packages/compact/test/navigation-fixture.ts";
+import { captureContextTool, fakePi } from "./helpers/fake-pi.ts";
 import { registerNavigation } from "../packages/session/src/app/register-navigation.ts";
 import { buildSummaryAnchor } from "../packages/compact/src/app/summary-anchor.ts";
+
+it("resolves view aliases on the current branch even when newer branches hide its compactions", async () => {
+  const sm = SessionManager.inMemory();
+  const root = sm.appendMessage({ role: "user", content: "start", timestamp: 1 });
+  const compact = (summary: string) => {
+    const entry = buildSummaryAnchor(sm, { summary })!;
+    return sm.appendCustomMessageEntry(entry.customType, entry.content, entry.display, entry.details);
+  };
+  compact("first");
+  const latestCompaction = compact("second");
+  const latest = addAnchor(sm, "reviewed", "manual").result;
+  sm.branch(root);
+  compact("elsewhere");
+  compact("also elsewhere");
+  sm.branch(latest);
+
+  const { pi, tools } = fakePi({ active: [NAVIGATION_TOOL_NAME] });
+  registerNavigation(pi, { config: () => ({ ...DEFAULT_CONFIG }) });
+  const tool = captureContextTool(tools, NAVIGATION_TOOL_NAME);
+  const ctx = { sessionManager: sm, hasPendingMessages: () => false };
+  const view = (target: string) => tool.execute("view", { action: "view", target }, undefined, undefined, ctx);
+  for (const target of ["latest", "latest-compaction", "compaction"]) {
+    const result = await view(target);
+    expect(result.content[0]!.text).toContain(target === "latest" ? latest : latestCompaction);
+    await expect(tool.execute("pivot", { action: "pivot", target, carryover: "keep" }, undefined, undefined, ctx))
+      .rejects.toThrow("Pivot target not found");
+  }
+  await expect(view("Latest")).rejects.toThrow("Anchor not found");
+  sm.branch(root);
+  await expect(view("latest")).rejects.toThrow("Anchor not found");
+  await expect(view("compaction")).rejects.toThrow("Anchor not found");
+});
 
 it("keeps a human anchor and its summary when native Pi returns to it, even with agent tools off", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "human-anchor-"));
