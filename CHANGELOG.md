@@ -6,14 +6,15 @@
 
 ### Smart Compact
 
-- Protect user decisions from model-only replacements. Keep conditions intact in the continuity ledger and mark unsupported completion reports as unconfirmed, including in history.
-- Give active decisions and open issues room before unpinned paths. Show the current auto mode and its budgets in status metrics, using the same reader percentage as execution.
+- Protect user decisions from model-only replacements and withhold choices that conflict with their original messages. Keep decision and response pairs together in the continuity ledger.
+- Reconcile duplicate completion reports by the cited results. A failed retry keeps work pending, and unsupported reports stay unconfirmed in history.
+- Give active decisions and open issues room before unpinned paths. Show the current auto mode and distinguish the recent-token preset from the manual target.
 - Prompt for uncertainty and side effects in rewind reports. Plain text still works.
 
 ### Smart Session
 
 - Read the latest anchor or compaction anchor on the current branch with `view`. Keep exact matches and pivot targets unchanged.
-- Shorten the handoff ledger between entries rather than cutting a condition in half.
+- Keep conditions intact when shortening compaction anchors and handoff ledgers.
 
 ## [11.1.0] - 2026-12-17
 

@@ -488,7 +488,8 @@ not a second ledger. After native compaction the one-shot continuity handoff
 uses current privacy settings both when written and when read back.
 Compact projects the same block into a 4,000-character capsule for this
 handoff and Session. It fits constraints and decision/response pairs whole
-or counts omissions. Session cuts the ledger only between lines.
+or counts omissions. Compaction anchors and Session handoffs mark truncation
+rather than keeping the first half of a decision.
 See [state, caching and persistence](#state-caching-and-persistence).
 
 ## 3. Block compaction
@@ -609,8 +610,9 @@ can skip maps that exceed the remaining token budget.
    readable `details.block` tagged `engine: "block/1"`. State written by
    earlier releases is read as extra facts, not rewritten. Pi summary wrappers
    misclassified as model decisions are filtered on import and when reading
-   an existing block. The block lives in
-   Pi's compaction entry; a separate schema-3 snapshot carries issue overrides,
+   an existing block. A legacy decision and its response are imported
+   together or counted as omitted. The block lives in Pi's compaction
+   entry; a separate schema-3 snapshot carries issue overrides,
    not the full record. Status, session handoff and the native continuity
    bridge read the block from there.
 2. **Collect evidence.** `engine/scan-window.ts` distinguishes live user text
@@ -620,7 +622,8 @@ can skip maps that exceed the remaining token budget.
    Codemode previews skip output counters. The first and last payload
    lines share a success preview; a warning or error has separate room.
    The reducer keeps the latest results by message index when its fact
-   table is full.
+   table is full. The scan keeps an operation signature for each matched
+   result so a retry can still be checked after the table fills.
    A later success for the same command can close an unpinned issue before
    the model runs. The reducer sees a bounded list of these closures because
    an earlier batch can still describe the work as pending.
@@ -635,16 +638,28 @@ can skip maps that exceed the remaining token budget.
    rule in the history does not make it active. Closing a user decision
    needs a later user citation. A new or rewritten user decision must
    match the entire scrubbed turn, not a selected span or one sentence.
-   The optional `wholeTurnId` ties attribution to that exact evidence ID;
-   legacy citations alone do not prove the quote was complete. An overlong
-   user decision is refused with a note, not stored as a prefix. Only later evidence can close
-   a peer request. A peer reply is not evidence that a reported technical
-   problem was fixed. A failure can replace one issue with another, but
-   ending the issue requires an eligible citation that is not a failed result.
-   A completion supported only by failed commands cannot
-   enter Done or recent history, or retire pending work. A later cited
-   failure also outweighs an earlier success. Without a user
-   or non-failed tool citation, a report stays unconfirmed in both sections.
+   A replacement must quote the user turn that authorizes it. A later
+   exact repeat takes precedence over an earlier reversal. The branch
+   scan compares the words after Pi's latest edit but before redaction.
+   Only entry IDs and positions survive that comparison: two addresses
+   masked to the same placeholder do not make two decisions identical.
+   On read, `wholeTurnId` must still match the source on this branch.
+   A less restrictive reader keeps an existing mask. A missing source
+   removes attribution. If Pi omitted the message or its text contradicts
+   the decision, `sourceMismatch` withholds the choice from the reducer,
+   summary and capsule until a new whole turn verifies it.
+   Neither case lets the model override a user choice.
+   An overlong user decision is refused with a note, not stored as a prefix.
+   Only later evidence can close a peer request. A peer reply does not
+   prove a fix. A failure can replace one issue with another, but closing
+   the issue requires a citation that is not a failed result.
+   A failed command cannot establish completion or retire pending work.
+   A later cited failure outweighs an earlier success even when the reducer
+   splits the same task across Done entries. A later user citation or a
+   successful retry of the failed operation can resolve it. When both
+   tool calls are missing, only results naming the same tool can match.
+   Anonymous results do not match. Reports without user or tool support
+   stay unconfirmed in Done and recent history.
    The engine derives this signal; the reducer cannot assert it.
    A failure resolved by a later retry cannot open an issue on its own. After applying
    changes, only an open issue can supply the blocker. The newest cited
@@ -665,11 +680,14 @@ can skip maps that exceed the remaining token budget.
    The original entries remain in `details.block`.
 4. **Render and commit.** `engine/render.ts` prices the handoff for the
    model that will read it. It keeps pinned issues first, makes room for
-   the newest issue and decision, then fits whole user rules. Remaining
+   the newest issue and decision that fit, then adds whole user rules.
+   User decisions are shown whole or counted as omitted. A decision
+   without proof of its user source waits for live rules and open issues.
+   An oversized decision does not hide shorter choices. Remaining
    issues, decisions and distinct older model rules take turns. Identical
    rules can share a line. Related rewordings use only the space left after
    open work; rules with different exceptions stay eligible in the first
-   pass. Spare room can expand decision previews, newest first, without
+   pass. Spare room can expand model decision previews, newest first, without
    displacing user rules or open issues. The renderer counts omissions
    without deleting the stored entries. Open work can borrow from the
    initial 16% path allowance, leaving a 4% path allowance plus reserved
