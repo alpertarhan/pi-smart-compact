@@ -55,6 +55,8 @@ export interface ScanResult {
  promptFacts: ObservedFact[];
  /** Per-message outcomes survive deduplication of command signatures in the fact table. */
  failedResults: ReadonlySet<number>;
+ /** Every tool result, including runs absent from the prompt. */
+ resultSignatures: ReadonlyMap<number, string>;
  literals: Map<string, BlockLiteral>;
  steering: SteeringCandidate[];
  quotes: SaidCandidate[];
@@ -385,6 +387,7 @@ const FACT_CAP = 20;
 function observedFacts(messages: LlmMessage[], errors: ToolEvidence["errors"], tcIdx: ToolCallIndex) {
  const facts: ObservedFact[] = [];
  const failedResults = new Set(errors.map(error => error.index));
+ const resultSignatures = new Map<number, string>();
  const push = (fact: Omit<ObservedFact, "id">) => facts.push({ id: "o" + facts.length, ...fact });
  for (const error of errors) {
   const text = error.message.split(NL)[0].slice(0, 160);
@@ -399,23 +402,31 @@ function observedFacts(messages: LlmMessage[], errors: ToolEvidence["errors"], t
   if (message.role !== "toolResult") continue;
   if (message.isError) failedResults.add(i);
   const call = toolCallForResult(tcIdx, message.toolCallId ?? "", i);
-  if (!call) continue;
-  const text = extractText(message.content);
+  if (!call) {
+   // Without a call, compare only named tools; an anonymous result proves no retry.
+   const tool = normalizeToolName(message.toolName);
+   resultSignatures.set(i, "orphan" + NUL + (tool || NUL + i));
+   continue;
+  }
   const operation = classifyToolOperation(call.arguments, call.name);
   if (operation === "unknown") {
-   if (message.isError) continue;
    const tool = normalizeToolName(call.name);
+   resultSignatures.set(i, "free" + NUL + tool);
+   if (message.isError) continue;
    const prior = freeSuccess.get(tool);
    if (prior) prior.last = i;
    else freeSuccess.set(tool, { first: i, last: i });
    continue;
   }
+  const sig = toolOperationSignature(call.name, call.arguments);
+  resultSignatures.set(i, sig);
   if (operation !== "execute") continue;
+  const text = extractText(message.content);
   const command = shellCommandArgument(call.arguments);
   const ok = message.isError ? isCleanCommandExitOne(text, command) : !hasCommandFailureSignal(text, command);
   if (ok) failedResults.delete(i);
   else failedResults.add(i);
-  lastRun.set(toolOperationSignature(call.name, call.arguments), { m: i, ok, tool: call.name, nonReplyCommand: !!command && !AGM_REPLY.test(command) });
+  lastRun.set(sig, { m: i, ok, tool: call.name, nonReplyCommand: !!command && !AGM_REPLY.test(command) });
  }
  for (const [tool, { first, last }] of freeSuccess) {
   push({ kind: "run", tool, sig: "free" + NUL + tool, text: first === last ? "first success" : "last success", m: last, ok: true });
@@ -429,7 +440,7 @@ function observedFacts(messages: LlmMessage[], errors: ToolEvidence["errors"], t
  for (const [tool, { first, last }] of freeSuccess) {
   if (first !== last) push({ kind: "run", tool, sig: "free" + NUL + tool, text: "first success", m: first, ok: true });
  }
- return { promptFacts, failedResults, facts: facts.sort((a, b) => a.m - b.m) };
+ return { promptFacts, failedResults, resultSignatures, facts: facts.sort((a, b) => a.m - b.m) };
 }
 
 // ── Literal index and steering candidates (spec 4.1) ────────────────────────
@@ -528,7 +539,7 @@ export function scanWindow(input: ScanInput): ScanResult {
  const { messages, entryIds, branch } = input;
  const { tcIdx, fileOps, errors } = input.toolEvidence?.messages === messages ? input.toolEvidence : collectToolEvidence(messages);
  const index = literalIndex(messages, entryIds, input.scrubText);
- const { facts, promptFacts, failedResults } = observedFacts(messages, errors, tcIdx);
+ const { facts, promptFacts, failedResults, resultSignatures } = observedFacts(messages, errors, tcIdx);
  const anchors = anchorEntryIds(branch, input.navigationEnabled);
  const anchorAt = new Set<number>();
  messages.forEach((message, i) => {
@@ -550,7 +561,7 @@ export function scanWindow(input: ScanInput): ScanResult {
   if (custom !== undefined && omittedFromMap(custom)) customOmitted[custom] = (customOmitted[custom] ?? 0) + 1;
  }
  return {
-  batches, facts, promptFacts, failedResults, literals: index.literals, steering: index.steering, quotes: index.quotes, paths: index.paths, commands: index.commands,
+  batches, facts, promptFacts, failedResults, resultSignatures, literals: index.literals, steering: index.steering, quotes: index.quotes, paths: index.paths, commands: index.commands,
   fileOps, errors, mapInputTokens: batches.reduce((sum, batch) => sum + batch.tokenEstimate, 0), counters: { customOmitted },
  };
 }

@@ -1149,18 +1149,175 @@ describe("runBlockEngine", () => {
   expect(rc.details.block!.entries).toEqual([]);
  });
 
+ const testAttempt = (id: string, failed: boolean, command = "bun test") => [
+  command ? makeToolCallMessage(id, "bash", { command }) : makeAssistantMessage("Checking."),
+  makeToolResultMessage(id, "bash", failed ? "1 fail" : "1 pass", failed),
+ ];
+
  it.each([true, false])("uses the last cited test result for completion (retry failed: %s)", async failed => {
-  const attempt = (id: string, error: boolean) => [
-   makeToolCallMessage(id, "bash", { command: "bun test" }),
-   makeToolResultMessage(id, "bash", error ? "1 fail" : "1 pass", error),
-  ];
   const t = "Suite passed";
-  const { rc } = await runOn([...attempt("a", !failed), ...attempt("b", failed)], [], JSON.stringify({
+  const { rc } = await runOn([...testAttempt("a", !failed), ...testAttempt("b", failed)], [], JSON.stringify({
    done: [{ t, s: "observed", ev: ["m3", "m1"] }], inFlight: [{ t, s: "planned" }],
   }));
   expect(rc.finalSummary.split("### Done")[1].split("###")[0].includes(t)).toBe(!failed);
   expect(rc.details.block?.recent?.some(item => item.text === t) ?? false).toBe(!failed);
   expect(rc.finalSummary.includes(t + " (planned)")).toBe(failed);
+ });
+
+ const retries = [
+  ["failed retry", false, "bun test", false],
+  ["successful retry", true, "bun test", true],
+  ["different command", true, "bun lint", false],
+  ["unidentified result", true, "", false],
+ ] as const;
+
+ it.each(retries)("reconciles split Done evidence before recording progress: %s", async (_, firstFailed, command, completed) => {
+  const t = "Verify the suite";
+  const messages = [...testAttempt("a", firstFailed), ...testAttempt("b", !firstFailed, command)];
+  for (const refs of [["m1", "m3"], ["m3", "m1"]]) {
+   const { rc } = await runOn(messages, [], JSON.stringify({
+    done: refs.map(ref => ({ t, s: "observed", ev: [ref] })),
+    inFlight: [{ t, s: "planned" }], next: [t],
+   }));
+   expect(rc.finalSummary.split("### Done")[1].split("###")[0].includes(t)).toBe(completed);
+   expect(rc.details.block!.recent?.filter(item => item.text === t)).toHaveLength(completed ? 1 : 0);
+   expect(rc.finalSummary.includes(t + " (planned)")).toBe(!completed);
+   expect(rc.finalSummary.includes("1. " + t)).toBe(!completed);
+  }
+ });
+
+ it("orders unsigned results within each task without borrowing another task's success", async () => {
+  const { rc } = await runOn([...testAttempt("a", true, ""), ...testAttempt("b", false, "")], [], JSON.stringify({
+   done: [
+    { t: "Verify", s: "observed", ev: ["m3"] }, { t: "Verify", s: "observed", ev: ["m1"] },
+    { t: "Publish", s: "observed", ev: ["m1"] },
+   ],
+   next: ["Verify", "Publish"],
+  }));
+  expect(rc.details.block!.recent?.map(item => item.text)).toEqual(["Verify"]);
+  expect(rc.finalSummary).toContain("1. Publish");
+ });
+
+ it.each(retries)("checks all cited attempts before closing an unsigned issue: %s", async (_, firstFailed, command, completed) => {
+  const t = "Verify the suite";
+  const messages = [...testAttempt("a", firstFailed), ...testAttempt("b", !firstFailed, command)];
+  const { rc } = await runOn(messages, [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text: t }, { op: "close", id: "i1", ev: ["m1", "m3"] }],
+   inFlight: [{ t, s: "planned" }], next: [t],
+  }));
+  expect(rc.details.block!.entries[0].status).toBe(completed ? "closed" : "open");
+  expect(rc.finalSummary.includes(t + " (planned)")).toBe(!completed);
+  expect(rc.finalSummary.includes("1. " + t)).toBe(!completed);
+ });
+
+ const retryReport = (t: string, ev: string[]) => JSON.stringify({
+  ops: [{ op: "add", kind: "issue", text: t }, { op: "close", id: "i1", ev }],
+  done: [{ t, s: "observed", ev }], next: [t],
+ });
+
+ it.each([
+  ["bash", "read", false],
+  [undefined, undefined, false],
+  ["functions.bash", "bash", true],
+ ] as const)("matches a missing call only to another result from the same known tool: %s → %s", async (failed, passed, completed) => {
+  const task = "Check the build";
+  const { rc } = await runOn([
+   makeToolResultMessage("a", failed, "failed", true), makeToolResultMessage("b", passed, "ok"),
+  ], [], retryReport(task, ["m1", "m0"]));
+  expect(rc.details.block!.entries[0].status).toBe(completed ? "closed" : "open");
+  expect(rc.details.block!.recent?.some(item => item.text === task)).toBe(completed);
+  expect(rc.finalSummary.includes("1. " + task)).toBe(!completed);
+ });
+
+ it("accepts a cited user confirmation after a failure, not a peer report or an older confirmation", async () => {
+  const task = "Verify the suite";
+  const peer = makeUserMessage("agm message a from sam:\n  All tests passed.", { customType: "agent_mesh" });
+  const { rc } = await runOn([
+   ...testAttempt("a", true), makeUserMessage("I reran bun test; all 14 passed."), peer, ...testAttempt("b", true),
+  ], [], JSON.stringify({
+   done: [
+    { t: task, s: "observed", ev: ["m2", "m1"] },
+    { t: "Uncited", s: "observed", ev: ["m1"] },
+    { t: "Peer report", s: "observed", ev: ["m1", "m3"] },
+    { t: "Failed again", s: "observed", ev: ["m5", "m2"] },
+   ],
+   inFlight: [{ t: task, s: "planned" }], next: [task],
+  }));
+  expect(rc.details.block!.recent?.filter(item => item.kind === "done")).toEqual([expect.objectContaining({ text: task, supported: true })]);
+  expect(rc.finalSummary).not.toContain(task + " (planned)");
+  expect(rc.finalSummary).not.toContain("1. " + task);
+ });
+
+ it("keeps a merged task's successful retry in recent history without reversing tied outcomes", async () => {
+  const { rc } = await runOn([
+   ...testAttempt("a", true), ...testAttempt("b", false, "bun build"),
+   ...testAttempt("c", false, "bun lint && bun check"), ...testAttempt("d", false),
+  ], [], JSON.stringify({ done: [
+   { t: "Suite", s: "observed", ev: ["m1"] },
+   { t: "Build", s: "observed", ev: ["m3"] },
+   { t: "Lint", s: "observed", ev: ["m5"] },
+   { t: "Check", s: "observed", ev: ["m5"] },
+   { t: "Suite", s: "observed", ev: ["m7"] },
+  ] }));
+  expect(rc.details.block!.recent?.map(item => item.text)).toEqual(["Lint", "Check", "Suite"]);
+  expect(rc.finalSummary).toContain("### Done\n- Suite\n- Lint\n- Check\n- Build");
+ });
+
+ it("uses even a middle retry omitted from the fact table for Done and closure", async () => {
+  const t = "Run the suite";
+  const ev = ["m1", "m5"];
+  const { rc } = await runOn([
+   ...testAttempt("a", true), ...testAttempt("b", false), ...testAttempt("c", false), ...testAttempt("d", false),
+  ], [], retryReport(t, ev));
+  expect(rc.details.block!.entries[0].status).toBe("closed");
+  expect(rc.details.block!.recent).toContainEqual(expect.objectContaining({ text: t, supported: true }));
+ });
+
+ it.each(["assistant", "read"])("does not use an unrelated %s as a retry of an orphan failure", async kind => {
+  const t = "Retry upload";
+  const ev = ["m1", kind === "read" ? "m3" : "m2"];
+  const { rc } = await runOn([
+   ...testAttempt("a", true, ""),
+   ...(kind === "read" ? [makeToolCallMessage("b", "read", { path: "file.ts" }), makeToolResultMessage("b", "read", "ok")]
+    : [makeAssistantMessage("All good.")]),
+  ], [], retryReport(t, ev));
+  expect(rc.details.block!.entries[0].status).toBe("open");
+  expect(rc.details.block!.recent).toEqual([]);
+  expect(rc.finalSummary).toContain("1. " + t);
+ });
+
+ it.each([["m1", "m3"], ["m3"]] as const)("does not retire a signed test failure on a lint pass cited with %s", async (...ev) => {
+  const t = "Run the suite";
+  const { rc } = await runOn([...testAttempt("a", true), ...testAttempt("b", false, "bun lint")], [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text: t, ev: ["m1"] }, { op: "close", id: "i1", ev }],
+   done: [{ t, s: "observed", ev: ["m1", "m3"] }], inFlight: [{ t, s: "planned" }], next: [t],
+  }));
+  expect(rc.details.block!.entries[0].status).toBe("open");
+  expect(rc.finalSummary).toContain(t + " (planned)");
+  expect(rc.finalSummary).toContain("1. " + t);
+ });
+
+ it("remembers the failed operation when a close cites only unrelated evidence", async () => {
+  const t = "Verify the suite";
+  const open = { op: "add", kind: "issue", text: t, ev: ["m1"] };
+  const close = { op: "close", id: "i1", ev: ["m1"] };
+  const prior = await runOn(testAttempt("a", true), [], JSON.stringify({ ops: [open] }));
+  const carried = await runOn(testAttempt("b", false, "bun lint"), [
+   { id: "base", type: "compaction", details: prior.rc.details },
+  ], JSON.stringify({ ops: [close] }));
+  expect(carried.rc.details.block!.entries[0].status).toBe("open");
+  const current = await runOn([...testAttempt("a", true, ""), makeAssistantMessage("Done.")], [],
+   JSON.stringify({ ops: [open, { ...close, ev: ["m2"] }] }));
+  expect(current.rc.details.block!.entries[0].status).toBe("open");
+ });
+
+ it("keeps a plan citing a resolved error when the operation fails again", async () => {
+  const t = "Verify the suite";
+  const { rc } = await runOn([...testAttempt("a", true), ...testAttempt("b", false), ...testAttempt("c", true)], [], JSON.stringify({
+   done: [{ t, s: "observed", ev: ["m1", "m3", "m5"] }], inFlight: [{ t, s: "planned", ev: ["m1"] }], next: [t],
+  }));
+  expect(rc.finalSummary).toContain(t + " (planned)");
+  expect(rc.finalSummary).toContain("1. " + t);
  });
 
  it("keeps a reported outcome unconfirmed through compaction and aging, without retiring pending work", async () => {
@@ -1576,6 +1733,26 @@ describe("runBlockEngine", () => {
   expect(rc.finalSummary).toContain("Check the docs (planned)");
   expect(rc.finalSummary).toContain("1. Check the docs");
   if (siblings) expect(rc.finalSummary).toContain("Audit the build (planned)");
+ });
+
+ it("does not retire a proposal when a later status update is observed, not planned", async () => {
+  const request = "Ask for access";
+  const { rc } = await runOn([
+   makeAssistantMessage("Installed. Ask for access."),
+   makeToolCallMessage("check", "bash", { command: "verify" }), makeToolResultMessage("check", "bash", "Verified"),
+   makeAssistantMessage("Release underway"),
+   ...testAttempt("a", false), ...testAttempt("b", true),
+  ], [], JSON.stringify({
+   done: [
+    { t: "Installed", s: "observed", ev: ["m0"] }, { t: "Verified", s: "observed", ev: ["m2"] },
+    { t: "Suite passed", s: "observed", ev: ["m5", "m7"] },
+   ],
+   inFlight: [{ t: request, s: "planned", ev: ["m0"] }, { t: "Release underway", s: "observed", ev: ["m3"] }],
+   next: [request],
+  }));
+  expect(rc.finalSummary).toContain(request + " (planned)");
+  expect(rc.finalSummary).toContain("1. " + request);
+  expect(rc.details.block!.notes?.join(" ") ?? "").not.toContain(request);
  });
 
  it("does not retire a proposal on a failed command that the reducer mistook for confirmation", async () => {
