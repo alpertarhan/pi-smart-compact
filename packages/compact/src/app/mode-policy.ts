@@ -40,6 +40,12 @@ export function resolveMode(requested: CompactionMode, contextPercent: number): 
   return "balanced";
 }
 
+export function adaptiveKeepTarget(keepRecentTokens: number, modelContextWindow?: number): number {
+  return modelContextWindow
+    ? Math.min(keepRecentTokens * 2, Math.max(keepRecentTokens, modelContextWindow * 0.04))
+    : keepRecentTokens;
+}
+
 export function effectiveBudget(configured: number, modeDefault: number, override?: number): number {
   if (override !== undefined && override > 0) return override;
   if (configured <= 0) return modeDefault;

@@ -107,6 +107,18 @@ describe("status data", () => {
     expect(await (await buildStatus(ctx, deps())).metrics()).toContain("Mode: auto → balanced · 6,000 summary / 20,000 recent tokens");
   });
 
+  it("labels the auto mode budgets as presets when retention adapts to a large window", async () => {
+    const ctx = context("s-large-window") as Parameters<typeof buildStatus>[0];
+    Object.assign(ctx, { model: fakeModel("model", 1_000_000) });
+    ctx.getContextUsage = () => ({ tokens: 210_000, contextWindow: 1_000_000, percent: 21 });
+    const status = await buildStatus(ctx, deps());
+    const mode = (await status.metrics()).split("\n").find(line => line.startsWith("Mode: auto"));
+    expect(mode).toContain("fast · 3,000 summary / 10,000 recent tokens (profile presets; actual retention varies)");
+    expect(mode).toContain("manual target: 20,000 recent tokens");
+    const small = await buildStatus(context("s-small-window"), deps());
+    expect(await small.metrics()).not.toContain("manual target:");
+  });
+
   it("names the mode and the trigger, then the agent tool in its three states", async () => {
     const on = await buildStatus(context("s-state"), deps());
     expect(rowsOf(on, "State")[0]?.value).toBe("auto · When idle");
