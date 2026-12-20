@@ -246,6 +246,18 @@ describe("continuity state", () => {
     expect(renderContinuityCapsule(state, 4_000, capsule)).toBe("");
   });
 
+  it("keeps leading comparisons in labelled rules, decisions and responses on one line", () => {
+    const capsule = renderContinuityCapsule(makeState({
+      constraints: [{ id: "c1", text: "> 5% failures: abort rollout", category: "requirement", confidence: 1 }],
+      decisions: [{ id: "d1", summary: "> 10 retries?", userResponse: "> 3\u0000retries:\nstop", type: "explicit" }],
+    }));
+    expect(capsule.split("\n")).toEqual([
+      "## Continuity Ledger",
+      "- Constraint: > 5% failures: abort rollout",
+      "- Decision: > 10 retries? → > 3 retries: stop",
+    ]);
+  });
+
   it("flags missing whole entries without losing shorter rules or unrelated history", () => {
     const state = makeFullState({
       constraints: ["Deploy ".padEnd(4_000, "x") + " staging-only.", "Keep logs"].map((text, id) =>

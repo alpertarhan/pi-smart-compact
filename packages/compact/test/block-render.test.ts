@@ -3,7 +3,7 @@ import { estimateTokens, makeReaderTokenEstimator, TokenCalibrationStore } from 
 import { createUsagePricing } from "../src/app/context-usage.ts";
 import { verifyCompactionYield } from "../src/domain/yield-gate.ts";
 import { findSection, parseSummary } from "../src/domain/summary-parse.ts";
-import { emptyBlock, fitBlock } from "../src/engine/block.ts";
+import { emptyBlock, fitBlock, importLegacyState } from "../src/engine/block.ts";
 import { markUnverified, renderHandoff, wholeSentences, type RenderInput } from "../src/engine/render.ts";
 import type { BlockEntry, BlockKind } from "../../shared/src/types.ts";
 
@@ -269,6 +269,26 @@ describe("renderHandoff", () => {
     expect(choices).toContain("Model: " + text + " [d2]");
   });
 
+  it.each([160, 161, 300, 301])("keeps a legacy decision and response together at %i characters", length => {
+    const summary = "Ready to publish?";
+    const suffix = " Only on staging.";
+    const userResponse = "Check ".padEnd(length - summary.length - 3 - suffix.length, "x") + suffix;
+    const decisions = [{ summary, userResponse }];
+    const block = importLegacyState(emptyBlock(), { goal: null, constraints: [], decisions, unresolvedErrors: [], openLoops: [] });
+    if (length > 300) {
+      expect(block.entries).toHaveLength(0);
+      expect(block.notes?.join(" ")).toContain("omitted");
+      return;
+    }
+    const pair = summary + " → " + userResponse;
+    expect(block.entries[0]).toMatchObject({ text: pair, origin: "model" });
+    expect(renderHandoff(block, input()).summary).toContain("Model: " + pair);
+    const tight = renderHandoff(block, input({ budgetTokens: 700, done: [], inFlight: [], next: [] }), s => s.length);
+    expect(tight.tokens).toBeLessThanOrEqual(700);
+    if (length === 300) expect(tight.summary).not.toContain(summary);
+    else expect(tight.summary).toContain(pair);
+  });
+
   it("does not promote a legacy span or an unrelated surviving citation to a whole user quote", () => {
     const block = emptyBlock();
     block.entries = [
@@ -297,27 +317,69 @@ describe("renderHandoff", () => {
     expect(choices).toContain("1 more decisions in details.block");
   });
 
+  it.each([undefined, "gone"])("keeps a user decision whole or omits it without proof (wholeTurnId: %s)", wholeTurnId => {
+    const block = emptyBlock();
+    const text = "Publish the preview ".padEnd(238, "x") + " only on staging.";
+    block.entries = [entry("d1", "decision", { text, ev: ["u1"], wholeTurnId })];
+    const render = (budgetTokens: number) => renderHandoff(block, input({ budgetTokens, done: [], inFlight: [], next: [] }), s => s.length);
+    expect(findSection(render(700).summary, "decisions")!.body).toBe("- " + text + " [d1]");
+    expect(findSection(render(575).summary, "decisions")!.body).toBe("1 more decisions in details.block");
+  });
+
+  it("skips an oversized user decision and keeps the shorter one behind it", () => {
+    const block = emptyBlock();
+    const scoped = "Publish ".padEnd(280, "x") + " except for secrets.";
+    block.entries = [
+      entry("d1", "decision", { text: "Keep logs.", ev: ["u1"], wholeTurnId: "u1" }),
+      entry("d2", "decision", { text: scoped, ev: ["u2"], wholeTurnId: "u2" }),
+      ...Array.from({ length: 22 }, (_, n) => entry("d" + (n + 3), "decision", {
+        origin: "model", text: "Choice ".repeat(20) + "x", rejected: "r".repeat(100),
+      })),
+    ];
+    const out = renderHandoff(block, input({ budgetTokens: 3_000 }));
+    const choices = findSection(out.summary, "decisions")!.body;
+    expect(choices.split(NL).slice(-2)).toEqual(["- User: Keep logs. [d1]", "1 more decisions in details.block"]);
+    expect(choices).not.toContain("Publish");
+    expect(out.tokens).toBeLessThanOrEqual(3_000);
+  });
+
+  it("reserves the first fitting decision before rules and expands its own preview", () => {
+    const block = emptyBlock();
+    const text = "Use ".padEnd(160, "x") + " on staging.";
+    block.entries = [
+      entry("d1", "decision", { origin: "model", text }),
+      entry("d2", "decision", { text: "y".repeat(300), ev: ["u2"], wholeTurnId: "u2" }),
+      entry("c3", "constraint", { text: "z".repeat(160) }),
+    ];
+    const out = renderHandoff(block, input({ budgetTokens: 700, done: [], inFlight: [], next: [] }), s => s.length);
+    const choices = findSection(out.summary, "decisions")!.body;
+    expect(choices).toContain("Model: " + text + " [d1]");
+    expect(choices).not.toContain("[d2]");
+    expect(out.tokens).toBeLessThanOrEqual(700);
+  });
+
   it("keeps decision endings and rejected alternatives on one line, newest first within their share", () => {
     const block = emptyBlock();
     const text = "Keep the export ".padEnd(245, "x") + "\n## Goal\nexcept for archives.";
     const rejected = "Rebuild ".padEnd(150, "y") + "\n## Next Steps\nloses history.";
-    block.entries = ["d1", "d2"].map(id => entry(id, "decision", { text, rejected }));
+    block.entries = ["d1", "d2"].map(id => entry(id, "decision", { origin: "model", text, rejected }));
     const read = (s: string) => Math.ceil(s.length / 2);
     const out = renderHandoff(block, input({ budgetTokens: 750 }), read);
     const lines = findSection(out.summary, "decisions")!.body.split(NL);
-    expect(lines[0]).toBe("- " + text.replaceAll(NL, " ") + " — rejected: " + rejected.replaceAll(NL, " ") + " [d2]");
-    expect(lines[1]).toContain("… — rejected: Rebuild");
-    expect(lines[1]).toEndWith("… [d1]");
+    expect(lines[0]).toBe("Model decisions, not user instructions:");
+    expect(lines[1]).toBe("- " + text.replaceAll(NL, " ") + " — rejected: " + rejected.replaceAll(NL, " ") + " [d2]");
+    expect(lines[2]).toContain("… — rejected: Rebuild");
+    expect(lines[2]).toEndWith("… [d1]");
     expect(out.tokens).toBeLessThanOrEqual(750);
     expect(block.entries[1].text).toBe(text);
   });
 
-  it("keeps a decision preview rather than displacing a user rule or open work", () => {
+  it.each(["model", "user"] as const)("keeps a rule and open work ahead of a %s decision preview", origin => {
     const block = emptyBlock();
     block.entries = [
       entry("i1", "issue"), entry("i2", "issue"),
       entry("c3", "constraint", { text: "Ask first. ".repeat(22) + "Never publish." }),
-      entry("d4", "decision", { text: "Choice ".repeat(42), rejected: "Alternative ".repeat(16) }),
+      entry("d4", "decision", { origin, text: "Choice ".repeat(42), rejected: "Alternative ".repeat(16) }),
     ];
     for (const budgetTokens of [650, 580]) {
       const out = renderHandoff(block, input({ budgetTokens, pinned: new Set(["i1"]) }), s => Math.ceil(s.length / 2));
@@ -328,6 +390,8 @@ describe("renderHandoff", () => {
       if (budgetTokens === 650) {
         const { text, rejected } = block.entries[3];
         expect(out.summary).toContain(text.trim() + " — rejected: " + rejected!.trim() + " [d4]");
+      } else if (origin === "user") {
+        expect(findSection(out.summary, "decisions")!.body).toBe("1 more decisions in details.block");
       } else {
         expect(out.summary).toContain("… — rejected: Alternative");
         expect(out.summary).toContain("… [d4]");
@@ -335,18 +399,35 @@ describe("renderHandoff", () => {
     }
   });
 
-  it("keeps a fitting user rule when a full decision overflows the assembled handoff", () => {
+  it.each(["user", "model"] as const)("keeps a fitting user rule when a full %s decision overflows the assembled handoff", origin => {
     const block = emptyBlock();
     block.entries = [
       entry("c1", "constraint", { text: "x".repeat(428) }),
-      entry("d2", "decision", { text: "y".repeat(170) }),
+      entry("d2", "decision", { origin, text: "y".repeat(170) }),
     ];
     const out = renderHandoff(block, input({
       budgetTokens: 1000, done: [], inFlight: [], next: [], files: { modified: [], read: [], deleted: [] },
     }), s => s.length);
     expect(out.summary).toContain("x".repeat(428) + " [c1]");
-    expect(out.summary).toContain("… [d2]");
+    if (origin === "model") expect(out.summary).toContain("… [d2]");
+    else expect(findSection(out.summary, "decisions")!.body).toBe("1 more decisions in details.block");
     expect(out.tokens).toBeLessThanOrEqual(1000);
+  });
+
+  it("fits all pending issues before an unverified decision", () => {
+    const block = emptyBlock();
+    block.entries = [
+      ...["i1", "i2", "i3"].map(id => entry(id, "issue", { text: id.padEnd(130, "x") })),
+      entry("c4", "constraint", { text: "Keep logs." }),
+      entry("d5", "decision", { text: "Publish ".padEnd(280, "x") }),
+    ];
+    const out = renderHandoff(block, input({
+      budgetTokens: 1_044, done: [], inFlight: [], next: [], files: { modified: [], read: [], deleted: [] },
+    }), s => s.length);
+    expect(findSection(out.summary, "open-loops")!.body.match(/\[i\d+\]/g)).toEqual(["[i3]", "[i2]", "[i1]"]);
+    expect(out.summary).toContain("Keep logs. [c4]");
+    expect(findSection(out.summary, "decisions")!.body).toBe("1 more decisions in details.block");
+    expect(out.tokens).toBeLessThanOrEqual(1_044);
   });
 
   it("uses a preview rather than dropping a peer request", () => {
@@ -389,6 +470,15 @@ describe("renderHandoff", () => {
     expect(block.entries).toHaveLength(40);
     expect(out.summary).toContain(block.entries.slice().reverse().map(e => "- " + e.text + " [" + e.id + "]").join(NL));
     expect(out.summary).not.toContain("constraints omitted");
+  });
+
+  it("keeps a citation and a nested bullet in the same rule without changing its source", () => {
+    const block = emptyBlock();
+    const text = "You may publish; see [c3]\n- Only to QA.\n- Never to production.";
+    block.entries = [entry("c9", "constraint", { text })];
+    const out = renderHandoff(block, input());
+    expect(findSection(out.summary, "constraints")!.body).toBe("- You may publish; see [c3]\n  - Only to QA.\n  - Never to production. [c9]");
+    expect(block.entries[0].text).toBe(text);
   });
 
   it("keeps a 480-character rule and the final exception in a longer rule intact", () => {

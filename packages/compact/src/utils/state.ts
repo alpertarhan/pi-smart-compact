@@ -29,7 +29,7 @@ import {
  scopedCompactionStateFile,
 } from "../../../shared/src/infra/paths.ts";
 import { writeJsonSync, readJsonSync } from "../../../shared/src/infra/fs.ts";
-import { decisionSource, summaryEvidenceLine } from "../domain/summary-parse.ts";
+import { decisionSource, labelledEvidence, summaryEvidenceLine } from "../domain/summary-parse.ts";
 
 function getStatePath(projectId: string, state?: CompactionState): string {
  if (!state?.scope) return compactionStateFile(projectId);
@@ -619,9 +619,7 @@ export function renderContinuityCapsule(
    omitted++;
    return;
   }
-  const text = summaryEvidenceLine(value, value.length);
-  const answer = summaryEvidenceLine(response, response.length);
-  if (!add(label, (text ? source + text : "") + (answer ? " → " + answer : ""))) omitted++;
+  if (!add(label, labelledEvidence(value, response, source))) omitted++;
  };
  for (const item of state.constraints) whole("Constraint", item.text);
  for (const item of state.decisions) {

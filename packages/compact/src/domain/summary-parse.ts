@@ -31,13 +31,25 @@ export function decisionSource(origin: BlockOrigin | undefined): string {
 	}
 }
 
-/** Collapse untrusted extracted evidence to one Markdown-safe line. */
-export function summaryEvidenceLine(value: string, maxLength: number): string {
-	const line = value
+/** After a label, Markdown markers can be meaningful operators (e.g. "> 5%"). */
+function inlineEvidence(value: string): string {
+	return value
 		.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
 		.replace(/\s+/g, " ")
-		.trim()
-		.replace(/^(?:(?:#{1,6}|[-*+]|>)\s+)+/, "");
+		.trim();
+}
+
+export const RESPONSE_SEPARATOR = " → ";
+
+export function labelledEvidence(value: string, response = "", source = ""): string {
+	const text = inlineEvidence(value);
+	const answer = inlineEvidence(response);
+	return (text ? source + text : "") + (answer ? RESPONSE_SEPARATOR + answer : "");
+}
+
+/** Collapse untrusted extracted evidence to one Markdown-safe line. */
+export function summaryEvidenceLine(value: string, maxLength: number): string {
+	const line = inlineEvidence(value).replace(/^(?:(?:#{1,6}|[-*+]|>)\s+)+/, "");
 	if (line.length <= maxLength) return line;
 	return cutBeforeSplitPath(line, maxLength).trim();
 }
