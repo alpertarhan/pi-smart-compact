@@ -14,8 +14,7 @@ import { loadConfig } from "../../../shared/src/utils/config.ts";
 import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
 import { errorDetail, notifyUser } from "../../../shared/src/utils/issues.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
-import { lastAnchorBoundary } from "../../../shared/src/app/navigation-data.ts";
-import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry } from "../../../shared/src/app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry, boundedAnchorSummary, lastAnchorBoundary } from "../../../shared/src/app/navigation-data.ts";
 import type { HandoffRecall } from "../../../shared/src/app/navigation-types.ts";
 import { showHandoffPanel } from "../ui/handoff-overlay.ts";
 import { handoffHeader, type Handoff, type HandoffSources, type PreparedHandoff } from "./handoff-model.ts";
@@ -133,7 +132,7 @@ export function buildHandoff(
  const hint = pointers.length ? "; " + pointers.join(", ") : "";
  add("evidence", `## Earlier evidence\nRaw history stays in session ${sessionId}${hint}.`);
 
- const render = () => [header, ...sections.map(section => section.text)].join("\n\n");
+ const render = (parts = sections) => [header, ...parts.map(section => section.text)].join("\n\n");
  const reserve = TRUNCATED.length + 2;
  let dropped = false;
  for (const key of CUT_ORDER) {
@@ -145,9 +144,14 @@ export function buildHandoff(
   const limit = text.length - excess - TRUNCATED.length - 1;
   // A partial ledger line can lose the exception to a rule.
   const keep = key === "ledger" ? text.lastIndexOf("\n", limit) : limit;
-  // Keep the heading plus what fits; a section whose heading cannot survive is dropped.
-  if (keep > Math.max(0, text.indexOf("\n"))) sections[index] = { key, text: `${text.slice(0, keep).trimEnd()}\n${TRUNCATED}` };
-  else {
+  const heading = text.indexOf("\n");
+  if ((key === "anchor" || key === "note") && heading >= 0 && keep >= heading) {
+   const title = text.slice(0, heading + 1);
+   sections[index].text = title + (key === "note" ? TRUNCATED
+    : boundedAnchorSummary(text.slice(title.length), text.length - excess - title.length));
+  } else if (heading >= 0 && keep > heading) {
+   sections[index].text = `${text.slice(0, keep).trimEnd()}\n${TRUNCATED}`;
+  } else {
    sections.splice(index, 1);
    dropped = true;
   }
@@ -157,12 +161,18 @@ export function buildHandoff(
  if (content.length > HANDOFF_MAX_CHARS) content = `${content.slice(0, HANDOFF_MAX_CHARS - TRUNCATED.length - 1)}\n${TRUNCATED}`;
 
  const name = scrub(`handoff-${sessionId.slice(0, 8)}`).replace(/[\x00-\x1f\x7f]/g, "").slice(0, ANCHOR_NAME_LIMIT);
- const summary = sources.anchor?.summary.trim() || sources.ledger?.split("\n").slice(0, 12).join("\n") || content.split("\n").slice(0, 12).join("\n");
- return {
-  name: name || "handoff",
-  content,
-  summary: scrub(summary).slice(0, ANCHOR_SUMMARY_LIMIT),
+ const summary = () => {
+  const anchor = sources.anchor?.summary.trim();
+  if (anchor) return boundedAnchorSummary(scrub(anchor));
+  if (sources.ledger) return boundedAnchorSummary(scrub(sources.ledger), ANCHOR_SUMMARY_LIMIT, 12);
+  // Only the assembler knows where a free-form note ends.
+  for (let count = sections.length; count >= 0; count--) {
+   const preview = scrub(count === sections.length ? content : render(sections.slice(0, count)) + "\n" + TRUNCATED);
+   if (preview.length <= ANCHOR_SUMMARY_LIMIT && preview.split("\n", 13).length <= 12) return preview;
+  }
+  return TRUNCATED;
  };
+ return { name: name || "handoff", content, summary: summary() };
 }
 
 /** Collect once and build the seed; null when nothing was recorded and no note was given. */

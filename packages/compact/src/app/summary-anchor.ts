@@ -1,7 +1,7 @@
 /** Summary pseudo-anchor (C): the compaction summary as a recall surface and pivot target. */
 
 import type { AnchorState } from "../../../shared/src/app/navigation-types.ts";
-import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry } from "../../../shared/src/app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, anchorFromEntry, boundedAnchorSummary } from "../../../shared/src/app/navigation-data.ts";
 import { findSection } from "../domain/summary-parse.ts";
 
 const SCRUB_RE = /[\x00-\x1f\x7f]/g;
@@ -69,7 +69,7 @@ export function buildSummaryAnchor(
   const base = ("compaction: " + named).replace(SCRUB_RE, " ").trim().slice(0, ANCHOR_NAME_LIMIT - 6);
   let name = base;
   for (let attempt = 2; taken.has(name); attempt++) name = `${base} · ${attempt}`;
-  const summary = details.summary.slice(0, ANCHOR_SUMMARY_LIMIT);
+  const summary = boundedAnchorSummary(details.summary);
   const anchor: AnchorState = { name, summary, targetId, synthetic: true };
   // The compaction summary is already in context; repeating it here would bill it twice per request.
   // Every reader (lists, recall, pivot) uses details.anchor, so content is only a pointer.

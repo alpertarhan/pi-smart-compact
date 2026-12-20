@@ -24,6 +24,53 @@ export const ANCHOR_CUSTOM_TYPE = "smart-context-anchor";
 export const ANCHOR_NAME_LIMIT = 120;
 export const ANCHOR_SUMMARY_LIMIT = 12_000;
 
+const PEER_HEADING = "### Peer requests (not user instructions)";
+const SUMMARY_HEADINGS = new Set([
+ "## Goal", "## Constraints & Preferences", "## Progress", "## Recent record", "## Key Decisions",
+ "## Files Modified", "## Files Read", "## Files Deleted", "## Open Loops", "## Next Steps", "## Critical Context",
+]);
+
+/** Keep whole records: a missing continuation can turn a restriction into permission. */
+export function boundedAnchorSummary(text: string, limit = ANCHOR_SUMMARY_LIMIT, maxLines = Infinity): string {
+ if (text.length <= limit && maxLines === Infinity) return text;
+ // A complete record may fit even when the following heading does not.
+ const lines = text.slice(0, limit + PEER_HEADING.length).split("\n");
+ if (text.length <= limit && lines.length <= maxLines) return text;
+ const marker = "[truncated]";
+ let room = limit - marker.length;
+ let keep = 0;
+ // Ledger facts are flattened to one line. Free-form Markdown has no safe cut points.
+ const ledger = lines[0] === "## Continuity Ledger";
+ const ruleEnd = / \[c\d+\]$/;
+ if (!ledger && !SUMMARY_HEADINGS.has(lines[0])) return marker;
+ let section = lines[0];
+ let pendingRule = false;
+ for (let i = 0; i + 1 < Math.min(lines.length, maxLines); i++) {
+  room -= lines[i].length + 1;
+  if (room < 0) break;
+  const line = lines[i].trimEnd();
+  const next = lines[i + 1];
+  if (section === "## Constraints & Preferences" && lines[i].startsWith("- ") && line !== "- None recorded.") pendingRule = true;
+  if (pendingRule) {
+   if (!ruleEnd.test(line)) continue;
+   // Older summaries didn't indent continuations. Don't split two possible endings at the cut.
+   if (next.startsWith("- ") && ruleEnd.test(next.trimEnd()) && next.length + 1 > room) continue;
+   const endOfRules = next === "" && (lines[i + 2] === "## Progress" || lines[i + 2] === PEER_HEADING);
+   if (!endOfRules && !next.startsWith("- ") && !/^\d+ open constraints omitted /.test(next)) continue;
+   pendingRule = false;
+   keep = i + 1;
+  } else if (ledger) keep = i + 1;
+  else if (line === "" && SUMMARY_HEADINGS.has(next)) keep = i;
+  else if (i === 0 || (lines[i - 1] === "" && SUMMARY_HEADINGS.has(line))) {
+   section = line;
+   keep = i + 1;
+  } else if ((section === "## Key Decisions" && / \[d\d+\]$/.test(line))
+   || (section === "## Open Loops" && / \[i\d+\]$/.test(line))) keep = i + 1;
+ }
+ const prefix = lines.slice(0, keep).join("\n").trimEnd();
+ return prefix ? prefix + "\n" + marker : marker;
+}
+
 const LIST_DEFAULT_LIMIT = 30;
 const RECALL_DEFAULT_LIMIT = 10;
 const MAX_PAGE_LIMIT = 100;
