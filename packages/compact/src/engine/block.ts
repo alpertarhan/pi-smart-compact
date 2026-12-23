@@ -17,7 +17,7 @@ import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { extractText, HISTORY_SUMMARY_RE, isNonLiveConstraintText } from "../utils/extraction.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
 import { fileKey, fileTask } from "./task-evidence.ts";
-import { legacyGoal, observation, pastDecision, transient } from "../domain/continuity.ts";
+import { decisionPriority, legacyGoal, observation, pastDecision, transient } from "../domain/continuity.ts";
 import { directiveKey, labelledEvidence } from "../domain/summary-parse.ts";
 
 const OPS_CAP = 40;
@@ -317,8 +317,6 @@ export function decisionOrigin(entry: BlockEntry): BlockOrigin | undefined {
  if (userDecision(entry) && (!entry.wholeTurnId || !entry.ev.includes(entry.wholeTurnId))) return;
  return entry.origin;
 }
-
-export const verifiedFirst = (a: BlockEntry, b: BlockEntry) => Number(!decisionOrigin(a)) - Number(!decisionOrigin(b));
 
 export function decisionNotice(entry: BlockEntry): string | undefined {
  if (entry.sourceMismatch === true && !decisionOrigin(entry)) return "Decision withheld: verify the original message [" + entry.id + "]";
@@ -1137,16 +1135,21 @@ export function appendRecent(
 }
 
 /** The count limit applies to open decisions, not to open constraints or issues. */
-export function fitBlock(block: ContinuityBlock): number {
+export function fitBlock(block: ContinuityBlock, pinned?: ReadonlySet<string>): number {
  const expired = block.entries.filter((entry) => entry.closedGen !== undefined && entry.closedGen < block.gen);
  for (const entry of expired) block.entries.splice(block.entries.indexOf(entry), 1);
  if (expired.length) (block.notes ??= []).push("Dropped: " + expired.length + " tombstones older than a generation");
  const decisions = block.entries.filter((entry) => entry.kind === "decision" && entry.status === "open");
  const excess = decisions.length - DECISIONS_KEPT;
  if (excess > 0) {
-  decisions.sort((a, b) => verifiedFirst(b, a) || a.gen - b.gen);
-  for (const entry of decisions.slice(0, excess)) block.entries.splice(block.entries.indexOf(entry), 1);
-  (block.notes ??= []).push("Dropped: " + excess + " oldest decisions beyond " + DECISIONS_KEPT);
+  const pin = (entry: BlockEntry) => Number(!!pinned?.has(entry.id));
+  const rank = (entry: BlockEntry) => decisionPriority(decisionOrigin(entry));
+  decisions.sort((a, b) => pin(a) - pin(b) || rank(a) - rank(b) || a.gen - b.gen);
+  const dropped = decisions.slice(0, excess);
+  for (const entry of dropped) block.entries.splice(block.entries.indexOf(entry), 1);
+  const earliest = Math.min(...decisions.slice(excess).map(entry => entry.gen));
+  const oldest = dropped.every(entry => entry.gen <= earliest);
+  (block.notes ??= []).push("Dropped: " + excess + (oldest ? " oldest" : " lower-priority") + " decisions beyond " + DECISIONS_KEPT);
  }
  ageRecent(block);
  trimRecent(block);

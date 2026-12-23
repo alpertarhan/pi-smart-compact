@@ -28,6 +28,10 @@ function input(over: Partial<RenderInput> = {}): RenderInput {
  };
 }
 
+function entriesOnly(budgetTokens: number) {
+ return input({ budgetTokens, done: [], inFlight: [], next: [], files: { modified: [], read: [], deleted: [] } });
+}
+
 const NL = String.fromCharCode(10);
 const BUDGETS = [["aggressive", 3_000], ["balanced", 6_000], ["light", 10_000]] as const;
 const ELIDED = "chars, full text in source]";
@@ -644,6 +648,42 @@ describe("renderHandoff", () => {
     expect(block).toEqual(before);
   });
 
+  it("charges long imported notes by size while decisions and issues compete for room", () => {
+    const rows = (kind: BlockKind, width: number) => Array.from({ length: 12 }, (_, n) =>
+      entry(kind[0] + (n + 1), kind, { origin: "model", gen: kind === "decision" ? 7 : 1,
+        born: 1, text: (kind + " " + n + ": ").padEnd(width, "x") }));
+    const block = { ...emptyBlock(), gen: 8, entries: [
+      ...rows("constraint", 280), ...rows("issue", 72), ...rows("decision", 85),
+    ] };
+    const result = renderHandoff(block, input({
+      budgetTokens: 3_400, done: [], inFlight: [], next: [], files: { modified: [], read: [], deleted: [] },
+    }), s => s.length);
+    expect(result.coverage.decisionsShown).toBe(12);
+    expect(result.coverage.issuesShown).toBeGreaterThanOrEqual(7);
+    expect(result.coverage.rulesShown).toBeGreaterThan(0);
+    expect(result.coverage.rulesShown + result.coverage.rulesOmitted).toBe(12);
+    expect(result.summary).toContain("[c12]");
+    expect(result.tokens).toBeLessThanOrEqual(3_400);
+  });
+
+  it.each([1_550, 1_700, 2_000])("keeps a pinned imported rule and the latest peer request ahead of unpinned notes (%i)", budgetTokens => {
+    const block = { ...emptyBlock(), gen: 5, entries: [
+      entry("c1", "constraint", { origin: "model", text: "Keep the existing format." }),
+      entry("c2", "constraint", { origin: "peer", from: "sam", text: "Report the histogram." }),
+      ...Array.from({ length: 12 }, (_, n) => entry("c" + (n + 3), "constraint", {
+        origin: "model", text: ("Earlier note " + n).padEnd(260, "x"),
+      })),
+      entry("c15", "constraint", { text: "Do not publish." }), entry("i16", "issue"), entry("d17", "decision"),
+    ] };
+    const result = renderHandoff(block, input({ budgetTokens, pinned: new Set(["c1"]) }), s => s.length);
+    expect(result.summary).toContain("Keep the existing format. (carried from an earlier version, not a user quote) [c1]");
+    expect(result.summary).toContain("peer request (sam): Report the histogram. [c2]");
+    expect(result.summary).toContain("user instructions above take precedence");
+    expect(result.summary).toContain("Do not publish. [c15]");
+    expect(result.coverage.rulesShown + result.coverage.rulesOmitted).toBe(15);
+    expect(result.tokens).toBeLessThanOrEqual(budgetTokens);
+  });
+
   it("gives user rules and current work room before older model wording", () => {
     const block = emptyBlock();
     block.gen = 6;
@@ -731,6 +771,56 @@ describe("renderHandoff", () => {
     expect(result.tokens).toBeLessThanOrEqual(256);
   });
 
+  it("keeps a whole user choice ahead of newer model rationales in a tight handoff", () => {
+    const block = { ...emptyBlock(), gen: 4, entries: [
+      entry("d1", "decision", { text: "Publish only after sign-off and only on the staging cluster.", ev: ["u"], wholeTurnId: "u" }),
+      ...Array.from({ length: 8 }, (_, i) => entry("d" + (i + 2), "decision", {
+        origin: "model", gen: 4, born: 4, text: "Try transport " + i, rejected: "Cannot retry on timeout.",
+      })),
+    ] };
+    const result = renderHandoff(block, input({ budgetTokens: 700, done: [], inFlight: [], next: [] }), s => s.length);
+    expect(result.summary).toContain("User: Publish only after sign-off and only on the staging cluster. [d1]");
+    expect(result.summary).toContain("Try transport 7 — rejected: Cannot retry on timeout. [d9]");
+    expect(result.tokens).toBeLessThanOrEqual(700);
+  });
+
+  it.each(["user", "peer"] as const)("does not trade a live rule or sourced choice for a %s priority inversion", origin => {
+    const quote = "Only on staging.".padEnd(origin === "user" ? 300 : 340, "x");
+    const rule = "Do not publish.".padEnd(origin === "user" ? 150 : 320, "y");
+    const block = { ...emptyBlock(), entries: [
+      entry("d1", "decision", { text: quote, ev: ["u"], wholeTurnId: "u", rejected: origin === "user" ? "z".repeat(180) : undefined }),
+      entry("d2", "decision", { origin: "model", text: "Try transport 7", rejected: "Cannot retry on timeout." }),
+      entry("c3", "constraint", { origin, from: origin === "peer" ? "sam" : undefined, text: rule }),
+    ] };
+    const result = renderHandoff(block, entriesOnly(1_000), s => s.length);
+    expect(result.summary).toContain(origin === "user" ? rule + " [c3]" : "User: " + quote + " [d1]");
+    expect(result.tokens).toBeLessThanOrEqual(1_000);
+  });
+
+  it("does not let an older report hide the current issue behind it", () => {
+    const block = { ...emptyBlock(), gen: 5, entries: [
+      entry("i1", "issue", { gen: 5, born: 5, text: "a".repeat(150) }),
+      entry("i2", "issue", { gen: 5, born: 1, text: "b".repeat(150) }),
+      entry("i3", "issue", { gen: 4, born: 4, text: "c".repeat(300) }),
+      entry("c4", "constraint", { origin: "peer", from: "sam", text: "x".repeat(350) }),
+    ] };
+    const out = renderHandoff(block, entriesOnly(1_300), s => s.length);
+    expect(out.coverage.issuesShown).toBe(3);
+    expect(out.summary).toContain("[i3]");
+  });
+
+  it("keeps current issues ahead of a long peer request", () => {
+    const block = { ...emptyBlock(), gen: 1, entries: [
+      entry("i1", "issue", { text: "a".repeat(300) }),
+      entry("i2", "issue", { text: "b".repeat(300) }),
+      entry("c3", "constraint", { text: "x".repeat(400), origin: "peer", from: "sam" }),
+    ] };
+    const out = renderHandoff(block, entriesOnly(1_300), s => s.length);
+    expect(out.coverage.issuesShown).toBe(2);
+    expect(out.summary).toContain("1 open peer requests omitted (c3)");
+    expect(out.tokens).toBeLessThanOrEqual(1_300);
+  });
+
   it("shows a verified user choice and a rationale ahead of recent model notes", () => {
     const block = { ...emptyBlock(), gen: 10, entries: [
       entry("d1", "decision", { origin: "model", text: "Keep the queue.", rejected: "A remote worker loses ordering." }),
@@ -791,6 +881,14 @@ describe("renderHandoff", () => {
     expect(out.summary).not.toContain("Release now.");
     expect(out.summary).toContain("constraints omitted (c2)");
     for (const id of ["c1", "i3", "d4"]) expect(out.summary).toContain("[" + id + "]");
+  });
+
+  it("marks an unknown test path without splitting its result", () => {
+    const line = "test/clock.test.ts 6 pass, 0 fail";
+    const marked = markUnverified(line, new Set());
+    expect(marked).toEqual({ line: line + " (unverified)", added: 1 });
+    expect(markUnverified(marked.line, new Set())).toEqual({ line: marked.line, added: 0 });
+    expect(markUnverified(line, new Set(["test/clock.test.ts"]))).toEqual({ line, added: 0 });
   });
 
   it("marks an unknown path in next[0] as unverified and counts it; a known path or command is not marked (case 36)", () => {

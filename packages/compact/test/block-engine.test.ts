@@ -990,6 +990,26 @@ describe("runBlockEngine", () => {
   expect(await genOn({ id: "sibling", type: "compaction", timestamp: "2999-01-01T00:00:00Z", details: { engine: "block/1", block: blockOf("Sibling goal", 9) } })).toBe(10);
  });
 
+ it("keeps a pinned decision and its override when sourced choices fill the block", async () => {
+  const turns = Array.from({ length: 30 }, (_, i) => ({
+   type: "message", id: "u" + i, message: makeUserMessage("Keep format " + i),
+  }));
+  const choice = { kind: "decision", status: "open", gen: 1, born: 1 };
+  const entries = turns.map(({ id }, i) => ({
+   ...choice, id: "d" + (i + 1), origin: "user", text: "Keep format " + i, ev: [id], wholeTurnId: id,
+  }));
+  const pin = { ...choice, id: "d31", origin: "model", gen: 2, born: 2, text: "Retain the changelog.", ev: [] };
+  const block = { v: 1, gen: 2, seq: 32, goal: null, cover: { from: "", to: "" }, entries: [...entries, pin] };
+  const rc = prepareInput(makeTieredRc([makeUserMessage("Continue.")]));
+  rc.branch = [...turns, { type: "compaction", id: "base", details: { engine: "block/1", block } }, ...(rc.branch as unknown[])];
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  rc.loopOverrides = [{ id: pin.id, summaryKey: normalizeFactKey(pin.text), pinned: true }];
+  const out = await runBlockEngine(rc, options({ complete: async () => makeAssistantMessage('{"ops":[]}') }));
+  expect(out.rc.details.block!.entries).toHaveLength(30);
+  expect(out.rc.details.block!.entries.some(e => e.id === pin.id)).toBe(true);
+  expect(out.rc.compactionState!.loopOverrides).toEqual(rc.loopOverrides);
+ });
+
  it("writes a padded sidecar holding only the pins, under scope schema 3, which the schema-2 reader skips (case 38)", async () => {
   const base = { v: 1, gen: 1, seq: 2, goal: null, cover: { from: "", to: "" }, entries: [{ id: "i1", kind: "issue", text: "tsc fails", status: "open", origin: "observed", ev: [], gen: 1, born: 1 }] };
   const rc = prepareInput(makeTieredRc([makeUserMessage("Fix the parser.")]));
@@ -2625,6 +2645,130 @@ describe("runBlockEngine", () => {
   }));
   expect(rc.details.block!.entries[0].status).toBe("open");
   expect(rc.finalSummary).toContain("1. " + text);
+ });
+
+ it.each([
+  ["bun test timer-clock", "timer-clock 6 pass, 0 fail", true],
+  ["bun test timer-clock", "timer-clock 7 pass, 0 fail", false],
+  ["bun test timer-clock", "timer-clock 6 pass, 0 fail\n1 fail", false],
+  ["bun test timer-clock", "timer-clock 1 pass, 0 fail", false],
+  ["bun test other-clock", "timer-clock 6 pass, 0 fail", false],
+  ["bun test", "timer-clock 6 pass, 0 fail", false],
+  ["echo timer-clock", "timer-clock 6 pass, 0 fail", false],
+  ["pytest test timer-clock", "timer-clock 6 pass, 0 fail", false],
+ ] as const)("requires a matching test target and exact counted receipt: %s → %s", async (command, output, supported) => {
+  const claim = "timer-clock 6 pass, 0 fail";
+  const { rc } = await runOn([
+   makeToolCallMessage("a", "bash", { command }), makeToolResultMessage("a", "bash", output),
+  ], [], retryReport(claim, ["m1"]));
+  expect(rc.details.block!.entries[0].status).toBe(supported ? "closed" : "open");
+  expect(rc.finalSummary.includes("### Done\n- " + claim)).toBe(supported);
+  expect(rc.finalSummary.includes("1. " + claim)).toBe(!supported);
+ });
+
+ it.each([
+  ["bun test test/pulse.ts", "test/pulse.ts 6 pass, 0 fail", true],
+  ["bun test test/pulse.ts --retry", "test/pulse.ts 6 pass, 0 fail", false],
+  ["bun test", "All 23 tests passed", false],
+  ["bun test", "All 23 suites passed", false],
+ ] as const)("reports a test count only when verified by the exact last run: %s (%s)", async (command, claim, supported) => {
+  const { rc } = await runOn([
+   makeToolCallMessage("p", "bash", { command }), makeToolResultMessage("p", "bash", command === "bun test" ? "1 pass" : claim),
+  ], [], retryReport(claim, ["m1"]));
+  expect(rc.details.block!.entries[0].status).toBe(supported ? "closed" : "open");
+  expect(rc.finalSummary.includes("### Done\n- " + claim)).toBe(supported);
+ });
+
+ it("does not treat a read or ambiguous result as a counted test run", async () => {
+  const claim = "timer-clock 6 pass, 0 fail";
+  const args = { command: "bun test timer-clock" };
+  const call = makeToolCallMessage("a", "bash", args);
+  const result = makeToolResultMessage("a", "bash", claim);
+  for (const [messages, ref] of [
+   [[makeToolCallMessage("a", "read", args), makeToolResultMessage("a", "read", claim)], "m1"],
+   [[call, result, result], "m1"],
+   [[makeToolCallMessage("a", "bash", { command: "bun test other" }), call, result], "m2"],
+  ] as const) {
+   const { rc } = await runOn([...messages], [], retryReport(claim, [ref]));
+   expect(rc.details.block!.entries[0].status).toBe("open");
+   expect(rc.finalSummary).toContain("1. " + claim);
+  }
+ });
+
+ it.each([
+  ["timer-clock", "", false],
+  ["timer-clock", ".", false],
+  ["test/clock.test.ts", "", false],
+  ["timer-clock", "", true],
+ ] as const)("does not let a signed retry prove an obsolete count: %s%s (older match: %s)", async (target, punctuation, earlier) => {
+  const text = target + " 6 pass, 0 fail" + punctuation;
+  const command = "bun test " + target;
+  const prior = await runOn(testAttempt("a", true, command), [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text, ev: ["m1"] }],
+  }));
+  expect(prior.rc.details.block!.entries[0].sig).toBeDefined();
+  const { rc } = await runOn([
+   ...(earlier ? [makeToolCallMessage("b", "bash", { command }), makeToolResultMessage("b", "bash", text)] : []),
+   makeToolCallMessage("c", "bash", { command }), makeToolResultMessage("c", "bash", target + " 1 pass, 0 fail"),
+  ], [{ type: "compaction", id: "base", details: prior.rc.details }], JSON.stringify({
+   ops: [{ op: "close", id: "i1", ev: ["m1"] }], done: [{ t: text, s: "observed", ev: ["m1"] }], next: [text],
+  }));
+  expect(rc.details.block!.entries[0].status).toBe("open");
+  expect(rc.finalSummary).toContain("1. " + text);
+  expect(rc.finalSummary).not.toContain("### Done\n- " + text);
+ });
+
+ it.each([
+  ["timer-clock 0 pass, 1 fail", true],
+  ["timer-clock 1 fail, 0 pass", true],
+  ["timer-clock 6 passed, 1 failed", true],
+  ["timer-clock passed 6 tests", false],
+  ["timer-clock passed 6 tests, 0 failed", false],
+  ["timer-clock 6 tests passed", false],
+ ] as const)("distinguishes a quoted failure from a success count: %s", async (text, resolved) => {
+  const command = "bun test timer-clock";
+  const prior = await runOn(testAttempt("a", true, command), [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text, ev: ["m1"] }],
+  }));
+  const out = await runOn(testAttempt("b", false, command),
+   [{ type: "compaction", id: "prior", details: prior.rc.details }],
+   JSON.stringify({ ops: [{ op: "close", id: "i1", ev: ["m1"] }] }));
+  expect(out.rc.details.block!.entries[0].status).toBe(resolved ? "closed" : "open");
+ });
+
+ it.each(["bun test timer-clock --coverage", "bun test --coverage timer-clock", "bun test timer-clock --retry"])(
+  "does not cite an older count after %s", async command => {
+   const claim = "timer-clock 6 pass, 0 fail";
+   const { rc } = await runOn([
+    makeToolCallMessage("a", "bash", { command: "bun test timer-clock" }), makeToolResultMessage("a", "bash", claim),
+    makeToolCallMessage("b", "bash", { command }), makeToolResultMessage("b", "bash", "timer-clock 1 pass, 0 fail"),
+   ], [], retryReport(claim, ["m1"]));
+   expect(rc.details.block!.entries[0].status).toBe("open");
+   expect(rc.finalSummary).not.toContain("### Done\n- " + claim);
+  });
+
+ it.each([
+  ["go test ./...", false],
+  ["go test -v ./...", false],
+  ["go test all", false],
+  ["go test ./other", true],
+  ["bun test", true],
+ ] as const)("checks the scope of a later suite before using a package count: %s", async (command, supported) => {
+  const claim = "./pkg 6 pass, 0 fail";
+  const { rc } = await runOn([
+   makeToolCallMessage("a", "bash", { command: "go test ./pkg" }), makeToolResultMessage("a", "bash", claim),
+   makeToolCallMessage("b", "bash", { command }), makeToolResultMessage("b", "bash", "1 pass, 0 fail"),
+  ], [], retryReport(claim, ["m1"]));
+  expect(rc.details.block!.entries[0].status).toBe(supported ? "closed" : "open");
+ });
+
+ it("never treats a recursive suite pattern as a single test target", async () => {
+  const claim = "./... 6 pass, 0 fail";
+  const { rc } = await runOn([
+   makeToolCallMessage("a", "bash", { command: "go test ./..." }), makeToolResultMessage("a", "bash", claim),
+  ], [], retryReport(claim, ["m1"]));
+  expect(rc.details.block!.entries[0].status).toBe("open");
+  expect(rc.finalSummary).not.toContain("### Done\n- " + claim);
  });
 
  it("does not confuse a double-digit edit count with a no-op", async () => {

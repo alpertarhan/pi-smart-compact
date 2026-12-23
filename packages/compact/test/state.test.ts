@@ -270,6 +270,16 @@ describe("continuity state", () => {
     ]);
   });
 
+  it("keeps the user's choice visible ahead of newer model decisions in a short ledger", () => {
+    const state = makeState({ goal: null, decisions: [
+      { id: "d2", type: "implicit", origin: "model", summary: "Retry all failed jobs." },
+      { id: "d1", type: "explicit", origin: "user", summary: "Retry only on staging." },
+    ] });
+    const ledger = renderContinuityCapsule(state, 90);
+    expect(ledger).toContain("Decision: User: Retry only on staging.");
+    expect(ledger).toContain("[1 entry omitted]");
+  });
+
   it("reserves room for the preview marker before deferring unsourced decisions", () => {
     const state = makeState({
       decisions: [

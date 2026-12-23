@@ -341,6 +341,20 @@ describe("carried decision attribution", () => {
     expect(ledger.split("\n").slice(0, 11)).toContain("- Decision: User: " + first);
   });
 
+  it("does not let a full generation of model choices evict a still-sourced user decision", () => {
+    const block = { ...emptyBlock(), gen: 3, seq: 32 };
+    block.entries = [
+      { ...decision, id: "d1", text: first, wholeTurnId: "u1", ev: ["u1"] },
+      ...Array.from({ length: 30 }, (_, i) => ({
+        ...decision, id: "d" + (i + 2), origin: "model" as const, gen: 3, born: 3, text: "Proposal " + i, ev: [],
+      })),
+    ];
+    expect(fitBlock(block)).toBe(1);
+    expect(block.entries).toHaveLength(30);
+    expect(block.entries[0].text).toBe(first);
+    expect(block.entries[1].id).toBe("d3");
+  });
+
   it("checks the original turn after an older writer rewrites a decision but retains its proof", async () => {
     const block = emptyBlock();
     block.gen = 2;

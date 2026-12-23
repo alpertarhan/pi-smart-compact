@@ -638,6 +638,8 @@ describe("the prompts state what the code reads", () => {
   expect(REDUCER_PROMPT).toMatch(/\{op: add, [^}]*lit\?, intent\?/);
   expect(REDUCER_PROMPT).toContain("User rule and decision adds require lit and intent: standing for a whole turn");
   expect(REDUCER_PROMPT).toContain("independent only for a self-contained rule sentence");
+  expect(REDUCER_PROMPT).toContain("even if it is one sentence");
+  expect(REDUCER_PROMPT).toContain("the old value, not the shared label");
  });
 
  it("requires an output location to survive as a rule rather than a decision", () => {

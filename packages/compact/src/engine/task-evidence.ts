@@ -61,9 +61,23 @@ function fileResult(result: LlmMessage) {
  return { noOp: NO_OP_RE.test(text), counts };
 }
 
+type TestReceipt = { name: "test"; target?: string; text: string };
+
+export function receiptTask(claim: string): FileTask | TestReceipt | undefined {
+ const text = claim.trim();
+ // A failure report can resolve on retry. A claimed success count needs its own receipt, in either word order.
+ const outcome = text.replace(/\b(?:\d+ pass(?:ed)?, [1-9]\d* fail(?:ed)?|[1-9]\d* fail(?:ed)?, \d+ pass(?:ed)?)\b/gi, "");
+ if (/\b\d+\b/.test(outcome) && /\bpass(?:ed|es|ing)?\b/i.test(outcome)) {
+  const target = /^(\S+) [1-9]\d* pass, 0 fail$/.exec(text)?.[1];
+  return { name: "test", target, text };
+ }
+ return fileTask(text);
+}
+
 /** A parent citation selects a file only by exact action and path. A later failed attempt invalidates older receipts. */
-function fileProofs(tcIdx: ToolCallIndex, messages: readonly LlmMessage[]) {
+function indexReceipts(tcIdx: ToolCallIndex, messages: readonly LlmMessage[]) {
  const proofs = new Map<string, Map<number, number>>();
+ const tests = new Map<string, Map<string, number>>();
  const results = new Map<string, number>();
  const duplicate = new Set<number>();
  for (const [i, result] of messages.entries()) {
@@ -94,9 +108,24 @@ function fileProofs(tcIdx: ToolCallIndex, messages: readonly LlmMessage[]) {
   };
   for (const call of calls) {
    const name = normalizeToolName(call.name);
-   if (name !== CODEMODE_TOOL && name !== "read" && name !== "edit" && name !== "write") continue;
+   if (name !== CODEMODE_TOOL && name !== "read" && name !== "edit" && name !== "write" && name !== "bash") continue;
    const ok = calls.length === 1 && !repeated && result.isError === false && normalizeToolName(result.toolName) === name
     && !/\[REDACTED:|…|\.\.\./.test(result.toolCallId);
+   if (name === "bash") {
+    const command = shellCommandArgument(call.arguments)?.trim();
+    const run = command && /^(bun|npm|pnpm|yarn|cargo|dotnet|go)[ \t]+test(?:[ \t]+(.+))?$/.exec(command);
+    if (!run) continue;
+    const [, runner, target] = run;
+    const latest = tests.get(runner) ?? new Map<string, number>();
+    // A suite or an ambiguous filter can overlap any earlier target for this runner.
+    if (!target || !/^[\w./][\w./-]*$/.test(target) || target.includes("...") || (runner === "go" && target === "all")) {
+     latest.clear();
+    } else if (ok && Object.keys(call.arguments).every(k => k === "command" || k === "timeout")) {
+     latest.set(target, i);
+     tests.set(runner, latest);
+    } else latest.delete(target);
+    continue;
+   }
    if (name !== CODEMODE_TOOL) {
     record(name, call.arguments, ok);
     continue;
@@ -111,15 +140,24 @@ function fileProofs(tcIdx: ToolCallIndex, messages: readonly LlmMessage[]) {
    }
   }
  }
- return (index: number, task: FileTask) => {
+ return (index: number, task: FileTask | TestReceipt) => {
+  if (duplicate.has(index)) return false;
+  // A command signature proves a retry, not the number of tests that passed.
+  if (task.name === "test") {
+   if (!task.target) return false;
+   for (const latest of tests.values()) {
+    if (latest.get(task.target) === index) return extractText(messages[index].content).trim() === task.text;
+   }
+   return false;
+  }
   const count = proofs.get(fileKey(task.name, task.path))?.get(index);
-  return !duplicate.has(index) && count !== undefined && (task.count === undefined || count === task.count);
+  return count !== undefined && (task.count === undefined || count === task.count);
  };
 }
 
-export function fileEvidence(tcIdx: ToolCallIndex, messages: readonly LlmMessage[]) {
- let proofs: ReturnType<typeof fileProofs> | undefined;
- return (index: number, task: FileTask) => (proofs ??= fileProofs(tcIdx, messages))(index, task);
+export function receiptEvidence(tcIdx: ToolCallIndex, messages: readonly LlmMessage[]) {
+ let check: ReturnType<typeof indexReceipts> | undefined;
+ return (index: number, task: FileTask | TestReceipt) => (check ??= indexReceipts(tcIdx, messages))(index, task);
 }
 
 /** Unsigned claims require a named action. A shared word or an arbitrary tool's output isn't proof. */

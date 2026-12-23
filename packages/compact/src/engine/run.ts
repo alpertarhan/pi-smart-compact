@@ -17,7 +17,7 @@ import { BudgetExceededError } from "../infra/services.ts";
 import { BLOCK_ENGINE_ID, VERSION } from "../../../shared/src/constants.ts";
 import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText, toolCallForResult } from "../utils/extraction.ts";
-import { fileTask, lastWorktreeState, matchesTask, suiteOnly } from "./task-evidence.ts";
+import { receiptTask, lastWorktreeState, matchesTask, suiteOnly } from "./task-evidence.ts";
 import { paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
@@ -76,7 +76,7 @@ export interface EngineCounters {
 }
 
 function evidenceContext(
- { pinned, scan, latestUserTurn, sameRedactedScope, scrub, supportsFile }: ReturnType<typeof planWindow>,
+ { pinned, scan, latestUserTurn, sameRedactedScope, scrub, supportsReceipt }: ReturnType<typeof planWindow>,
  messages: LlmMessage[], entryIds: readonly (string | null)[], { literals, targets }: Pick<EvidenceContext, "literals" | "targets">,
 ): EvidenceContext {
  const users = new Map<number, string>();
@@ -115,14 +115,14 @@ function evidenceContext(
    const user = users.get(index);
    const whole = SUITE_CLAIM.test(claim);
    if (whole && !suiteOnly.test(claim)) return false;
-   const file = fileTask(claim);
-   if (user !== undefined) return !file && (!whole || SUITE_CLAIM.test(user))
+   const receipt = receiptTask(claim);
+   if (user !== undefined) return !receipt && (!whole || SUITE_CLAIM.test(user))
     && confirmsTask(user, entryIds[index], claim, proof, literals);
    const message = messages[index];
    const sig = resultSignatures.get(index);
    if (message?.role !== "toolResult" || (signature && sig !== signature)) return false;
    // The script body may be redacted while the child's action, path and count remain unambiguous.
-   if (file) return supportsFile(index, file);
+   if (receipt) return supportsReceipt(index, receipt);
    if (!sig || sig.startsWith("orphan\0")) return false;
    const suite = scan.suiteRuns.has(index);
    if (whole && !suite) return false;
@@ -330,10 +330,10 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
    // Legacy shell writes are file activity only, never task evidence.
    return name === "write" && !result.toolName ? undefined : "Wrote";
   }
-  if (plan.supportsFile(i, { name: "edit", path })) return "Edited";
-  if (plan.supportsFile(i, { name: "write", path })) return "Wrote";
+  if (plan.supportsReceipt(i, { name: "edit", path })) return "Edited";
+  if (plan.supportsReceipt(i, { name: "write", path })) return "Wrote";
  });
- const decisionsDropped = fitBlock(imported);
+ const decisionsDropped = fitBlock(imported, pinned);
  const neverClosedIssues = imported.entries.filter(entry => carriedIssue(entry, imported.gen)).length;
  const freeFormIssuesCarried2 = imported.entries.filter(entry => carriedIssue(entry, imported.gen, 2) && entry.sig?.startsWith("free")).length;
  for (const item of imported.recent ?? []) item.text = scrub(item.text);
