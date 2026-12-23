@@ -1,6 +1,9 @@
-import type {
- ExtensionAPI,
- ExtensionCommandContext,
+import {
+ buildSessionProjection,
+ estimateTokens,
+ SettingsManager,
+ type ExtensionAPI,
+ type ExtensionCommandContext,
 } from "@earendil-works/pi-coding-agent";
 import { VERSION } from "../../../shared/src/constants.ts";
 import { compactConfig } from "../../../shared/src/app/extensions.ts";
@@ -29,6 +32,27 @@ import {
 function say(ctx: ExtensionCommandContext, pi: ReportSink, text: string): void {
  if (ctx.hasUI && ctx.mode === "tui") notifyUser(ctx, text, "info");
  else showReport(pi, ctx, text);
+}
+
+// Pi can reject a manual request before emitting session_before_compact.
+function nativePrefixUnavailable(pi: ExtensionAPI, ctx: ExtensionCommandContext) {
+ const settings = pi.getSettings?.();
+ if (!settings) return false;
+ const { keepRecentTokens } = SettingsManager.inMemory({ compaction: settings.compaction }).getCompactionSettings(ctx.model);
+ const branch = ctx.sessionManager.getBranch();
+ if (branch.at(-1)?.type === "compaction") return true;
+ const { entries } = buildSessionProjection(branch);
+ // Even the largest eligible tail must leave one visible entry for the summary.
+ const first = entries.findIndex(e => e.sourceEntry.type !== "compaction" && e.messages.some(m => m.role !== "system"));
+ if (first < 0) return true;
+ let tokens = 0;
+ for (let i = entries.length - 1; i > first; i--) {
+  for (const message of entries[i].messages) {
+   tokens += estimateTokens(message);
+   if (tokens >= keepRecentTokens) return false;
+  }
+ }
+ return true;
 }
 
 export function registerSmartCompactCommand(
@@ -170,6 +194,10 @@ export function registerSmartCompactCommand(
     );
     if (!sumModel) {
      notifyUser(ctx, NO_USABLE_MODEL, "error");
+     return;
+    }
+    if (!input.dryRun && nativePrefixUnavailable(pi, ctx)) {
+     notifyUser(ctx, "Manual compaction skipped: Pi has no earlier messages to compact. Check compaction.keepRecentTokens. No model calls were made.", "warning");
      return;
     }
     await (dependencies.runManualCompaction ?? runSmartCompact)({

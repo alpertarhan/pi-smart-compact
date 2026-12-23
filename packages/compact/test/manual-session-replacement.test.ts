@@ -15,6 +15,54 @@ import { REDUCER_PROMPT } from "../src/engine/reduce.ts";
 import { resetConfigCache } from "../../shared/src/utils/config.ts";
 import { getProviderCaps } from "../../shared/src/utils/provider-caps.ts";
 
+it.each([
+  [100_000, Array(20).fill(12_000)],
+  [30_000, [120_000, 32_000, 8_000]],
+] as const)("skips provider work when Pi's effective keep range of %i leaves no manual prefix", async (keepRecentTokens, lengths) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "psc-native-prefix-"));
+  const home = process.env.HOME;
+  process.env.HOME = root;
+  resetConfigCache();
+  try {
+    const { model, runtime } = await offlineModel(root, 100_000);
+    const settings = SettingsManager.inMemory({ compaction: { enabled: false, keepRecentTokens: 2_000,
+      modelOverrides: { [model.provider + "/" + model.id]: { keepRecentTokens } } }, retry: { enabled: false } });
+    const manager = SessionManager.inMemory(root);
+    for (const [i, length] of lengths.entries()) manager.appendMessage({
+      role: "user", content: "Keep the checks. ".padEnd(length, "Review the latest evidence. "), timestamp: i,
+    });
+    const loader = new DefaultResourceLoader({ cwd: root, agentDir: root, settingsManager: settings,
+      noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
+      extensionFactories: [pi => registerSmartCompactCommand(pi, {
+        pendingRef: createPendingSlot({ ttlMs: 60_000 }), runLock: createSessionRunLock(), onNativeApplyError: () => false, policy: {} as never,
+      })] });
+    await loader.reload();
+    const { session } = await createAgentSession({ cwd: root, agentDir: root, model, modelRuntime: runtime,
+      settingsManager: settings, resourceLoader: loader, sessionManager: manager, thinkingLevel: "off" });
+    try {
+      await session.bindExtensions({});
+      await expect(session.compact()).rejects.toThrow("Nothing to compact");
+      let calls = 0;
+      setLlmClient({ complete: async () => {
+        calls++;
+        return { role: "assistant", stopReason: "stop", content: [{ type: "text", text: JSON.stringify({ next: ["Continue"] }) }] } as never;
+      } });
+      await session.prompt("/smart-compact fast");
+      expect(calls).toBe(0);
+      await session.prompt("/smart-compact fast dry-run");
+      expect(calls).toBeGreaterThan(0);
+    } finally {
+      session.dispose();
+    }
+  } finally {
+    resetLlmClient();
+    if (home === undefined) delete process.env.HOME;
+    else process.env.HOME = home;
+    resetConfigCache();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // Pi invalidates the old extension context when it disposes a replaced session.
 it.each(["reducer", "approval", "maps"])("stops manual compaction when Pi replaces the session during %s", async phase => {
   const maps = phase === "maps";
