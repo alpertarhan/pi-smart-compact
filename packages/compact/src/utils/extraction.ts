@@ -182,10 +182,10 @@ export function trackFileOps(
 
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i];
-    for (const ref of extractFileRefs(
-      (JSON.stringify(m.content) ?? "").replace(/\\[nrt]/g, " "),
-    )) {
-      referencedAt.set(ref, i);
+    // Every file candidate has a literal dot. Avoid copying and scanning dotless tool logs.
+    const content = JSON.stringify(m.content);
+    if (content?.includes(".")) {
+      for (const ref of extractFileRefs(content.replace(/\\[nrt]/g, " "))) referencedAt.set(ref, i);
     }
     if (m.role !== "toolResult") continue;
     const tc = toolCallForResult(tcIdx, m.toolCallId ?? "", i);
@@ -395,7 +395,9 @@ function resolvesErrorResult(
   if (retry.id != null && result.toolCallId !== retry.id) return false;
   if (resultCall?.msgIndex !== retryIndex || !sameToolOperation(retry, resultCall)) return false;
   const text = extractText(result.content);
-  const execute = classifyToolOperation(retry.arguments, retry.name) === "execute";
+  const operation = classifyToolOperation(retry.arguments, retry.name);
+  if (operation === "mutate" && NO_OP_RE.test(text)) return false;
+  const execute = operation === "execute";
   const command = shellCommandArgument(retry.arguments);
   if (result.isError && !(execute && isCleanCommandExitOne(text, command))) return false;
   return !(execute && hasCommandFailureSignal(text, command));
@@ -412,6 +414,8 @@ export function catalogErrors(
     const m = msgs[i];
     if (m.role !== "toolResult") continue;
     const tc = toolCallForResult(tcIdx, m.toolCallId ?? "", i);
+    const execute = tc && classifyToolOperation(tc.arguments, tc.name) === "execute";
+    if (!m.isError && !execute) continue;
 
     const text = extractText(m.content);
     if (
@@ -423,62 +427,33 @@ export function catalogErrors(
     if (m.isError) {
       // pi marks any non-zero exit as isError; a clean-output exit 1 is shell
       // control flow, not a session failure (see isCleanCommandExitOne).
-      if (
-        tc &&
-        classifyToolOperation(tc.arguments, tc.name) === "execute" &&
-        isCleanCommandExitOne(text, shellCommandArgument(tc.arguments))
-      )
-        continue;
+      if (execute && isCleanCommandExitOne(text, shellCommandArgument(tc.arguments))) continue;
       errors.push({
         index: i,
         tool: tc?.name ?? "unknown",
         message: text.slice(0, TRUNC.ERROR_DETAIL),
         retryAttempted: false,
         resolved: false,
-        operationSignature: tc
-          ? freeFormErrorKey(tc.name, tc.arguments, text) ?? toolOperationSignature(tc.name, tc.arguments)
-          : undefined,
+        operationSignature: tc ? toolOperationSignature(tc.name, tc.arguments) : undefined,
       });
       continue;
     }
 
-    // Error-pattern scan for command-executing tools (bash/hypa_shell/...).
-    // Gated by argument shape, not by tool name, so it auto-covers shell-like
-    // tools this code has never seen. Explicit m.isError is handled above.
-    if (tc && classifyToolOperation(tc.arguments, tc.name) === "execute") {
-      if (hasCommandFailureSignal(text, shellCommandArgument(tc.arguments))) {
-        errors.push({
-          index: i,
-          tool: tc.name,
-          message: commandFailureEvidence(text, TRUNC.MESSAGE),
-          retryAttempted: false,
-          resolved: false,
-          operationSignature: toolOperationSignature(tc.name, tc.arguments),
-        });
-      }
+    if (execute && hasCommandFailureSignal(text, shellCommandArgument(tc.arguments))) {
+      errors.push({
+        index: i,
+        tool: tc.name,
+        message: commandFailureEvidence(text, TRUNC.MESSAGE),
+        retryAttempted: false,
+        resolved: false,
+        operationSignature: toolOperationSignature(tc.name, tc.arguments),
+      });
     }
   }
 
   for (const err of errors) {
     const failedCall = toolCallForResult(tcIdx, msgs[err.index]?.toolCallId ?? "", err.index);
     if (!failedCall) continue;
-    if (err.operationSignature?.startsWith("free\0")) {
-      // The next success of the same tool decides every open error of that
-      // tool, whatever its class: a corrected script has different arguments,
-      // and a failing result in between is its own entry and does not stop the walk.
-      const name = normalizeToolName(failedCall.name);
-      for (let k = err.index + 1; k < msgs.length; k++) {
-        const later = msgs[k];
-        if (later.role !== "toolResult" || later.isError) continue;
-        const laterCall = toolCallForResult(tcIdx, later.toolCallId ?? "", k);
-        if (!laterCall || normalizeToolName(laterCall.name) !== name) continue;
-        err.resolved = true;
-        err.resolvedAt = k;
-        err.retryAttempted = true;
-        break;
-      }
-      continue;
-    }
     for (
       let j = err.index + 1;
       j < Math.min(msgs.length, err.index + ERROR_RETRY_WINDOW);
@@ -512,24 +487,6 @@ export function catalogErrors(
     }
   }
   return errors;
-}
-
-/**
- * The class of a tool-level error: the first `Error` or `Exception` name in the
- * result text, else `error`. Free-form tools (codemode, scripts) are keyed by
- * the full argument JSON, so a corrected retry is a different operation and its
- * success never resolves the first failure. Those errors are keyed by tool and
- * class instead: repeated failures of one class are one problem, and the next
- * success of the tool closes it.
- */
-const ERROR_CLASS_RE = /\b[A-Z][A-Za-z]*(?:Error|Exception)\b/;
-function freeFormErrorKey(
-  toolName: string,
-  args: Record<string, unknown>,
-  resultText: string,
-): string | null {
- if (classifyToolOperation(args, toolName) !== "unknown") return null;
- return "free\0" + normalizeToolName(toolName) + "\0" + (ERROR_CLASS_RE.exec(resultText)?.[0] ?? "error");
 }
 
 /**

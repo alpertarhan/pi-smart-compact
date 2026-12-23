@@ -30,6 +30,7 @@ import {
  scopedCompactionStateFile,
 } from "../../../shared/src/infra/paths.ts";
 import { writeJsonSync, readJsonSync } from "../../../shared/src/infra/fs.ts";
+import { legacyGoal, observation, pastDecision, transient } from "../domain/continuity.ts";
 import { decisionSource, directiveKey, labelledEvidence, summaryEvidenceLine } from "../domain/summary-parse.ts";
 
 function getStatePath(projectId: string, state?: CompactionState): string {
@@ -611,7 +612,7 @@ export function renderContinuityCapsule(
  const add = (label: string, text: string) =>
   !text || haystack.includes(normalizeFactKey(text)) || append("- " + label + ": " + text);
  const history = (label: string, value: string) => add(label, summaryEvidenceLine(value, TRUNC.MESSAGE));
- if (state.goal) {
+ if (state.goal && legacyGoal(state)) {
   const goal = directiveKey(state.goal);
   if (goal && !state.decisions.some(item => item.origin === "user" && directiveKey(item.summary).startsWith(goal))) history("Goal", state.goal);
  }
@@ -625,8 +626,8 @@ export function renderContinuityCapsule(
   }
   if (!add(label, labelledEvidence(value, response, source))) omitted++;
  };
- for (const item of state.constraints) whole("Constraint", item.text);
- const decisions = state.decisions.filter(item => item.origin !== "peer");
+ for (const item of state.constraints) if (!transient(item.text)) whole("Constraint", item.text);
+ const decisions = state.decisions.filter(item => item.origin !== "peer" && !pastDecision(item.summary, item.userResponse));
  if (lines.length + decisions.length >= HANDOFF_PREVIEW_LINES
    || decisions.reduce((n, item) => n + item.summary.length + (item.userResponse?.length ?? 0) + 20, 0) > room) {
   decisions.sort((a, b) => Number(!a.origin) - Number(!b.origin));
@@ -644,7 +645,7 @@ export function renderContinuityCapsule(
  for (const item of state.resolvedErrors.slice(-5))
   history("Resolved error", item.message);
  for (const item of state.openLoops.filter(
-  (loop) => loop.status !== "resolved",
+  (loop) => loop.status !== "resolved" && !observation(loop.summary),
  ))
   history("Open loop", item.summary);
  for (const item of state.criticalContext) history("Critical", item);

@@ -15,11 +15,11 @@ import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { directiveKey } from "../domain/summary-parse.ts";
 import { changeMatch, explicitChange, phraseIndex } from "./change-resolution.ts";
 import { adoptBlock, decisionNotice, decisionOrigin, emptyBlock, goalPreview, importLegacyState, isBlockRecord, oneLine, quoteForms } from "./block.ts";
+import { suiteOnly } from "./task-evidence.ts";
 import { isLiveUserTurn, mapBatchInput, scanBatches, scanWindow, SUITE_CLAIM, type ScanInput, type ScanResult } from "./scan-window.ts";
 import { promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, prepareReducerRequest, type ReducerInput } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
-const NUL = String.fromCharCode(0);
 type BranchEntry = { type?: unknown; details?: { engine?: unknown; block?: unknown; compactionState?: unknown } };
 type LegacyState = Parameters<typeof importLegacyState>[1];
 
@@ -299,13 +299,11 @@ export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: 
  for (const entry of block.entries) {
   const sig = entry.sig;
   if (entry.kind !== "issue" || !sig) continue;
-  // A success of a free-form tool resolves every error class of that tool.
-  const last = scan.facts.findLast(fact => fact.sig === sig ||
-   (fact.ok && fact.sig?.startsWith("free" + NUL) && sig.startsWith(fact.sig + NUL)));
+  const last = scan.facts.findLast(fact => fact.sig === sig);
   if (!last) continue;
   const passed = last.kind === "closed" || last.ok === true;
   if (entry.status === "open" && passed && !pinned.has(entry.id)) {
-   if (SUITE_CLAIM.test(entry.text) && !scan.suiteRuns.has(last.m)) continue;
+   if (SUITE_CLAIM.test(entry.text) && (!suiteOnly.test(entry.text) || !scan.suiteRuns.has(last.m))) continue;
    entry.status = "closed";
    entry.closedGen = block.gen;
    autoClosed++;

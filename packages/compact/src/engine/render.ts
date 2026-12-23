@@ -3,7 +3,7 @@ import type { ProgressItem } from "./types.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
 import { decisionSource, RESPONSE_SEPARATOR } from "../domain/summary-parse.ts";
-import { boundedOutcome, clipText, openWork, decisionNotice, decisionOrigin, foldRepeatedSentences, goalBound, goalPreview, oneLine, ONE_LINE_SHARE, quotableLiterals, SECTION_SHARE, verifiedFirst } from "./block.ts";
+import { boundedOutcome, needsRecheck, clipText, openWork, decisionNotice, decisionOrigin, foldRepeatedSentences, goalBound, goalPreview, oneLine, ONE_LINE_SHARE, quotableLiterals, SECTION_SHARE, verifiedFirst } from "./block.ts";
 
 /** A suggestion never changes stored entries or hides a rule edited since the reducer saw it. */
 export function groupForDisplay(block: ContinuityBlock, groups: string[][], candidates: ReadonlyMap<string, string>, pinned: ReadonlySet<string>) {
@@ -52,7 +52,9 @@ const UNVERIFIED = " (unverified)";
 export function markUnverified(line: string, known: ReadonlySet<string>): { line: string; added: number } {
  let out = line;
  let added = 0;
- for (const token of extractFileRefs(line)) {
+ // A path inside a verbatim command was observed even if no file tool opened it.
+ const prose = line.replace(/`([^`]+)`/g, (span, command) => known.has(command) ? " " : span);
+ for (const token of extractFileRefs(prose)) {
   if (known.has(token) || out.includes(token + UNVERIFIED)) continue;
   out = out.replace(token, token + UNVERIFIED);
   added++;
@@ -152,10 +154,6 @@ function omission(entries: BlockEntry[], what: string, shown = 0, skipped: Block
  return count + " open " + what + "s omitted (" + named.map(entry => entry.id).join(", ") + (count > NOTICE_IDS ? ", …" : "") + ")";
 }
 
-function issueLine(entry: BlockEntry, chars: number): string {
- return "- " + clipText(entry.text, chars) + " [" + entry.id + "]";
-}
-
 function decisionLine(entry: BlockEntry, preview: boolean, modelOnly: boolean): string {
  const notice = decisionNotice(entry);
  if (notice) return "- " + notice;
@@ -176,7 +174,10 @@ function decisionLine(entry: BlockEntry, preview: boolean, modelOnly: boolean): 
 function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, room: number, cost: LineCost, empty?: string) {
  const constraints = newestFirst(block, "constraint");
  const issues = newestFirst(block, "issue");
- const decisions = newestFirst(block, "decision").sort(verifiedFirst);
+ const priority = (entry: BlockEntry) => Number(decisionOrigin(entry) === "user" || !!entry.rejected);
+ const decisions = newestFirst(block, "decision").sort((a, b) => verifiedFirst(a, b) || priority(b) - priority(a));
+ const issueLine = (entry: BlockEntry, chars: number) =>
+  "- " + (needsRecheck(entry, block.gen) ? "Recheck: " : "") + clipText(entry.text, chars) + " [" + entry.id + "]";
  const pinned = issues.filter(entry => input.pinned.has(entry.id));
  const unpinned = issues.filter(entry => !input.pinned.has(entry.id));
  const perPin = 0.2 * budget / Math.max(1, pinned.length);
@@ -184,7 +185,10 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  const loops = pinned.map(entry => {
   const full = issueLine(entry, 300);
   const stub = issueLine(entry, 1);
-  const line = fitLines([full], perPin, cost)[0] ?? stub;
+  // Never clip a recheck warning or turn the start of an old report into a fresh assertion.
+  const line = needsRecheck(entry, block.gen)
+   ? (cost(full) <= perPin ? full : stub)
+   : fitLines([full], perPin, cost)[0] ?? stub;
   if (line !== full && line.length <= stub.length) references++;
   return line;
  });
@@ -271,6 +275,8 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  // Distinct old model notes share the remaining room with open work; related rewordings only get what open work leaves.
  let index = 0;
  while (moreIssues || moreDecisions || index < carried.length) {
+  const issue = unpinned[loops.length - pinned.length];
+  if (moreDecisions && issue && needsRecheck(issue, block.gen)) moreDecisions = nextDecision(moreIssues);
   moreIssues = moreIssues && nextIssue();
   moreDecisions = moreDecisions && nextDecision(moreIssues);
   if (index < carried.length) addRule(carried[index++]);
@@ -396,19 +402,24 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  const known = new Set([...input.knownPaths, ...input.knownCommands]);
  const pending = openWork(block);
  const reports = new Set<string>();
- const done = fitLines(labelItems(input.done.filter(item => {
-  if (item.supported !== false || !pending(item.t)) return true;
+ const done = fitLines(labelItems(input.done.filter(item => item.supported === true), known), SECTION_SHARE * B, cost);
+ const unsupported = input.done.filter(item => {
+  if (item.supported === true) return false;
+  if (!pending(item.t)) return true;
   reports.add(boundedOutcome(item.t));
   return false;
- }), known), SECTION_SHARE * B, cost);
+ });
+ const reported = fitLines(labelItems(unsupported, known, true), SECTION_SHARE * B - done.reduce((sum, line) => sum + cost(line), 0), cost);
  const inFlight = fitLines(labelItems(input.inFlight, known), SECTION_SHARE * B, cost);
  const next = input.unreduced ? [] : fitLines(input.next.map((line, index) => (index + 1) + ". " + markUnverified(line, known).line), 0.06 * B, cost);
  // The reducer can name a blocker, but only the final issue state can confirm it.
  const issue = input.blocker && block.entries.find(entry => entry.kind === "issue" && entry.status === "open"
   && (entry.id === input.blocker || entry.text === input.blocker));
  const lineLimit = Math.floor(ONE_LINE_SHARE * B);
- const blocker = issue && lineLimit > 0 ? markUnverified(clipText(oneLine(issue.text), Math.min(BLOCKER_CHARS, lineLimit)), known) : null;
- let proseUnverified = [...done, ...inFlight, ...next].reduce((n, line) => n + line.split(UNVERIFIED).length - 1, blocker?.added ?? 0);
+ const blocker = issue && lineLimit > 0 ? markUnverified(needsRecheck(issue, block.gen)
+  ? "Recheck earlier report [" + issue.id + "] before treating it as a blocker."
+  : clipText(oneLine(issue.text), Math.min(BLOCKER_CHARS, lineLimit)), known) : null;
+ let proseUnverified = [...done, ...reported, ...inFlight, ...next].reduce((n, line) => n + line.split(UNVERIFIED).length - 1, blocker?.added ?? 0);
 
  const anchorLines = input.anchors.map((anchor) => "Anchor (unverified): " + clipText(oneLine(anchor.name), 160) + " [" + clipText(anchor.id, 80) + "]");
  const anchors = fitLines(anchorLines, 0.04 * B, cost, "tail");
@@ -418,7 +429,7 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  if (input.backup) critical.push(...fitLines(["Backup: " + oneLine(input.backup).slice(0, Math.floor(ONE_LINE_SHARE * B))], SECTION_SHARE * B, cost));
  if (block.notes?.length) critical.push(...fitLines(["Notes: " + block.notes.join("; ")], 0.06 * B, cost));
  if (input.unreduced) {
-  const room = Math.max(0, 0.10 * B - cost([...done, ...inFlight, ...next].join("\n")) - 120);
+  const room = Math.max(0, 0.10 * B - cost([...done, ...reported, ...inFlight, ...next].join("\n")) - 120);
   if (compact && !room) critical.push("### Unreduced notes: —");
   else {
    const lines = fitLines(input.unreduced.lines, room, cost);
@@ -480,6 +491,7 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  const head = (constraints: string) => [
   "## Goal", goal, "", "## Constraints & Preferences", constraints, "",
   "## Progress", "### Done", done.join("\n") || (reports.size ? "—" : empty ?? "- No explicit completion recorded."),
+  ...(reported.length ? ["### Reported", ...reported] : []),
   "### In Progress", inFlight.join("\n") || work, "### Blocked", blocked, "",
  ];
  const tail = (decisions: string, loops: string, paths = modified.text) => [
@@ -576,14 +588,15 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  return { summary, proseUnverified, tokens: size, coverage };
 }
 
-function labelItems(items: ProgressItem[], known: ReadonlySet<string>): string[] {
+function labelItems(items: ProgressItem[], known: ReadonlySet<string>, reported = false): string[] {
  return items.map(item => "- " + markUnverified(item.t, known).line
-  + (item.s === "planned" ? " (planned)" : item.supported === false ? " (unconfirmed)" : ""));
+  + (item.s === "planned" ? " (planned)" : reported ? " (unconfirmed)" : ""));
 }
 
 function recentLine(item: BlockRecentItem): string {
  const label = "- gen " + item.gen + " ";
- if (item.kind === "done") return label + "done: " + item.text + (item.by === "outcome" && item.supported !== true ? " (unconfirmed)" : "");
+ if (item.kind === "done") return label + (item.by === "file" || item.supported === true
+  ? "done: " + item.text : "reported: " + item.text + " (unconfirmed)");
  // Only a user turn is "user said", whatever name a peer header claims.
  const sender = item.origin === "user" ? "user" : "peer " + (item.from ?? "peer");
  return label + sender + " said: " + (item.by === "filled" ? foldRepeatedSentences(item.text) : item.text);

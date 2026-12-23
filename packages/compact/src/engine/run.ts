@@ -16,12 +16,15 @@ import { verifyCompactionYield } from "../domain/yield-gate.ts";
 import { BudgetExceededError } from "../infra/services.ts";
 import { BLOCK_ENGINE_ID, VERSION } from "../../../shared/src/constants.ts";
 import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
-import { extractText } from "../utils/extraction.ts";
+import { extractText, toolCallForResult } from "../utils/extraction.ts";
+import { lastWorktreeState, matchesTask, suiteOnly } from "./task-evidence.ts";
 import { paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
+import { transient } from "../domain/continuity.ts";
+import { shellCommandArgument } from "../domain/tool-semantics.ts";
 import { confirmsTask } from "./change-resolution.ts";
-import { appendRecent, applyOps, clipText, fitBlock, boundGoal, goalBound, goalPreview, quotableLiterals, currentProgress, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
+import { appendRecent, applyOps, carriedIssue, clipText, fitBlock, boundGoal, evIndexesOf, goalBound, goalPreview, oneLine, quotableLiterals, currentProgress, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { blockIssues, findBase, planWindow, type PlanOptions } from "./plan.ts";
 import { groupForDisplay, renderHandoff, type RenderInput } from "./render.ts";
 import { literalKey, mapBatchInput, meshReplies, SUITE_CLAIM } from "./scan-window.ts";
@@ -92,7 +95,7 @@ function evidenceContext(
  // A reducer may cite the old pass alone. Check the whole window, including runs outside the prompt.
  const openFailures = new Map<string, number>();
  for (const [index, sig] of resultSignatures) {
-  if (/^free\0[^\0]*$/.test(sig) || sig.startsWith("orphan\0")) continue;
+  if (sig.startsWith("orphan\0")) continue;
   if (scan.failedResults.has(index)) openFailures.set(sig, index);
   else openFailures.delete(sig);
  }
@@ -108,12 +111,20 @@ function evidenceContext(
  return {
   entryIds, targets, pinned, resultSignatures, openFailures, factMessages, resolvedFailures,
   latestUserTurn, sameRedactedScope, ambiguousUserText,
-  supportsCompletion: (index, claim, proof) => {
+  supportsCompletion: (index, claim, proof, signature) => {
    const user = users.get(index);
-   if (user !== undefined) return (!SUITE_CLAIM.test(claim) || SUITE_CLAIM.test(user))
+   const whole = SUITE_CLAIM.test(claim);
+   if (whole && !suiteOnly.test(claim)) return false;
+   if (user !== undefined) return (!whole || SUITE_CLAIM.test(user))
     && confirmsTask(user, entryIds[index], claim, proof, literals);
-   if (SUITE_CLAIM.test(claim)) return scan.suiteRuns.has(index);
-   return messages[index]?.role === "toolResult";
+   const message = messages[index];
+   const sig = resultSignatures.get(index);
+   if (message?.role !== "toolResult" || !sig || sig.startsWith("orphan\0")) return false;
+   const suite = scan.suiteRuns.has(index);
+   if (whole && !suite) return false;
+   if (signature) return sig === signature;
+   const call = toolCallForResult(scan.tcIdx, message.toolCallId ?? "", index);
+   return !!call && matchesTask(claim, call, suite);
   },
   isUser: (index, text) => text === undefined ? users.has(index) : users.get(index) === text,
   peerSender: (index, expected) => scan.steering.find(candidate => candidate.m === index && candidate.origin === "peer" && (!expected || candidate.from === expected))?.from ?? null,
@@ -251,13 +262,18 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const peerSources = new Map<string, number>();
  const applied = ladder.output && applyOps(imported, ladder.output, ctx, peerSources);
  const output = applied?.output;
+ for (const state of applied?.observations ?? []) {
+  const value = state === "worktree" && lastWorktreeState(scan, rc.llmMessages);
+  (imported.notes ??= []).push(value ? "Last observed worktree: " + value + "; recheck" : "Recheck " + state + " (unconfirmed)");
+ }
  const ops = applied?.counters ?? null;
  // The goal is bounded once, to its share of the handoff budget; one that scrubs to nothing clears it instead of resurrecting the carried one.
  const goal = output?.goal;
- if (goal && "lit" in goal) {
-  const literal = literals.get(goal.lit);
-  if (literal?.origin === "user") imported.goal = boundGoal(literal.text, options.budgetTokens);
- } else if (goal) imported.goal = boundGoal(scrub(goal.text), options.budgetTokens);
+ if (goal) {
+  const literal = "lit" in goal ? literals.get(goal.lit) : undefined;
+  const text = "text" in goal ? scrub(goal.text) : literal?.origin === "user" ? literal.text : undefined;
+  if (text !== undefined && !transient(text)) imported.goal = boundGoal(text, options.budgetTokens);
+ }
  if (imported.goal && !goalPreview(imported, goalBound(options.budgetTokens), literals.values())) imported.goal = null;
  imported.cover = { from: entryIds[0] ?? "", to: entryIds[entryIds.length - 1] ?? "" };
  // A peer request the agent has answered closes in code: its own successful reply is the evidence. A pinned one stays open.
@@ -277,6 +293,25 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  }
  const notesOnly = ladder.notesOnly;
  const narrative: ReducerOutput = output ?? { ops: [], done: [], inFlight: [], next: [] };
+ narrative.done = narrative.done.filter(item => {
+  const text = oneLine(item.t);
+  const copies = (args: Record<string, unknown>) => {
+   const command = shellCommandArgument(args);
+   return [args.code, args.script, command && /[\r\n]/.test(command) && command].some(body =>
+    typeof body === "string" && !!body.trim() && text.includes(oneLine(body)));
+  };
+  let cited = false;
+  for (const index of evIndexesOf(item, ctx)) {
+   const message = rc.llmMessages[index];
+   if (message?.role !== "toolResult") continue;
+   const call = toolCallForResult(scan.tcIdx, message.toolCallId ?? "", index);
+   if (!call) continue;
+   cited = true;
+   if (copies(call.arguments)) return false;
+  }
+  if (!cited) for (const call of scan.tcIdx.values()) if (copies(call.arguments)) return false;
+  return true;
+ });
  // The history quotes the window's peer and user messages by code, whatever the reducer made of them.
  const nominated = output ? (output.quotes ?? []).map(ref => Number(ref.slice(1))) : null;
  const wrote = scan.fileOps.modified.slice().sort((a, b) => b.lastModifiedIndex - a.lastModifiedIndex).map((file) => file.path);
@@ -284,8 +319,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const { earlier, recentDone, ...progress } = currentProgress(imported, narrative, ctx, rc.llmMessages);
  appendRecent(imported, { ...narrative, done: recentDone }, scan.quotes, nominated, wrote);
  const decisionsDropped = fitBlock(imported);
- // Issues that stay open generation after generation (3.6): all open ones past three generations, free-form ones past two.
- const carried = (generations: number, free: boolean) => imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open" && entry.born <= imported.gen - generations && (!free || Boolean(entry.sig?.startsWith("free")))).length;
+ const neverClosedIssues = imported.entries.filter(entry => carriedIssue(entry, imported.gen)).length;
+ const freeFormIssuesCarried2 = imported.entries.filter(entry => carriedIssue(entry, imported.gen, 2) && entry.sig?.startsWith("free")).length;
  for (const item of imported.recent ?? []) item.text = scrub(item.text);
 
  // Rung 3 (4.4): batch notes newest first, the newest 6 user messages, then the previous summary prose.
@@ -362,7 +397,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  });
  const coverage = { ...rendered.coverage, decisionsDropped };
  const counters = { coverage, ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls: calls.batch, mapFallbacks, mapsSkipped, basesSkipped: found.basesSkipped, rung: ladder.rung, parseFailures: ladder.parseFailures,
-   mapInputTokens: scan.mapInputTokens, customOmitted: scan.counters.customOmitted, neverClosedIssues: carried(3, false), freeFormIssuesCarried2: carried(2, true), proseUnverified: rendered.proseUnverified, peerAnswered, peerOpenOver2: imported.entries.filter((entry) => entry.origin === "peer" && entry.status === "open" && entry.born <= imported.gen - 2).length };
+   mapInputTokens: scan.mapInputTokens, customOmitted: scan.counters.customOmitted, neverClosedIssues, freeFormIssuesCarried2, proseUnverified: rendered.proseUnverified, peerAnswered, peerOpenOver2: imported.entries.filter((entry) => entry.origin === "peer" && entry.status === "open" && entry.born <= imported.gen - 2).length };
  rc.engineRun.counters = counters;
  return { rc: advance<ExtractedRc, ReducedRc>(rc, "reduced"), counters };
 }

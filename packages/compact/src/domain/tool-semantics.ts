@@ -7,6 +7,7 @@
  * exposes only explicit literal mutation targets for extraction provenance.
  * Pure: no I/O, no async, no globals.
  */
+import { createHash } from "node:crypto";
 import { normalize } from "node:path";
 import { literalShellPath, shellOperands, tokenizeShell, type ShellFileOperations } from "./shell-tokens.ts";
 import { COMMAND_PREFIX_WORDS, gitPathspecOperations, gitUnknownWrite, isReadOnlyShellCommand } from "./shell-read-only.ts";
@@ -529,13 +530,17 @@ export function originalCommandSignature(stored: string, name: string, args: Arg
 export function toolOperationSignature(toolName: string, args: Record<string, unknown>): string {
   const operation = classifyToolOperation(args, toolName);
   const name = normalizeToolName(toolName);
+  const command = shellCommandArgument(args);
+  if (operation === "execute" && !command?.trim()) return "execute\0" + name + "\0";
+  if (operation === "unknown" || operation === "search" || args.script !== undefined || (command && /[\r\n]/.test(command))) {
+    // Bind retries to the script and arguments without copying them into the block or prompt.
+    const json = JSON.stringify(stableValue(args));
+    const key = !name || json === "{}" || json.includes("[REDACTED:") ? "" : createHash("sha256").update(json).digest("hex");
+    return (operation === "unknown" ? "free" : operation) + "\0" + name + "\0hash\0" + key;
+  }
   if (operation === "execute") return operation + "\0" + name + "\0" + commandIdentity(args);
   const target = extractToolPath(args);
   if (target) return operation + "\0" + name + "\0" + target.replace(/\\/g, "/");
-  if (operation === "search") {
-    const query = ["pattern", "query", "glob"].map(key => args[key]).find((value): value is string => typeof value === "string") ?? "";
-    return operation + "\0" + name + "\0" + query;
-  }
   return operation + "\0" + name + "\0" + JSON.stringify(stableValue(args));
 }
 
@@ -549,5 +554,5 @@ export function sameToolOperation(
 
 /** Distinct commands or worktrees can have the same scrubbed text. */
 export function canMatchOperation(sig: string): boolean {
-  return !sig.startsWith("execute\0") || !sig.includes("[REDACTED:");
+  return !sig.endsWith("\0") && !sig.includes("[REDACTED:");
 }
