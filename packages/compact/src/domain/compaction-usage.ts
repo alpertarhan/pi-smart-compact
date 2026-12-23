@@ -26,6 +26,8 @@ export function compactionUsage(
  resolveModel: RouteModelResolver,
 ): Usage | undefined {
  if (!(snapshot.totalCalls > 0)) return undefined;
+ // A failed stream can have spent tokens without returning a usage record.
+ if (snapshot.providerRoutes?.some(route => route.successes < route.calls && route.usageBasis !== "reported")) return undefined;
  const routes = snapshot.providerRoutes?.length
   ? snapshot.providerRoutes
   : snapshot.provider && snapshot.model

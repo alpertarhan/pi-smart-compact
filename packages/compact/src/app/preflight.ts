@@ -99,10 +99,11 @@ export function prepareManualPreflightContext(
   };
 }
 
-export function planManualPreflight(
+export function planPreflightWindow(
   shared: ManualPreflightContext,
   mode: EffectiveCompactionMode,
   prepared: PreparedPreflightProfile,
+  force: boolean,
 ): CompactionWindowPlan | null {
   const { branch, msgs, messageTokens, totalTokens, modelContextWindow } = shared;
   return msgs.length < 3 ? null : planCompactionWindow({
@@ -113,7 +114,7 @@ export function planManualPreflight(
     modelContextWindow,
     mode,
     profileCfg: prepared.profileCfg,
-    force: true,
+    force,
     finalSummaryAllowanceTokens: estimateFinalSummaryAllowance(
       prepared.profileCfg,
       shared.readerEstimator,

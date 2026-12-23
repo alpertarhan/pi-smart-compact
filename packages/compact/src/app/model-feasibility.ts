@@ -6,11 +6,11 @@ import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
 import { createProductionServices } from "../infra/services.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
 import { scrubLlmMessages } from "../infra/ai-messages.ts";
-import { estimateTokens, outputCeiling } from "../../../shared/src/utils/tokens.ts";
+import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { collectToolEvidence, type ToolEvidence } from "../utils/extraction.ts";
 import { pruneRedundant } from "../utils/pruning.ts";
 import { findModelById, resolveModels } from "./model-routing.ts";
-import { planManualPreflight, prepareManualPreflightContext, preparePreflightProfile } from "./preflight.ts";
+import { planPreflightWindow, prepareManualPreflightContext, preparePreflightProfile } from "./preflight.ts";
 import { blockSinglePassLimit, effectiveBudget, MODE_POLICIES, resolveCallBudget, resolveMode } from "./mode-policy.ts";
 import { recoverSourceMessages } from "./steps/recover.ts";
 import { loadInputContinuity, previousProjection } from "./steps/extract.ts";
@@ -33,7 +33,7 @@ type PlannedRequest = { context: Context; maxTokens: number };
 type EngineRequests = Array<{ phase: string; request: PlannedRequest }>;
 
 export type ModelFeasibility = (
- model: Model<Api>, stage: "summary" | "segmentation", mode?: CompactionMode,
+ model: Model<Api>, stage: "summary" | "segmentation", mode?: CompactionMode, run?: "manual" | "automatic",
 ) => ModelEligibility;
 
 interface PreparedPrefix {
@@ -85,36 +85,34 @@ export async function createModelFeasibilityResolver(
   return prepared;
  }
 
- function preparePlan(model: Model<Api>, modePreference: CompactionMode) {
-  const initialMode = resolveMode(modePreference, shared.contextPercent);
-  const prepared = preparePreflightProfile({ summaryModel: model, mode: initialMode, tokenCalibration: services.tokenCalibration, config });
-  const window = planManualPreflight(shared, initialMode, prepared);
-  const data = prefix(window?.keepFrom ?? 0);
-  return { initialMode, prepared, data };
- }
-
  /** The block engine's requests: one map call per batch (none for a single batch) and the reducer on the base block. */
  const configuredMap = config.segmentationModel ? findModelById(ctx, config.segmentationModel) : undefined;
  const enginePlans = new Map<string, { maps: EngineRequests; reducer?: EngineRequests[number] }>();
- function enginePlan(model: Model<Api>, mapModel: Model<Api>, modePreference: CompactionMode): { maps: EngineRequests; reducer?: EngineRequests[number] } {
+ function enginePlan(model: Model<Api>, mapModel: Model<Api>, modePreference: CompactionMode, run?: "manual" | "automatic"): { maps: EngineRequests; reducer?: EngineRequests[number] } {
+  const mode = resolveMode(modePreference, shared.contextPercent);
+  // Model selection checks the forced prefix under the configured cap. Status prices each real run.
+  const automatic = run === "automatic";
+  const callCap = resolveCallBudget(config.maxLlmCalls, mode, undefined, run ? automatic : config.autoTrigger);
   const key = JSON.stringify([
    model.provider, model.id, model.contextWindow, model.maxTokens, model.reasoning,
-   mapModel.provider, mapModel.id, mapModel.contextWindow, mapModel.maxTokens, mapModel.reasoning, modePreference,
+   mapModel.provider, mapModel.id, mapModel.contextWindow, mapModel.maxTokens, mapModel.reasoning, mode, callCap, automatic,
   ]);
   const existing = enginePlans.get(key);
   if (existing) return existing;
-  const { initialMode, prepared, data } = preparePlan(model, modePreference);
+  const prepared = preparePreflightProfile({ summaryModel: model, mode, tokenCalibration: services.tokenCalibration, config });
+  const window = planPreflightWindow(shared, mode, prepared, !automatic);
+  if (automatic && !window?.viable) return { maps: [] };
+  const data = prefix(window?.keepFrom ?? 0);
   if (!data.messages.length) return { maps: [] };
   const { profileCfg } = prepared;
-  const callCap = resolveCallBudget(config.maxLlmCalls, initialMode, undefined, config.autoTrigger);
   const anchors = config.contextNavigationEnabled ? branchAnchors(shared.branch).map(anchor => anchor.id + " " + anchor.name) : [];
   const { scan, fields, direct } = planWindow({
    ...data, found: findBase(shared.branch), branch: shared.branch, prose: previousCompaction,
    readerEstimator: shared.readerEstimator, services,
-   inputBudget: effectiveBudget(config.maxLlmInputTokens, MODE_POLICIES[initialMode].maxInputTokens),
+   inputBudget: effectiveBudget(config.maxLlmInputTokens, MODE_POLICIES[mode].maxInputTokens),
    options: {
     summaryModel: model, mapModel, maxMaps: Math.max(1, callCap - 1), budgetTokens: profileCfg.summaryBudgetTokens,
-    batchMaxTokens: profileCfg.batchMaxTokens, singlePassMaxTokens: blockSinglePassLimit(MODE_POLICIES[initialMode].profile, profileCfg),
+    batchMaxTokens: profileCfg.batchMaxTokens, singlePassMaxTokens: blockSinglePassLimit(MODE_POLICIES[mode].profile, profileCfg),
     navigationEnabled: config.contextNavigationEnabled, focus: steering.focus ?? null, userNote: steering.userNote ?? null,
    },
   });
@@ -142,17 +140,17 @@ export async function createModelFeasibilityResolver(
 
  function capacity(model: Model<Api>, phase: string, request: PlannedRequest): ModelEligibility & { input: number } {
   const safeRequest = services.scrubber.scrubValue(request.context).value;
-  const input = estimateTokens(JSON.stringify(safeRequest), model.provider, model.id, services.tokenCalibration);
+  const input = services.tokenCalibration.requestTokens(JSON.stringify(safeRequest), model.provider, model.id);
   const reason = modelRequestCapacityReason(model, input, request.maxTokens);
   return reason ? { selectable: false, reason: `${phase}: ${reason}`, input } : { selectable: true, input };
  }
 
- return (model, stage, modePreference = requestedMode) => {
+ return (model, stage, modePreference = requestedMode, run) => {
   const invalid = modelRequestCapacityReason(model, 0, 0);
   if (invalid) return { selectable: false, reason: invalid };
   const summary = stage === "summary" ? model : selectedSummary;
   const map = stage === "segmentation" ? model : configuredMap ?? summary;
-  const current = enginePlan(summary, map, modePreference);
+  const current = enginePlan(summary, map, modePreference, run);
   if (stage === "segmentation") return checkRequests(model, current.maps);
   const reducer = checkRequests(model, current.reducer ? [current.reducer] : []);
   // Inherited maps must also fit, but do not count as summary calls.

@@ -40,6 +40,17 @@ function fixture() {
 }
 
 describe("background preparation", () => {
+  it("does not prepare a summary whose usage basis would prevent application", async () => {
+    const f = fixture();
+    let calls = 0;
+    const usage = f.ctx.getContextUsage()!;
+    f.ctx.getContextUsage = () => ({ ...usage, basis: "uncertain" });
+    const worker = createBackgroundPreparation({ prepare: async () => { calls++; return null; } });
+    worker.observe(f.ctx, { ...config, prepareContextPercent: 65 });
+    await flush();
+    expect(calls).toBe(0);
+  });
+
   it("shares the 400k pressure window and fails closed for unknown usage", () => {
     const f = fixture();
     f.ctx.model = { ...f.ctx.model!, contextWindow: 1_000_000 };

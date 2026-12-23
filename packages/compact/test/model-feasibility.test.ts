@@ -6,6 +6,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { buildSessionContext, SessionManager, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_CONFIG, PROFILES } from "../../shared/src/constants.ts";
 import type { CompactConfig } from "../../shared/src/types.ts";
+import { describeReadiness } from "../src/app/effective-state.ts";
 import { createModelFeasibilityResolver } from "../src/app/model-feasibility.ts";
 import { prepareManualPreflightContext } from "../src/app/preflight.ts";
 import { TokenCalibrationStore } from "../../shared/src/utils/tokens.ts";
@@ -130,6 +131,31 @@ describe("planned-request model eligibility", () => {
     const narrow = model("inherited", 16_000);
     expect(manual(narrow, "summary").selectable).toBe(true);
     expect(automatic(narrow, "summary")).toMatchObject({ selectable: false, reason: expect.stringMatching(/^Map batch /) });
+  });
+
+  it.each([null, "capacity-fixture/small"])("keeps a viable manual run available when only automatic maps overflow (%s)", async segmentationModel => {
+    const f = fixture();
+    f.small.contextWindow = 16_000;
+    f.ctx.getContextUsage = () => ({ tokens: 205_000, contextWindow: 250_000, percent: 82 });
+    const config = { ...f.config, autoTrigger: true, summaryModel: "capacity-fixture/small", segmentationModel };
+    const eligibility = await createModelFeasibilityResolver(f.ctx, config);
+    expect(eligibility(f.small, "segmentation").selectable).toBe(false);
+    if (!segmentationModel) expect(eligibility(f.small, "summary").selectable).toBe(false);
+    const status = await describeReadiness(f.ctx, config, undefined, eligibility);
+    expect(status.canCompact).toBe(true);
+    expect(status.warnings.join(" ")).toMatch(/automatic compaction.*Map batch/i);
+    expect(f.authCalls()).toBe(0);
+  });
+
+  it("does not report a capacity failure for automatic maps the retained window never sends", async () => {
+    const f = fixture();
+    f.reader.contextWindow = 1_000_000;
+    f.small.contextWindow = 16_000;
+    const config = { ...f.config, autoTrigger: true, minContextPercent: 5, summaryModel: "capacity-fixture/small" };
+    const eligibility = await createModelFeasibilityResolver(f.ctx, config);
+    const status = await describeReadiness(f.ctx, config, undefined, eligibility);
+    expect(status.canCompact).toBe(true);
+    expect(status.warnings.join(" ")).not.toContain("Map batch");
   });
 
   it("previews a direct reducer only when both stages use the same model and the window fits", async () => {

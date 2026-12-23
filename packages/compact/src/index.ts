@@ -11,6 +11,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { PendingCompaction, PreparationDiscardReason } from "../../shared/src/types.ts";
 import {
+ BLOCK_ENGINE_ID,
  MIN_TOKEN_THRESHOLD,
  CACHE_INACTIVE_ROUTE_MIN_REQUESTS,
  AUTO_TRIGGER_TIMEOUT_CAP_MS,
@@ -39,6 +40,7 @@ import {
  createPendingSlot,
  pendingMatchesBranch,
  revalidatePending,
+ usageRefusesApplication,
  type PendingSlot,
  type ConsumeResult,
 } from "./app/pending-slot.ts";
@@ -488,6 +490,7 @@ export function registerCompact(pi: ExtensionAPI): void {
   if (!config.autoTrigger) return;
   try {
    const usage = readerUsage(ctx);
+   if (usageRefusesApplication(usage)) return;
    const totalTokens = usage?.tokens ?? 0;
    if (!totalTokens || totalTokens < MIN_TOKEN_THRESHOLD) return;
    // Threshold is advisory during overflow recovery: Pi already has a
@@ -589,13 +592,20 @@ export function registerCompact(pi: ExtensionAPI): void {
   if (!event.fromExtension) { footerState.noteApplied(); footerStatus.refresh(ctx); }
   if (event.fromExtension) {
    const details = event.compactionEntry.details as
-    | { runId?: unknown }
+    | { runId?: unknown; engine?: unknown }
     | undefined;
    const runId = typeof details?.runId === "string" ? details.runId : null;
-   if (!runId) { await noteForeignCompaction(ctx, sessionId, "extension"); return; }
+   if (!runId || details?.engine !== BLOCK_ENGINE_ID) {
+    await noteForeignCompaction(ctx, sessionId, "extension");
+    return;
+   }
    hostCache.noteContextEdit("compaction");
    const candidate = commitCandidates.take(runId, sessionId);
    if (!candidate) {
+    if (commitCandidates.hasSession(sessionId)) {
+     await noteForeignCompaction(ctx, sessionId, "extension");
+     return;
+    }
     clearCompactProgress(ctx);
     reportIssue({
      key: "apply.no-candidate",

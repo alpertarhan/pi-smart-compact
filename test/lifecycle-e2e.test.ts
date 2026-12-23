@@ -293,6 +293,9 @@ describe("extension lifecycle end to end", () => {
     };
     await applied(event, ctx);
 
+    const appliedRow = readMetricsLog().find(entry => entry.runId === response.compaction.details.runId);
+    expect(appliedRow?.coverage).toMatchObject({ blocker: "none", issuesOmitted: 0, decisionsDropped: 0 });
+    expect(JSON.stringify(appliedRow?.coverage)).not.toContain("Preserve lifecycle continuity");
     const state = loadScopedCompactionState(scope, ancestry);
     expect(state).toBeNull();
     expect(loadScopedLoopOverrides(scope, ancestry)).toEqual([]);
@@ -333,6 +336,7 @@ describe("extension lifecycle end to end", () => {
       ),
     ).toHaveLength(1);
 
+    expect(readMetricsLog().find(entry => entry.runId === failedRunId)?.coverage).toBeUndefined();
     // Failure delivery is idempotent, and a late success cannot commit the
     // candidate that the failed lifecycle already discarded.
     await failed(failedEvent, ctx);
@@ -413,6 +417,17 @@ describe("extension lifecycle end to end", () => {
     );
     expect(loadScopedLoopOverrides(scope, ancestry)).toEqual([]);
     expect(readMetricsLog().filter((entry) => entry.runId === displacedRunId)).toHaveLength(1);
+
+    for (const engine of ["another-extension", "block/1"]) {
+      const another = await before({ reason: "threshold", signal: new AbortController().signal }, ctx);
+      const displacedId = another.compaction.details.runId;
+      await applied({ fromExtension: true, compactionEntry: {
+        id: "foreign-id", details: { runId: "their-run", engine },
+      } }, ctx);
+      expect(readMetricsLog().filter(row => row.runId === displacedId)).toEqual([
+        expect.objectContaining({ status: "discarded", fallbackReason: "native-apply:foreign" }),
+      ]);
+    }
 
     // Pi's built-in compaction with nothing staged while automatic compaction
     // is on: one notice per session, no metrics entry.
@@ -1225,6 +1240,26 @@ describe("extension lifecycle end to end", () => {
     fs.writeFileSync(file, JSON.stringify(settings));
     resetConfigCache();
   }
+
+  it("leaves overflow to Pi before resolving a route when the usage estimate cannot authorize apply", async () => {
+    configure({ autoTrigger: true });
+    const { pi, handlers } = fakePi();
+    smartCompactExtension(pi);
+    const calls = installLifecycleModel();
+    const ctx = fallbackContext("uncertain-overflow", true);
+    const usage = ctx.getContextUsage();
+    ctx.getContextUsage = () => ({ ...usage, basis: "uncertain" });
+    const routes = spyOn(ctx.modelRegistry, "getAvailable");
+    try {
+      const event = { type: "session_before_compact", reason: "overflow", signal: new AbortController().signal };
+      expect(await dispatch(handlers, "session_before_compact", event, ctx)).toBeUndefined();
+      expect(calls).toHaveLength(0);
+      expect(routes).not.toHaveBeenCalled();
+    } finally {
+      routes.mockRestore();
+      await dispatch(handlers, "session_shutdown", {}, ctx);
+    }
+  });
 
   it.each(["threshold", "overflow", "manual"])(
     "automatic off: staged candidate yields to native on %s, manual still consumes it",
