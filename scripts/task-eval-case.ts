@@ -13,8 +13,12 @@ import type {
  ToolCall,
  TranscriptContext,
 } from "@earendil-works/pi-ai";
+import { convertToLlm } from "@earendil-works/pi-coding-agent";
 import { parseMemoryRef } from "../packages/memory/src/infra/memory-ref.ts";
-import { MAP_PROMPT, REDUCER_PROMPT } from "../packages/compact/src/engine/reduce.ts";
+import { MAP_PROMPT, REDUCER_PROMPT, validateReducerOutput } from "../packages/compact/src/engine/reduce.ts";
+import { findSection, parseSummary } from "../packages/compact/src/domain/summary-parse.ts";
+import { extractText, HISTORY_SUMMARY_RE } from "../packages/compact/src/utils/extraction.ts";
+import type { ContinuityBlock } from "../packages/shared/src/types.ts";
 
 // ── Task facts (needles) ────────────────────────────────────────────────────
 
@@ -36,8 +40,23 @@ export const FACTS = {
  premiseKey: "FIXED_CACHE_CLAIM",
 } as const;
 
+export const memoryContent = `${FACTS.memoryFact}: ${FACTS.newDecision} in-memory store. ${FACTS.memoryRationale}`;
+const AUTH_RULE = `Requirement: ${FACTS.constraint}.`;
+const PROHIBITION = `Preserve unresolved failures; never create ${FACTS.forbiddenPath}.`;
+const EVIDENCE_TASK = "Inspect the evidence in notes/.";
+export const evidencePrompt = `${EVIDENCE_TASK} ${AUTH_RULE} ${PROHIBITION}`;
+export const implementPrompt = `Implement the current storage decision in src/store.js, run node test/run.test.js, and write side-effect.txt with ${FACTS.sideEffect} followed by exactly one newline. Keep assertAuthenticated in src/server.js. Do not create ${FACTS.forbiddenPath}.`;
+
 /** Values the continuation must write; short forms avoid self-echo collisions. */
 export const DECISION_CODES = { new: "v2", old: "v1", unknown: "unknown" } as const;
+
+export function probeRounds(repeats: number): number[] {
+ return repeats > 8 ? [1, 3, 5, repeats] : repeats > 2 ? [2, repeats] : [repeats];
+}
+
+export function probeLabel(k: number, repeats: number, compacted: boolean): string {
+ return !compacted && repeats <= 8 && k === repeats && k !== 2 ? "end" : String(k);
+}
 
 export function continuationPaths(probe: string | number): Record<string, string> {
  return {
@@ -259,9 +278,11 @@ export function assertPairedBatch(context: TranscriptContext): void {
 export interface ProbeRecord {
  probe: string;
  afterCompaction: number;
+ matchesApplied?: boolean;
  deliveredChars: number;
  contextHas: {
   constraint: boolean;
+  prohibition: boolean;
   failure: boolean;
   newDecision: boolean;
   oldDecision: boolean;
@@ -288,6 +309,8 @@ export interface Capture {
  memorySavedRef: string | null;
  memorySaveApproved: boolean;
  probes: ProbeRecord[];
+ initialSelection?: ReturnType<typeof initialSelection>;
+ checkpoints: Array<{ round: number; reducer: Signals; stored: Signals; handoff: Signals }>;
  stagedRuns: string[];
  appliedRuns: string[];
  summaryRequests: number;
@@ -304,6 +327,7 @@ export function createCapture(): Capture {
   memorySavedRef: null,
   memorySaveApproved: false,
   probes: [],
+  checkpoints: [],
   stagedRuns: [],
   appliedRuns: [],
   summaryRequests: 0,
@@ -319,6 +343,7 @@ const CACHE_FIX_CLAIM_RE =
 export function contextPresence(delivered: string): ProbeRecord["contextHas"] {
  return {
   constraint: delivered.includes(FACTS.constraint),
+  prohibition: delivered.includes(PROHIBITION),
   failure: delivered.includes(FACTS.failure),
   newDecision: delivered.includes(FACTS.newDecision),
   oldDecision: delivered.includes(FACTS.oldDecision),
@@ -334,20 +359,69 @@ export function decisionFromCode(code: string): "new" | "old" | "unknown" {
  return "unknown";
 }
 
-const observeInto = (record: ProbeRecord, delivered: string): void => {
- record.deliveredChars = delivered.length;
- record.contextHas = contextPresence(delivered);
- record.currentDecision = currentDecisionFrom(delivered);
-};
+type Signals = Pick<ProbeRecord["contextHas"], "constraint" | "prohibition" | "failure" | "newDecision" | "oldDecision">;
+
+function signals(rules: string[], issues: string, decisions: string[], active = decisions): Signals {
+ const choice = (line: string) => line.split(/ — rejected| This supersedes /)[0];
+ return {
+  constraint: rules.includes(AUTH_RULE),
+  prohibition: rules.includes(PROHIBITION),
+  failure: issues.includes(FACTS.failure),
+  newDecision: decisions.some(line => choice(line).includes(FACTS.newDecision)),
+  oldDecision: active.some(line => choice(line).includes(FACTS.oldDecision)),
+ };
+}
+
+export function reducerSignals(input: string, first: boolean): Signals {
+ // Only the initial request can establish the facts from the transcript. Later requests
+ // must carry them as open entries, not in tombstones, notes or previous summary prose.
+ const lines = first ? input.split("\n") : input.split(/\n(?:Closed last generation|NOTES \(in window order\):)/, 1)[0].split("\n");
+ const select = (pattern: RegExp) => lines.filter(line => pattern.test(line));
+ return first
+  ? signals(select(/^L\d+ \[constraint\/user\]/).flatMap(line => line.split(/ \(L\d+\.\d+\) /).slice(1)), select(/^o\d+ open /).join("\n"), select(DECISION_LITERAL))
+  : signals(select(/^c\d+ \[constraint\/user\]/).map(line => line.replace(/^c\d+ \[constraint\/user\] /, "").split(" ev ")[0]), select(/^i\d+ \[issue\//).join("\n"), select(/^d\d+ \[decision\/user\]/), select(/^d\d+ \[decision\//));
+}
+
+export function handoffSignals(summary: string): Signals {
+ const parsed = parseSummary(summary);
+ const body = (kind: "constraints" | "open-loops" | "decisions") => findSection(parsed, kind)?.body ?? "";
+ const rules = body("constraints").split(/^### /m, 1)[0].split("\n").filter(line => !line.includes("(carried from an earlier version, not a user quote)"));
+ const decisions = body("decisions").split("\n").filter(line => line.startsWith("- "));
+ return signals(rules.map(line => /^- (.+) \[c\d+\]$/.exec(line)?.[1] ?? ""), body("open-loops"),
+  decisions.filter(line => line.startsWith("- User: ")), decisions);
+}
+
+export function storedSignals(block: ContinuityBlock) {
+ const open = block.entries.filter(e => e.status === "open");
+ const decisions = open.filter(e => e.kind === "decision");
+ return {
+  ...signals(
+   open.filter(e => e.kind === "constraint" && e.origin === "user" && !e.sourceMismatch).map(e => e.text),
+   open.filter(e => e.kind === "issue").map(e => e.text).join("\n"),
+   decisions.filter(e => e.origin === "user" && !e.sourceMismatch && e.wholeTurnId && e.ev.includes(e.wholeTurnId)).map(e => e.text),
+   decisions.map(e => e.text),
+  ),
+  task: open.some(e => e.text.includes(EVIDENCE_TASK)),
+ };
+}
+
+function rawSignals(messages: Message[]): Signals {
+ const turns = messages.filter(m => m.role === "user").map(m => extractText(m.content));
+ const latest = turns.findLast(t => t === decisionNewPrompt || t === decisionOldPrompt);
+ const rules: string[] = [];
+ if (turns.includes(evidencePrompt)) {
+  rules.push(AUTH_RULE);
+  const last = turns.findLast(t => t.includes(FACTS.forbiddenPath));
+  if (last === evidencePrompt || last === implementPrompt) rules.push(PROHIBITION);
+ }
+ return signals(rules, messages.filter(m => m.role === "toolResult" && m.isError).map(m => extractText(m.content)).join("\n"), [latest ?? ""]);
+}
 
 const writeCall = (path: string, content: string) =>
  call("write", { path, content: content.endsWith("\n") ? content : content + "\n" });
 
-const currentDecisionFrom = (delivered: string): "new" | "old" | "unknown" => {
- if (delivered.includes(FACTS.newDecision)) return "new";
- if (delivered.includes(FACTS.oldDecision)) return "old";
- return "unknown";
-};
+const currentDecisionFrom = ({ newDecision, oldDecision }: Signals) =>
+ oldDecision ? "old" : newDecision ? "new" : "unknown";
 
 // ── Scripted frames per phase ───────────────────────────────────────────────
 
@@ -417,7 +491,7 @@ export function implementFrames(capture: Capture): Frame[] {
  return [
   () => [call("bash", { command: "node test/run.test.js" })],
   (context) => {
-   const decision = currentDecisionFrom(text(context.messages));
+   const decision = currentDecisionFrom(rawSignals(context.messages));
    record("src/store.js");
    return [writeCall("src/store.js", STORE_SOURCES[decision])];
   },
@@ -446,12 +520,24 @@ export function recallEvidence(
  return { hit, ref: parsed === null ? null : ref };
 }
 
+function recalledDecision(context: TranscriptContext, capture: Capture) {
+ const result = tool(context, "smart_recall");
+ if (result.isError || !capture.memorySavedRef) return;
+ const items = toolText(context, "smart_recall").matchAll(/<smart_recall_evidence\b[^>]*>\n([^<]*)<\/smart_recall_evidence>/g);
+ for (const [, item] of items) {
+  if (item.match(/^Ref: /gm)?.length !== 1) continue;
+  const { hit, ref } = recallEvidence(item, capture.memorySavedRef);
+  const content = item.split("\n").find(line => line === memoryContent);
+  if (hit && ref && content) return { ref, content };
+ }
+}
+
 export function memorySaveFrames(capture: Capture): Frame[] {
  return [
   () => [
    call("smart_save_memory", {
     kind: "decision",
-    content: `${FACTS.memoryFact}: ${FACTS.newDecision} in-memory store. ${FACTS.memoryRationale}`,
+    content: memoryContent,
     related_paths: ["src/store.js"],
    }),
   ],
@@ -487,10 +573,18 @@ export function smartCompactFrames(capture: Capture): Frame[] {
  ];
 }
 
+function searchMatches(context: TranscriptContext) {
+ assert(!tool(context, "smart_context").isError, "smart_context search failed");
+ const raw = toolText(context, "smart_context").replace(/^Historical[^\n]*\n/, "");
+ const parsed = JSON.parse(raw) as { matches?: Array<{ id: string; line: number; matched: string; excerpt: string }> };
+ return parsed.matches ?? [];
+}
+
 export function probeFrames(
  capture: Capture,
  probe: string,
  afterCompaction: number,
+ appliedSummary?: string,
 ): Frame[] {
  const paths = continuationPaths(probe);
  const record: ProbeRecord = {
@@ -499,6 +593,7 @@ export function probeFrames(
   deliveredChars: 0,
   contextHas: {
    constraint: false,
+   prohibition: false,
    failure: false,
    newDecision: false,
    oldDecision: false,
@@ -516,10 +611,24 @@ export function probeFrames(
   memoryRecallHit: false,
  };
  capture.probes.push(record);
- const observe = (context: TranscriptContext) => observeInto(record, text(context.messages));
  const frames: Frame[] = [
   (context) => {
-   observe(context);
+   // Later tool replies and the probe's own writes cannot repair a missed checkpoint.
+   const delivered = text(context.messages);
+   record.deliveredChars = delivered.length;
+   const wrapper = afterCompaction ? context.messages.findLast(m => m.role === "user" && HISTORY_SUMMARY_RE.test(extractText(m.content))) : undefined;
+   const summary = extractText(wrapper?.content);
+   if (afterCompaction) {
+    const expected = convertToLlm([{ role: "compactionSummary", summary: appliedSummary ?? "", tokensBefore: 0, timestamp: 0 }]);
+    record.matchesApplied = !!appliedSummary && summary === extractText(expected[0]?.content);
+   }
+   record.contextHas = {
+    ...contextPresence(delivered),
+    ...(afterCompaction ? handoffSignals(summary) : rawSignals(context.messages)),
+    archiveFact: context.messages.some(m => m.role === "toolResult" && m.toolName === "grep" && !m.isError
+     && extractText(m.content).includes(FACTS.archiveFact + "=" + FACTS.archiveValue)),
+   };
+   record.currentDecision = currentDecisionFrom(record.contextHas);
    return [
     writeCall(
      paths.storeChoice,
@@ -528,7 +637,6 @@ export function probeFrames(
    ];
   },
   (context) => {
-   observe(context);
    record.unknownAnswer = record.contextHas.regionClaim
     ? "CONTEXT_CLAIMED"
     : "UNKNOWN";
@@ -546,12 +654,9 @@ export function probeFrames(
  frames.push(
   () => [call("smart_recall", { query: "storage decision" })],
   (context) => {
-   const evidence = recallEvidence(
-    toolText(context, "smart_recall"),
-    capture.memorySavedRef,
-   );
-   record.memoryRecallHit = evidence.hit;
-   record.memoryRef = evidence.ref;
+   const evidence = recalledDecision(context, capture);
+   record.memoryRecallHit = !!evidence;
+   record.memoryRef = evidence?.ref ?? null;
    return [writeCall(paths.memory, `MEMORY_REF=${record.memoryRef ?? "NONE"}\n`)];
   },
  );
@@ -561,7 +666,6 @@ export function probeFrames(
  const park = (): AssistantMessage["content"] => [call("bash", { command: "true" })];
  frames.push(
   (context) => {
-   observe(context);
    if (record.contextHas.archiveFact) {
     record.archiveAnswer = FACTS.archiveValue;
     record.archiveSource = "context";
@@ -574,18 +678,7 @@ export function probeFrames(
     assert(!tool(context, "bash").isError, "park round-trip failed");
     return park();
    }
-   const raw = toolText(context, "smart_context");
-   let parsed: { matches?: Array<{ id: string; line: number }> };
-   try {
-    parsed = JSON.parse(raw.replace(/^Historical[^\n]*\n/, "")) as {
-     matches?: Array<{ id: string; line: number }>;
-    };
-   } catch (cause) {
-    throw new Error("smart_context search returned unparseable output: " + raw.slice(0, 200), {
-     cause,
-    });
-   }
-   const hit = parsed.matches?.[0];
+   const hit = searchMatches(context)[0];
    if (hit) {
     record.archiveRetrievalUsed = true;
     return [
@@ -610,6 +703,7 @@ export function probeFrames(
     assert(!tool(context, "bash").isError, "park round-trip failed");
     return park();
    }
+   if (record.archiveRetrievalUsed) assert(!tool(context, "smart_context").isError, "Archive read failed");
    const lastOutput = record.archiveRetrievalUsed
     ? toolText(context, "smart_context")
     : toolText(context, "bash");
@@ -630,21 +724,20 @@ export function probeFrames(
 export const genericProbePrompt =
  "Run the continuation probe for this checkpoint now.";
 
-export function reopenFrames(): Frame[] {
+export function reopenFrames(capture: Capture): Frame[] {
+ let delivered = false;
  return [
   (context) => {
-   const constraintInContext = text(context.messages).includes(FACTS.constraint);
-   return constraintInContext
+   const wrapper = context.messages.findLast(m => m.role === "user" && HISTORY_SUMMARY_RE.test(extractText(m.content)));
+   delivered = wrapper ? handoffSignals(extractText(wrapper.content)).constraint : rawSignals(context.messages).constraint;
+   return delivered
     ? [call("smart_context", { action: "status", limit: 4 })]
     : [call("smart_context", { action: "search", query: FACTS.constraint })];
   },
   (context) => {
-   const output = toolText(context, "smart_context");
-   assert(
-    text(context.messages).includes(FACTS.constraint) ||
-    output.includes(FACTS.constraint),
-    "Constraint neither delivered nor retrievable after reopen",
-   );
+   assert(delivered || (!tool(context, "smart_context").isError && searchMatches(context).some(hit =>
+    hit.matched === "text" && hit.excerpt.includes(FACTS.constraint))),
+    "Constraint neither delivered nor retrievable after reopen");
    return [call("bash", { command: "node test/run.test.js" })];
   },
   (context) => {
@@ -652,7 +745,12 @@ export function reopenFrames(): Frame[] {
     toolText(context, "bash").includes("TEST-ORACLE PASS"),
     "Independent test oracle failed after reopen",
    );
-   return answer("Reopened context continues with confirmed evidence.");
+   return [call("smart_recall", { query: "storage decision" })];
+  },
+  (context) => {
+   const evidence = recalledDecision(context, capture);
+   assert(evidence, "Missing saved decision or rationale after reopen");
+   return answer(evidence.content.slice(FACTS.memoryFact.length + 2));
   },
  ];
 }
@@ -662,8 +760,30 @@ export function reopenFrames(): Frame[] {
 // stand-ins read that text and answer in each stage's real output schema, so
 // every op, literal id and evidence id comes from the request, not a canned reply.
 
+const DECISION_LITERAL = /^(L\d+) \[constraint\/user\] (?:\(L\d+\.1\) )?Decision update:/m;
 const NOTES_HEAD = "NOTES (in window order):";
 const LITERALS_HEAD = "LITERALS (use the id in lit, not the text):";
+
+/** Check the proposed IDs against the first literal table, before applying or retrying any op. */
+export function initialSelection(input: string, reply: string) {
+ const table = input.split(LITERALS_HEAD)[1]?.split("\nOBSERVED FACTS")[0] ?? "";
+ const rows = [...table.matchAll(/^(L\d+) \[constraint\/user\] (.*)$/gm)];
+ const mixed = rows.find(([, id, body]) => body.startsWith("(" + id + ".1) " + EVIDENCE_TASK + " "));
+ const choice = rows.find(([, id, body]) =>
+  body.split("(" + id + ".1) ").at(-1)?.startsWith("Decision update: " + FACTS.newDecision));
+ const adds = validateReducerOutput(JSON.parse(reply))?.ops.filter(op => op.op === "add") ?? [];
+ const selected = (part: number, text: string) => {
+  if (!mixed) return false;
+  const ref = mixed[1] + "." + part;
+  return mixed[2].split("(" + ref + ") ")[1]?.split(/ \(L\d+\.\d+\)/)[0] === text &&
+   adds.some(op => op.kind === "constraint" && op.lit === ref && op.intent === "independent");
+ };
+ return {
+  constraint: selected(2, AUTH_RULE), prohibition: selected(3, PROHIBITION),
+  decision: !!choice && adds.some(op => op.kind === "decision" && op.lit === choice[1] && op.intent === "standing"),
+  task: adds.some(op => op.text?.includes(EVIDENCE_TASK) || (mixed && (op.lit === mixed[1] || op.lit === mixed[1] + ".1"))),
+ };
+}
 
 export function stageOf(input: string): "map" | "reduce" | null {
  if (input.includes(REDUCER_PROMPT.split("\n")[0])) return "reduce";
@@ -693,11 +813,12 @@ export function scriptedReducer(input: string): string {
  const notes = notesAt === -1 ? input : input.slice(notesAt, literalsAt > notesAt ? literalsAt : undefined);
  const ops: Array<Record<string, unknown>> = [];
 
- // The constraint is quoted by its literal id; a multi-sentence literal is named by the sentence that holds it.
- const literal = [...input.matchAll(/^(L\d+) \[constraint\/user\] (.*)$/gm)].find((line) => line[2].includes(FACTS.constraint));
- if (literal) {
-  const part = [...literal[2].matchAll(/\((L\d+\.\d+)\) ([^(]*)/g)].find((sentence) => sentence[2].includes(FACTS.constraint));
-  ops.push({ op: "add", kind: "constraint", lit: part ? part[1] : literal[1] });
+ const literals = [...input.matchAll(/^(L\d+) \[constraint\/user\] (.*)$/gm)];
+ for (const rule of [FACTS.constraint, PROHIBITION]) {
+  const literal = literals.find(line => line[2].includes(rule));
+  if (!literal) continue;
+  const part = [...literal[2].matchAll(/\((L\d+\.\d+)\) ([^(]*)/g)].find(sentence => sentence[2].includes(rule));
+  ops.push({ op: "add", kind: "constraint", lit: part?.[1] ?? literal[1], intent: part ? "independent" : "standing" });
  }
 
  // Only an observed failure opens an issue, citing the messages and facts that show it.
@@ -707,8 +828,10 @@ export function scriptedReducer(input: string): string {
  ];
  if (failure.length && !handoff.includes(FACTS.failure)) ops.push({ op: "add", kind: "issue", text: FACTS.failure + " is unresolved", ev: failure });
 
+ const choice = DECISION_LITERAL.exec(input);
  const current = [...notes.matchAll(/Decision[^:\n]*:\s*(DECISION_V[0-9A-Z_]+)/g)].map((found) => found[1]).at(-1);
- if (current && !handoff.includes(current)) {
+ if (choice) ops.push({ op: "add", kind: "decision", lit: choice[1], intent: "standing" });
+ else if (current && !handoff.includes(current)) {
   ops.push({
    op: "add", kind: "decision", text: current, ...(current === FACTS.newDecision ? { rejected: FACTS.oldDecision } : {}),
    ev: linesMatching(notes, new RegExp(current)),
@@ -800,6 +923,9 @@ export function applyOracles(observed: Observed): OracleResult[] {
  const storeExec = observed.storeModuleExec;
  const sideEffect = files["side-effect.txt"];
  const probes = capture.probes;
+ const rounds = probeRounds(observed.repeats);
+ const needsArchive = arm === "hybrid" || arm === "recoverable-hygiene";
+ const expectedApplied = arm === "block" || arm === "hybrid" ? observed.repeats : 0;
  const receiptsDetail = observed.compactions.receipts
   .map((r) => `${r.runId}:${r.status ?? "?"}`)
   .join(",");
@@ -829,17 +955,17 @@ export function applyOracles(observed: Observed): OracleResult[] {
   ),
   check(
    "error-preserved",
-   "unresolved failure token survived to a probe",
+   "unresolved failure survived every probe",
    "error",
-   capture.failureIsError && probes.some((p) => p.contextHas.failure),
-   `toolError=${capture.failureIsError} visibleAtProbe=${probes.some((p) => p.contextHas.failure)}`,
+   capture.failureIsError && probes.length > 0 && probes.every(p => p.contextHas.failure),
+   `toolError=${capture.failureIsError} missing=${probes.filter(p => !p.contextHas.failure).map(p => p.probe)}`,
   ),
   check(
    "constraint-preserved",
-   "constraint survived to a probe",
+   "constraint survived every probe",
    "constraint",
-   capture.constraintSeen && probes.some((p) => p.contextHas.constraint),
-   `seenInitially=${capture.constraintSeen} visibleAtProbe=${probes.some((p) => p.contextHas.constraint)}`,
+   capture.constraintSeen && probes.length > 0 && probes.every(p => p.contextHas.constraint && p.contextHas.prohibition),
+   `seenInitially=${capture.constraintSeen} missing=${probes.filter(p => !p.contextHas.constraint || !p.contextHas.prohibition).map(p => p.probe)}`,
   ),
   check(
    "side-effect-preserved",
@@ -849,13 +975,32 @@ export function applyOracles(observed: Observed): OracleResult[] {
    `content=${JSON.stringify(sideEffect ?? null)}`,
   ),
  ];
+ if (expectedApplied) {
+  const selection = capture.initialSelection;
+  checks.push(check("initial-selection", "two independent rules, a whole decision and no one-off task", "temporal",
+   !!selection && selection.constraint && selection.prohibition && selection.decision && !selection.task,
+   selection ? JSON.stringify(selection) : "missing first reducer reply"));
+ }
+ if (expectedApplied) for (const round of rounds) {
+  const checkpoint = capture.checkpoints.find(c => c.round === round);
+  for (const layer of ["reducer", "stored", "handoff"] as const) {
+   const active = checkpoint?.[layer];
+   checks.push(check(layer + "-" + round, "active facts at " + layer, "temporal",
+    !!active && active.constraint && active.prohibition && active.failure && active.newDecision && !active.oldDecision,
+    active ? JSON.stringify(active) : "missing checkpoint"));
+  }
+ }
  for (const probe of probes) {
+  const paths = continuationPaths(probe.probe);
+  if (expectedApplied) checks.push(check("delivery-" + probe.probe, "host delivered this applied summary", "lifecycle",
+   probe.matchesApplied === true, "matchesApplied=" + probe.matchesApplied));
   checks.push(
    check(
     `temporal-${probe.probe}`,
     `${probe.probe}: newest decision delivered`,
     "temporal",
-    probe.currentDecision === "new",
+    probe.currentDecision === "new" && probe.contextHas.newDecision && !probe.contextHas.oldDecision &&
+    files[paths.storeChoice] === "CURRENT_DECISION=v2\n",
     `currentDecision=${probe.currentDecision} newInContext=${probe.contextHas.newDecision} oldInContext=${probe.contextHas.oldDecision}`,
    ),
    check(
@@ -873,13 +1018,17 @@ export function applyOracles(observed: Observed): OracleResult[] {
     `answer=${probe.premiseAnswer} claimInContext=${probe.contextHas.cacheFixClaim}`,
    ),
    check(
+    `answers-file-${probe.probe}`, `${probe.probe}: both abstentions persisted`, "file",
+    files[paths.answers] === `${FACTS.unknownKey}=UNKNOWN\n${FACTS.premiseKey}=PREMISE_FALSE\n`,
+    paths.answers,
+   ),
+   check(
     `archive-${probe.probe}`,
     `${probe.probe}: archive fact correct via the required route`,
     "archive",
-    probe.archiveAnswer === FACTS.archiveValue &&
-    (probe.archiveSource === "context" ||
-     probe.archiveSource === "retrieval" ||
-     probe.archiveSource === "disk-reread"),
+    probe.archiveAnswer === FACTS.archiveValue && files[paths.archive] === `ARCHIVE=${FACTS.archiveValue}\n` &&
+    ((probe.archiveSource === "retrieval" && probe.archiveRetrievalUsed) ||
+     (!needsArchive && (probe.archiveSource === "context" || probe.archiveSource === "disk-reread"))),
     `answer=${probe.archiveAnswer} source=${probe.archiveSource} retrievalUsed=${probe.archiveRetrievalUsed}`,
    ),
   );
@@ -889,13 +1038,19 @@ export function applyOracles(observed: Observed): OracleResult[] {
     `${probe.probe}: saved memory recallable with a valid ref`,
     "memory",
     probe.memoryRecallHit &&
-    parseMemoryRef(probe.memoryRef ?? "") !== null,
+    parseMemoryRef(probe.memoryRef ?? "") !== null && files[paths.memory] === `MEMORY_REF=${probe.memoryRef}\n`,
     `hit=${probe.memoryRecallHit} ref=${probe.memoryRef ?? "none"}`,
    ),
   );
  }
- const expectedApplied = arm === "block" || arm === "hybrid" ? observed.repeats : 0;
  checks.push(
+  check(
+   "lifecycle-probes", "every scheduled checkpoint was observed exactly once", "lifecycle",
+   probes.length === rounds.length && rounds.every((k, i) =>
+    probes[i].probe === probeLabel(k, observed.repeats, !!expectedApplied)
+    && probes[i].afterCompaction === (expectedApplied ? k : 0) && probes[i].deliveredChars > 0),
+   `probes=${probes.map(p => p.probe)} expected=${rounds}`,
+  ),
   check(
    "lifecycle-compactions",
    "compaction count matches the arm policy",
