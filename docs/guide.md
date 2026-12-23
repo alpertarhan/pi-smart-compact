@@ -78,8 +78,9 @@ Requirements: Pi Coding Agent 1.6.1 or newer, Node.js 22.19 or newer.
 pi install npm:pi-smart-compact
 ```
 
-This guide covers 11.1.0. The command installs npm `latest`.
-Install Compact before adding Session or Memory to a bundled installation.
+This guide covers Compact 11.2.0, Session 0.1.2 and Memory 0.1.1. The
+command installs the stable Compact package from npm. If Pi is already
+running, run `/reload`. Session and Memory are separate installs.
 
 Then, inside Pi:
 
@@ -87,7 +88,7 @@ Then, inside Pi:
 /smart-compact
 ```
 
-Opening the menu changes nothing. With the new defaults, batched cleanup starts
+Opening the menu changes nothing. By default, batched cleanup starts
 under early pressure and compaction starts at an idle 80% boundary. A 400k
 policy window means 288k cleanup / 320k compaction. Offload and speculative
 background preparation remain optional; no extra model calls run while roomy.
@@ -103,7 +104,14 @@ pi install npm:pi-smart-memory    # smart_recall, smart_save_memory, Hindsight r
 
 Each registers only its own feature. They connect to the packages loaded in the same Pi session over Pi's event bus, so load order does not matter; run `/reload` after installing. Nothing scans install folders, and a visible tool name is not taken as proof that a package is loaded.
 
-Open `/smart-compact extensions` (Home → Extensions) for each package's state: **not loaded** (how to install and `/reload`), **needs setup** (what is missing) or **ready** (configuration only). Enter opens the installation guide or the loaded package’s settings. Agent tools off is shown separately. The page never installs, tests a connection or changes a backend. Home shows Anchors and Handoff only when Session is loaded, and settings for absent packages are hidden (stored values are kept). `toolLoading: "off"` hides agent tools but not human commands.
+Open `/smart-compact extensions` (Home → Extensions) to check each package.
+**Not loaded** gives installation and reload steps. Session shows **loaded**
+or **off in settings**. Memory shows **needs setup** or **ready**. Ready
+means the configuration looks complete, not that a connection was tested.
+
+Enter opens setup guidance or settings. The page never installs a package
+or changes a backend. Settings for absent packages stay hidden; saved values
+are kept. `toolLoading: "off"` hides agent tools but not human commands.
 
 Without Memory, handoff works from the note, anchors, ledger and `pinPaths` and makes no recall. Session without Compact records anchors but cannot request cleanup or show context pressure. Use `/smart-session` for anchors and `/smart-session handoff` to start a new session. With both Session and Memory loaded, handoff can query the selected backend even without Compact. All three packages read the same `smartCompact` settings section.
 
@@ -111,7 +119,12 @@ Without Memory, handoff works from the note, anchors, ledger and `pinPaths` and 
 
 ## Update an existing installation
 
-To update to 11.1.0 from 11.0.0, a prerelease or 10.x:
+**From 11.0 or 11.1:** you can update directly to 11.2.0. No settings
+or session migration is required. Previous summaries are not rewritten.
+For change counts between compaction anchors, update Session to 0.1.2 as
+well. Memory 0.1.1 needs no change.
+
+To follow npm `latest` from an older version or a prerelease:
 
 1. Let the active turn and any compaction finish, and let queued notifications
    arrive before restarting. The notification queue is in memory, not persistent.
@@ -170,7 +183,7 @@ and stored paths keep their names; do not rename existing data directories.
 
 1. Update Pi to **1.6.1+** and use **Node.js 22.19+**. Install the release with
    `pi install npm:pi-smart-compact`, then reload or restart Pi. Release
-   candidates use `npm:pi-smart-compact@next` instead.
+   candidates use a separate `next` tag, which can be older than stable.
 2. Run `/smart-compact run`. The bare command no longer compacts in any host,
    including hosts without a UI. Review requires **A**
    to apply, not Enter.
@@ -205,9 +218,9 @@ bare command prints help. Opening the menu never starts compaction.
 | `handoff [dry-run] [-- note]` | Requires Session. Starts a new session from this one; bare `handoff` in the TUI asks for an optional note and shows the seed before you decide. |
 
 `trim` queues the manual cleanup (see [Clean up tool output](#clean-up-tool-output))
-and `context` opens the anchors list with Session loaded. `metrics`, `dashboard`,
-`loops` and `storage` answer with one line that points at `status` until
-11.1.0; `restore` answers "restore is now undo". None of them forwards.
+and `context` opens the anchors list with Session loaded. The old verbs
+`metrics`, `dashboard`, `loops` and `storage` point to `status`; `restore`
+points to `undo`. They print guidance without running the replacement.
 
 Keys on every list: `↑`/`↓` choose, `Enter` select, `Esc` back or close. Long help and
 result screens also scroll with `PgUp`/`PgDn` and `Home`/`End`. When a label or
@@ -362,6 +375,12 @@ the manual target, and message boundaries affect how much stays. You can
 check this even with automatic compaction off.
 In print mode the report goes to stdout.
 
+If Auto skips a run because the estimated result misses the preset's
+target, check how much context Pi needs to keep. A large fixed cost can
+make Fast's 30% target unreachable. Try `/smart-compact run balanced`
+or `/smart-compact run thorough` and review the preview. Auto does not
+silently switch to a more expensive preset.
+
 Review keys: `A` applies. `C` or `Esc` cancels. `Enter` never applies. `D`
 toggles details; arrows, `PgUp`/`PgDn` and `Home`/`End` scroll. The review is
 on by default (`requireApproval: true`). Review time does not count against the
@@ -372,33 +391,74 @@ What to expect:
 - The conversation is unchanged until you apply and Pi confirms the matching
   compaction. Only then does Smart Compact save the backup and continuity
   state. Compaction never writes to Mnemopi or Hindsight.
-- The block engine assigns no coverage score; the report shows `coverage not measured`.
+- In the metrics report, **Handoff visibility** counts shown and omitted rules,
+  decisions and issues on applied runs. Check omitted user rules, missing
+  sources and unmatched blockers first. The receipt's `coverage not measured`
+  means there is no score for the accuracy of the prose.
   Check the goal, current rules and next action against the latest conversation.
   Compare **Goal** and **In Progress**
   with **Done** and **Open Loops**: a successful retry can close an issue
   while the prose still describes it as pending. **Recent record** is history,
-  not a second set of active instructions. Treat process and worktree status
-  as the last observation; recheck it before resuming work.
+  not a second set of active instructions. A one-off merge or deployment
+  approval does not authorize a different PR or phase. Compact recognizes
+  common standalone grants, not every phrasing. Check the original scope.
+  For temporary status, look for a last observation or a recheck note.
+  Even a clean worktree can change after the last status command.
+- **Open Loops** lists pinned issues first. After three compactions, an
+  open issue gets a `Recheck:` label. A pinned report that no longer
+  fits keeps its warning and ID. It stays open, but its age alone
+  cannot tell you whether it still blocks the task. Check the latest
+  evidence before acting. When space is tight, a shorter issue can appear
+  even if a newer one does not fit. The omission notice
+  counts the issues left out and lists up to 20 IDs. Those issues stay
+  open. Use `/smart-compact status` to inspect them or pin one.
 - **Key Decisions** distinguishes user quotes from model choices. New user
-  decisions must quote a whole user message of at most 300 characters. Use
-  a short, self-contained message for a correction. If a user decision
-  does not fit, the summary counts it as omitted rather than cutting off
-  a condition. A missing source removes the `User:` label. If you see
+  decisions must quote a whole user message of at most 2,000 characters
+  after scrubbing. For a correction, name the old choice and the replacement
+  in one sentence: “Replace SQLite with Postgres for local storage.”
+  A change for staging cannot remove a production rule. If the change
+  is ambiguous or the model only saw a preview, compaction
+  keeps the old entry without pausing to ask. A decision that does not fit
+  the summary counts as omitted. **Goal** also skips a decision rather
+  than cutting off a condition.
+  A missing source removes the `User:` label. If you see
   `Decision withheld`, Pi omitted the source or its text no longer matches.
   Check the original conversation before acting. A rejected alternative
-  beside a quote is the model's account.
-- In **Done** and **Recent record**, `(unconfirmed)` means neither a user
-  citation nor a successful tool result supports the report. A passing
-  lint check cannot clear a failed test. Even a valid citation cannot
+  beside a quote is the model's account. The block holds up to 30 open
+  decisions. Pins take priority, followed by sourced user choices. A
+  shorter summary can show fewer decisions without deleting them.
+- **Reported** holds outcomes without matching evidence, marked
+  `(unconfirmed)`. **Done** requires a matching successful operation or
+  a user confirmation about that task. If a report's text or local ticket number (such
+  as `#42`) matches an open issue, the issue stays open. Look for a
+  verification note in **Open Loops** if space permits, not a completion
+  in **Done**. Verify the status before acting. A passing lint check
+  cannot clear a failed test. If the same command fails again after
+  you confirm a fix, the new failure takes precedence. Even a valid citation cannot
   prove a broader claim: one passing test is not a passing suite.
-  Older history may have no marker.
+  For a count such as `timer-clock 6 pass, 0 fail`, the latest matching
+  single-target test must report exactly that result. A retry that passes
+  one test can resolve a failure, but it cannot prove that six passed.
+  Tool names alone do not prove a retry. If you changed the script, the
+  earlier error may still be open. Verify it before dismissing it.
+- An edit inside `codemode` can satisfy **Edit** or **Update** for the exact
+  path. It cannot satisfy **Write**, **Review** or **Run tests**. The script
+  must succeed and Pi must record a complete batch with one matching
+  successful action. A count must agree with the recorded edits. **Files
+  Modified** can still list a side effect of an incomplete or failed script.
+  A file activity line in **Recent record** is not a completed assignment.
+- A reference such as `entry:a919fed0` points to a Pi session entry, not
+  the message number in the current prompt. It identifies a source, not a
+  verdict. If the source is unavailable, recheck the claim.
 - If the summary model cannot update the handoff, compaction can still finish.
   **Goal** marks the previous goal as unconfirmed and shows the latest user
   message from the compacted window when available. Check the conversation
   that follows before acting. **Recent runs** labels an applied fallback
   separately from a successful model update.
-- A plan projected below 10% net savings does not start. A finished summary
-  that misses its mode target or savings floor is rejected before apply.
+- A plan projected below 10% net savings does not start. Provider-reported
+  prompt usage counts against the run budget but does not increase the
+  estimated size of the next summary. A finished summary that misses
+  its mode target or savings floor is rejected before apply.
 - A manual timeout or failure leaves the conversation unchanged and does not
   start Pi's own compactor.
 - Models too small for the planned requests are shown as unavailable with a
@@ -625,9 +685,11 @@ anchor prefixes stay protected. It is not a full compaction; the response says
 whether cleanup was queued, blocked or unnecessary. A human may mark a milestone
 earlier. Append-only anchors do not discard an already prepared summary.
 
-Since 10.4.0, a committed Smart Compact compaction also records a **synthetic
-anchor** at the post-compaction boundary automatically: the summary becomes a
-recall surface and pivot target without a manual step. In-session lists show
+With Session loaded and navigation enabled, Smart Compact also tries to
+record a **synthetic anchor** after it applies a compaction. Look for
+`compaction: <goal>`. If the goal is unavailable, the name uses a readable
+summary line or the time. The anchor lets you recall or return to the
+post-compaction branch without creating a manual anchor. In-session lists show
 only the newest two synthetic anchors; cross-session recall shows all of them.
 You can still open older anchors by name or entry ID. If a name is also a
 Pi label, use the entry ID to select the hidden anchor. A compaction anchor
@@ -744,8 +806,9 @@ browse and search.
 ```
 
 Needs the optional `pi-smart-session` package. It opens a new Pi session seeded with one handoff message assembled from what
-this session already recorded, in this order: your note, the latest anchor on
-the branch, the continuity ledger (from the last Smart Compact compaction, else
+this session already recorded, in this order: your note, the latest eligible
+anchor on the branch (skipping compaction anchors invalidated by a later edit
+or compaction), the continuity ledger (from the last Smart Compact compaction, else
 the saved state for this branch), always-kept files (`pinPaths`), a memory
 recall through the selected store (only when `pi-smart-memory` is loaded; up to 5 results; the query is the note,
 else the anchor, else the ledger goal), and pointers back to this session. No
@@ -863,6 +926,14 @@ Limits you may hit when asking the agent to use these tools:
   `latest-compaction` and `compaction` read its newest compaction anchor, even if
   hidden from the list. Exact IDs, names and labels win. These shortcuts do not
   apply to `pivot`.
+  A targeted view is historical. `newer_events_available` tells you whether
+  this branch has later entries, not whether the files changed. It is
+  `unknown` for an anchor on another branch.
+  Use `smart_navigation(action="view", target="<older compaction anchor ID>", include_delta=true)`
+  to count changes through the last linked compaction. An ID that disappeared
+  is `missing`, not necessarily `superseded`. This needs Session 0.1.2 and
+  Compact 11.2.0 or later. Without a compatible Compact or a continuous
+  chain to a later block on this branch, `delta` is `unknown`.
 
 ## Memory: what is stored where
 

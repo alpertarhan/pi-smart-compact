@@ -49,6 +49,11 @@ What this feature does **not** do:
 
 ## Set up
 
+Install `pi-smart-memory` with `pi install npm:pi-smart-memory` and run
+`/reload`. Hindsight requires neither Bun nor the Mnemopi component.
+The settings and status screens below require Compact. If you run Memory
+alone, edit the global settings file and use the tool response to check setup.
+
 1. Have a Hindsight server running and a bank for these memories. Smart
    Compact never creates either.
 2. If the server needs a key, export it in the environment Pi starts from,
@@ -58,7 +63,7 @@ What this feature does **not** do:
    `/smart-compact settings` → **Memory**: set *Memory store* to *Hindsight
    server*, then fill the *› Hindsight server* submenu (Server URL, Memory
    bank, API key variable, Request timeout (ms)).
-4. Run `/smart-compact status`. `configuration
+4. With Compact installed, run `/smart-compact status`. `configuration
    complete` means the values are present; it does not prove the server is
    reachable or the key is valid.
 5. Ask the agent to save one fact. Approve the dialog if `requireApproval`

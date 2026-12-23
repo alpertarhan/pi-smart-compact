@@ -3,9 +3,24 @@
 > Current documentation: [guide](./guide.md) · [configuration](./configuration.md) ·
 > [documentation index](./README.md). Full list of changes: [CHANGELOG](../CHANGELOG.md).
 
+## Updating within 11.x
+
+From 11.0 or 11.1, update Compact directly to 11.2.0. If you use Session,
+update it to 0.1.2 for the new anchor views. Memory stays at 0.1.1.
+No settings or data migration is required. Run `/reload` and check
+`/smart-compact extensions`. The [update steps](./guide.md#update-an-existing-installation)
+also cover installs pinned to an older version or the `next` tag.
+
+New summaries check the source and scope of a user decision before
+replacing it. An older choice without a matching source may appear without
+the `User:` label or be withheld. Check the original message before acting.
+Older summaries are not rewritten.
+
 ## Before you update
 
-- Pi 1.6.1 or newer is required.
+For a bundled installation (10.x or earlier, or 11.0 before rc.3):
+
+- Pi 1.6.1 or newer and Node.js 22.19 or newer are required.
 - Nothing needs editing in `settings.json`: removed keys are ignored.
 - With `pi-smart-memory` loaded, memory tools need Mnemopi or Hindsight whether or not `memoryBackend` is stored.
 - `pi-smart-compact` is now compaction only. Session navigation (`smart_navigation`,
@@ -16,8 +31,6 @@
 - Install stable `pi-smart-compact` 11.x (`pi install npm:pi-smart-compact`)
   before you add either package. Never run them next to 10.9
   or older, or an earlier 11.0 release candidate that bundled these features: the same tools can register twice.
-- Already on rc.3 or rc.4? Keep the add-ons. Check `pi list` to confirm
-  the Compact source no longer tracks `@next` if you want stable updates.
 - Run `/reload` after adding a package. If you resumed a bundled session with Compact
   alone, Pi can remember the missing tools as inactive even after the package loads.
   Check `/smart-compact extensions` for loaded packages and `/tools` for the active
@@ -68,4 +81,9 @@ lists every key with its old default.
 
 ## Rollback
 
-If `pi-smart-session` or `pi-smart-memory` is installed, remove it first: 10.9.0 next to either registers the same tools twice. Then reinstall the previous version (`pi install npm:pi-smart-compact@10.9.0`).
+- **To 11.1:** reinstall `npm:pi-smart-compact@11.1.0` with `pi install`
+  and, if present, `npm:pi-smart-session@0.1.1`. Leave Memory at 0.1.1.
+  Run `/reload`. This changes the extensions, not existing summaries or files.
+- **To the 10.9 bundle:** remove Session and Memory first if installed.
+  Then run `pi install npm:pi-smart-compact@10.9.0` and `/reload`. Leaving
+  either add-on installed would register the same tools twice.

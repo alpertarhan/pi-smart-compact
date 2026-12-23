@@ -144,10 +144,7 @@ const RUN = "run";
 const HELP_WORDS = new Set(["help", "-h", "--help", "?"]);
 const VERBS = [RUN, ...Object.keys(ACTIONS), "context"];
 
-/**
- * Words whose screen is gone, each answered with one line and no action. They stay
- * in ACTIONS and VERBS until 11.1.0 so they are never "Unknown" and nearestVerb still finds them.
- */
+// Keep retired verbs recognizable so old commands get guidance instead of a typo suggestion.
 export const MOVED: Record<string, string> = {
   metrics: "metrics moved to /smart-compact status",
   dashboard: "dashboard moved to /smart-compact status",
