@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting a bug. Please include enough context to reproduce the issue without sharing secrets or private session content. Report vulnerabilities privately through GitHub Security Advisories instead (see SECURITY.md). Home › Status & help › Readiness & details shows local readiness and effective settings without contacting a provider.
+        Thanks for reporting a bug. Please include enough context to reproduce the issue without sharing secrets or private session content. Report vulnerabilities privately through GitHub Security Advisories instead (see SECURITY.md). With Compact installed, use `/smart-compact status` for local diagnostics and `/smart-compact extensions` to check add-ons.
   - type: textarea
     id: summary
     attributes:
@@ -17,9 +17,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: pi-smart-compact version
-      description: Shown in the `/smart-compact` command description. Say whether it is an npm release or a source checkout.
-      placeholder: "e.g. 10.6.2 from npm latest"
+      label: Affected package versions
+      description: Include Compact, Session or Memory as applicable. Specify the npm version or checkout commit.
+      placeholder: "e.g. pi-smart-compact 11.2.0 and pi-smart-session 0.1.2 from npm"
     validations:
       required: true
   - type: input
@@ -83,7 +83,7 @@ body:
         Bun:
         Node:
         Model/provider:
-        Memory backend (local, hindsight, mnemopi):
+        Memory backend (none, mnemopi or hindsight):
         Other context or compaction extensions loaded:
     validations:
       required: false

@@ -78,7 +78,7 @@ cross-session memory.
 
 ```text
 src/
-  index.ts            root composition: claims and registers the three packages
+  index.ts            claims and registers Compact only
   rtk.ts              optional RTK companion entry point
 packages/compact/src/ compaction: commands, hooks, tools, pipeline
   index.ts            host lifecycle wiring (registerCompact)
@@ -89,8 +89,8 @@ packages/compact/src/ compaction: commands, hooks, tools, pipeline
   infra/              external-world adapters (llm, services)
   ui/                 TUI status, undo and settings lists, overlays
   utils/              focused helpers (extraction, state, cache, …)
-packages/session/src/ anchors, navigation and cache marker (pi-smart-session)
-packages/memory/src/  smart_recall, smart_save_memory, Mnemopi and Hindsight (pi-smart-memory)
+packages/session/src/ separate entry: anchors, navigation, handoff and cache marker (pi-smart-session)
+packages/memory/src/  separate entry: smart_recall, smart_save_memory, Mnemopi and Hindsight (pi-smart-memory)
 packages/shared/src/  shared by compact, session, memory and src/, bundled into dist
   constants.ts        version, thresholds, prompts, config keys
   types.ts            shared types and discriminated unions
@@ -116,8 +116,9 @@ The npm package contains `dist/`, `assets/skills/` (not
 `assets/README.md`), plus the root README.md, LICENSE, CHANGELOG.md,
 SECURITY.md and SUPPORT.md (`package.json#files`, enforced by
 `bun run release:audit`).
-Shipped docs link to repository-only files, such as reports, findings or this
-guide, with absolute GitHub URLs; other links stay relative.
+Shipped docs link to tracked repository-only pages with absolute GitHub
+URLs. Use relative links within the same package. Never link public docs
+to local reports or review notes.
 
 ## Development workflow
 
@@ -134,6 +135,11 @@ A release-worthy change keeps these in step:
 - `package.json`
 - `packages/shared/src/constants.ts` (`VERSION`, rewritten by `scripts/sync-version.ts` at build time)
 - `CHANGELOG.md`
+
+Keep the private `packages/compact/package.json` version aligned with
+the root. Session and Memory have independent manifests and changelogs.
+Only bump an add-on when shipping a new version of that package.
+`bun run sync-version` updates the root constant, not the manifests.
 
 ### 3. Keep docs aligned
 
@@ -164,7 +170,9 @@ The tracked `docs/MIGRATING_TO_V8.md` remains a historical migration guide.
 ### 4. Run validation before shipping
 
 ```bash
+bun run build:all
 bun run release:check      # typecheck, test, gate, bench, build, release:audit, compat:pi latest
+bun run audit:all
 bun run compat:pi 1.6.1
 bun audit
 ```
@@ -212,7 +220,7 @@ server evaluations without explicit approval of their cost and data exposure.
 
 1. Sync `package.json` and `packages/shared/src/constants.ts` (`bun run sync-version`).
 2. Update `CHANGELOG.md`.
-3. Run `bun run release:check`, the locked compatibility check and `bun audit`.
+3. Run the [shipping checks](#4-run-validation-before-shipping) on the exact tree.
 4. Spot-check docs for drift.
 
 See [`docs/RELEASE.md`](./docs/RELEASE.md) for the full checklist, including

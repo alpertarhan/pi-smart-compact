@@ -21,7 +21,7 @@ The first page shows This session, Compaction, Models & budgets, Agent, Context 
 - Use the current terminal height for paging. Keep shortcuts visible when the selected description wraps.
 
 ## Extensions
-One list with a row per optional package (Session, Memory), same keys and row shape as the other lists. The value is the state in plain words: not loaded, needs settings, or ready. The description says the next step: the Pi install command and `/reload` when not loaded, the missing setting when it needs settings, the related action when ready. Agent tools off is a separate line. Opening the page never installs, connects or changes a setting, and a config that is present is not shown as a verified connection. Settings of an absent package are hidden, not greyed.
+One list with a row per optional package (Session, Memory), same keys and row shape as the other lists. Both rows can show `not loaded`. Session otherwise shows `loaded` or `off in settings`; Memory shows `needs setup` or `ready`. The description gives the install command and `/reload`, the missing setting or the next available action. Agent tools off is a separate line. Opening the page never installs, connects or changes a setting, and a config that is present is not shown as a verified connection. Settings of an absent package are hidden, not greyed.
 
 ## Status
 State, blockers, warnings, agent access, issues and recent runs come first. Enter opens details. Open issues (`i`) has pin, dismiss/reopen and priority controls. Metrics (`m`) and Storage (`s`) open scrollable reports, not transcript entries. Only Storage scans session files. Show the wait and let Esc cancel it. Without a UI, print one full report.
