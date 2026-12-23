@@ -15,6 +15,7 @@ export const VERSION = "11.1.0";
 export const MEMORY_STATUS_TYPE = "smart-compact-memory-status";
 /** Engine tag a block-engine compaction writes into its details; the base is read back only from entries carrying it. */
 export const BLOCK_ENGINE_ID = "block/1";
+export const CONSTRAINT_STORE_CAP = 2_000;
 
 /**
  * Opt-in components that are not installed with the extension: optional peer
@@ -275,6 +276,7 @@ export const ERROR_RETRY_WINDOW = 6;
 export const ERROR_RESOLVE_WINDOW = 10;
 /** Handoff seed cap (same as a pivot carryover); recall gets a bounded share. */
 export const HANDOFF_MAX_CHARS = 16_000;
+export const HANDOFF_PREVIEW_LINES = 12;
 export const HANDOFF_RECALL_MAX_CHARS = 6_000;
 export const HANDOFF_RECALL_LIMIT = 5;
 /** Parent sessions `smart_context scope=lineage` follows through `parentSession` headers, and the largest file it loads. */

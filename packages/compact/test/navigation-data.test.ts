@@ -39,6 +39,20 @@ describe("anchor recognition", () => {
 });
 
 describe("branchAnchors", () => {
+  it.each(["compaction", "context_edit"])("excludes obsolete synthetic names after a %s, including delayed anchors", type => {
+    const sm = SessionManager.inMemory();
+    const id = sm.appendMessage({ role: "user", content: "Check release", timestamp: 1 });
+    addAnchor(sm, "review", "Check approvals");
+    const targetId = sm.appendCompaction("Release", id, 1_000);
+    const anchor = { name: "compaction: Publish now!", summary: "Release", targetId, synthetic: true };
+    sm.appendCustomMessageEntry(ANCHOR_CUSTOM_TYPE, "Anchor", true, { anchor });
+    const branch = sm.getBranch();
+    expect(branchAnchors(branch).map(a => a.name)).toEqual(["review", anchor.name]);
+    const boundary = { type, id: "new" };
+    expect(branchAnchors([...branch, boundary]).map(a => a.name)).toEqual(["review"]);
+    expect(branchAnchors([...branch.slice(0, -1), boundary, branch.at(-1)]).map(a => a.name)).toEqual(["review"]);
+  });
+
   it("lists the anchors of a branch snapshot, oldest first, and none from a path the session left", () => {
     const sm = SessionManager.inMemory();
     sm.appendMessage({ role: "user", content: "start", timestamp: 1 });

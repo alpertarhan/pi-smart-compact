@@ -222,6 +222,95 @@ describe("collectHandoffSources", () => {
     ]);
   });
 
+  it.each(["context_edit", "compaction"])("does not seed or save a synthetic anchor invalidated by %s", async boundary => {
+    const sm = SessionManager.inMemory(cwd);
+    const text = "Publish to production.";
+    const id = sm.appendMessage({ role: "user", content: text, timestamp: 1 });
+    const block = { v: 1, gen: 1, seq: 2, goal: "Release", cover: { from: id, to: id }, entries: [
+      { id: "d1", kind: "decision", origin: "user", text, status: "open", ev: [id], wholeTurnId: id, gen: 1, born: 1 },
+    ] };
+    const targetId = sm.appendCompaction(text, id, 1000, { engine: "block/1", block });
+    const anchor = { name: "compaction: Release", summary: text, synthetic: true, targetId };
+    sm.appendCustomMessageEntry(ANCHOR_CUSTOM_TYPE, "Anchor", true, { anchor });
+    const read = () => collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: [] }, { state: reader });
+    expect((await read()).anchor?.summary).toBe(text);
+    if (boundary === "compaction") sm.appendCompaction("Hold.", id, 1000, { compactionState: state("Hold.") });
+    else {
+      const branch = sm.getBranch();
+      const edit = { type: "context_edit", id: "edit", targetId: id, replacement: { content: "Staging only." } };
+      sm.getBranch = () => [...branch, edit] as typeof branch;
+    }
+    const sources = await read();
+    const handoff = buildHandoff(sources, scrubber());
+    expect(handoff.content).not.toContain(text);
+    expect(handoff.summary).not.toContain(text);
+    expect(sources.recall?.query).not.toContain("compaction:");
+    if (boundary === "context_edit") expect(handoff.content).toContain("Decision withheld");
+  });
+
+  it("looks past a stale synthetic anchor to the latest manual one", async () => {
+    const sm = SessionManager.inMemory(cwd);
+    const id = sm.appendMessage({ role: "user", content: "Check release", timestamp: 1 });
+    const manual = { name: "Release", summary: "Confirm checks", targetId: id };
+    sm.appendCustomMessageEntry(ANCHOR_CUSTOM_TYPE, "Anchor", true, { anchor: manual });
+    const targetId = sm.appendCompaction("Release", id, 1000);
+    sm.appendCustomMessageEntry(ANCHOR_CUSTOM_TYPE, "Anchor", true, {
+      anchor: { name: "Generated", summary: "Publish now", targetId, synthetic: true },
+    });
+    const branch = sm.getBranch();
+    sm.getBranch = () => [...branch, { type: "context_edit", id: "edit", targetId: id, replacement: null }] as typeof branch;
+    const sources = await collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: [] }, {});
+    expect(sources.anchor).toEqual({ name: manual.name, summary: manual.summary });
+    expect(sources.recall?.query).toBe("Release Confirm checks");
+  });
+
+  it.each([
+    ["publish to production.", true],
+    ["publish to production.", false],
+    ["Next step: publish to production.", false],
+  ] as const)("withholds a revoked goal from %s (decision: %s)", async (text, decision) => {
+    const sm = SessionManager.inMemory(cwd);
+    const id = sm.appendMessage({ role: "user", content: text, timestamp: 1 });
+    const block = { v: 1, gen: 1, seq: 2, goal: "Publish to Production", cover: { from: id, to: id }, entries: decision ? [
+      { id: "d1", kind: "decision", origin: "user", text, status: "open", ev: [id], wholeTurnId: id, gen: 1, born: 1 },
+    ] : [] };
+    sm.appendCompaction("Release", id, 1000, { engine: "block/1", block });
+    const branch = sm.getBranch();
+    const edit = { type: "context_edit", id: "edit", targetId: id, replacement: { content: "Do not publish to production." } };
+    sm.getBranch = () => [...branch, edit] as typeof branch;
+    const sources = await collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: [] }, { state: reader });
+    expect(sources.recall?.query).toBeUndefined();
+    expect(buildHandoff(sources, scrubber()).content).not.toContain(block.goal);
+  });
+
+  it("keeps a separate release goal when an edit only mentions a longer identifier", async () => {
+    const sm = SessionManager.inMemory(cwd);
+    const goal = "Ship release 1";
+    const keep = sm.appendMessage({ role: "user", content: goal, timestamp: 1 });
+    const id = sm.appendMessage({ role: "user", content: "Next: ship release 10.", timestamp: 2 });
+    const block = { v: 1, gen: 1, seq: 1, goal, cover: { from: keep, to: id }, entries: [] };
+    sm.appendCompaction("Release", id, 1000, { engine: "block/1", block });
+    const branch = sm.getBranch();
+    const edit = { type: "context_edit", id: "edit", targetId: id, replacement: null };
+    sm.getBranch = () => [...branch, edit] as typeof branch;
+    const sources = await collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: [] }, { state: reader });
+    expect(sources.recall?.query).toBe(goal);
+    expect(sources.ledger).toContain(goal);
+  });
+
+  it("does not use a revoked user goal as a recall query or a handoff seed", async () => {
+    const sm = SessionManager.inMemory(cwd);
+    const text = "Publish to production.";
+    const id = sm.appendMessage({ role: "user", content: text, timestamp: 1 });
+    const block = { v: 1, gen: 1, seq: 1, goal: text, cover: { from: id, to: id }, entries: [] };
+    sm.appendCompaction(text, id, 1000, { engine: "block/1", block });
+    const branch = sm.getBranch();
+    sm.getBranch = () => [...branch, { type: "context_edit", id: "edit", targetId: id, replacement: null }] as typeof branch;
+    const sources = await collectHandoffSources({ cwd, sessionManager: sm }, { pinPaths: [] }, { state: reader });
+    expect(sources.recall?.query).toBeUndefined();
+    expect(buildHandoff(sources, scrubber()).content).not.toContain(text);
+  });
+
   it("uses the latest readable branch state for both the ledger and recall across engine switches", async () => {
     const sm = SessionManager.inMemory(cwd);
     const id = sm.appendMessage({ role: "user", content: "work", timestamp: 1 });
