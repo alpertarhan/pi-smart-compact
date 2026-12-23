@@ -1,7 +1,7 @@
 # Support
 
-For usage questions or bug reports about **Smart Compact** (the
-`pi-smart-compact` package), open an issue in this repository:
+For usage questions or bug reports about Smart Compact, Session or Memory,
+open an issue in this repository:
 
 <https://github.com/alpertarhan/pi-smart-compact/issues>
 
@@ -17,9 +17,8 @@ Start with the [user guide](https://github.com/alpertarhan/pi-smart-compact/blob
 
 Helpful things to include:
 
-- `pi-smart-compact` version (shown in the `/smart-compact` command
-  description, or in `package.json`), and whether it is a published npm
-  release or a source checkout
+- versions of the affected packages (`pi-smart-compact`, `pi-smart-session`,
+  `pi-smart-memory`) and whether they came from npm or a source checkout
 - Pi Coding Agent version
 - for compaction issues, the mode and the summary and map models; include the checkout commit if known
 - the surface involved: a `/smart-compact` subcommand, an agent tool
@@ -34,9 +33,14 @@ Helpful things to include:
 
 ## Self-service diagnostics
 
-- `/smart-compact status`: local readiness, effective settings, recent issues
-  and a storage summary; nothing is sent to a provider. `m` writes the metrics
-  report and the read-only storage inventory into the transcript
+- `/smart-compact extensions`: check which add-ons loaded after `/reload`.
+- `/smart-compact status`: inspect local readiness and recent issues. In
+  the TUI, `m` opens metrics and `s` scans storage. Neither writes a report
+  into the transcript. Without a UI, status prints both reports.
+- For a missing decision, include the **Handoff visibility** totals if
+  available. They cover multiple runs, not individual decisions. Compare
+  **Key Decisions** with the original message and share only a redacted
+  example. Do not attach a raw session.
 - Restart Pi with `DEBUG=smart-compact` to see full stacks for a failure
 
 For security issues, see [`SECURITY.md`](./SECURITY.md); please do **not**
