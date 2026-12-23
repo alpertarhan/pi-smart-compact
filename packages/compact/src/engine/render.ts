@@ -1,10 +1,11 @@
 import type { BlockEntry, BlockKind, BlockRecentItem, ContinuityBlock, HandoffCoverage } from "../../../shared/src/types.ts";
 import type { ProgressItem } from "./types.ts";
-import { fileTask } from "./task-evidence.ts";
+import { receiptTask } from "./task-evidence.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
+import { decisionPriority } from "../domain/continuity.ts";
 import { decisionSource, RESPONSE_SEPARATOR } from "../domain/summary-parse.ts";
-import { boundedOutcome, needsRecheck, clipText, openWork, decisionNotice, decisionOrigin, foldRepeatedSentences, goalBound, goalPreview, oneLine, ONE_LINE_SHARE, quotableLiterals, SECTION_SHARE, verifiedFirst } from "./block.ts";
+import { boundedOutcome, needsRecheck, clipText, openWork, decisionNotice, decisionOrigin, foldRepeatedSentences, goalBound, goalPreview, oneLine, ONE_LINE_SHARE, quotableLiterals, SECTION_SHARE } from "./block.ts";
 
 /** A suggestion never changes stored entries or hides a rule edited since the reducer saw it. */
 export function groupForDisplay(block: ContinuityBlock, groups: string[][], candidates: ReadonlyMap<string, string>, pinned: ReadonlySet<string>) {
@@ -51,10 +52,14 @@ const UNVERIFIED = " (unverified)";
  * know. Idempotent, so carried text is not marked twice.
  */
 export function markUnverified(line: string, known: ReadonlySet<string>): { line: string; added: number } {
- const file = fileTask(line);
- if (file && known.has(file.path)) return { line, added: 0 };
- // Keep a native receipt searchable verbatim, including its terminal period.
- if (file?.count !== undefined) return line.endsWith(UNVERIFIED) ? { line, added: 0 } : { line: line + UNVERIFIED, added: 1 };
+ const marked = line.endsWith(UNVERIFIED);
+ const receipt = receiptTask(marked ? line.slice(0, -UNVERIFIED.length) : line);
+ const path = receipt?.name === "test" ? receipt.target : receipt?.path;
+ if (path && known.has(path)) return { line, added: 0 };
+ // Leave counted receipts searchable verbatim, including a terminal period.
+ if (receipt?.name === "test" ? path && extractFileRefs(path).length : receipt?.count !== undefined) {
+  return marked ? { line, added: 0 } : { line: line + UNVERIFIED, added: 1 };
+ }
  let out = line;
  let added = 0;
  // A path inside a verbatim command was observed even if no file tool opened it.
@@ -179,8 +184,8 @@ function decisionLine(entry: BlockEntry, preview: boolean, modelOnly: boolean): 
 function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, room: number, cost: LineCost, empty?: string) {
  const constraints = newestFirst(block, "constraint");
  const issues = newestFirst(block, "issue");
- const priority = (entry: BlockEntry) => Number(decisionOrigin(entry) === "user" || !!entry.rejected);
- const decisions = newestFirst(block, "decision").sort((a, b) => verifiedFirst(a, b) || priority(b) - priority(a));
+ const priority = (entry: BlockEntry) => decisionPriority(decisionOrigin(entry), entry.rejected);
+ const decisions = newestFirst(block, "decision").sort((a, b) => priority(b) - priority(a));
  const issueLine = (entry: BlockEntry, chars: number) =>
   "- " + (needsRecheck(entry, block.gen) ? "Recheck: " : "") + clipText(entry.text, chars) + " [" + entry.id + "]";
  const pinned = issues.filter(entry => input.pinned.has(entry.id));
@@ -211,6 +216,7 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  };
  // A decision log on its own should not consume more than the old block share.
  let decisionRoom = 0.55 * budget;
+ let quoteCost = Infinity;
  let decisionIndex = 0;
  const selected: BlockEntry[] = [];
  const nextDecision = (deferUnverified: boolean) => {
@@ -222,8 +228,12 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
     if (loops.length < issues.length) return false;
    }
    decisionIndex++;
-   const used = add(choices, decisionLine(entry, true, modelOnly), decisionRoom);
+   const user = decisionOrigin(entry) === "user";
+   const available = Math.min(room, decisionRoom);
+   const reserve = !user && quoteCost <= available ? quoteCost : 0;
+   const used = add(choices, decisionLine(entry, true, modelOnly), available - reserve);
    if (!used) continue;
+   if (user) quoteCost = 0;
    selected.push(entry);
    decisionRoom -= used;
    return true;
@@ -249,6 +259,7 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
   // A continuation must not look like another record when an anchor is shortened.
   if (room <= 0 || !add(rules, "- " + entry.text.replaceAll("\n", "\n  ") + origin + " [" + entry.id + "]")) missing.push(entry);
  };
+ const pinnedRules: BlockEntry[] = [];
  const carried: BlockEntry[] = [];
  const related: BlockEntry[] = [];
  const wording = new Set<string>();
@@ -258,7 +269,11 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
    if (entry.origin !== "peer") addRule(entry);
    continue;
   }
-  if (entry.rejected || input.pinned.has(entry.id)) {
+  if (input.pinned.has(entry.id)) {
+   pinnedRules.push(entry);
+   continue;
+  }
+  if (entry.rejected) {
    carried.push(entry);
    continue;
   }
@@ -277,14 +292,42 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
   }
  }
 
- // Distinct old model notes share the remaining room with open work; related rewordings only get what open work leaves.
+ for (const rule of pinnedRules) addRule(rule);
+ // After the first decision and live rules, don't let rationales crowd out every remaining whole quote.
+ if (quoteCost) for (const entry of decisions) {
+  if (decisionOrigin(entry) === "user") quoteCost = Math.min(quoteCost, cost(decisionLine(entry, true, modelOnly)));
+ }
+ const peers = constraints.filter(entry => entry.origin === "peer");
+ const requests: string[] = [];
+ const addRequest = (entry: BlockEntry) =>
+  add(requests, "peer request (" + (entry.from ?? "peer") + "): " + wholeSentences(entry.text, 400) + " [" + entry.id + "]");
+ let latestPeer: BlockEntry | undefined = peers[0];
+ const lastCurrent = peers.length ? unpinned.findLastIndex(entry => !needsRecheck(entry, block.gen)) : -1;
+
+ // A long imported note can cost several decision turns. The extra turn for stale issues goes only to decisions.
+ let noteDebt = 0;
  let index = 0;
  while (moreIssues || moreDecisions || index < carried.length) {
   const issue = unpinned[loops.length - pinned.length];
   if (moreDecisions && issue && needsRecheck(issue, block.gen)) moreDecisions = nextDecision(moreIssues);
   moreIssues = moreIssues && nextIssue();
+  const before = room;
   moreDecisions = moreDecisions && nextDecision(moreIssues);
-  if (index < carried.length) addRule(carried[index++]);
+  noteDebt -= before - room;
+  // A peer can precede old model notes, never a current issue or an affordable user choice.
+  if (latestPeer) {
+   if (moreIssues && loops.length - pinned.length <= lastCurrent) continue;
+   if (moreDecisions && quoteCost > 0 && quoteCost <= Math.min(room, decisionRoom)) continue;
+   addRequest(latestPeer);
+   latestPeer = undefined;
+  }
+  const note = carried[index];
+  if (note && (!moreDecisions || noteDebt <= 0 || note.rejected)) {
+   const start = room;
+   addRule(note);
+   noteDebt = Math.max(0, noteDebt) + start - room;
+   index++;
+  }
  }
  for (const entry of related) addRule(entry);
  if (missing.length) rules.push(omission(missing, "constraint"));
@@ -333,12 +376,10 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  const shown = choices.length;
  if (shown < decisions.length) choices.push((decisions.length - shown) + " more decisions in details.block");
 
- const peers = constraints.filter(entry => entry.origin === "peer");
  let rulesOmitted = missing.length;
  if (peers.length) {
-  const requests: string[] = [];
-  for (const entry of peers) {
-   if (!add(requests, "peer request (" + (entry.from ?? "peer") + "): " + wholeSentences(entry.text, 400) + " [" + entry.id + "]")) break;
+  for (let i = requests.length; i < peers.length; i++) {
+   if (!addRequest(peers[i])) break;
   }
   rulesOmitted += peers.length - requests.length;
   if (requests.length < peers.length) requests.push(omission(peers.slice(requests.length), "peer request"));

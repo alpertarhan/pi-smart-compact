@@ -30,7 +30,7 @@ import {
  scopedCompactionStateFile,
 } from "../../../shared/src/infra/paths.ts";
 import { writeJsonSync, readJsonSync } from "../../../shared/src/infra/fs.ts";
-import { legacyGoal, observation, pastDecision, transient } from "../domain/continuity.ts";
+import { decisionPriority, legacyGoal, observation, pastDecision, transient } from "../domain/continuity.ts";
 import { decisionSource, directiveKey, labelledEvidence, summaryEvidenceLine } from "../domain/summary-parse.ts";
 
 function getStatePath(projectId: string, state?: CompactionState): string {
@@ -630,7 +630,7 @@ export function renderContinuityCapsule(
  const decisions = state.decisions.filter(item => item.origin !== "peer" && !pastDecision(item.summary, item.userResponse));
  if (lines.length + decisions.length >= HANDOFF_PREVIEW_LINES
    || decisions.reduce((n, item) => n + item.summary.length + (item.userResponse?.length ?? 0) + 20, 0) > room) {
-  decisions.sort((a, b) => Number(!a.origin) - Number(!b.origin));
+  decisions.sort((a, b) => decisionPriority(b.origin) - decisionPriority(a.origin));
  }
  for (const item of decisions) whole("Decision", item.summary, item.userResponse, decisionSource(item.origin));
  while (omitted) {

@@ -1,3 +1,4 @@
+import type { BlockOrigin } from "../../../shared/src/types.ts";
 import { directiveKey, RESPONSE_SEPARATOR } from "./summary-parse.ts";
 
 /** Only standalone grants. A ban, a recurring limit or an answer with conditions must survive. */
@@ -32,6 +33,9 @@ function reportedApproval(text: string) {
 }
 
 export const transient = (text: string) => !!observation(text) || isOneTimeApproval(text) || reportedApproval(text);
+
+// A rationale earns display priority only. It cannot keep a model choice in storage ahead of a user quote.
+export const decisionPriority = (origin?: BlockOrigin, rejected?: string) => !origin ? 0 : origin === "user" || rejected ? 2 : 1;
 
 export function legacyGoal(state: { goal: string | null; constraints: { text: string }[]; decisions: { summary: string }[] }) {
  if (!state.goal || transient(state.goal)) return null;
