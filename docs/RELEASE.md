@@ -133,6 +133,18 @@ or verification of Data Confidence ≥85. These are unverified, not passes.
 The [historical replay](./evaluation.md#native-pi-eesv-and-block) and scripted
 tests do not replace them. This exception does not apply to future releases.
 
+The [11.1.0 release](https://github.com/alpertarhan/pi-smart-compact/releases/tag/v11.1.0)
+also had its own direct stable approval.
+
+**11.2.0 only:** the release owner approved publishing Compact 11.2.0
+and Session 0.1.2 directly to stable after the deterministic checks.
+The [11.2 candidates](./evaluation.md#continuity-in-1120-rc3) were local
+builds. Their paired replays and live development calls do not establish
+the independent replay, two-machine observation period, live downgrade
+and return, or Data Confidence ≥85. No fresh Claude subscription adapter
+check was made. Record these gaps in the release notes; do not carry this
+exception forward.
+
 After explicit approval to publish an RC, use the npm `next` tag rather than
 `latest`. Keep `summaryModel` and `segmentationModel` null unless a separate routing decision
 is approved. The release owner decides whether to promote based on the metrics
@@ -147,7 +159,7 @@ Normal evidence required for stable promotion:
       least two repositories, with eight compactions per session.
 - [ ] Check at least 50 live compactions on two machines over at least three
       days against the agreed thresholds, including live downgrades to
-      rc.1 and 10.9.0 and a return to the candidate. Tag the tested commit.
+      11.0.0-rc.1 and 10.9.0 and a return to the candidate. Tag the tested commit.
 - [ ] Data Confidence is ≥85;
 - [ ] no unresolved security, data-loss, cross-session, or cancellation issue.
 
@@ -195,7 +207,21 @@ One repository publishes three npm packages; compact (`packages/compact`) is pri
 | `pi-smart-session` | `pi-smart-session-v<version>` | `packages/session` |
 | `pi-smart-memory` | `pi-smart-memory-v<version>` | `packages/memory` |
 
-Publish the split root as a release candidate on `next` first. The workflow requires the root version in `package.json` to be on npm before either standalone release. Publish Session and Memory, verify the three installed packages together, then promote the root to `latest`. Do not pair the new packages with a bundled root. Add a trusted publisher (same values as above, same `publish.yml`) to each standalone package on npm. The workflow builds all packages and runs `audit:all` (per-package pack audits and every co-install order) before `npm publish`; `npm pack` in session or memory fails if its build output is missing.
+The workflow requires the exact root version in `package.json` on npm before
+either standalone release. Publish Compact first and confirm it in the
+registry. Release only add-ons with new versions, then verify the packages
+together. Use `next` for prereleases and `latest` for approved stable
+versions. Never pair the add-ons with a bundled root.
+
+For 11.2.0, publish `v11.2.0` first, then `pi-smart-session-v0.1.2` at
+the same commit. Both use npm `latest`. Keep Compact as the latest GitHub
+release and leave Memory 0.1.1 untouched.
+
+Configure a trusted publisher (same values as above, same `publish.yml`)
+for each standalone package on npm. The workflow builds all packages and
+runs `audit:all` (per-package pack audits and every co-install order)
+before `npm publish`. Packing Session or Memory fails if its build output
+is missing. Run `bun run build:all` before `bun run audit:all` locally.
 
 ### Release an approved version
 
