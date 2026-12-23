@@ -2,9 +2,9 @@
 
 [Project overview](../README.md) · [User guide](./guide.md) · [Configuration](./configuration.md)
 
-Find the workflow first, then the reference. These pages describe the current
-checkout; the [changelog](../CHANGELOG.md) separates released versions from
-candidates and unpublished work.
+These pages describe Compact 11.2.0, Session 0.1.2 and Memory 0.1.1.
+Install Compact for cleanup, compaction and recovery. The other packages
+are optional and can also run on their own.
 
 ## Use Smart Compact
 
@@ -12,6 +12,7 @@ candidates and unpublished work.
 | --- | --- |
 | Help a user choose a setup | [For coding agents](../README.md#for-coding-agents) |
 | Install, update or choose how it runs | [Get started](../README.md#get-started) · [Update an existing installation](./guide.md#update-an-existing-installation) |
+| Upgrade from 11.0 or 11.1 | [Updating within 11.x](./MIGRATING_TO_V11.md#updating-within-11x) · [Rollback](./MIGRATING_TO_V11.md#rollback) |
 | Upgrade from 10.x | [Migrating to v11](./MIGRATING_TO_V11.md) |
 | Reduce noise or compact a long conversation | [User guide](./guide.md) |
 | Recover evidence, revisit an anchor or hand off a task | [Recovery](./guide.md#recovery) · [Navigation](./guide.md#session-navigation) |
@@ -25,6 +26,7 @@ candidates and unpublished work.
 | What changes when context is cleaned or compacted? | [Architecture](../ARCHITECTURE.md) |
 | Where does data live, and what leaves the machine? | [Storage and privacy](./guide.md#storage-and-privacy) · [Security](../SECURITY.md) |
 | What happens to incoming notifications during compaction? | [Message delivery](./message-delivery.md) |
+| What survived ten consecutive compactions? | [Paired 11.2 candidate results](./evaluation.md#continuity-in-1120-rc3) · [Limits of the stable release](./RELEASE.md#4-roll-out-the-rc) |
 | How much input did native Pi, EESV and Block prepare? | [Three-engine replay](./evaluation.md#native-pi-eesv-and-block) · [Local timings](../README.md#benchmarks) |
 | How does the block engine work, and what are its limits? | [Design](../ARCHITECTURE.md#block-engine) · [Measurements](./evaluation.md#block-engine-comparison) |
 | What do tests, scores and cost estimates actually prove? | [Evaluation and evidence](./evaluation.md) |
@@ -64,7 +66,7 @@ completed. Those distinctions are intentional in both tools and the UI.
   is local, ignored and not shipped. Its evidence belongs to its stated date
   and revision; earlier copies may still exist in Git history.
 
-The npm package ships the runtime, the context guide, README, CHANGELOG, LICENSE,
+The Compact npm package ships the runtime, the context guide, README, CHANGELOG, LICENSE,
 SECURITY and SUPPORT. User guides, brand assets, developer source, tests and
 evaluation scripts do not. A green offline run establishes neither live
 model quality nor billed savings; see the [evidence limits](./evaluation.md).

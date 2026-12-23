@@ -16,6 +16,7 @@ Related pages: [user guide](./guide.md) · [configuration](./configuration.md) �
 **Contents:** [evidence classes](#offline-and-live-evidence) ·
 [release gates](#deterministic-release-gates) ·
 [provider routing](#provider-routing-evidence) ·
+[11.2 candidate comparisons](#continuity-in-1120-rc3) ·
 [three-engine replay](#native-pi-eesv-and-block) ·
 [block engine comparison](#block-engine-comparison) ·
 [paired task evaluation](#paired-continuation-and-memory-evaluation) ·
@@ -62,7 +63,10 @@ Rules that apply everywhere:
 
 ```bash
 bun install --frozen-lockfile
+bun audit
+bun run build:all          # include the optional packages
 bun run release:check   # typecheck + tests + gate + bench + build + release:audit + compat:pi latest
+bun run audit:all       # all three packed installs and co-install orders
 bun run gate            # adversarial block/parser/tool/budget/scrub/damage fixtures
 bun run bench           # standalone hot-path p95 regression gate
 bun run compat:pi 1.6.1   # locked minimum host, isolated workspace
@@ -71,11 +75,11 @@ bun run compat:pi latest   # latest Pi host, isolated workspace
 
 `release:audit` packs the tarball, installs it in an isolated frozen
 workspace, checks the manifest, peers and packed file list, registers the
-extension and its tools under stock Node, exercises the optional Mnemopi
-worker (checking that its store is a real SQLite file) on the user-installed
-`bun` component with no Bun on `PATH`, and
-runs the offline source CLI (all four
-offline `task-eval` arms) under a temporary `HOME`. Apart from package
+extension and its tools under stock Node, and runs all four offline
+`task-eval` arms from source under a temporary `HOME`. The separate
+`bun run release:audit:memory` checks the packed Mnemopi worker and its
+SQLite store using the user-installed `bun` component with no Bun on
+`PATH`. Apart from package
 installation and a local loopback tripwire, it makes no network or model
 request. The exact release procedure is in
 [the release checklist](./RELEASE.md).
@@ -85,7 +89,7 @@ any change to the candidate.
 
 Pull-request CI runs frozen install, `bun audit`, `typecheck`, `build:all`,
 `bun test`, `gate`, `bench` and `audit:all` (`release:audit` plus the session,
-memory and co-install audits). The latest-Pi compatibility job runs only on a
+memory and co-install audits), then checks Pi 1.6.1. The latest-Pi compatibility job runs only on a
 schedule or manual dispatch. A green CI badge therefore does not replace a
 full local `release:check` on the exact candidate.
 
@@ -110,6 +114,158 @@ Each block handoff records `summarySource`: `llm` for a usable reducer result
 from carried state and notes. `generationFallbacks` records the reasons.
 Older records can also say `zero-call` for a planned deterministic summary;
 the current engine never chooses that mode.
+
+## Continuity in 11.2.0-rc.3
+
+**22 December 2026 · local candidates, not a release qualification.**
+The rc.2 and rc.3 labels below identify development builds, not npm
+releases. The [11.2.0 release decision](./RELEASE.md#4-roll-out-the-rc)
+lists the outstanding checks. The [11.2.0 timings](../README.md#local-processing-time)
+are from a separate run of the local benchmark.
+
+We asked three different questions: what reached the next request, what
+the evidence justified, and what a live model chose to keep. A successful
+delivery says nothing about the accuracy of the delivered text.
+
+### Eight recorded sessions, ten rounds each
+
+Each build started from the same eight read-only session copies and carried
+its own output into the next round. The 80 paired windows matched on
+source boundaries, retained cut, mode, summary budget, input message count
+and number of calls. There were 48 Fast, 22 Balanced and 10 Thorough
+windows per build. Prompt text differed. The inputs are private. The
+SHA-256 prefixes of the packed `dist/index.js` files were `f32ac897604c`
+(rc.2) and `60672f46496f` (rc.3).
+
+| Across the same 80 windows | 11.2.0-rc.2 | 11.2.0-rc.3 |
+| --- | ---: | ---: |
+| Full handoff in the next Pi request | 80/80 | 80/80 |
+| Final handoff reopened from disk | 8/8 | 8/8 |
+| Stored user rules shown in full | 238/238 | 238/238 |
+| Decisions shown | 376/517 | 405/517 |
+| Decisions with full text and any recorded rationale | 330/517 | 356/517 |
+| Open issues shown | 565/793 | 595/793 |
+| Model-origin rule lines | 275 | 231 |
+| File list lines | 2,724 | 2,715 |
+| Estimated summary tokens | 199,398 | 198,768 |
+| Scripted calls / prompt bytes | 112 / 5,617,317 | 112 / 5,619,456 |
+
+**Where the space went.** The extra 29 decision lines came from one
+session; the 30 additional issue lines came from two. The renderer spent
+less space on model notes and files. Both builds dropped two decisions at
+the 30-entry storage limit. A line left out of a summary can still exist
+in the block; an evicted entry does not. Counts are entry appearances,
+not distinct tasks. Four sessions had no active user rules. Full display
+of stored rules does not mean every relevant instruction was captured.
+Both builds flagged 110 of the 238 rule appearances as lacking source
+evidence and 26 decision appearances as lacking whole-turn proof.
+
+**What the replay exercised.** Pi 1.11.0 loaded the packed Compact and
+Session 0.1.2 extensions offline. One chain used ten recorded reducer
+replies; seven used fixed replies proposing no changes. Each build
+summarized 23,514 message occurrences. After each apply we reopened Pi
+and checked for the complete summary in the next request, in memory for
+rounds 1–9 and from a temporary session file for round 10. The completed
+runs used the first reduction attempt and stayed within both budgets.
+The summed before/after estimates for rc.3 were 25,049,944 and 12,646,429
+reader tokens (49.5% less). Windows overlap. These are neither unique
+tokens nor billed usage. Prompt bytes count UTF-8 text, not wire payloads.
+
+**A failed start on both builds.** We lowered the trigger threshold for
+the replay and simulated a 272k reader on one chain and 500k on the
+other seven. Auto completed seven chains per build. In a session with
+many images, Fast projected 158,807 tokens against a 150,000 target on
+the first window. Smart Compact made no model call and Pi used its native
+fallback. That is not a successful Smart Compact run. We restarted this
+chain with Thorough on both builds; its ten matched rounds are included
+above. Auto did not increase the budget on its own.
+
+### Completion evidence
+
+In the chain with recorded replies, the reducer proposed 17 completions.
+Six file edits had matching tool evidence. The older build verified none;
+rc.3 put all six in **Done**. A seventh edit named an incomplete path
+and stayed unconfirmed. Eight window-local references in progress and
+next steps fell to zero; recognized references now point to session entries.
+
+Separately, we paired 68 recorded file actions with scripted completion
+claims and pending steps. Both builds verified 12/12 direct calls.
+For actions inside `codemode`, rc.3 verified 28/28 single-action and
+27/28 multi-action cases, up from 0/56 combined. In the exception, the
+batch was incomplete: a missing argument list could have hidden a second
+edit of the same file. The file appeared in the activity list but the
+task stayed open. Wrong paths, different actions and unrelated tasks
+produced **0 false completions in 204 negative controls** on each build.
+These are variations on the same samples, not 204 independent tasks.
+
+### Two live passes on the same four scenarios
+
+We ran three consecutive Balanced compactions in each of four synthetic
+English and Turkish sessions. The cases covered a format change, an
+approval condition and palette change, withdrawing and reinstating one
+of two rules, and a failed test followed by an unrelated success and
+then a matching retry. Each pass used the same 903 input messages,
+575 of which entered the summarized prefixes. We scored the source
+entry and the visible handoff separately after every round.
+
+| Live measure | First pass | Revised pass |
+| --- | ---: | ---: |
+| Applied summaries / verified transitions | 12/12 · 8/8 | 12/12 · 8/8 |
+| Expected rules attached to the right source | 15/20 | 20/20 |
+| Expected rules visible in the active handoff | 15/20 | 20/20 |
+| Other checks, including stale rules and retry status | 24/26 | 26/26 |
+| Rounds passing every check | 7/12 | 12/12 |
+| Total elapsed per round, p50 / p95 | 4.676 / 9.052 s | 4.836 / 6.271 s |
+| Input tokens (cached subset) | 428,935 (173,984) | 429,250 (278,000) |
+| Output tokens (reasoning subset) | 4,045 (2,728) | 4,388 (2,758) |
+
+Two errors persisted across five rounds in the first pass. The model
+cited a shared label instead of the old value and treated a whole user
+turn as a sentence fragment. We clarified both instructions without
+relaxing source checks. The revised pass had no misses. These are
+development cases, not a blind sample or an isolated test of the prompt:
+the builds also differ in receipt validation and display priority.
+Nearest-rank p95 is the slowest of 12 rounds. Cache usage differed.
+
+Both passes used Muse CLI with Ember 1.1, minimal reasoning, tools and
+Contributor mode off, one call per round, and no map or parse fallback.
+The 24 live calls consumed 858,185 input and 8,433 output tokens.
+Scripted controls and offline replay of the captured replies are not
+additional live calls. After the last retry-scope fixes we replayed the
+12 revised replies offline and checked identical prompts, cuts, stored
+blocks and summaries. We did not repeat those calls live on the final build.
+
+### Recorded live usage across development builds
+
+| Selected series | Calls | Input | Cached within input | Output |
+| --- | ---: | ---: | ---: | ---: |
+| Earlier single-session endurance run, 21 December | 100 | 3,599,554 | 2,325,236 | 79,969 |
+| Filtered recorded-session prompts, rc.2 | 10 | 307,156 | 160,556 | 7,795 |
+| Two synthetic passes above | 24 | 858,185 | 451,984 | 8,433 |
+| Total for these series | 134 | 4,764,895 | 2,937,776 | 96,197 |
+
+This is subscription usage across builds, not an invoice or a count of
+independent sessions. The 100-round run checked 99 transitions. Round
+49 needed a fallback; recovery at round 50 does not erase that miss.
+We excluded setup probes, partial runs, retries of the harness and
+offline calls from this table. None of these series replaces the
+[stable promotion checks](./RELEASE.md#4-roll-out-the-rc).
+
+### Local processing on the candidate
+
+A standalone `bun run bench` on Bun 1.4.5, 25 synthetic samples per
+operation, no model time:
+
+| Operation | Median | p95 |
+| --- | ---: | ---: |
+| Scan 5,000 messages | 7.204 ms | 7.602 ms |
+| Pack 5,000 messages into batches | 1.297 ms | 1.639 ms |
+| Render 500 entries and 500 paths | 0.422 ms | 0.452 ms |
+| Prune 20 MB of tool history | 41.275 ms | 45.552 ms |
+
+For public regression cases, run `bun run gate`. The tests in
+`packages/compact/test/block-{engine,render,synthetic}.test.ts` exercise
+proof, priority and budget behavior without requiring the private inputs.
 
 ## Native Pi, EESV and Block
 
@@ -321,7 +477,10 @@ The scripted tests in `packages/compact/test/block-engine.test.ts` pass the
 saved block through JSON between ten compactions. An assistant proposal in
 round 3 and a notes-only fallback in round 5 leave the user's choice active.
 A new user quote replaces it in round 7. A separate chain checks that a
-report with only an assistant citation stays unconfirmed in round 10.
+report with only an assistant citation stays under Reported, not Done,
+through round 10. Other fixtures pair matching and unrelated retries,
+carry a one-off approval across a phase change and check a clean-worktree
+claim against a later dirty status.
 These tests exercise the engine, not a live model or host apply.
 
 In a separate renderer fixture with 30 model decisions and rejected alternatives,
@@ -332,7 +491,7 @@ In a separate renderer fixture with 30 model decisions and rejected alternatives
 | 84.99% | Balanced | 6,000 | 30 → 30 | 120 → 120 | 4,297 → 4,308 |
 | 85% | Fast | 3,000 | 26 → 30 | 34 → 18 | 2,965 → 2,973 |
 
-Arrows compare 11.1.0 with the new allocation. Every run showed all rules
+Arrows compare 11.1.0 with the initial 11.2 allocation in this fixture. Every run showed all rules
 and issues. With no paths, both modes showed all decisions before and after.
 Visibility is not retention: all 30 decisions stayed in the block. The limit
 of 30 open decisions is unchanged. Modified and read paths remain in the
@@ -341,7 +500,7 @@ compaction details; an omitted deleted path has no corresponding list there.
 ### Reading block results
 
 Use `engine: "block/1"` to identify these records. Only the saved compaction
-entry retains `method: "eesv"` so that 10.9.0 and rc.1 can read the session.
+entry retains `method: "eesv"` so that 10.9.0 and 11.0.0-rc.1 can read the session.
 New metrics and tool results report `block/1`. The metrics report's **Engine** section counts
 successful updates on the summary model (rung 1), successful retries on a
 different map model (rung 2), and fallback without a usable reducer result
@@ -380,14 +539,30 @@ It runs the same synthetic coding task through four real stock-Pi `AgentSession`
 bun run task-eval --help
 bun run task-eval --out=/tmp/psc-task-eval-new           # offline, all arms
 bun run task-eval --arms=block,hybrid --repeats=3 --out=/tmp/psc-task-eval-block
+bun run task-eval --repeats=10 --out=/tmp/psc-task-eval-continuity
 bun run task-eval --repeats=1 --json --out=/tmp/psc-task-eval-smoke
 ```
 
-Options (from `--help`): `--arms`, `--repeats=1..8` (default five rounds, probes
-after rounds two and five), `--out` (absolute directory; defaults to
+Options (from `--help`): `--arms`, `--repeats=1..10` (default five rounds), `--out` (absolute directory; defaults to
 `./task-eval-reports/<timestamp>`), `--json`. `--tool-loading=eager|lazy` selects the same exposure mode
 for every arm (default eager). Offline lazy frames explicitly load missing groups;
 this measures host/discovery mechanics, not autonomous tool choice.
+
+Runs of one to eight rounds probe round two when available and the last
+round, once each. Longer runs probe rounds 1, 3, 5 and the last round.
+All four arms must deliver every scheduled probe. On the compacting arms
+each generation must name the preceding block's entry ID after round one.
+At each probe the report separates the reducer input, the block on the
+active branch, the rendered handoff and the first request Pi sends next.
+It checks the delivered summary against that round's applied text, not just
+the presence of the same facts. A rejected alternative or a decision only
+in history cannot satisfy the active-choice check. The fixture checks the
+active prohibition separately from the absence of `prod.config.json`.
+It reads all four continuation files at each probe and compares their
+contents with that checkpoint's expected answers. A later correct answer
+cannot repair a missing or stale earlier one. The JSON report includes
+reader estimates, calls, fallback rung, serialized block size and visibility
+counts by round.
 
 For a paired exposure comparison:
 
@@ -402,6 +577,9 @@ Pi never downloads tools, and it fails before the first round when `rg`
 changed store/server and test process, check preserved constraints, errors and
 side effects, require the newest decision, test unknown and false-premise
 answers, and verify archive retrieval plus actual saved-memory recall and use.
+Both hygiene arms must read the archived value at each probe. The other
+arms can use delivered evidence or re-read the file. After reopening, the
+answer must use the decision and rationale recalled under the saved ref.
 Every arm runs the same explicitly approved synthetic memory task in temporary
 stores. Reports compare requests, tool interactions, compactions, retrieval
 and latency. A green offline report proves lifecycle and oracle behavior, not
@@ -438,6 +616,16 @@ after a fork, in memory, above 100,000 entries, or when an older summary
 has no recorded source. In that case the report uses this session’s records
 from the last 200 local metrics rows. A fallback receipt also counts the
 current compaction once, even if logging failed.
+
+**Handoff visibility** totals the final render selections for applied
+`block/1` runs with counters. A grouped entry counts as represented only
+when its representative appears. ID-only pins count as omitted. A withheld
+decision shows a warning instead of the choice; a dropped one left the
+active block at the retention limit. Source counts flag user rules without
+evidence IDs or contradicted by a host edit, and user decisions without
+whole-turn evidence. An unmatched
+blocker did not resolve to an open issue. These are counts, not a semantic
+coverage score. The counters contain no message text, paths or record IDs.
 
 Failures use a stable content-free taxonomy (cancelled, timeout, rate limit,
 authentication, budget, output limit, provider, persistence, validation,

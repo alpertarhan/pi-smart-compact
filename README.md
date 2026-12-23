@@ -18,9 +18,10 @@ prompt without falling out of the record.
 
 ![Smart Compact turns a desk full of session notes into a working folio with a thread back to archived evidence.](https://raw.githubusercontent.com/alpertarhan/pi-smart-compact/main/docs/assets/banner.png?v=3)
 
-**53 matched comparisons. 53 smaller inputs.** In our [scripted offline replay](#native-pi-vs-eesv-vs-block),
-Smart Compact's Block engine (11.0.0-rc.4) used **78.8% fewer input bytes
-than native Pi** across the matched set.
+**Eight sessions. Ten compactions each.** In our [paired offline replay](#what-survives-ten-handoffs),
+the last 11.2 candidate showed **29 more decisions and 30 more open issues**
+than its predecessor in slightly fewer summary tokens. Both showed every
+stored user rule in full. One session needed Thorough instead of Auto.
 
 ## Get started
 
@@ -71,12 +72,20 @@ row 402 under **Next Steps**.
 
 **The model proposes. Code checks the evidence.** The Block engine gives
 rules, decisions and issues stable IDs across compactions. It checks each
-proposed change against the cited messages. A failed command alone can't
-close an issue. A later successful retry of the same command can.
+proposed change against the cited messages. A passing lint check cannot
+clear a failed test. A successful retry can. If the only evidence is
+“all tests passed” in a progress update, the claim belongs under
+**Reported**, not **Done**.
+
+**A condition is part of the decision.** “Deploy to staging only” must
+not become “Deploy.” Smart Compact keeps the whole user choice or leaves
+it out of the summary. A one-time approval is not permission for the next
+deployment. Check the source if the scope is unclear.
 
 **The handoff fits the model that reads it.** Smart Compact renders the
 record to that model's token budget. Direct instructions and open work get
-space before repeated notes. Pi keeps the most recent turns verbatim.
+space before repeated notes. Recent turns that fit the retained window
+stay verbatim.
 
 **The log can leave the prompt without leaving the session.** Cleanup runs
 locally, with no model call. It replaces eligible older results with short
@@ -135,10 +144,16 @@ and `undo` for `restore`.
 
 ## Upgrading an existing installation
 
-**Upgrading from 11.0.0?** Update to [Compact 11.1.0](https://github.com/alpertarhan/pi-smart-compact/releases/tag/v11.1.0)
-first, then update the add-ons you use (Session 0.1.1, Memory 0.1.1) and
-run `/reload`. No data migration is required. The install commands here
-follow npm `latest`. Check `pi list` for [pinned versions](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#update-an-existing-installation).
+**From 11.0 or 11.1:** update Compact first. If you use Session, update it
+next. No settings or data migration is required. Memory stays at 0.1.1.
+
+```sh
+pi install npm:pi-smart-compact     # 11.2.0
+pi install npm:pi-smart-session     # 0.1.2, only if you use navigation
+```
+
+Run `/reload`, then check `/smart-compact extensions`. The commands follow
+npm `latest`. Use `pi list` to check for [pinned versions or an older `next` tag](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#update-an-existing-installation).
 
 **Coming from 10.x or an 11.0 prerelease before rc.3?** Replace the old
 bundle before installing add-ons to avoid registering tools twice.
@@ -162,7 +177,12 @@ An **anchor** names a milestone. A **pivot** returns to it on another
 conversation branch with a note about what to carry forward. Neither undoes
 file changes or stops running processes.
 
-Open `/smart-session` to browse anchors. Try
+Open `/smart-session` to browse anchors. Ask Pi to view `latest-compaction`
+to see the newest compaction anchor on this branch. With Session 0.1.2
+and Compact 11.2.0, you can also ask what changed since an older anchor.
+The counts compare saved compactions, not your files.
+
+Try
 `/smart-session handoff dry-run -- Continue the CSV fix` to preview the
 starting message for a new session. With Memory loaded, even the preview
 can recall relevant project facts. Without it, handoff uses local records only.
@@ -204,7 +224,7 @@ install these components automatically. Hindsight needs neither.
 ### After installing an add-on
 
 With Compact, open `/smart-compact extensions`. Select a missing package for
-installation steps or a loaded one for settings. **Ready** means local checks
+installation steps or a loaded one for settings. For Memory, **ready** means local checks
 passed, not that a connection or database operation succeeded. If a tool is
 still missing, check Pi's `/tools` selection.
 
@@ -281,22 +301,41 @@ history queries, set `agentToolAccess` to `"disabled"` instead.
 
 ## Benchmarks
 
+### What survives ten handoffs?
+
+We replayed eight recorded coding sessions through two local builds. Each
+build carried its own handoff forward for ten rounds per session. With
+the same cuts and the same 112 scripted calls per build, **11.2.0-rc.3
+showed 29 more decisions and 30 more open issues** than rc.2. Both showed
+all 238 appearances of stored user rules in full. That measures display,
+not whether every instruction was captured. The extra decisions came from
+one session and the extra issues from two. The trade-off: 44 fewer
+model rules and nine fewer file lines on screen.
+
+Pi delivered every completed handoff to the next request, including
+16 disk reopens across both builds. One image-heavy session needed an
+explicit Thorough run on both versions after Auto declined its first window.
+
+In a separate live test, we checked four three-round scenarios in English
+and Turkish. After clarifying how to cite a rule or replace a choice, the
+model preserved **20 of 20** expected rule instances, up from 15. These
+were repeat runs on the same scenarios, not a blind evaluation.
+
+[Results, missed cases and measurement limits](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/evaluation.md#continuity-in-1120-rc3)
+
 ### Local processing time
 
-[Smart Compact 11.1.0](https://github.com/alpertarhan/pi-smart-compact/tree/v11.1.0)
-scanned **5,000 messages in under 7 ms** and pruned **20 MB of tool history
-in just over 40 ms**. These are medians from 25 samples per operation on
-one machine with Bun 1.4.5. The fixtures are synthetic and the timings
-exclude model calls.
+Smart Compact 11.2.0 on one machine with Bun 1.4.5, 25 samples per
+operation. These synthetic timings exclude model calls.
 
 | Operation | Median | p95 |
 | --- | ---: | ---: |
-| Scan a 5,000-message window | 6.952 ms | 7.426 ms |
-| Pack 5,000 messages into batches | 1.286 ms | 1.501 ms |
-| Render a 500-entry handoff with 500 file paths | 0.257 ms | 0.271 ms |
-| Prune 20 MB of tool history | 40.150 ms | 46.050 ms |
+| Scan a 5,000-message window | 7.664 ms | 9.681 ms |
+| Pack 5,000 messages into batches | 1.328 ms | 1.514 ms |
+| Render a 500-entry handoff with 500 file paths | 0.399 ms | 0.436 ms |
+| Prune 20 MB of tool history | 41.442 ms | 43.704 ms |
 
-Run [`bun run bench`](https://github.com/alpertarhan/pi-smart-compact/blob/v11.1.0/bench/hot-paths.bench.ts)
+Run [`bun run bench`](https://github.com/alpertarhan/pi-smart-compact/blob/main/bench/hot-paths.bench.ts)
 in a checkout to measure your machine. For your own sessions, open
 `/smart-compact status` and press **m**.
 
@@ -308,7 +347,7 @@ We replayed 104 compaction points from 13 coding sessions with scripted
 model replies. At 53 points, Block and our previous engine, EESV, kept
 the same first message verbatim. We adjusted native Pi's budget to match
 that boundary. This subset favors smaller inputs. The replay used
-**11.0.0-rc.4**, not 11.1.0.
+**11.0.0-rc.4**. These results are historical, not a benchmark of 11.2.0.
 
 | Engine | Client calls | Total request bytes | Median bytes per compaction |
 | --- | ---: | ---: | ---: |
@@ -340,8 +379,9 @@ selectable.
   cache, reading archived output or discarding a prepared summary can cost
   tokens. Background preparation is off by default.
   [Cache behavior](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/guide.md#host-prompt-cache-ledger)
-- **Offline checks do not establish live quality.** See the [11.1.0 release notes](https://github.com/alpertarhan/pi-smart-compact/releases/tag/v11.1.0)
-  for the replay, live-use and downgrade checks still outstanding at release.
+- **The live sample is small.** It does not establish performance across
+  providers, machines or long-running production sessions. See the
+  [11.2.0 validation limits](./CHANGELOG.md#validation-limits).
 
 ## Documentation
 
