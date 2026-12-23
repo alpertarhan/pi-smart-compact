@@ -1,5 +1,6 @@
 import type { BlockEntry, BlockKind, BlockRecentItem, ContinuityBlock, HandoffCoverage } from "../../../shared/src/types.ts";
 import type { ProgressItem } from "./types.ts";
+import { fileTask } from "./task-evidence.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
 import { decisionSource, RESPONSE_SEPARATOR } from "../domain/summary-parse.ts";
@@ -50,6 +51,10 @@ const UNVERIFIED = " (unverified)";
  * know. Idempotent, so carried text is not marked twice.
  */
 export function markUnverified(line: string, known: ReadonlySet<string>): { line: string; added: number } {
+ const file = fileTask(line);
+ if (file && known.has(file.path)) return { line, added: 0 };
+ // Keep a native receipt searchable verbatim, including its terminal period.
+ if (file?.count !== undefined) return line.endsWith(UNVERIFIED) ? { line, added: 0 } : { line: line + UNVERIFIED, added: 1 };
  let out = line;
  let added = 0;
  // A path inside a verbatim command was observed even if no file tool opened it.
@@ -399,7 +404,7 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  // The reader may include a fallback banner. Charge it once, not once per line.
  const overhead = measure("");
  const cost = (line: string) => Math.max(1, measure(line + "\n") - overhead);
- const known = new Set([...input.knownPaths, ...input.knownCommands]);
+ const known = new Set([...input.knownPaths, ...input.knownCommands, ...input.files.modified, ...input.files.read]);
  const pending = openWork(block);
  const reports = new Set<string>();
  const done = fitLines(labelItems(input.done.filter(item => item.supported === true), known), SECTION_SHARE * B, cost);
@@ -595,7 +600,8 @@ function labelItems(items: ProgressItem[], known: ReadonlySet<string>, reported 
 
 function recentLine(item: BlockRecentItem): string {
  const label = "- gen " + item.gen + " ";
- if (item.kind === "done") return label + (item.by === "file" || item.supported === true
+ if (item.by === "file") return label + "file: " + item.text;
+ if (item.kind === "done") return label + (item.supported === true
   ? "done: " + item.text : "reported: " + item.text + " (unconfirmed)");
  // Only a user turn is "user said", whatever name a peer header claims.
  const sender = item.origin === "user" ? "user" : "peer " + (item.from ?? "peer");

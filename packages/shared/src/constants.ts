@@ -174,7 +174,7 @@ export const DEFAULT_CONFIG: CompactConfig = {
 };
 
 export const NO_OP_RE =
- /applied:\s*0|no changes applied|nothing to (?:do|change)|0 edits? applied/i;
+ /applied:\s*0\b|no changes applied|nothing to (?:do|change)|\b0 edits? applied/i;
 
 // ── Log prefix ──
 export const LOG_PREFIX = "[smart-compact]";

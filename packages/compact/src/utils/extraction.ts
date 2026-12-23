@@ -105,12 +105,26 @@ function setToolCall(idx: ToolCallIndex, id: string, call: IndexedToolCall): voi
   idx.set(id, call);
 }
 
-/** The call a result belongs to: the latest one with its id that precedes the result. */
-export function toolCallForResult(idx: ToolCallIndex, id: string, resultIndex: number): IndexedToolCall | undefined {
+/** Siblings sharing an id cannot prove success, but a failure could belong to any of them. */
+export function toolCallsForResult(idx: ToolCallIndex, id: string, resultIndex: number, previousResult?: number): readonly IndexedToolCall[] {
   const list = callsById.get(idx)?.get(id);
-  if (!list) return idx.get(id);
-  for (let n = list.length - 1; n >= 0; n--) if (list[n].msgIndex <= resultIndex) return list[n];
-  return undefined;
+  if (!list) {
+    const call = idx.get(id);
+    return call ? [call] : [];
+  }
+  if (list.length === 1) return list[0].msgIndex <= resultIndex ? list : [];
+  let end = list.length;
+  while (end && list[end - 1].msgIndex > resultIndex) end--;
+  if (!end) return [];
+  let start = end - 1;
+  const earliest = previousResult === undefined ? list[start].msgIndex : previousResult + 1;
+  while (start && list[start - 1].msgIndex >= earliest) start--;
+  return list.slice(start, end);
+}
+
+export function toolCallForResult(idx: ToolCallIndex, id: string, resultIndex: number): IndexedToolCall | undefined {
+  const calls = toolCallsForResult(idx, id, resultIndex);
+  return calls.length === 1 ? calls[0] : undefined;
 }
 
 export function buildToolCallIndex(msgs: readonly LlmMessage[]): ToolCallIndex {
@@ -157,6 +171,18 @@ export function isNestedFileCall(
     typeof child.arguments?.path === "string" && !!child.arguments.path.trim();
 }
 
+export function nativeFileOperation(name: string, args: Record<string, unknown>) {
+  if (typeof args.path !== "string" || !args.path.trim()) return;
+  if (Object.keys(args).some(key => !["path", "offset", "limit", "content", "edits", "oldText", "newText"].includes(key))) return;
+  if ((name === "read" && classifyToolOperation(args, name) === "read") || (name === "write" && typeof args.content === "string"))
+    return { name, path: args.path };
+  if (name !== "edit") return;
+  const edits = Array.isArray(args.edits) ? args.edits : [args.edits ?? args];
+  if (edits.length && edits.every(edit => isRecord(edit) &&
+    typeof edit.oldText === "string" && typeof edit.newText === "string" && edit.oldText !== edit.newText))
+    return { name, path: args.path, count: edits.length };
+}
+
 export function trackFileOps(
   msgs: LlmMessage[],
   _tcIdx?: ToolCallIndex,
@@ -194,14 +220,10 @@ export function trackFileOps(
       (!m.toolName || normalizeToolName(m.toolName) === CODEMODE_TOOL)) {
       for (const child of m.nestedCalls.calls) {
         if (!isNestedFileCall(child, m.toolCallId)) continue;
-        const args = child.arguments;
-        if (child.name === "read") recordRead(args.path, i);
-        if (child.name === "write" && typeof args.content === "string") recordWrite(args.path, i);
-        if (child.name === "edit") {
-          const edits = Array.isArray(args.edits) ? args.edits : [args.edits ?? args];
-          if (edits.length && edits.every(edit => isRecord(edit) &&
-            typeof edit.oldText === "string" && typeof edit.newText === "string")) recordWrite(args.path, i);
-        }
+        const file = nativeFileOperation(child.name, child.arguments);
+        if (!file) continue;
+        if (file.name === "read") recordRead(file.path, i);
+        else recordWrite(file.path, i);
       }
       continue;
     }

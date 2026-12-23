@@ -2482,6 +2482,384 @@ describe("runBlockEngine", () => {
   expect(rc.details.block!.recent?.some(e => e.supported)).toBe(false);
  });
 
+ const fileEdit = (id: string, path: string, count = 1) => ({
+  id, name: "edit", status: "ok" as const,
+  arguments: { path, edits: Array.from({ length: count }, (_, n) => ({ oldText: "old" + n, newText: "new" + n })) },
+ });
+ const scriptFiles = (id: string, calls: NonNullable<LlmMessage["nestedCalls"]>["calls"], output = "Script completed", complete = true): LlmMessage[] => [
+  makeToolCallMessage(id, "codemode", { code: "await change" + id + "()" }),
+  { ...makeToolResultMessage(id, "codemode", output), nestedCalls: { complete, calls } },
+ ];
+
+ it("proves only the named file action inside a successful script", async () => {
+  const messages = scriptFiles("a", [
+   fileEdit("a/1", "one.ts"),
+   { id: "a/2", name: "read", arguments: { path: "two.ts" }, status: "ok" },
+   { id: "a/3", name: "write", arguments: { path: "three.ts", content: "new" }, status: "ok" },
+  ]);
+  const completed = ["Edited one.ts", "Read two.ts", "Wrote three.ts"];
+  const pending = ["Read one.ts", "Edited two.ts", "Wrote one.ts", "Edited three.ts", "Edited other.ts", "Review one.ts"];
+  const tasks = [...completed, ...pending];
+  const { rc } = await runOn(messages, [], JSON.stringify({
+   done: tasks.map(t => ({ t, s: "observed", ev: ["m1"] })), next: tasks,
+  }));
+  const done = rc.finalSummary.split("### Done")[1].split("###")[0];
+  const next = rc.finalSummary.split("## Next Steps")[1];
+  for (const t of tasks) {
+   expect(done.includes(t)).toBe(completed.includes(t));
+   expect(next.includes(t)).toBe(pending.includes(t));
+  }
+ });
+
+ const receipt = (path: string, n: number) => "Successfully replaced " + n + " block(s) in " + path + ".";
+
+ it.each([
+  ["ARCHITECTURE.md", 2],
+  ["packages/compact/test/state.test.ts", 1],
+  ["packages/compact/test/block-engine.test.ts", 1],
+  ["packages/compact/test/block-render.test.ts", 1],
+  ["packages/compact/src/engine/plan.ts", 3],
+  ["packages/compact/test/block-engine.test.ts", 3],
+ ] as const)("confirms the recorded %s edit (%i blocks), not the rest of the script", async (path, n) => {
+  const t = path === "ARCHITECTURE.md" ? "ARCHITECTURE.md'de 2 blok başarıyla değiştirildi" : receipt(path, n);
+  const messages = scriptFiles("batch", [
+   fileEdit("batch/1", path, n),
+   { id: "batch/2", name: "bash", arguments: { command: "bun test" }, status: "error" },
+  ], receipt(path, n));
+  const pending = ["Review " + path, "Write " + path, "Edit " + path + " and publish", "Run all tests"];
+  const { rc } = await runOn(messages, [], JSON.stringify({
+   done: [t, "Run all tests"].map(t => ({ t, s: "observed", ev: ["m1"] })),
+   inFlight: [{ t: "Update " + path, s: "planned", ev: ["m0"] }],
+   next: ["Edit " + path, ...pending],
+  }));
+  expect(rc.details.modifiedFiles).toContain(path);
+  expect(rc.details.block!.recent).toContainEqual(expect.objectContaining({ text: t, supported: true }));
+  expect(rc.finalSummary.split("### Done")[1].split("###")[0].trim()).toBe("- " + t);
+  expect(rc.finalSummary).not.toContain("Update " + path + " (planned)");
+  const next = rc.finalSummary.split("## Next Steps")[1];
+  expect(next).not.toContain("1. Edit ");
+  pending.forEach((task, i) => expect(next).toContain((i + 1) + ". " + task));
+ });
+
+ it("never expands a clipped path, guesses a count or trusts additional claims in a receipt", async () => {
+  const path = "packages/compact/test/block-engine.test.ts";
+  const t = receipt(path, 4);
+  const tasks = [receipt("packages/compact/test/block-engine", 4), receipt(path, 3), t + " Tests passed.", "Edited " + path + " and deployed"];
+  const { rc } = await runOn(scriptFiles("a", [fileEdit("a/1", path, 4)], t), [], JSON.stringify({
+   done: tasks.map(t => ({ t, s: "observed", ev: ["m1"] })), next: tasks,
+  }));
+  expect(rc.details.block!.recent?.some(item => item.supported)).toBe(false);
+  expect(rc.finalSummary).toContain("### Reported");
+  tasks.forEach((task, i) => expect(rc.finalSummary).toContain((i + 1) + ". " + task));
+ });
+
+ it("keeps newer requests, open issues and paths with distinct whitespace after a verified file action", async () => {
+  const path = "src/a  b.ts";
+  const messages = [...scriptFiles("a", [fileEdit("a/1", path), fileEdit("a/2", "x.ts")]), makeUserMessage("Update " + path)];
+  const next = ["Edit " + path, "Edit x.ts", "Edited src/a b.ts"];
+  const { rc } = await runOn(messages, [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text: "Update x.ts" }],
+   done: [path, "x.ts"].map(p => ({ t: "Edited " + p, s: "observed", ev: ["m1"] })),
+   inFlight: [{ t: "Update " + path, s: "planned", ev: ["m2"] }], next,
+  }));
+  expect(rc.details.block!.entries[0].status).toBe("open");
+  expect(rc.finalSummary).toContain("Update " + path + " (planned)");
+  next.forEach((task, i) => expect(rc.finalSummary).toContain((i + 1) + ". " + task));
+ });
+
+ it("rejects ambiguous, incomplete and ineffective file attempts even with convincing output", async () => {
+  const child = fileEdit("a/1", "x.ts");
+  const script = (calls: NonNullable<LlmMessage["nestedCalls"]>["calls"], complete = true) =>
+   scriptFiles("a", calls, receipt("x.ts", 1), complete);
+  const cases = [
+   script([child], false), script([{ ...child, status: "unfinished" }]), script([{ ...child, status: "error" }]),
+   script([child, fileEdit("a/2", "x.ts")]), script([child, fileEdit("a/1", "other.ts")]),
+   script([fileEdit("b/1", "x.ts")]), script([{ ...child, argumentsBytes: 55 }]),
+   script([{ ...child, arguments: { path: "x.ts" } }]),
+   script([{ ...child, arguments: { path: "x.ts", edits: [{ oldText: "a", newText: "a" }] } }]),
+   scriptFiles("a", [child], "0 edits applied"),
+   [makeToolCallMessage("a", "write", { path: "x.ts", content: "new" }), makeToolResultMessage("a", "write", "ok")],
+  ];
+  for (const [i, messages] of cases.entries()) {
+   const { rc } = await runOn(messages, [], retryReport("Edited x.ts", ["m1"]));
+   expect(rc.details.block!.entries[0].status, "case " + i).toBe("open");
+   expect(rc.finalSummary).toContain("1. Edited x.ts");
+   expect(rc.details.block!.recent?.some(item => item.supported)).toBe(false);
+  }
+ });
+
+ it.each(["nested", "direct"])("a later %s error defeats a cited success even in a different script", async kind => {
+  const first = scriptFiles("a", [fileEdit("a/1", "x.ts")]);
+  const last = fileEdit("b/1", "x.ts");
+  const failure = kind === "nested" ? scriptFiles("b", [{ ...last, status: "error" }])
+   : [makeToolCallMessage("b", "edit", last.arguments), makeToolResultMessage("b", "edit", "failed", true)];
+  const { rc } = await runOn([...first, ...failure], [], retryReport("Edited x.ts", ["m1"]));
+  expect(rc.details.block!.entries[0].status).toBe("open");
+  expect(rc.finalSummary).toContain("1. Edited x.ts");
+  expect(rc.details.block!.recent?.some(item => item.supported)).toBe(false);
+ });
+
+ it("does not lose ambiguity on a third sibling or a second result for the same call", async () => {
+  const first = fileEdit("a/1", "x.ts");
+  const pair = scriptFiles("a", [first]);
+  const blocks = Array.isArray(pair[0].content) ? pair[0].content : [];
+  for (const messages of [
+   scriptFiles("a", [first, fileEdit("a/2", "x.ts"), fileEdit("a/3", "x.ts")]),
+   [...pair, pair[1]],
+   [{ ...pair[0], content: [...blocks, ...blocks] }, pair[1]],
+  ]) {
+   const { rc } = await runOn(messages, [], retryReport("Edited x.ts", ["m1"]));
+   expect(rc.details.block!.entries[0].status).toBe("open");
+   expect(rc.details.block!.recent?.some(item => item.supported)).toBe(false);
+  }
+ });
+
+ it.each([["Edited x.ts", 1], [receipt("x.ts", 2).slice(0, -1), 2]] as const)("keeps a signed file issue when only the parent retry succeeded: %s", async (text, n) => {
+  const pair = scriptFiles("a", [{ ...fileEdit("a/1", "x.ts", n), status: "error" }]);
+  const prior = await runOn([pair[0], { ...pair[1], isError: true }], [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text, ev: ["m1"] }],
+  }));
+  expect(prior.rc.details.block!.entries[0].sig).toBeDefined();
+  const { rc } = await runOn(pair, [{ type: "compaction", id: "base", details: prior.rc.details }], JSON.stringify({
+   ops: [{ op: "close", id: "i1", ev: ["m1"] }], next: [text],
+  }));
+  expect(rc.details.block!.entries[0].status).toBe("open");
+  expect(rc.finalSummary).toContain("1. " + text);
+ });
+
+ it("does not confuse a double-digit edit count with a no-op", async () => {
+  const t = "Edited x.ts";
+  const { rc } = await runOn(scriptFiles("a", [fileEdit("a/1", "x.ts", 10)], "10 edits applied"), [], retryReport(t, ["m1"]));
+  expect(rc.details.block!.entries[0].status).toBe("closed");
+  expect(rc.finalSummary).toContain("### Done\n- " + t);
+ });
+
+ it("binds local references to the cited session entries, not the next window's message numbers", async () => {
+  const first = "codemode Script failed at m1";
+  const second = "codemode Script failed at m3";
+  const script = (id: string) => [makeToolCallMessage(id, "codemode", { code: id + "()" }), makeToolResultMessage(id, "codemode", "Script failed", true)];
+  const { rc } = await runOn([...script("a"), ...script("b")], [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text: first, ev: ["o0"] }, { op: "add", kind: "issue", text: second, ev: ["o1"] }],
+   blocker: first, next: [first + " ve m3 hatalarını incele"],
+   inFlight: [{ t: "Diagnosing (o1)", s: "planned", ev: ["o1"] }],
+   done: [{ t: "Maybe resolved (m1, m3).", s: "observed", ev: ["m1", "m3"] }],
+  }), ["aa01", "a919fed0", "bb02", "b823f786"]);
+  const a = "codemode Script failed at entry:a919fed0";
+  const b = "codemode Script failed at entry:b823f786";
+  expect(rc.details.block!.entries.map(entry => entry.text)).toEqual([a, b]);
+  expect(rc.details.block!.entries.map(entry => entry.ev)).toEqual([["a919fed0"], ["b823f786"]]);
+  expect(rc.finalSummary).toContain("### Blocked\n- " + a);
+  expect(rc.finalSummary).toContain("1. " + a + " ve entry:b823f786 hatalarını incele");
+  expect(rc.finalSummary).toContain("Diagnosing (entry:b823f786)");
+  expect(rc.details.block!.recent).toEqual([]);
+  expect(rc.finalSummary).not.toContain("Maybe resolved");
+  expect(rc.finalSummary).not.toMatch(/\b(?:m1|m3|o1)\b/);
+  const later = await runOn(script("c"), [{ type: "compaction", id: "prior", details: rc.details }], JSON.stringify({
+   inFlight: [{ t: first, ev: ["o0"], s: "observed" }],
+  }), ["cc03", "cc88a990"]);
+  expect(later.rc.finalSummary).toContain("codemode Script failed at entry:cc88a990");
+  expect(later.rc.details.block!.entries.map(entry => entry.text)).toEqual([a, b]);
+ });
+
+ it("retains a reported outcome's source entries when the next window reuses its numbers", async () => {
+  const messages = [makeAssistantMessage("Checked first"), makeAssistantMessage("Checked second")];
+  const report = JSON.stringify({ done: [{ t: "Maybe resolved (m0, m1).", s: "observed", ev: ["m0", "m1"] }] });
+  const { rc } = await runOn(messages, [], report, ["a919fed0", "b823f786"]);
+  const text = "Maybe resolved (entry:a919fed0, entry:b823f786).";
+  expect(rc.details.block!.recent).toContainEqual(expect.objectContaining({ text }));
+  expect(rc.finalSummary).toContain("### Reported\n- " + text);
+  const later = await runOn(messages, [{ type: "compaction", id: "prior", details: rc.details }], report, ["dd03", "ee04"]);
+  expect(later.rc.finalSummary).toContain("reported: " + text);
+  expect(later.rc.finalSummary).toContain("### Reported\n- Maybe resolved (entry:dd03, entry:ee04).");
+  expect(later.rc.details.block!.recent?.some(item => item.supported)).toBe(false);
+ });
+
+ it("keeps literal identifiers and never binds an uncited or unavailable reference", async () => {
+  const text = "Keep o1, m1.ts and the text 'failed at m1' unchanged.";
+  const next = ["Read src/m1.ts", "Compare o1 and m1", "Run `echo failed at m1`", "Look at m1.md"];
+  const { rc } = await runOn([makeUserMessage(text), makeAssistantMessage("Reported")], [], JSON.stringify({
+   ops: [{ op: "add", kind: "constraint", lit: "L0", intent: "standing" }],
+   done: [{ t: "Job failed at m1", ev: ["m0"], s: "observed" }],
+   inFlight: [{ t: "Script failed at m99", ev: ["m99"], s: "planned" }], next,
+  }), ["aa01", "deadbeef"]);
+  expect(rc.details.block!.entries[0].text).toBe(text);
+  expect(rc.finalSummary).toContain(text);
+  expect(rc.finalSummary).not.toContain("entry:deadbeef");
+  expect(rc.finalSummary).toContain("Script failed at [source unavailable]");
+  expect(rc.finalSummary).toContain("Job failed at [source unavailable]");
+  next.forEach(task => expect(rc.finalSummary).toContain(task));
+ });
+
+ it("a redacted script body cannot identify a retry but its exact child can prove a counted file action", async () => {
+  const marker = "[REDACTED:email]";
+  const task = receipt("a.ts", 1);
+  const child = { ...fileEdit("a/1", "a.ts"), arguments: { path: "a.ts", edits: [{ oldText: marker, newText: "x" }] } };
+  const call = (extra = {}) => makeToolCallMessage("a", "codemode", { code: "change('" + marker + "')", ...extra });
+  const result = scriptFiles("a", [child], task)[1];
+  const answer = JSON.stringify({
+   done: [{ t: task, s: "observed", ev: ["m1"] }], next: ["Update a.ts", "Run all tests"],
+  });
+  const { rc } = await runOn([call(), result], [], answer);
+  expect(rc.finalSummary).toContain("### Done\n- " + task);
+  expect(rc.finalSummary).toContain("1. Run all tests");
+  expect(rc.details.block!.recent).toContainEqual(expect.objectContaining({ text: task, supported: true }));
+  expect(JSON.stringify(rc.details.block)).not.toContain(marker);
+  const scoped = await runOn([call({ cwd: marker }), result], [], answer);
+  expect(scoped.rc.finalSummary).toContain("1. Update a.ts");
+  const path = marker + "/a.ts";
+  const unknown = await runOn([call(), scriptFiles("a", [fileEdit("a/1", path)])[1]], [], retryReport("Edited " + path, ["m1"]));
+  expect(unknown.rc.details.block!.entries[0].status).toBe("open");
+ });
+
+ it("keeps model names and literal examples that only resemble citations", async () => {
+  const next = ["Compare OpenAI (o1) with another model", "Call fn(m1)", "Use 'Script failed at m1' as the test name"];
+  const { rc } = await runOn([makeAssistantMessage("Example")], [], JSON.stringify({ next }));
+  next.forEach(t => expect(rc.finalSummary).toContain(t));
+ });
+
+ it("treats an ambiguous failed call as a possible later failure for either target", async () => {
+  const earlier = scriptFiles("a", [fileEdit("a/1", "x.ts"), fileEdit("a/2", "y.ts")]);
+  const calls = ["x.ts", "y.ts"].flatMap(p => {
+   const { content } = makeToolCallMessage("b", "edit", fileEdit("b", p).arguments);
+   return Array.isArray(content) ? content : [];
+  });
+  const messages: LlmMessage[] = [...earlier, { role: "assistant", content: calls }, makeToolResultMessage("b", "edit", "failed", true)];
+  for (const t of ["Edited x.ts", "Edited y.ts"]) {
+   const { rc } = await runOn(messages, [], retryReport(t, ["m1"]));
+   expect(rc.details.block!.entries[0].status).toBe("open");
+   expect(rc.finalSummary).toContain("1. " + t);
+  }
+ });
+
+ it("cannot use a user's availability statement as a counted file receipt", async () => {
+  const task = receipt("x.ts", 7);
+  const { rc } = await runOn([makeUserMessage("x.ts is available.")], [], retryReport(task, ["m0"], {
+   lit: "L0", target: "x.ts", intent: "confirm",
+  }));
+  expect(rc.details.block!.entries[0].status).toBe("open");
+  expect(rc.finalSummary).toContain("1. " + task);
+ });
+
+ it.each([receipt("x.ts", 0), receipt("x.ts", 2), "0 blocks replaced", "2 edits applied"])("rejects contradictory edit results: %s", async result => {
+  const child = fileEdit("a/1", "x.ts");
+  for (const messages of [
+   scriptFiles("a", [child], result),
+   [makeToolCallMessage("a", "edit", child.arguments), makeToolResultMessage("a", "edit", result)],
+  ]) {
+   const { rc } = await runOn(messages, [], retryReport(receipt("x.ts", 1), ["m1"]));
+   expect(rc.details.block!.entries[0].status).toBe("open");
+   expect(rc.details.block!.recent?.some(item => item.supported)).toBe(false);
+  }
+ });
+
+ it("preserves a later user request even without a matching inFlight item", async () => {
+  const { rc } = await runOn([...scriptFiles("a", [fileEdit("a/1", "x.ts")]), makeUserMessage("Update x.ts")], [], JSON.stringify({
+   done: [{ t: "Edited x.ts", s: "observed", ev: ["m1"] }], next: ["Edit x.ts"],
+  }));
+  expect(rc.finalSummary).toContain("### Done\n- Edited x.ts");
+  expect(rc.finalSummary).toContain("1. Edit x.ts");
+ });
+
+ it("never trusts redacted call identity or a redacted file scope", async () => {
+  const id = "[REDACTED:phone]";
+  const invalid = { ...fileEdit("a/1", "x.ts"), arguments: { ...fileEdit("a/1", "x.ts").arguments, cwd: id } };
+  for (const messages of [scriptFiles(id, [fileEdit(id + "/1", "x.ts")]), scriptFiles("a", [invalid])]) {
+   const { rc } = await runOn(messages, [], retryReport("Edited x.ts", ["m1"]));
+   expect(rc.details.block!.entries[0].status).toBe("open");
+  }
+ });
+
+ it("does not invent a file completion in history for an ineffective or incomplete action", async () => {
+  const child = fileEdit("a/1", "x.ts");
+  for (const messages of [scriptFiles("a", [child], "0 edits applied"), scriptFiles("a", [child], "ok", false)]) {
+   const { rc } = await runOn(messages, [], JSON.stringify({ next: ["Edit x.ts"] }));
+   expect(rc.details.block!.recent?.some(item => item.kind === "done")).toBe(false);
+   expect(rc.finalSummary).not.toContain("done: Wrote x.ts");
+   expect(rc.finalSummary).toContain("1. Edit x.ts");
+  }
+ });
+
+ it("does not source unrelated Next Steps from another row's citations", async () => {
+  const messages = [...testAttempt("a", true), ...testAttempt("b", true, "bun lint")];
+  const { rc } = await runOn(messages, [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text: "Tests failed at m1", ev: ["o0"] },
+    { op: "add", kind: "issue", text: "Lint failed at m3", ev: ["o1"] }],
+   next: ["Build failed at m1", "Compare OpenAI (o1) with m3"],
+  }), ["aa01", "a919fed0", "bb02", "b823f786"]);
+  expect(rc.finalSummary).toContain("1. Build failed at [source unavailable]");
+  expect(rc.finalSummary).toContain("2. Compare OpenAI (o1) with m3");
+  expect(rc.details.block!.entries.map(entry => entry.text)).toEqual(["Tests failed at entry:a919fed0", "Lint failed at entry:b823f786"]);
+ });
+
+ it("rejects clipped parent ids and unanswered reuse, but not a completed call followed by reuse", async () => {
+  const clipped = scriptFiles("a…", [fileEdit("a…/1", "x.ts")]);
+  const pair = scriptFiles("a", [fileEdit("a/1", "x.ts")]);
+  const older = makeToolCallMessage("a", "codemode", { code: "change()", cwd: "[REDACTED:directory]" });
+  const claimed = (messages: LlmMessage[]) => runOn(messages, [], retryReport("Edited x.ts", ["m" + (messages.length - 1)]));
+  expect((await claimed(clipped)).rc.details.block!.entries[0].status).toBe("open");
+  expect((await claimed([older, ...pair])).rc.details.block!.entries[0].status).toBe("open");
+  expect((await claimed([older, makeToolResultMessage("a", "codemode", "done"), ...pair])).rc.details.block!.entries[0].status).toBe("closed");
+ });
+
+ it("records the actual native action as file activity, not a completed assignment", async () => {
+  const { rc } = await runOn(scriptFiles("a", [fileEdit("a/1", "x.ts")]), [], '{"next":["Review x.ts"]}');
+  expect(rc.details.block!.recent).toContainEqual(expect.objectContaining({ by: "file", text: "Edited x.ts" }));
+  expect(rc.finalSummary).toContain("file: Edited x.ts");
+  expect(rc.finalSummary).toContain("1. Review x.ts");
+ });
+
+ it.each(["0 blocks replaced", "Replaced 2 blocks", "Successfully replaced 2 blocks in x.ts."])("rejects the direct file history fallback for %s", async output => {
+  const { rc } = await runOn([makeToolCallMessage("a", "edit", fileEdit("a", "x.ts").arguments), makeToolResultMessage("a", "edit", output)], [],
+   JSON.stringify({ done: [{ t: "Edited x.ts", s: "observed", ev: ["m1"] }], next: ["Update x.ts"] }));
+  expect(rc.details.block!.recent?.some(item => item.supported)).toBe(false);
+  expect(rc.finalSummary).toContain("1. Update x.ts");
+  const history = await runOn([makeToolCallMessage("a", "edit", fileEdit("a", "x.ts").arguments), makeToolResultMessage("a", "edit", output)], [],
+   '{"next":["Update x.ts"]}');
+  expect(history.rc.details.block!.recent?.some(item => item.kind === "done")).toBe(false);
+ });
+
+ it("keeps a new direct request even if the next step lacks 'again'", async () => {
+  const { rc } = await runOn([...scriptFiles("a", [fileEdit("a/1", "x.ts")]), makeUserMessage("Please update x.ts again.")], [], JSON.stringify({
+   done: [{ t: "Edited x.ts", s: "observed", ev: ["m1"] }], next: ["Update x.ts"],
+  }));
+  expect(rc.finalSummary).toContain("1. Update x.ts");
+ });
+
+ it("treats localized edit counts as evidence against a conflicting receipt", async () => {
+  const messages = scriptFiles("a", [fileEdit("a/1", "x.ts")], "x.ts'de 2 blok başarıyla değiştirildi");
+  const { rc } = await runOn(messages, [], retryReport("Edited x.ts", ["m1"]));
+  expect(rc.details.block!.entries[0].status).toBe("open");
+  expect(rc.finalSummary).toContain("1. Edited x.ts");
+ });
+
+ it("uses the originating edit even when the result omits the tool name", async () => {
+  const { rc } = await runOn([
+   makeToolCallMessage("a", "edit", fileEdit("a", "x.ts").arguments), makeToolResultMessage("a", undefined, "0 blocks replaced"),
+  ], [], '{"next":["Edit x.ts"]}');
+  expect(rc.details.block!.recent?.some(item => item.kind === "done")).toBe(false);
+ });
+
+ it("keeps a follow-up question about the exact file without reviving similar paths", async () => {
+  const messages = [...scriptFiles("a", [fileEdit("a/1", "x.ts"), fileEdit("a/2", "y.ts")]), makeUserMessage("Could you edit x.ts again? Compare src/y.ts.")];
+  const { rc } = await runOn(messages, [], JSON.stringify({
+   done: ["Edited x.ts", "Edited y.ts"].map(t => ({ t, s: "observed", ev: ["m1"] })), next: ["Edit x.ts", "Edit y.ts"],
+  }));
+  expect(rc.finalSummary).toContain("1. Edit x.ts");
+  expect(rc.finalSummary.split("## Next Steps")[1]).not.toContain("Edit y.ts");
+ });
+
+ it("keeps a model name and a literal output example even when message and fact indexes coincide", async () => {
+  const literal = "Use expected output: failed at m1";
+  const name = "Compare OpenAI (o1) with m3";
+  const { rc } = await runOn([...testAttempt("a", true), ...testAttempt("b", true, "bun lint")], [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text: literal, ev: ["m1"] }],
+   inFlight: [{ t: name, s: "planned", ev: ["m3"] }], next: [literal],
+  }));
+  expect(rc.details.block!.entries[0].text).toBe(literal);
+  expect(rc.finalSummary).toContain(name);
+  expect(rc.finalSummary).toContain("1. " + literal);
+ });
+
  it("does not let a partial target erase a conflicting confirmation scope", async () => {
   const t = "Production smoke test passed";
   const { rc } = await runOn([makeUserMessage("The staging smoke test passed.")], [], retryReport(t, ["m0"], { lit: "L0", target: "smoke test", intent: "confirm" }));

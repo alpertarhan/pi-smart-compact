@@ -17,12 +17,12 @@ import { BudgetExceededError } from "../infra/services.ts";
 import { BLOCK_ENGINE_ID, VERSION } from "../../../shared/src/constants.ts";
 import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText, toolCallForResult } from "../utils/extraction.ts";
-import { lastWorktreeState, matchesTask, suiteOnly } from "./task-evidence.ts";
+import { fileTask, lastWorktreeState, matchesTask, suiteOnly } from "./task-evidence.ts";
 import { paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { transient } from "../domain/continuity.ts";
-import { shellCommandArgument } from "../domain/tool-semantics.ts";
+import { normalizeToolName, shellCommandArgument } from "../domain/tool-semantics.ts";
 import { confirmsTask } from "./change-resolution.ts";
 import { appendRecent, applyOps, carriedIssue, clipText, fitBlock, boundGoal, evIndexesOf, goalBound, goalPreview, oneLine, quotableLiterals, currentProgress, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { blockIssues, findBase, planWindow, type PlanOptions } from "./plan.ts";
@@ -76,7 +76,7 @@ export interface EngineCounters {
 }
 
 function evidenceContext(
- { pinned, scan, latestUserTurn, sameRedactedScope, scrub }: ReturnType<typeof planWindow>,
+ { pinned, scan, latestUserTurn, sameRedactedScope, scrub, supportsFile }: ReturnType<typeof planWindow>,
  messages: LlmMessage[], entryIds: readonly (string | null)[], { literals, targets }: Pick<EvidenceContext, "literals" | "targets">,
 ): EvidenceContext {
  const users = new Map<number, string>();
@@ -115,14 +115,18 @@ function evidenceContext(
    const user = users.get(index);
    const whole = SUITE_CLAIM.test(claim);
    if (whole && !suiteOnly.test(claim)) return false;
-   if (user !== undefined) return (!whole || SUITE_CLAIM.test(user))
+   const file = fileTask(claim);
+   if (user !== undefined) return !file && (!whole || SUITE_CLAIM.test(user))
     && confirmsTask(user, entryIds[index], claim, proof, literals);
    const message = messages[index];
    const sig = resultSignatures.get(index);
-   if (message?.role !== "toolResult" || !sig || sig.startsWith("orphan\0")) return false;
+   if (message?.role !== "toolResult" || (signature && sig !== signature)) return false;
+   // The script body may be redacted while the child's action, path and count remain unambiguous.
+   if (file) return supportsFile(index, file);
+   if (!sig || sig.startsWith("orphan\0")) return false;
    const suite = scan.suiteRuns.has(index);
    if (whole && !suite) return false;
-   if (signature) return sig === signature;
+   if (signature) return true;
    const call = toolCallForResult(scan.tcIdx, message.toolCallId ?? "", index);
    return !!call && matchesTask(claim, call, suite);
   },
@@ -314,10 +318,21 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  });
  // The history quotes the window's peer and user messages by code, whatever the reducer made of them.
  const nominated = output ? (output.quotes ?? []).map(ref => Number(ref.slice(1))) : null;
- const wrote = scan.fileOps.modified.slice().sort((a, b) => b.lastModifiedIndex - a.lastModifiedIndex).map((file) => file.path);
+ const wrote = scan.fileOps.modified.slice().sort((a, b) => b.lastModifiedIndex - a.lastModifiedIndex);
  for (const entry of imported.entries) entry.text = scrub(entry.text);
  const { earlier, recentDone, ...progress } = currentProgress(imported, narrative, ctx, rc.llmMessages);
- appendRecent(imported, { ...narrative, done: recentDone }, scan.quotes, nominated, wrote);
+ appendRecent(imported, { ...narrative, done: recentDone }, scan.quotes, nominated, wrote.map(file => file.path), (path, rank) => {
+  const i = wrote[rank].lastModifiedIndex;
+  const result = rc.llmMessages[i];
+  const call = toolCallForResult(scan.tcIdx, result.toolCallId ?? "", i);
+  const name = normalizeToolName(call?.name);
+  if (!result.nestedCalls && name !== "edit" && normalizeToolName(result.toolName) !== "write") {
+   // Legacy shell writes are file activity only, never task evidence.
+   return name === "write" && !result.toolName ? undefined : "Wrote";
+  }
+  if (plan.supportsFile(i, { name: "edit", path })) return "Edited";
+  if (plan.supportsFile(i, { name: "write", path })) return "Wrote";
+ });
  const decisionsDropped = fitBlock(imported);
  const neverClosedIssues = imported.entries.filter(entry => carriedIssue(entry, imported.gen)).length;
  const freeFormIssuesCarried2 = imported.entries.filter(entry => carriedIssue(entry, imported.gen, 2) && entry.sig?.startsWith("free")).length;
