@@ -68,6 +68,8 @@ export function matchesReader(proof: ReaderProof, current: ReaderProof): boolean
     && (proof.readerSignature === current.readerSignature || proof.settledReaderSignature === current.readerSignature);
 }
 
+export const USAGE_UNCERTAIN = "Context usage is uncertain after a model change. Wait for a response from the current model before compacting.";
+
 /** An uncertain or provably-stale-unpriced basis never authorizes application. */
 export function usageRefusesApplication(usage: { basis?: string; staleProducer?: boolean } | undefined): boolean {
   return usage?.basis === "uncertain" || (usage?.basis === "unavailable" && !!usage.staleProducer);

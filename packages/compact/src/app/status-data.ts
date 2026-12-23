@@ -179,8 +179,9 @@ export async function buildStatus(
   storage,
   async metrics() {
    const details = await describeEffectiveState(ctx, effectiveConfig, snapshot, runtime, memory);
-   const blockers = interactive ? (await check()).blockers : [];
-   return [details, ...blockers, allIssues, buildMetricsReport()].join("\n\n");
+   const checked = interactive ? await check() : undefined;
+   const extra = checked ? [...checked.blockers, ...checked.warnings.filter(warning => !readiness.warnings.includes(warning))] : [];
+   return [details, ...extra, allIssues, buildMetricsReport()].join("\n\n");
   },
  };
 }

@@ -404,6 +404,17 @@ describe("metrics reporting", () => {
       });
     });
 
+    it("does not report a partial price as the total when a stream failed without usage", () => {
+      const rc = run({ success: false, failureKind: "provider", inputTokens: 0, outputTokens: 0 }, { counters });
+      rc.services.metrics.record({
+        phase: "assemble", model: "gpt", provider: "openai", inputTokens: 500_000, outputTokens: 250_000,
+        cacheHitTokens: 0, cacheWriteTokens: 0, latencyMs: 5, success: true, billing: "api", usageEstimated: false,
+      });
+      const row = buildSuccessMetrics(rc, "success");
+      expect(row.totalCalls).toBe(2);
+      expect(row.costUsd).toBeUndefined();
+    });
+
     it("omits costUsd for estimated usage and for a subscription route", () => {
       expect(buildSuccessMetrics(run({ usageEstimated: true }, { counters }), "success").costUsd).toBeUndefined();
       expect(buildSuccessMetrics(run({ billing: "subscription" }, { counters }), "success").costUsd).toBeUndefined();
@@ -467,6 +478,31 @@ describe("metrics reporting", () => {
       expect(report).toContain("- Duration: p50 200ms, p95 400ms");
       expect(report).toContain("median $0.5000, total $2.0000 over 2 priced run(s) · tokens (in+out): median 600, total 4500");
       expect(report).toContain("- Damage: 2 joined, 1 at ≥50 (50%), mean 45.0");
+    });
+
+    it("shows continuity checks for measured applies only", () => {
+      const coverage = {
+        rulesShown: 2, rulesOmitted: 1, userRulesOmitted: 1, rulesWithoutSource: 1,
+        decisionsShown: 3, decisionsOmitted: 2, decisionsWithheld: 1, decisionsWithoutSource: 2,
+        issuesShown: 1, issuesOmitted: 0, grouped: 1, decisionsDropped: 4, blocker: "unmatched" as const,
+      };
+      const measured = { ...engine[0], coverage };
+      const report = metricsReport.buildMetricsReport([old, measured, ...engine, { ...measured, status: "discarded" }], undefined, damage);
+      expect(report).toContain("Handoff visibility (1 applied)");
+      expect(report).toContain("rules 2/1, decisions 3/2, issues 1/0");
+      expect(report).toContain("user rules omitted 1");
+      expect(report).toContain("withheld 1, dropped 4");
+      expect(report).toContain("unmatched blockers 1");
+      expect(metricsReport.buildMetricsReport(engine, undefined, damage)).not.toContain("Handoff visibility");
+      for (const invalid of [
+        {}, { ...coverage, rulesShown: -1 }, { ...coverage, issuesOmitted: 0.5 }, { ...coverage, blocker: "maybe" },
+        { ...coverage, rulesOmitted: 0 }, { ...coverage, rulesWithoutSource: 4 },
+        { ...coverage, decisionsWithoutSource: 0 }, { ...coverage, decisionsWithoutSource: 7 },
+        { ...coverage, blocker: "linked", issuesShown: 0 },
+      ]) {
+        const report = metricsReport.buildMetricsReport([row({ engine: "block/1", coverage: invalid })], undefined, damage);
+        expect(report).not.toContain("Handoff visibility");
+      }
     });
 
     it("labels an applied fallback without turning it into a failed run", () => {

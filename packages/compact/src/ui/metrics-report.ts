@@ -1,5 +1,5 @@
 import type { CompactMetricsEntry, PipelinePhaseTiming } from "../../../shared/src/types.ts";
-import { formatSummaryCounts, summarySourceOf, summarySourceSplit } from "../domain/telemetry.ts";
+import { formatSummaryCounts, isHandoffCoverage, summarySourceOf, summarySourceSplit } from "../domain/telemetry.ts";
 import { buildDashboardInsights, type DashboardInsights, metricDuration } from "./dashboard-insights.ts";
 import { readMetricsLog } from "../utils/cache.ts";
 import { readDamageReports } from "../utils/damage.ts";
@@ -141,6 +141,9 @@ function engineSection(all: CompactMetricsEntry[], damage: () => { runId: string
     ? scores.length + " joined, " + high + " at ≥50 (" + metricPct(high / scores.length) + "), mean " + average(scores).toFixed(1)
       + " · " + (applied.length - scores.length) + " unmeasured"
     : "not measured (" + applied.length + " applied)";
+  const coverage = applied.map(e => e.coverage).filter(isHandoffCoverage);
+  const total = (key: Exclude<keyof typeof coverage[number], "blocker">) =>
+    coverage.reduce((sum, c) => sum + c[key], 0);
   const harmRows = rows.filter(e => e.harm);
   const harmTotals = new Map<string, number>();
   for (const e of harmRows) for (const [key, value] of Object.entries(e.harm ?? {})) harmTotals.set(key, (harmTotals.get(key) ?? 0) + value);
@@ -155,6 +158,17 @@ function engineSection(all: CompactMetricsEntry[], damage: () => { runId: string
     "- Cost: " + (costs.length ? "median " + usd(percentile(costs, 50)) + ", total " + usd(costs.reduce((sum, v) => sum + v, 0)) + " over " + costs.length + " priced run(s)" : "no priced runs")
       + " · tokens (in+out): median " + percentile(tokens, 50) + ", total " + tokens.reduce((sum, v) => sum + v, 0),
     "- Damage: " + damageSummary,
+    ...(coverage.length ? [
+      "",
+      "## Handoff visibility (" + coverage.length + " applied)",
+      "- Shown/omitted: rules " + total("rulesShown") + "/" + total("rulesOmitted")
+        + ", decisions " + total("decisionsShown") + "/" + total("decisionsOmitted")
+        + ", issues " + total("issuesShown") + "/" + total("issuesOmitted") + " · grouped " + total("grouped"),
+      "- Decisions: withheld " + total("decisionsWithheld") + ", dropped " + total("decisionsDropped")
+        + " · user rules omitted " + total("userRulesOmitted"),
+      "- Without source: user rules " + total("rulesWithoutSource") + ", user decisions " + total("decisionsWithoutSource")
+        + " · unmatched blockers " + coverage.filter(c => c.blocker === "unmatched").length,
+    ] : []),
     ...(harmTotals.size ? [
       "",
       "## Strictness harm",

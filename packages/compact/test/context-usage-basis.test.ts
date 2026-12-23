@@ -5,7 +5,7 @@ import { TokenCalibrationStore, type ReaderIdentity } from "../../shared/src/uti
 import { contextUsage, createUsagePricing, estimateReaderMessageTokens } from "../src/app/context-usage.ts";
 import { usageRefusesApplication, readerSignature, revalidatePending, fingerprintContext } from "../src/app/pending-slot.ts";
 import { readerUsage } from "../src/app/context-usage.ts";
-import { contextPressure } from "../src/app/background-preparation.ts";
+import { compactionDue, contextPressure } from "../src/app/background-preparation.ts";
 import { contextMessageEntries } from "../src/infra/ai-messages.ts";
 
 const CLAUDE: ReaderIdentity = { provider: "anthropic", id: "claude-opus-5-5", api: "anthropic-messages", input: ["text", "image"] };
@@ -429,6 +429,21 @@ describe("contextUsage stale-producer repricing", () => {
     expect(usage.tokens).toBe(13_010);
     expect(usage.basis).toBeUndefined();
     expect(usage.staleProducer).toBeUndefined();
+  });
+
+  it("does not schedule work when pressure comes from a projection that cannot be applied", () => {
+    const sm = session([
+      say("q " + "w".repeat(180_000)),
+      reply({ provider: CODEX.provider, api: CODEX.api, model: CODEX.id }, { usage: usageOf(5, 0) }),
+      say("follow up"),
+    ]);
+    const ctx = { ...makeCtx(sm, { tokens: 5 }), model: makeModel({ ...CLAUDE, api: "anthropic-messages" }) };
+    const config = { autoTrigger: true, autoTriggerStrategy: "background" as const, minContextPercent: 5, prepareContextPercent: 3, maxContextTokens: 400_000 };
+    const usage = readerUsage(ctx)!;
+    expect(usageRefusesApplication(usage)).toBe(true);
+    expect(usage.tokens!).toBeGreaterThan(20_000);
+    expect(compactionDue(ctx, config)).toBe(false);
+    expect(contextPressure(ctx, config)).toMatchObject({ cleanup: false, compaction: false });
   });
 
   it("reprices pressure gates through the current reader", () => {

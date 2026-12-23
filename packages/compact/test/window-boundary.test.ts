@@ -4,12 +4,14 @@ import type { PreparedRc } from "../src/app/run-context.ts";
 import type { LlmMessage, SessionMessageEntry } from "../../shared/src/types.ts";
 import { getProviderCaps, makeReaderTokenEstimator,
   makeTokenEstimator, TokenCalibrationStore } from "../../shared/src/utils/tokens.ts";
-import { POST_SUMMARY_RESERVE_RATIO } from "../../shared/src/constants.ts";
+import { DEFAULT_CONFIG, POST_SUMMARY_RESERVE_RATIO } from "../../shared/src/constants.ts";
 import { verifyCompactionYield } from "../src/domain/yield-gate.ts";
-import { fakeModel, makeUserMessage } from "./fixtures.ts";
+import { fakeModel, makeAssistantMessage, makeUserMessage } from "./fixtures.ts";
 import { buildSessionContext, type ContextUsage, convertToLlm, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { prepareManualPreflightContext } from "../src/app/preflight.ts";
+import { planPreflightWindow, prepareManualPreflightContext, preparePreflightProfile } from "../src/app/preflight.ts";
+import { createServices } from "../src/infra/services.ts";
+import { trackedComplete } from "../src/utils/llm-call.ts";
 import { recoverSessionLog } from "../src/app/steps/recover.ts";
 
 function messageEntry(
@@ -54,6 +56,17 @@ function makePreparedRc(branch: SessionMessageEntry[], keepRecentTokens = 30_000
 }
 
 describe("resolveCompactionWindow tool-result boundary", () => {
+  it("skips a live run before any model work on an uncertain usage basis", () => {
+    const branch = Array.from({ length: 12 }, (_, i) =>
+      messageEntry("m" + i, i ? "m" + (i - 1) : null, makeUserMessage("Evidence. ".repeat(4_000))));
+    const rc = makePreparedRc(branch, 1_000);
+    const measured = rc.ctx.getContextUsage();
+    expect(resolveCompactionWindow(rc)).not.toBeNull();
+    const uncertain = makePreparedRc(branch, 1_000);
+    uncertain.ctx.getContextUsage = () => ({ ...measured!, basis: "uncertain" });
+    expect(resolveCompactionWindow(uncertain)).toBeNull();
+  });
+
   it("preserves every host-visible entry through preview, planning, and recovery", async () => {
     const branch: SessionEntry[] = [
       { type: "custom_message", id: "custom", parentId: null, timestamp: "2026-01-01T00:00:00Z", customType: "smart-compact-restore", content: "RESTORED_SENTINEL: schema 7 is mandatory", display: false },
@@ -508,6 +521,34 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     expect(plan.retainedTokens).toBe(20_508);
     expect(plan.projectedAfterTokens).toBe(28_008);
     expect(verifyCompactionYield(70_000, 7_347, plan).estimatedAfterTokens).toBe(27_855);
+  });
+
+  it("charges the full reducer request without pricing its framing into the next reader window", async () => {
+    const model = fakeModel("same-route", 1_048_576, "openai");
+    const branch = Array.from({ length: 300 }, (_, i) =>
+      messageEntry("m" + i, i ? "m" + (i - 1) : null, makeUserMessage("x".repeat(760))));
+    const ctx = makePreparedRc(branch).ctx;
+    const measured = { tokens: 59_349, contextWindow: model.contextWindow, percent: 5.66 };
+    const reader = { ...ctx, model, getContextUsage: () => measured };
+    const services = createServices({ llm: { complete: async () => makeAssistantMessage("ok", {
+      usage: { input: 12_312, cacheRead: 20_000, cacheWrite: 1_000, output: 5 },
+    }) } });
+    const { tokenCalibration } = services;
+    const preview = () => planPreflightWindow(
+      prepareManualPreflightContext(reader, model, tokenCalibration), "balanced",
+      preparePreflightProfile({ summaryModel: model, mode: "balanced", tokenCalibration, config: DEFAULT_CONFIG }), true,
+    );
+    const before = preview();
+    expect(before?.viable).toBe(true);
+    const body = { messages: [{ role: "user" as const, content: "x".repeat(40_000), timestamp: 1 }] };
+    await trackedComplete("assemble", model, body, { maxTokens: 500 }, services);
+    expect(services.budget.inputTokenCount()).toBe(33_312);
+    expect(preview()).toEqual(before);
+
+    // The larger request estimate must still prevent another dispatch over the input cap.
+    const next = createServices({ tokenCalibration, llm: services.llm });
+    next.budget.setLimits(0, 12_000);
+    await expect(trackedComplete("assemble", model, body, { maxTokens: 500 }, next)).rejects.toThrow("tokens budget exhausted");
   });
 
   it("plans manual runs against the calibrated final-summary envelope", () => {

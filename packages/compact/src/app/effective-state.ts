@@ -11,6 +11,8 @@ import { recentSessionRuns, sessionSummaries } from "./session-summaries.ts";
 import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
 import { effectiveContextWindow } from "../../../shared/src/utils/tokens.ts";
 import { contextPressure } from "./background-preparation.ts";
+import { readerUsage } from "./context-usage.ts";
+import { usageRefusesApplication, USAGE_UNCERTAIN } from "./pending-slot.ts";
 import { adaptiveKeepTarget, MODE_POLICIES, resolveMode } from "./mode-policy.ts";
 import type { SmartExtensions } from "../../../shared/src/app/extensions.ts";
 import { resolveModels } from "./model-routing.ts";
@@ -50,8 +52,18 @@ export async function describeReadiness(
   if (!ctx.model) blockers.push("Choose a chat model in Pi before compacting.");
   if (runtime?.paused) blockers.push("A context pivot is pending. Finish or cancel it before compacting.");
   if (runtime?.running) blockers.push("A compaction is already running. Wait for it to finish.");
-  const { sumModel } = resolveModels(ctx, ctx.model, config);
-  const capacity = sumModel && feasibility?.(sumModel, "summary");
+  const { sumModel, segModel } = resolveModels(ctx, ctx.model, config);
+  if (ctx.model && usageRefusesApplication(readerUsage(ctx))) blockers.push(USAGE_UNCERTAIN);
+  const check = (run: "manual" | "automatic") => {
+    if (!sumModel || !feasibility) return;
+    const reducer = feasibility(sumModel, "summary", config.mode, run);
+    if (reducer.selectable && config.segmentationModel && segModel) {
+      const maps = feasibility(segModel, "segmentation", config.mode, run);
+      if (!maps.selectable) return maps;
+    }
+    return reducer;
+  };
+  const capacity = check("manual");
   const ready = hasCredentials(available, sumModel) && capacity?.selectable !== false;
   if (!ready) {
     if (!available.length) blockers.push("No model credentials are available. Use /login or configure a provider API key.");
@@ -59,6 +71,10 @@ export async function describeReadiness(
     else blockers.push("The summary model has no credentials. Choose an available model in /smart-compact settings.");
   }
   if (ready) warnings.push("Request sizes are locally estimated; generated follow-up requests are checked again before dispatch.");
+  if (ready && config.autoTrigger) {
+    const automatic = check("automatic");
+    if (automatic && !automatic.selectable) warnings.push("Automatic compaction cannot fit the current requests: " + automatic.reason + ". Manual compaction fits.");
+  }
   if (config.autoTrigger && config.autoTriggerStrategy === "native-hook") {
     warnings.push("Automatic compaction runs only when Pi starts it; PSC cannot check whether Pi automatic compaction is on. In Settings, choose Start when \"When idle\" to run independently.");
   }

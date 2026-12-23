@@ -85,6 +85,7 @@ export async function commitAppliedCompaction(
   if (!pending.metricsSnapshot) return failures;
   const metricsWritten = await appendMetricsSnapshot(pending.sessionId, {
     ...pending.metricsSnapshot,
+    coverage: pending.coverage,
    // Drained here, not at staging, so a discarded candidate keeps the count.
    archivedReads: takeArchivedReads(pending.sessionId) || undefined,
     persistenceStatus: failures.length ? "partial" : "complete",
@@ -177,6 +178,7 @@ export function stagePendingCompaction(
     tokensBefore: rc.totalTokens,
     details: rc.details,
     metricsSnapshot,
+    coverage: rc.engineRun?.counters?.coverage,
     compactionState: rc.compactionState,
     // The block engine stages on its base; the slot re-checks that base at apply time.
     ...(rc.details.engine ? { blockBaseEntryId: rc.engineRun?.baseEntryId ?? null } : {}),

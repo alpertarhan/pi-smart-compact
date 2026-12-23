@@ -1,6 +1,7 @@
 /** Step 2: select and validate the active-context prefix to summarize. */
 
 import { contextUsage, estimateReaderMessageTokens } from "../context-usage.ts";
+import { usageRefusesApplication, USAGE_UNCERTAIN } from "../pending-slot.ts";
 import type {
  CompactionPlanReason,
  CompactionWindowPlan,
@@ -322,6 +323,10 @@ export function planCompactionWindow(
 
 export function resolveCompactionWindow(rc: PreparedRc): WindowedRc | null {
  const usageBasis = contextUsage(rc.ctx, rc.usagePricing);
+ if (usageRefusesApplication(usageBasis)) {
+  if (rc.flags.force) rc.notify(USAGE_UNCERTAIN, "warning");
+  return null;
+ }
  const totalTokens = usageBasis?.tokens ?? 0;
  const branch = rc.ctx.sessionManager.getBranch();
  const msgs = contextMessageEntries(branch);

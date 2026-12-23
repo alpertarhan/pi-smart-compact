@@ -1,4 +1,14 @@
-import type { CompactMetricsEntry, PreparationDiscardReason, SummarySource, TelemetryFailureKind } from "../../../shared/src/types.ts";
+import { HANDOFF_COUNTS, type CompactMetricsEntry, type HandoffCoverage, type PreparationDiscardReason, type SummarySource, type TelemetryFailureKind } from "../../../shared/src/types.ts";
+
+export function isHandoffCoverage(value: HandoffCoverage | undefined): value is HandoffCoverage {
+ return !!value && (value.blocker === "none" || value.blocker === "linked" || value.blocker === "unmatched")
+  && HANDOFF_COUNTS.every(key => Number.isSafeInteger(value[key]) && value[key] >= 0)
+  && value.userRulesOmitted <= value.rulesOmitted
+  && value.rulesWithoutSource <= value.rulesShown + value.rulesOmitted
+  && value.decisionsWithheld <= value.decisionsWithoutSource
+  && value.decisionsWithoutSource <= value.decisionsShown + value.decisionsOmitted + value.decisionsWithheld
+  && (value.blocker !== "linked" || value.issuesShown + value.issuesOmitted > 0);
+}
 
 const SUMMARY_SOURCES: ReadonlySet<string> = new Set<SummarySource>(["llm", "fallback", "zero-call"]);
 

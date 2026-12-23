@@ -4,7 +4,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { LONG_CONTEXT_PRICING_THRESHOLD_TOKENS, MIN_TOKEN_THRESHOLD, SETTLED_TRIGGER_COOLDOWN_MS } from "../../../shared/src/constants.ts";
 import { resolveSessionId, isUnresolvedSessionId } from "../../../shared/src/infra/session-identity.ts";
 import type { CompactConfig, MetricsSnapshot, PendingCompaction, PreparationDiscardReason } from "../../../shared/src/types.ts";
-import { captureReader, matchesReader, pendingMatchesBranch, revalidatePending, type ReaderProof } from "./pending-slot.ts";
+import { captureReader, matchesReader, pendingMatchesBranch, revalidatePending, usageRefusesApplication, type ReaderProof } from "./pending-slot.ts";
 import { errorDetail, recordIssue } from "../../../shared/src/utils/issues.ts";
 import { appendMetricsSnapshot } from "../utils/cache.ts";
 import { effectiveContextWindow } from "../../../shared/src/utils/tokens.ts";
@@ -58,7 +58,7 @@ export function contextPressure(
  config: Pick<CompactConfig, "minContextPercent" | "prepareContextPercent" | "maxContextTokens">,
 ) {
  const usage = readerUsage(ctx);
- const raw = usage?.tokens;
+ const raw = usageRefusesApplication(usage) ? null : usage?.tokens;
  const tokens = typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : null;
  const rawWindow = effectiveContextWindow(ctx.model, config);
  const policyWindow = typeof rawWindow === "number" && Number.isFinite(rawWindow) && rawWindow > 0 ? rawWindow : null;
@@ -221,8 +221,7 @@ export function createBackgroundPreparation(options: {
   const sessionId = resolveSessionId(ctx);
   if (isUnresolvedSessionId(sessionId)
    || (lastAttempt?.sessionId === sessionId && now() - lastAttempt.at < cooldownMs)) return;
-  const tokens = readerUsage(ctx)?.tokens;
-  const window = effectiveContextWindow(ctx.model, config);
+  const { tokens, policyWindow: window } = contextPressure(ctx, config);
   if (typeof tokens !== "number" || !Number.isFinite(tokens)
    || typeof window !== "number" || !Number.isFinite(window) || window <= 0) return;
   const { startTokens, applyTokens } = preparationWindow(config, window);
