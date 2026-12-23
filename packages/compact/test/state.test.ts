@@ -228,6 +228,18 @@ describe("continuity state", () => {
     expect(capsule).not.toContain("Decision: Use JWT");
   });
 
+  it("does not repeat a long decision as a shorter, unconditional goal", () => {
+    const summary = "Ship the package. " + "Check the manifest. ".repeat(24) + "Only after review.";
+    const state = makeState({ goal: summary, decisions: [{ id: "d1", summary, type: "explicit", origin: "user" }] });
+    const capsule = renderContinuityCapsule(state);
+    expect(capsule).toContain(summary);
+    expect(capsule).not.toContain("Goal: Ship the package.");
+    expect(renderContinuityCapsule(state, 400)).not.toContain("Ship the package.");
+    expect(renderContinuityCapsule({ ...state, goal: "Ship the package…" })).not.toContain("Goal: Ship the package");
+    state.decisions[0].summary = "- " + summary;
+    expect(renderContinuityCapsule({ ...state, goal: "Ship the package." })).not.toContain("Goal: Ship the package");
+  });
+
   it("keeps a scoped constraint and a decision with its response whole on separate lines", () => {
     const rule = "Deploy ".padEnd(405, "x") + "\nstaging-only.";
     const summary = "Deploy ".padEnd(220, "y") + " now?";
@@ -256,6 +268,18 @@ describe("continuity state", () => {
       "- Constraint: > 5% failures: abort rollout",
       "- Decision: > 10 retries? → > 3 retries: stop",
     ]);
+  });
+
+  it("reserves room for the preview marker before deferring unsourced decisions", () => {
+    const state = makeState({
+      decisions: [
+        ...Array.from({ length: 10 }, (_, i) => ({ id: "d" + i, summary: "Legacy " + i, type: "implicit" as const })),
+        { id: "d10", summary: "Use SQLite", origin: "user", type: "implicit" },
+      ],
+      criticalContext: ["Unfinished work"],
+    });
+    const ledger = renderContinuityCapsule(state);
+    expect(ledger.split("\n").slice(0, 11)).toContain("- Decision: User: Use SQLite");
   });
 
   it("flags missing whole entries without losing shorter rules or unrelated history", () => {

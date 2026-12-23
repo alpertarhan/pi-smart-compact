@@ -11,6 +11,7 @@ import {
  VERSION,
  SEVEN_DAYS_MS,
  STATE_SNAPSHOT_MAX_FILES,
+ HANDOFF_PREVIEW_LINES,
  TRUNC,
 } from "../../../shared/src/constants.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
@@ -29,7 +30,7 @@ import {
  scopedCompactionStateFile,
 } from "../../../shared/src/infra/paths.ts";
 import { writeJsonSync, readJsonSync } from "../../../shared/src/infra/fs.ts";
-import { decisionSource, labelledEvidence, summaryEvidenceLine } from "../domain/summary-parse.ts";
+import { decisionSource, directiveKey, labelledEvidence, summaryEvidenceLine } from "../domain/summary-parse.ts";
 
 function getStatePath(projectId: string, state?: CompactionState): string {
  if (!state?.scope) return compactionStateFile(projectId);
@@ -610,7 +611,10 @@ export function renderContinuityCapsule(
  const add = (label: string, text: string) =>
   !text || haystack.includes(normalizeFactKey(text)) || append("- " + label + ": " + text);
  const history = (label: string, value: string) => add(label, summaryEvidenceLine(value, TRUNC.MESSAGE));
- if (state.goal) history("Goal", state.goal);
+ if (state.goal) {
+  const goal = directiveKey(state.goal);
+  if (goal && !state.decisions.some(item => item.origin === "user" && directiveKey(item.summary).startsWith(goal))) history("Goal", state.goal);
+ }
 
  // A missing condition can reverse a rule. Never show a prefix or half a dialog.
  let omitted = 0;
@@ -622,9 +626,12 @@ export function renderContinuityCapsule(
   if (!add(label, labelledEvidence(value, response, source))) omitted++;
  };
  for (const item of state.constraints) whole("Constraint", item.text);
- for (const item of state.decisions) {
-  if (item.origin !== "peer") whole("Decision", item.summary, item.userResponse, decisionSource(item.origin));
+ const decisions = state.decisions.filter(item => item.origin !== "peer");
+ if (lines.length + decisions.length >= HANDOFF_PREVIEW_LINES
+   || decisions.reduce((n, item) => n + item.summary.length + (item.userResponse?.length ?? 0) + 20, 0) > room) {
+  decisions.sort((a, b) => Number(!a.origin) - Number(!b.origin));
  }
+ for (const item of decisions) whole("Decision", item.summary, item.userResponse, decisionSource(item.origin));
  while (omitted) {
   const notice = `[${omitted} ${omitted === 1 ? "entry" : "entries"} omitted]`;
   if (append(notice)) break;

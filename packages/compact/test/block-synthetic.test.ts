@@ -324,6 +324,22 @@ describe("carried decision attribution", () => {
   const first = "Wait for sign-off.";
   const rewritten = "Publish now!";
 
+  it("keeps a verified decision ahead of unverified choices at both storage and preview limits", () => {
+    const block = emptyBlock();
+    block.seq = 32;
+    block.entries = [
+      { ...decision, id: "d1", text: first, wholeTurnId: "u1", ev: ["u1"] },
+      ...Array.from({ length: 30 }, (_, i) => ({ ...decision, id: "d" + (i + 2), text: "Legacy " + i, ev: [] })),
+    ];
+    expect(fitBlock(block)).toBe(1);
+    expect(block.entries.some(e => e.id === "d1")).toBe(true);
+    const ledger = renderContinuityCapsule(branchBlockState([
+      { type: "message", id: "u1", message: makeUserMessage(first) },
+      { type: "compaction", id: "old", details: { engine: "block/1", block } },
+    ])!);
+    expect(ledger.split("\n").slice(0, 11)).toContain("- Decision: User: " + first);
+  });
+
   it("checks the original turn after an older writer rewrites a decision but retains its proof", async () => {
     const block = emptyBlock();
     block.gen = 2;
@@ -409,10 +425,102 @@ describe("carried decision attribution", () => {
     expect(block).toEqual(before);
   });
 
+  it.each([null, { content: "Publish now! Only to staging." }])("withdraws contradicted rules and historical quotes after a host edit: %j", async replacement => {
+    const block = emptyBlock();
+    block.gen = 2;
+    block.seq = 4;
+    block.entries = [
+      { ...decision, id: "c1", kind: "constraint", text: rewritten, ev: ["u1"] },
+      { ...decision, id: "c2", kind: "constraint", text: first, ev: ["u2"] },
+      { ...decision, id: "d3", text: rewritten, wholeTurnId: "u1", ev: ["u1"] },
+    ];
+    block.recent = [{ kind: "said", text: rewritten, origin: "user", gen: 2 }];
+    const branch = [
+      { type: "message", id: "u1", message: makeUserMessage(rewritten) },
+      { type: "message", id: "u2", message: makeUserMessage(first) },
+      { type: "compaction", id: "old", details: { engine: "block/1", block } },
+      { type: "context_edit", id: "edit", targetId: "u1", replacement },
+    ];
+    const ledger = renderContinuityCapsule(branchBlockState(branch)!);
+    expect(ledger).not.toContain(rewritten);
+    expect(ledger).toContain(first);
+    const rc = engineRc([makeAssistantMessage("Checking approval.")]);
+    rc.branch = branch;
+    let prompt = "";
+    const out = await runBlockEngine(rc, makeBlockEngineOptions(async (_model, body) => {
+      prompt = promptOf(body);
+      return makeAssistantMessage(answer([]), usage);
+    }));
+    expect(prompt).not.toContain(rewritten);
+    expect(out.rc.finalSummary).not.toContain(rewritten);
+    expect(out.rc.finalSummary).toContain(first);
+    expect(out.counters.coverage).toMatchObject({ rulesShown: 1, userRulesOmitted: 1, rulesWithoutSource: 1 });
+    expect(block.entries[0].text).toBe(rewritten);
+  });
+
+  it("removes an aged rules quote when Pi omits its source", async () => {
+    const text = "You must publish to production. " + "x".repeat(260);
+    const block = emptyBlock();
+    block.gen = 3;
+    block.recent = [{ kind: "said", by: "rules", gen: 1, text, origin: "user" }];
+    fitBlock(block);
+    expect(block.recent[0].text.length).toBe(240);
+    const rc = engineRc([makeAssistantMessage("Checking.")]);
+    rc.branch = [
+      { type: "message", id: "u1", message: makeUserMessage(text) },
+      { type: "compaction", id: "old", details: { engine: "block/1", block } },
+      { type: "context_edit", id: "b", targetId: "u1", replacement: null },
+    ];
+    const out = await runBlockEngine(rc, engineOptions(() => answer([])));
+    expect(out.rc.finalSummary).not.toContain("You must publish to production.");
+    expect(out.rc.details.block?.recent).toEqual([]);
+  });
+
+  it("withdraws the goal, a legacy choice and a quote from the previous edit even on fallback", async () => {
+    const block = emptyBlock();
+    block.gen = 2;
+    block.seq = 2;
+    block.goal = rewritten;
+    block.entries = [{ ...decision, id: "d1", text: rewritten, ev: ["u1"] }];
+    block.recent = [{ kind: "said", text: rewritten, origin: "user", gen: 2 }];
+    const branch = [
+      { type: "message", id: "u1", message: makeUserMessage(first) },
+      { type: "context_edit", id: "a", targetId: "u1", replacement: { content: rewritten } },
+      { type: "compaction", id: "old", details: { engine: "block/1", block } },
+      { type: "context_edit", id: "b", targetId: "u1", replacement: null },
+    ];
+    const rc = engineRc([makeAssistantMessage("Checking approval.")]);
+    rc.branch = branch;
+    const out = await runBlockEngine(rc, engineOptions(() => answer([]), { summaryCredentialsUnavailable: true }));
+    expect(out.rc.finalSummary).not.toContain(rewritten);
+    expect(out.rc.details.topics).not.toContain(rewritten);
+    expect(out.rc.details.block?.recent).toEqual([]);
+    expect(renderContinuityCapsule(branchBlockState(branch)!)).not.toContain(rewritten);
+    expect(block.goal).toBe(rewritten);
+  });
+
+  it.each([true, false])("only a whole new turn can restore a withdrawn rule (partial: %s)", async partial => {
+    const block = emptyBlock();
+    block.seq = 2;
+    block.entries = [{ ...decision, kind: "constraint", id: "c1", text: rewritten, ev: ["u1"] }];
+    const rc = engineRc([makeUserMessage(partial ? rewritten + " Only on staging." : rewritten)]);
+    rc.branch = [
+      { type: "message", id: "u1", message: makeUserMessage(rewritten) },
+      { type: "compaction", id: "old", details: { engine: "block/1", block } },
+      { type: "context_edit", id: "b", targetId: "u1", replacement: null },
+      ...rc.msgs,
+    ];
+    const out = await runBlockEngine(rc, engineOptions(() => JSON.stringify({ ops: [
+      { op: "add", kind: "constraint", lit: partial ? "L0.1" : "L0", intent: partial ? "independent" : "standing" },
+    ] })));
+    expect(out.counters.coverage?.rulesShown).toBe(partial ? 0 : 1);
+    expect(out.rc.finalSummary.includes("- " + rewritten + " [c1]")).toBe(!partial);
+  });
+
   it("uses the host's last edit for a correction and never restores an omitted source", async () => {
     const timestamp = "2026-01-01T00:00:00Z";
     const message = { role: "user", content: "Use SQLite.", timestamp: 1 } as const;
-    const replacement = "Use Postgres instead.";
+    const replacement = "Use Postgres instead of SQLite.";
     const window = [
       { type: "message", id: "m-0", parentId: null, timestamp, message },
       { type: "context_edit", id: "edit", parentId: "m-0", timestamp, targetId: "m-0", replacement: { content: "Use Redis." } },
@@ -426,7 +534,7 @@ describe("carried decision attribution", () => {
       { type: "message", id: "u1", message }, { type: "compaction", id: "base", details: { engine: "block/1", block } }, ...window,
     ];
     const { rc } = await runBlockEngine(input, engineOptions(() => JSON.stringify({ ops: [
-      { op: "supersede", id: "d1", lit: "L0", ev: ["m0"] },
+      { op: "supersede", id: "d1", lit: "L0", ev: ["m0"], intent: "replace", target: "SQLite" },
     ] })));
     expect(rc.details.block!.entries.at(-1)).toMatchObject({ text: replacement, wholeTurnId: "m-0" });
     const branch = [...input.branch, { type: "compaction", id: "new", details: rc.details }];
@@ -442,15 +550,15 @@ describe("carried decision attribution", () => {
     block.seq = 2;
     block.entries = [{ ...decision, id: "d1", text: "Use SQLite for [REDACTED:email].", wholeTurnId: "u1", ev: ["u1"] }];
     const next = engineRc([
-      makeUserMessage("Use Postgres instead for alice@example.org."), makeUserMessage("Use SQLite for " + name + "@example.org."),
+      makeUserMessage("Replace SQLite with Postgres for alice@example.org."), makeUserMessage("Use SQLite for " + name + "@example.org."),
     ], new SecretScrubber(true, true));
     next.branch = [
       { type: "message", id: "u1", message: makeUserMessage("Use SQLite for alice@example.org.") },
       { type: "compaction", id: "base", details: { engine: "block/1", block } }, ...next.msgs,
     ];
     const { rc } = await runBlockEngine(next, engineOptions(() => JSON.stringify({ ops: [
-      { op: "supersede", id: "d1", lit: "L0", ev: ["m0"] },
-      { op: "add", kind: "decision", lit: "L1", ev: ["m1"] },
+      { op: "supersede", id: "d1", lit: "L0", ev: ["m0"], intent: "replace", target: "SQLite" },
+      { op: "add", kind: "decision", lit: "L1", intent: "standing", ev: ["m1"] },
     ] })));
     expect(rc.details.block!.entries.filter(e => e.status === "open").map(e => [e.id, e.wholeTurnId])).toEqual(
       name === "alice" ? [["d1", "m-1"]] : [["d2", "m-0"], ["d3", "m-1"]],
@@ -463,9 +571,9 @@ describe("carried decision attribution", () => {
     const input = engineRc([alice, alice, makeUserMessage("Contact bob@example.org.")], new SecretScrubber(true, true));
     input.branch = input.msgs;
     const { rc } = await runBlockEngine(input, engineOptions(() => JSON.stringify({ ops: [
-      { op: "add", kind: "decision", lit: "L0", ev: ["m0"] },
-      { op: "add", kind: "decision", lit: "L0", ev: ["m1"] },
-      { op: "add", kind: "decision", lit: "L0", ev: ["m2"] },
+      { op: "add", kind: "decision", lit: "L0", intent: "standing", ev: ["m0"] },
+      { op: "add", kind: "decision", lit: "L0", intent: "standing", ev: ["m1"] },
+      { op: "add", kind: "decision", lit: "L0", intent: "standing", ev: ["m2"] },
     ] })));
     expect(rc.details.block!.entries.map(e => [e.wholeTurnId, e.ev])).toEqual([["m-1", ["m-1"]], ["m-2", ["m-2"]]]);
     expect(JSON.stringify([rc.details, rc.finalSummary])).not.toContain("@example.org");
@@ -475,7 +583,7 @@ describe("carried decision attribution", () => {
     const input = engineRc(["Wait.", "Contact alice@example.org.", "Contact bob@example.org."].map(t => makeUserMessage(t)), new SecretScrubber(true, true));
     input.branch = input.msgs;
     const { rc } = await runBlockEngine(input, engineOptions(() => JSON.stringify({ ops: [
-      { op: "add", kind: "decision", lit: "L0" }, { op: "update", id: "d1", lit: "L1" },
+      { op: "add", kind: "decision", lit: "L0", intent: "standing" }, { op: "update", id: "d1", lit: "L1" },
     ] })));
     expect(rc.details.block!.entries[0]).toMatchObject({ text: "Wait.", wholeTurnId: "m-0" });
   });
@@ -484,7 +592,7 @@ describe("carried decision attribution", () => {
     const raw = "Contact build@example.org for approval.";
     const source = engineRc([makeUserMessage(raw)], new SecretScrubber(true, scrubPii));
     source.branch = source.msgs;
-    const written = await runBlockEngine(source, engineOptions(() => JSON.stringify({ ops: [{ op: "add", kind: "decision", lit: "L0" }] })));
+    const written = await runBlockEngine(source, engineOptions(() => JSON.stringify({ ops: [{ op: "add", kind: "decision", lit: "L0", intent: "standing" }] })));
     const text = "Contact [REDACTED:email] for approval.";
     expect(written.rc.details.block!.entries[0]).toMatchObject({ text: scrubPii ? text : raw, wholeTurnId: "m-0" });
 

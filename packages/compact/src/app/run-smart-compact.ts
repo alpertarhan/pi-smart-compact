@@ -334,8 +334,6 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
  }
 
  async function runBlockStep(extracted: ExtractedRc): Promise<ReducedRc> {
-  // Both stages are resolved before the first call. A stage without credentials makes no call and the
-  // handoff records the degradation without spending calls that cannot succeed.
   let failureKind: TelemetryFailureKind | undefined;
   const resolves = async (stage: "summary" | "map") => {
    try {
@@ -348,7 +346,6 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
    }
   };
   const summaryCredentials = await resolves("summary");
-  const mapCredentials = summaryCredentials && (!extracted.segModel || await resolves("map"));
   const navigation = extracted.config.contextNavigationEnabled;
   // Anchors come from the branch snapshot like every other engine input, never from the live session.
   const anchors = navigation ? branchAnchors(extracted.branch) : [];
@@ -369,7 +366,7 @@ async function runUnreported(opts: SmartCompactOptions): Promise<CompactOutcome>
    userNote: extracted.userNote ?? null,
    allowRung2: () => Promise.resolve(extracted.services.budget.remainingCalls() >= 1),
    summaryCredentialsUnavailable: !summaryCredentials,
-   mapCredentialsUnavailable: !mapCredentials,
+   resolveMap: () => resolves("map"),
    signal: extracted.cancellation.signal,
    mapThinkingLevel: extracted.services.thinkingLevels.segmentationThinkingLevel ?? undefined,
    complete: (model, body, opts) => trackedComplete(opts.phase ?? "assemble", model, body, opts as CacheAwareOptions, extracted.services),

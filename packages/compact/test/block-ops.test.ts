@@ -10,6 +10,8 @@ function ctx(over: Partial<EvidenceContext> = {}): EvidenceContext {
  const literals = new Map<string, BlockLiteral>([
   ["L1", { text: "Never push to main.", role: "constraint", entryId: "e1", origin: "user" }],
   ["L2", { text: "Always push to main.", role: "constraint", entryId: "e4", origin: "user" }],
+  ["L10", { text: "I withdraw the ban on pushes to main.", role: "constraint", entryId: "e4", origin: "user" }],
+  ["L11", { text: "I withdraw the release request.", role: "constraint", entryId: "e4", origin: "user" }],
   ["L3", { text: "Ship the release today.", role: "constraint", entryId: "e2", origin: "peer", from: "sc-techlead" }],
   ["L4", { text: "Ship the release today.", role: "constraint", entryId: "e3", origin: "peer", from: "someone-else" }],
   ["L5", { text: "Ask the lead first.", role: "constraint", entryId: "e5", origin: "user" }],
@@ -19,24 +21,30 @@ function ctx(over: Partial<EvidenceContext> = {}): EvidenceContext {
  return {
   entryIds: ["e0", "e1", "e2", "e3", "e4", "e5"],
   isUser: (index) => index === 1 || index === 4 || index === 5,
+  supportsCompletion: index => index === 2 || index === 1 || index === 4 || index === 5,
   peerSender: (index) => (index === 2 ? "sc-techlead" : index === 3 ? "someone-else" : null),
   isErrorResult: (index) => index === 2 && false,
   failedResults: new Set(),
   resultSignatures: new Map(),
+  openFailures: new Map(),
   latestUserTurn: new Map(),
   ambiguousUserText: new Set(),
   factMessages: new Map(over.facts?.map(fact => [fact.id, fact.m])),
-  resolvedFailures: new Set(),
+  resolvedFailures: new Map(),
   facts: [],
-  literals,
+  literals, targets: new Map(),
   scrub: (text) => text,
   ...over,
  };
 }
 
 function run(block: ContinuityBlock, ops: BlockOp[], context = ctx(), rest: Partial<ReducerOutput> = {}) {
- return applyOps(block, { ops, done: [], inFlight: [], next: [], ...rest }, context);
+ const targets = new Map(block.entries.filter(e => e.origin === "user").map(e => [e.id, e.sourceMismatch ? null : e.text]));
+ return applyOps(block, { ops, done: [], inFlight: [], next: [], ...rest }, { ...context, targets }).counters;
 }
+
+const withdraw = { lit: "L10", intent: "withdraw", target: "main", ev: ["m4"] };
+const replace = { lit: "L2", intent: "replace", target: "main", ev: ["m4"] };
 
 function seeded(): ContinuityBlock {
  const block = emptyBlock();
@@ -56,7 +64,7 @@ describe("applyOps: add", () => {
   it("assigns ids by code from the sequence, one letter per kind", () => {
     const block = seeded();
     const counters = run(block, [
-      { op: "add", kind: "constraint", lit: "L6" },
+      { op: "add", kind: "constraint", lit: "L6", intent: "standing" },
       { op: "add", kind: "decision", text: "Use name-only signatures.", rejected: "hash the code" },
       { op: "add", kind: "issue", text: "tsc fails in src/b.ts", ev: ["m2", "m99"] },
     ]);
@@ -85,7 +93,7 @@ describe("applyOps: add", () => {
     const literal = { text: exact + " Except private records.", entryId: "e4", role: "constraint", origin: "user" } as const;
     const context = ctx({ literals: new Map([["L0", literal]]) });
     const result = run(block, [
-      { op: "add", kind: "constraint", lit: "L0" },
+      { op: "add", kind: "constraint", lit: "L0", intent: "standing" },
       { op: "update", id: "c1", lit: "L0" },
       { op: "supersede", id: "c1", lit: "L0", ev: ["m4"] },
     ], context);
@@ -96,7 +104,7 @@ describe("applyOps: add", () => {
     expect(block.notes?.join("")).not.toContain("Process the export");
 
     const atLimit = { ...context, scrub: (text: string) => text.replace(" Except private records.", "") };
-    expect(run(block, [{ op: "add", kind: "constraint", lit: "L0" }], atLimit).opsApplied).toBe(1);
+    expect(run(block, [{ op: "add", kind: "constraint", lit: "L0", intent: "standing" }], atLimit).opsApplied).toBe(1);
     expect(block.entries.at(-1)?.text).toBe(exact);
   });
 
@@ -114,7 +122,7 @@ describe("applyOps: add", () => {
       goal: null, constraints: [{ text: "Never push to main." }], decisions: [], unresolvedErrors: [], openLoops: [],
     });
     block.gen++;
-    run(block, [{ op: "add", kind: "constraint", lit: "L1" }]);
+    run(block, [{ op: "add", kind: "constraint", lit: "L1", intent: "standing" }]);
     expect(block.entries).toHaveLength(1);
     expect(block.entries[0]).toMatchObject({ origin: "user", gen: 1, ev: ["e1"], text: "Never push to main." });
   });
@@ -138,30 +146,44 @@ describe("applyOps: add", () => {
     const context = ctx();
     const literals = new Map(context.literals);
     literals.set("L8", { ...literals.get("L6")!, entryId: "e4" });
-    run(block, [{ op: "add", kind: "decision", lit: "L6" }, { op: "add", kind: "decision", lit: "L8" }], { ...context, literals });
+    run(block, [{ op: "add", kind: "decision", lit: "L6", intent: "standing" }, { op: "add", kind: "decision", lit: "L8", intent: "standing" }], { ...context, literals });
     expect(block.entries.map(entry => entry.ev)).toEqual([["e1", "e4"]]);
+  });
+
+  it.each([299, 300, 301, 1_999, 2_000])("keeps the complete %i-character user decision with its source", length => {
+    const block = emptyBlock();
+    const context = ctx();
+    const condition = " Only on staging.";
+    const text = "Use SQLite for ".padEnd(length - condition.length, "x") + condition;
+    const literals = new Map(context.literals);
+    literals.set("L8", { text, role: "constraint", origin: "user", entryId: "e1" });
+    const counts = run(block, [{ op: "add", kind: "decision", lit: "L8", intent: "standing" }], { ...context, literals });
+    expect(counts).toMatchObject({ opsApplied: 1, opsRejected: 0 });
+    expect(block.entries).toMatchObject([{ kind: "decision", origin: "user", text, wholeTurnId: "e1", ev: ["e1"] }]);
   });
 
   it("keeps a user decision whole or omits it without replacing the prior choice", () => {
     const block = emptyBlock();
     const literals = new Map(ctx().literals);
-    const exact = "Approve the export ".padEnd(300, "x");
+    const exact = "Approve the export ".padEnd(2_000, "x");
     literals.set("L8", { text: exact, role: "constraint", origin: "user", entryId: "e1" });
     literals.set("L9", { text: exact + " for staging only.", role: "constraint", origin: "user", entryId: "e4" });
+    literals.set("L10", { text: exact + "!", role: "constraint", origin: "user", entryId: "e5" });
     const counts = run(block, [
-      { op: "add", kind: "decision", lit: "L8" },
-      { op: "add", kind: "decision", lit: "L9" },
+      { op: "add", kind: "decision", lit: "L8", intent: "standing" },
+      { op: "add", kind: "decision", lit: "L9", intent: "standing" },
+      { op: "add", kind: "decision", lit: "L10", intent: "standing" },
       { op: "update", id: "d1", lit: "L9" },
       { op: "supersede", id: "d1", lit: "L9", ev: ["m4"] },
     ], ctx({ literals }));
-    expect(counts).toMatchObject({ opsApplied: 1, opsRejected: 3 });
+    expect(counts).toMatchObject({ opsApplied: 1, opsRejected: 4 });
     expect(block.entries).toEqual([expect.objectContaining({ status: "open", text: exact, ev: ["e1"] })]);
-    expect(block.notes).toEqual([expect.stringMatching(/Decision.*300.*not applied/)]);
+    expect(block.notes).toEqual([expect.stringMatching(/Decision.*2000.*not applied/)]);
   });
 
   it("ignores a duplicate of an open constraint", () => {
     const block = seeded();
-    const counters = run(block, [{ op: "add", kind: "constraint", lit: "L1" }]);
+    const counters = run(block, [{ op: "add", kind: "constraint", lit: "L1", intent: "standing" }]);
     expect(counters.opsApplied).toBe(0);
     expect(block.entries).toHaveLength(3);
   });
@@ -181,7 +203,7 @@ describe("applyOps: update, close, supersede", () => {
     run(block, [
       { op: "update", id: "c1", lit: "L1", rejected: "first" },
       { op: "update", id: "c1", lit: "L1", rejected: "second" },
-      { op: "close", id: "c1", ev: ["m4"] },
+      { op: "close", id: "c1", ...withdraw },
       { op: "update", id: "c1", lit: "L1", rejected: "third" },
     ]);
     const c1 = block.entries[0];
@@ -193,8 +215,8 @@ describe("applyOps: update, close, supersede", () => {
     for (const repeat of [false, true]) {
       const block = emptyBlock();
       run(block, [
-        { op: "add", kind: "constraint", lit: "L5" },
-        ...(repeat ? [{ op: "add" as const, kind: "constraint" as const, lit: "L5", ev: ["m5"] }] : []),
+        { op: "add", kind: "constraint", lit: "L5", intent: "standing" },
+        ...(repeat ? [{ op: "add" as const, kind: "constraint" as const, lit: "L5", intent: "standing", ev: ["m5"] }] : []),
         { op: "update", id: "c1", lit: "L1", ev: ["m1"] },
         { op: "close", id: "c1", ev: ["m4"] },
       ]);
@@ -205,7 +227,7 @@ describe("applyOps: update, close, supersede", () => {
   it("a close cannot turn a superseded rule into a reopenable one", () => {
     const block = seeded();
     run(block, [
-      { op: "supersede", id: "c1", lit: "L2", ev: ["m4"] },
+      { op: "supersede", id: "c1", ...replace },
       { op: "close", id: "c1", ev: ["m5"] },
     ]);
     block.gen++;
@@ -296,13 +318,13 @@ describe("applyOps: update, close, supersede", () => {
     // m0 is the constraint's own evidence, not later: still rejected.
     run(block, [{ op: "close", id: "c1", ev: ["m0"] }]);
     expect(block.entries[0].status).toBe("open");
-    run(block, [{ op: "close", id: "c1", ev: ["m4"] }]);
+    run(block, [{ op: "close", id: "c1", ...withdraw }]);
     expect(block.entries[0].status).toBe("closed");
   });
 
   it("supersedes a constraint with a new id and marks the old one by it", () => {
     const block = seeded();
-    const counters = run(block, [{ op: "supersede", id: "c1", lit: "L2", ev: ["m4"] }]);
+    const counters = run(block, [{ op: "supersede", id: "c1", ...replace }]);
     expect(counters.opsApplied).toBe(1);
     expect(block.entries[0]).toMatchObject({ status: "superseded", by: "c4" });
     expect(block.entries.at(-1)).toMatchObject({ id: "c4", kind: "constraint", text: "Always push to main.", origin: "user", status: "open", ev: ["e4"] });
@@ -342,7 +364,7 @@ describe("applyOps: authority between origins (H5, case 42, 44)", () => {
       facts: [{ id: "o0", kind: "closed", tool: "bash", text: "passed", m: 2 }],
     });
     const block = emptyBlock();
-    run(block, [{ op: "add", kind: "decision", lit: "L1" }], context);
+    run(block, [{ op: "add", kind: "decision", lit: "L1", intent: "standing" }], context);
     const counts = run(block, [
       { op: "close", id: "d1", ev: ["m1", "o0"] },
       { op: "close", id: "d1", ev: ["m3"] },
@@ -350,39 +372,42 @@ describe("applyOps: authority between origins (H5, case 42, 44)", () => {
     ], context);
     expect(counts).toMatchObject({ opsRejected: 3, peerAuthorityOpsRejected: 2 });
     expect(ids(block)).toEqual(["d1:open"]);
-    expect(run(block, [{ op: "close", id: "d1", ev: ["m4"] }], context).opsApplied).toBe(1);
+    expect(run(block, [{ op: "close", id: "d1", ...withdraw }], context).opsApplied).toBe(1);
     expect(ids(block)).toEqual(["d1:closed"]);
   });
 
   it("does not let a model citation date a user decision after its correction", () => {
     const block = emptyBlock();
     const context = ctx({ isUser: i => i === 1 || i === 4 });
-    run(block, [{ op: "add", kind: "decision", lit: "L1", ev: ["m5"] }], context);
+    run(block, [{ op: "add", kind: "decision", lit: "L1", intent: "standing", ev: ["m5"] }], context);
     expect(block.entries[0].ev).toEqual(["e1"]);
     block.entries[0].ev.push("e5"); // Older blocks kept non-user citations.
-    run(block, [{ op: "supersede", id: "d1", lit: "L2", ev: ["m4"] }], context);
+    run(block, [{ op: "supersede", id: "d1", ...replace }], context);
     expect(ids(block)).toEqual(["d1:superseded", "d2:open"]);
   });
 
-  it("drops the old rejected alternative when the user switches to it without explicit citations", () => {
+  it("preserves the rejected alternative on an uncited rewrite and drops it on explicit replacement", () => {
     const block = emptyBlock();
     const literals = new Map(ctx().literals);
     literals.set("L8", { text: "Use SQLite.", role: "constraint", entryId: "e1", origin: "user" });
-    literals.set("L9", { text: "Use Postgres.", role: "constraint", entryId: "e4", origin: "user" });
-    run(block, [
-      { op: "add", kind: "decision", lit: "L8", rejected: "Postgres" },
-      { op: "update", id: "d1", lit: "L9" },
-    ], ctx({ literals }));
-    expect(block.entries[0].text).toBe("Use Postgres.");
-    expect(block.entries[0].rejected).toBeUndefined();
+    literals.set("L9", { text: "Replace SQLite with Postgres.", role: "constraint", entryId: "e4", origin: "user" });
+    const context = ctx({ literals });
+    run(block, [{ op: "add", kind: "decision", lit: "L8", intent: "standing", rejected: "Postgres" }], context);
+    expect(run(block, [{ op: "update", id: "d1", lit: "L9" }], context).opsRejected).toBe(1);
+    expect(block.entries[0]).toMatchObject({ text: "Use SQLite.", rejected: "Postgres", status: "open" });
+    run(block, [{ op: "supersede", id: "d1", lit: "L9", ev: ["m4"], intent: "replace", target: "SQLite" }], context);
+    expect(block.entries.map(e => e.status)).toEqual(["superseded", "open"]);
+    expect(block.entries[1].text).toBe("Replace SQLite with Postgres.");
+    expect(block.entries[1].rejected).toBeUndefined();
   });
 
   it.each(["update", "add"])("clears a stale decision's source mismatch on a verified %s", op => {
     const block = emptyBlock();
-    run(block, [{ op: "add", kind: "decision", lit: op === "add" ? "L2" : "L1" }]);
+    run(block, [{ op: "add", kind: "decision", lit: "L2", intent: "standing" }]);
+    block.entries[0].ev = ["e0"];
     delete block.entries[0].wholeTurnId;
     block.entries[0].sourceMismatch = true;
-    run(block, [op === "add" ? { op, kind: "decision", lit: "L2" } : { op: "update", id: "d1", lit: "L2" }]);
+    run(block, [op === "add" ? { op, kind: "decision", lit: "L2", intent: "standing" } : { op: "update", id: "d1", lit: "L2" }]);
     const entry = block.entries[0];
     expect(entry.wholeTurnId).toBe("e4");
     expect(entry.sourceMismatch).toBeUndefined();
@@ -390,7 +415,7 @@ describe("applyOps: authority between origins (H5, case 42, 44)", () => {
 
   it("does not restore a lost user source from a model's evidence-only update", () => {
     const block = emptyBlock();
-    run(block, [{ op: "add", kind: "decision", lit: "L1" }]);
+    run(block, [{ op: "add", kind: "decision", lit: "L1", intent: "standing" }]);
     block.entries[0].ev = [];
     const counts = run(block, [{ op: "update", id: "d1", ev: ["m0"] }]);
     expect(block.entries[0].ev).toEqual([]);
@@ -399,12 +424,12 @@ describe("applyOps: authority between origins (H5, case 42, 44)", () => {
 
   it("requires a fresh user literal to rewrite a user decision even with a later user citation", () => {
     const block = emptyBlock();
-    run(block, [{ op: "add", kind: "decision", lit: "L2" }]);
+    run(block, [{ op: "add", kind: "decision", lit: "L2", intent: "standing" }]);
     const before = structuredClone(block);
     const literals = new Map(ctx().literals);
     literals.set("L8", { text: "git push", role: "command", entryId: "e5", origin: "user" });
     const counts = run(block, [
-      { op: "add", kind: "decision", lit: "L8" },
+      { op: "add", kind: "decision", lit: "L8", intent: "standing" },
       { op: "update", id: "d1", rejected: "Use a release branch.", ev: ["m0"] },
       { op: "update", id: "d1", lit: "L1", ev: ["m5"] },
       { op: "update", id: "d1", lit: "L8", ev: ["m5"] },
@@ -415,8 +440,11 @@ describe("applyOps: authority between origins (H5, case 42, 44)", () => {
     ], ctx({ literals }));
     expect(counts.opsRejected).toBe(8);
     expect(block).toEqual(before);
-    expect(run(block, [{ op: "update", id: "d1", lit: "L5" }]).opsApplied).toBe(1);
-    expect(block.entries[0]).toMatchObject({ text: "Ask the lead first.", ev: ["e4", "e5"] });
+    expect(run(block, [{ op: "update", id: "d1", lit: "L5" }]).opsRejected).toBe(1);
+    expect(block).toEqual(before);
+    literals.set("L9", { text: "Ask the lead before pushing to main instead.", role: "constraint", entryId: "e5", origin: "user" });
+    expect(run(block, [{ op: "supersede", id: "d1", lit: "L9", intent: "replace", target: "main", ev: ["m5"] }], ctx({ literals })).opsApplied).toBe(1);
+    expect(block.entries[1]).toMatchObject({ text: "Ask the lead before pushing to main instead.", ev: ["e5"] });
   });
 
   it("still accepts a passing result to close a user-reported issue", () => {
@@ -441,6 +469,8 @@ describe("applyOps: authority between origins (H5, case 42, 44)", () => {
   it("lets a later user message close or supersede a peer constraint", () => {
     const block = seeded();
     run(block, [{ op: "close", id: "c2", ev: ["m4"] }]);
+    expect(block.entries[1].status).toBe("open");
+    run(block, [{ op: "close", id: "c2", ev: ["m4"], lit: "L11", target: "release", intent: "withdraw" }]);
     expect(block.entries[1].status).toBe("closed");
     const other = seeded();
     run(other, [{ op: "supersede", id: "c2", lit: "L5", ev: ["m4"] }]);
@@ -491,7 +521,7 @@ describe("applyOps: authority between origins (H5, case 42, 44)", () => {
     block.gen = 1;
     const counters = run(block, [
       { op: "add", kind: "constraint", lit: "L3" },
-      { op: "close", id: "c1", ev: [ref] },
+      { op: "close", id: "c1", ev: [ref], lit: "L11", target: "release", intent: "withdraw" },
     ]);
     expect(block.entries[0]).toMatchObject({ origin: "peer", from: "sc-techlead", status: expected });
     expect(counters.opsApplied).toBe(expected === "closed" ? 2 : 1);
@@ -705,7 +735,7 @@ describe("fitBlock", () => {
       ...Array.from({ length: 100 }, (_, n) => entry("i" + (n + 1), "issue", { born: n })),
       ...Array.from({ length: 35 }, (_, n) => entry("d" + (n + 1), "decision", { born: n })),
     ];
-    fitBlock(block);
+    expect(fitBlock(block)).toBe(5);
     expect(block.entries.filter((entry) => entry.kind === "constraint")).toHaveLength(100);
     expect(block.entries.filter((entry) => entry.kind === "issue")).toHaveLength(100);
     const decisions = block.entries.filter((entry) => entry.kind === "decision");
@@ -724,9 +754,10 @@ describe("applyOps: review findings", () => {
     const counters = run(block, [{ op: "close", id: "c1", ev: ["m1", "m5"] }], oneUserMessage);
     expect(block.entries[0].status).toBe("open");
     expect(counters).toMatchObject({ opsApplied: 0, supersedeOpsRejected: 1, opsRejected: 1 });
-    // One later user message is enough, whatever else is cited.
     const later = seeded();
-    run(later, [{ op: "close", id: "c1", ev: ["m1", "m2"] }], oneUserMessage);
+    run(later, [{ op: "close", id: "c1", ...withdraw, ev: ["m4", "m2"] }]);
+    expect(later.entries[0].status).toBe("open");
+    run(later, [{ op: "close", id: "c1", ...withdraw }]);
     expect(later.entries[0].status).toBe("closed");
   });
 
@@ -758,7 +789,7 @@ describe("applyOps: review findings", () => {
     const block = seeded();
     const literals = new Map(ctx().literals as Map<string, BlockLiteral>);
     literals.set("L8", { text: "Ship the release today.", role: "constraint", entryId: "e5", origin: "user" });
-    const counters = run(block, [{ op: "add", kind: "constraint", lit: "L8", ev: ["m5"] }], ctx({ literals }));
+    const counters = run(block, [{ op: "add", kind: "constraint", lit: "L8", intent: "standing", ev: ["m5"] }], ctx({ literals }));
     expect(block.entries).toHaveLength(3);
     expect(block.entries[1]).toMatchObject({ id: "c2", origin: "user", ev: ["e0", "e5"] });
     expect(block.entries[1].from).toBeUndefined();
@@ -782,12 +813,15 @@ describe("issue signatures, as reviewed", () => {
   expect(uncited.entries.at(-1)?.sig).toBeUndefined();
  });
 
- it("evidence that names an observed fact resolves to the message carrying it", () => {
+ it("a fact can close an issue, not supply a user withdrawal", () => {
   const block = seeded();
-  const counters = run(block, [{ op: "close", id: "c1", ev: ["o0"] }], ctx({ facts: [{ ...fact, m: 4 }] }));
-  expect(counters.opsApplied).toBe(1);
-  expect(block.entries[0].ev).toEqual(["e0", "e4"]);
-  expect(ids(block)).toEqual(["c1:closed", "c2:open", "i3:open"]);
+  const counters = run(block, [
+   { op: "close", id: "c1", ...withdraw, ev: ["o0"] },
+   { op: "close", id: "i3", ev: ["o0"] },
+  ], ctx({ facts: [{ ...fact, kind: "closed", m: 2 }] }));
+  expect(counters).toMatchObject({ opsApplied: 1, opsRejected: 1 });
+  expect(block.entries[2].ev).toEqual(["e0", "e2"]);
+  expect(ids(block)).toEqual(["c1:open", "c2:open", "i3:closed"]);
  });
 
  it("an issue added again with the signature of an open issue refreshes that entry instead of adding a twin", () => {
@@ -811,7 +845,7 @@ describe("issue signatures, as reviewed", () => {
   const context = { ...ctx(), literals: new Map([...ctx().literals, ["L9", { text: "Report at review-ready.", entryId: "e4", role: "constraint", origin: "user" }]]) };
   run(block, [{ op: "add", kind: "constraint", lit: "L7" }], context);
   expect(block.entries.at(-1)).toMatchObject({ origin: "peer", from: "sc-techlead", messageId: "92a0dec0aff638d7" });
-  run(block, [{ op: "add", kind: "constraint", lit: "L9" }], context);
+  run(block, [{ op: "add", kind: "constraint", lit: "L9", intent: "standing" }], context);
   expect(block.entries.at(-1)).toMatchObject({ origin: "user" });
   expect(block.entries.at(-1)).not.toHaveProperty("from");
   expect(block.entries.at(-1)).not.toHaveProperty("messageId");
@@ -926,9 +960,9 @@ describe("applyOps on output with shapes it cannot use", () => {
    { op: "close", id: "i3", ev: {} },
    "close c1", null,
   ] as unknown as BlockOp[], ctx(), { droppedOps: 2 });
-  // Two dropped ops and two non-objects in the list are invalid; an add without text and a close
-  // without evidence are rejected; the update touches its entry but stores no rejected alternative.
-  expect(counters).toMatchObject({ opsInvalid: 4, opsRejected: 2, opsApplied: 1 });
+  // A malformed update must not even refresh a user entry's generation.
+  expect(counters).toMatchObject({ opsInvalid: 4, opsRejected: 3, opsApplied: 0 });
+  expect(block.entries[0].gen).toBe(2);
   expect(block.entries.find((entry) => entry.id === "c1")?.rejected).toBeUndefined();
   expect(block.entries.find((entry) => entry.id === "i3")?.status).toBe("open");
  });
@@ -985,7 +1019,7 @@ describe("an entry is stored only under one of the engine's kinds", () => {
 
  it("a supersede without a kind keeps the entry's kind", () => {
   const block = seeded();
-  expect(run(block, [{ op: "supersede", id: "c1", lit: "L2", ev: ["m4"] }])).toMatchObject({ opsApplied: 1, opsInvalid: 0 });
+  expect(run(block, [{ op: "supersede", id: "c1", ...replace }])).toMatchObject({ opsApplied: 1, opsInvalid: 0 });
   expect(block.entries.find((entry) => entry.id === "c1")).toMatchObject({ status: "superseded" });
   expect(block.entries.at(-1)).toMatchObject({ kind: "constraint", status: "open" });
   const { stored, branch } = branchAfter(block);

@@ -1,27 +1,30 @@
-import type { BlockEntry, BlockKind, BlockRecentItem, ContinuityBlock } from "../../../shared/src/types.ts";
+import type { BlockEntry, BlockKind, BlockRecentItem, ContinuityBlock, HandoffCoverage } from "../../../shared/src/types.ts";
 import type { ProgressItem } from "./types.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
 import { decisionSource, RESPONSE_SEPARATOR } from "../domain/summary-parse.ts";
-import { clipText, decisionNotice, decisionOrigin, foldRepeatedSentences, goalBound, oneLine, ONE_LINE_SHARE, quotableLiterals, SECTION_SHARE } from "./block.ts";
+import { boundedOutcome, clipText, openWork, decisionNotice, decisionOrigin, foldRepeatedSentences, goalBound, goalPreview, oneLine, ONE_LINE_SHARE, quotableLiterals, SECTION_SHARE, verifiedFirst } from "./block.ts";
 
 /** A suggestion never changes stored entries or hides a rule edited since the reducer saw it. */
-export function groupForDisplay(block: ContinuityBlock, groups: string[][], candidates: ReadonlyMap<string, string>, pinned: ReadonlySet<string>): ContinuityBlock {
+export function groupForDisplay(block: ContinuityBlock, groups: string[][], candidates: ReadonlyMap<string, string>, pinned: ReadonlySet<string>) {
  const eligible = new Map(block.entries.filter(entry => entry.status === "open" && entry.origin === "model"
   && !entry.rejected && !pinned.has(entry.id) && candidates.get(entry.id) === oneLine(entry.text))
-  .map(entry => [entry.id, [entry.kind, ...quotableLiterals(entry.text)].join("\0")]));
+  .map(entry => [entry.id, { entry, signature: [entry.kind, ...quotableLiterals(entry.text)].join("\0") }]));
  const hidden = new Set<string>();
+ const equivalents = new Map<BlockEntry, number>();
  for (const ids of groups) {
-  const signature = eligible.get(ids[0]);
-  if (!signature || ids.some(id => eligible.get(id) !== signature)) continue;
+  const first = eligible.get(ids[0]);
+  if (!first || ids.some(id => eligible.get(id)?.signature !== first.signature)) continue;
+  const before = hidden.size;
   for (const id of ids) {
    eligible.delete(id);
    if (id !== ids[0]) hidden.add(id);
   }
+  equivalents.set(first.entry, hidden.size - before);
  }
- if (!hidden.size) return block;
- return { ...block, entries: block.entries.filter(entry => !hidden.has(entry.id)),
-  notes: [...(block.notes ?? []), "Equivalent wording in details.block: " + [...hidden].join(", ")] };
+ const view = hidden.size ? { ...block, entries: block.entries.filter(entry => !hidden.has(entry.id)),
+  notes: [...(block.notes ?? []), "Equivalent wording in details.block: " + [...hidden].join(", ")] } : block;
+ return { view, equivalents };
 }
 
 /** The open entries of a kind, newest first. */
@@ -68,6 +71,7 @@ export function markUnverified(line: string, known: ReadonlySet<string>): { line
 
 export interface RenderInput {
  budgetTokens: number;
+ equivalents?: ReadonlyMap<BlockEntry, number>;
  /** issues pinned in the loops overlay: always rendered, never auto-closed */
  pinned: ReadonlySet<string>;
  pinnedPaths?: readonly string[];
@@ -98,7 +102,12 @@ export function withoutResearchNotice(text: string): string {
  return text.slice(0, line) + (end < 0 ? "" : text.slice(end + 1));
 }
 
-export interface RenderResult { summary: string; proseUnverified: number; tokens: number }
+export interface RenderResult {
+ summary: string;
+ proseUnverified: number;
+ tokens: number;
+ coverage: Omit<HandoffCoverage, "decisionsDropped">;
+}
 
 type LineCost = (line: string) => number;
 
@@ -136,8 +145,11 @@ function clipProse(prose: string, roomTokens: number, cost: LineCost): string {
 /** The blocker is model text: one line, within the share the goal has. */
 const BLOCKER_CHARS = 300;
 
-function omission(entries: BlockEntry[], what: string): string {
- return entries.length + " open " + what + "s omitted (" + entries.slice(0, 20).map(entry => entry.id).join(", ") + (entries.length > 20 ? ", …" : "") + ")";
+const NOTICE_IDS = 20;
+function omission(entries: BlockEntry[], what: string, shown = 0, skipped: BlockEntry[] = []): string {
+ const count = entries.length - shown;
+ const named = skipped.concat(entries.slice(shown + skipped.length, shown + NOTICE_IDS));
+ return count + " open " + what + "s omitted (" + named.map(entry => entry.id).join(", ") + (count > NOTICE_IDS ? ", …" : "") + ")";
 }
 
 function issueLine(entry: BlockEntry, chars: number): string {
@@ -155,7 +167,7 @@ function decisionLine(entry: BlockEntry, preview: boolean, modelOnly: boolean): 
  // A model-supplied alternative is not part of the user's quote.
  const alternative = quoted ? " — rejected (model): " : " — rejected: ";
  // A missing source can hide a condition; a legacy response can reverse the proposal.
- const shorten = preview && entry.origin !== "user" && !text.includes(RESPONSE_SEPARATOR);
+ const shorten = preview && entry.origin !== "user" && !entry.legacy && !text.includes(RESPONSE_SEPARATOR);
  return "- " + source + (shorten ? clipText(text, 160) : text)
   + (rejected ? alternative + (shorten ? clipText(rejected, 100) : rejected) : "") + " [" + entry.id + "]";
 }
@@ -164,11 +176,18 @@ function decisionLine(entry: BlockEntry, preview: boolean, modelOnly: boolean): 
 function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, room: number, cost: LineCost, empty?: string) {
  const constraints = newestFirst(block, "constraint");
  const issues = newestFirst(block, "issue");
- const decisions = newestFirst(block, "decision");
+ const decisions = newestFirst(block, "decision").sort(verifiedFirst);
  const pinned = issues.filter(entry => input.pinned.has(entry.id));
  const unpinned = issues.filter(entry => !input.pinned.has(entry.id));
  const perPin = 0.2 * budget / Math.max(1, pinned.length);
- const loops = pinned.map(entry => fitLines([issueLine(entry, 300)], perPin, cost)[0] ?? issueLine(entry, 1));
+ let references = 0;
+ const loops = pinned.map(entry => {
+  const full = issueLine(entry, 300);
+  const stub = issueLine(entry, 1);
+  const line = fitLines([full], perPin, cost)[0] ?? stub;
+  if (line !== full && line.length <= stub.length) references++;
+  return line;
+ });
  for (const line of loops) room -= cost(line);
  const choices: string[] = [];
  const modelOnly = decisions.length > 1 && decisions.every(entry => entry.origin === "model");
@@ -189,7 +208,10 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
   while (decisionIndex < decisions.length && room >= 1 && decisionRoom >= 1) {
    const entry = decisions[decisionIndex];
    // A decision with no surviving proof waits for live rules and pending issues.
-   if (deferUnverified && entry.origin === "user" && !decisionOrigin(entry)) return true;
+   if (entry.origin === "user" && !decisionOrigin(entry)) {
+    if (deferUnverified) return true;
+    if (loops.length < issues.length) return false;
+   }
    decisionIndex++;
    const used = add(choices, decisionLine(entry, true, modelOnly), decisionRoom);
    if (!used) continue;
@@ -210,6 +232,10 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  const missing: BlockEntry[] = [];
  // A clipped instruction can mean the opposite of its missing exception. A shorter one may still fit.
  const addRule = (entry: BlockEntry) => {
+  if (entry.sourceMismatch) {
+   missing.push(entry);
+   return;
+  }
   const origin = entry.origin === "model" ? " (carried from an earlier version, not a user quote)" : "";
   // A continuation must not look like another record when an anchor is shortened.
   if (room <= 0 || !add(rules, "- " + entry.text.replaceAll("\n", "\n  ") + origin + " [" + entry.id + "]")) missing.push(entry);
@@ -254,16 +280,56 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
  const noneRecorded = empty ?? "- None recorded.";
  if (!rules.length) rules.push(noneRecorded);
  const left = unpinned.slice(loops.length - pinned.length);
- if (left.length) loops.push(omission(left, "issue"));
+ const loopText = (extra: string[] = [], skipped: BlockEntry[] = []) => {
+  const notice = extra.length < left.length ? [omission(left, "issue", extra.length, skipped)] : [];
+  return [...loops, ...extra, ...notice].join("\n") || (empty ?? "- None.");
+ };
+ const expandIssues = (slack: number, fit: (text: string) => boolean) => {
+  if (!left.length || slack < 0) return 0;
+  const extra: string[] = [];
+  let prefix = 0;
+  const skipped: BlockEntry[] = [];
+  slack += cost(omission(left, "issue"));
+  for (const issue of left) {
+   const line = issueLine(issue, 300);
+   const remaining = slack - cost(line);
+   const next = extra.length + 1 === left.length ? "" : omission(left, "issue", extra.length + 1, skipped);
+   if (remaining < (next ? cost(next) : 0)) {
+    // Look beyond a long row only while the notice can still name every skipped ID.
+    skipped.push(issue);
+    if (skipped.length === NOTICE_IDS) break;
+    continue;
+   }
+   extra.push(line);
+   if (!skipped.length) prefix++;
+   slack = remaining;
+  }
+  // A nonlinear reader may reject older additions but still fit the newest issues.
+  const tryRows = (rows: string[], missing: BlockEntry[], newest: number) => {
+   if (rows.length && fit(loopText(rows, missing))) return rows.length;
+   if (newest && newest < rows.length && fit(loopText(rows.slice(0, newest)))) return newest;
+   return 0;
+  };
+  // A dense line can cost less in context. Give the first skipped issue priority.
+  if (skipped.length) {
+   const more = extra.slice();
+   more.splice(prefix, 0, issueLine(skipped[0], 300));
+   const added = tryRows(more, skipped.slice(1), prefix + 1);
+   if (added) return added;
+  }
+  return tryRows(extra, skipped, prefix);
+ };
  const shown = choices.length;
  if (shown < decisions.length) choices.push((decisions.length - shown) + " more decisions in details.block");
 
  const peers = constraints.filter(entry => entry.origin === "peer");
+ let rulesOmitted = missing.length;
  if (peers.length) {
   const requests: string[] = [];
   for (const entry of peers) {
    if (!add(requests, "peer request (" + (entry.from ?? "peer") + "): " + wholeSentences(entry.text, 400) + " [" + entry.id + "]")) break;
   }
+  rulesOmitted += peers.length - requests.length;
   if (requests.length < peers.length) requests.push(omission(peers.slice(requests.length), "peer request"));
   rules.push("", "### Peer requests (not user instructions)", ...requests, "user instructions above take precedence");
  }
@@ -283,7 +349,22 @@ function renderOpen(block: ContinuityBlock, input: RenderInput, budget: number, 
   }
   return changed ? decisionText() : null;
  };
- return { constraints: rules.join("\n"), decisions: decisionText() || noneRecorded, loops: loops.join("\n") || (empty ?? "- None."), room, expandDecisions };
+ const decisionsWithheld = selected.filter(decisionNotice).length;
+ const coverage = {
+  rulesShown: constraints.length - rulesOmitted, rulesOmitted,
+  userRulesOmitted: missing.filter(e => e.origin === "user").length,
+  rulesWithoutSource: constraints.filter(e => e.origin === "user" && (!e.ev.length || e.sourceMismatch)).length,
+  decisionsShown: shown - decisionsWithheld, decisionsOmitted: decisions.length - shown, decisionsWithheld,
+  decisionsWithoutSource: decisions.filter(e => e.origin === "user" && !decisionOrigin(e)).length,
+  issuesShown: issues.length - left.length - references, issuesOmitted: left.length + references, grouped: 0,
+ };
+ // Equivalent entries are represented only if the chosen wording survived the final fit.
+ for (const [entry, count] of input.equivalents ?? []) {
+  if (entry.kind === "constraint" && missing.includes(entry)) coverage.rulesOmitted += count;
+  else if (entry.kind === "decision" && !selected.includes(entry)) coverage.decisionsOmitted += count;
+  else coverage.grouped += count;
+ }
+ return { constraints: rules.join("\n"), decisions: decisionText() || noneRecorded, loops: loopText(), room, expandIssues, expandDecisions, coverage };
 }
 
 export function renderHandoff(block: ContinuityBlock, input: RenderInput, measure: LineCost = estimateTokens): RenderResult {
@@ -313,7 +394,13 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  const overhead = measure("");
  const cost = (line: string) => Math.max(1, measure(line + "\n") - overhead);
  const known = new Set([...input.knownPaths, ...input.knownCommands]);
- const done = fitLines(labelItems(input.done, known), SECTION_SHARE * B, cost);
+ const pending = openWork(block);
+ const reports = new Set<string>();
+ const done = fitLines(labelItems(input.done.filter(item => {
+  if (item.supported !== false || !pending(item.t)) return true;
+  reports.add(boundedOutcome(item.t));
+  return false;
+ }), known), SECTION_SHARE * B, cost);
  const inFlight = fitLines(labelItems(input.inFlight, known), SECTION_SHARE * B, cost);
  const next = input.unreduced ? [] : fitLines(input.next.map((line, index) => (index + 1) + ". " + markUnverified(line, known).line), 0.06 * B, cost);
  // The reducer can name a blocker, but only the final issue state can confirm it.
@@ -321,7 +408,7 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
   && (entry.id === input.blocker || entry.text === input.blocker));
  const lineLimit = Math.floor(ONE_LINE_SHARE * B);
  const blocker = issue && lineLimit > 0 ? markUnverified(clipText(oneLine(issue.text), Math.min(BLOCKER_CHARS, lineLimit)), known) : null;
- const proseUnverified = [...done, ...inFlight, ...next].reduce((n, line) => n + line.split(UNVERIFIED).length - 1, blocker?.added ?? 0);
+ let proseUnverified = [...done, ...inFlight, ...next].reduce((n, line) => n + line.split(UNVERIFIED).length - 1, blocker?.added ?? 0);
 
  const anchorLines = input.anchors.map((anchor) => "Anchor (unverified): " + clipText(oneLine(anchor.name), 160) + " [" + clipText(anchor.id, 80) + "]");
  const anchors = fitLines(anchorLines, 0.04 * B, cost, "tail");
@@ -378,7 +465,7 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  let { modified, read, deleted } = fitFiles(fileBudget);
  const quote = input.unreduced?.latestUser && lineLimit > 0 ? clipText(oneLine(input.unreduced.latestUser), Math.min(240, lineLimit)) : "";
  const goalRoom = goalBound(B) - quote.length;
- const previous = block.goal && goalRoom > 0 ? clipText(oneLine(block.goal), goalRoom) : "";
+ const previous = goalPreview(block, goalRoom);
  let goal = previous || "Continue the current task.";
  let work = empty ?? "- Continue current work.";
  let steps = next.join("\n") || (empty ?? "");
@@ -392,7 +479,7 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  const blocked = blocker ? "- " + blocker.line : block.entries.some(e => e.kind === "issue" && e.status === "open") ? "- See Open Loops." : (empty ?? "- None.");
  const head = (constraints: string) => [
   "## Goal", goal, "", "## Constraints & Preferences", constraints, "",
-  "## Progress", "### Done", done.join("\n") || (empty ?? "- No explicit completion recorded."),
+  "## Progress", "### Done", done.join("\n") || (reports.size ? "—" : empty ?? "- No explicit completion recorded."),
   "### In Progress", inFlight.join("\n") || work, "### Blocked", blocked, "",
  ];
  const tail = (decisions: string, loops: string, paths = modified.text) => [
@@ -405,6 +492,7 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  // Keep pins and a compact path index. Active work can borrow the rest before optional history.
  const flexible = Math.max(0, fileBudget - deleted.remaining - 0.04 * B);
  const open = renderOpen(block, input, B, B - fixed + flexible, cost, empty);
+ const coverage: RenderResult["coverage"] = { ...open.coverage, blocker: issue ? "linked" : input.blocker ? "unmatched" : "none" };
  if (flexible > 0 && open.room < flexible) {
   ({ modified, read, deleted } = fitFiles(fileBudget - flexible + Math.max(0, open.room)));
  }
@@ -423,10 +511,38 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
    }
   }
  }
- const after = tail(open.decisions, open.loops);
+ let after = tail(open.decisions, open.loops);
  let summary = [...before, ...after].join("\n");
  let size = measure(summary);
- const recent = renderRecent(block.recent ?? [], input.budgetTokens - size, cost);
+ const tryLoops = (loops: string) => {
+  const expanded = tail(open.decisions, loops);
+  const candidate = [...before, ...expanded].join("\n");
+  const total = measure(candidate);
+  if (total > input.budgetTokens) return false;
+  open.loops = loops;
+  after = expanded;
+  summary = candidate;
+  size = total;
+  return true;
+ };
+ // A conservative refit can leave room for more open work. Reprice the new omission notice too.
+ const added = open.expandIssues(input.budgetTokens - size, tryLoops);
+ coverage.issuesShown += added;
+ coverage.issuesOmitted -= added;
+ const history = (block.recent ?? []).filter(item => {
+  if (item.kind !== "done" || item.by !== "outcome" || item.supported || !pending(item.text, item.issueId)) return true;
+  if (item.gen < block.gen) reports.add(item.text);
+  return false;
+ });
+ // An unconfirmed report must not displace a rule or the issue it refers to.
+ if (reports.size && size < input.budgetTokens) {
+  const verify = fitLines([...reports].map(text => "- Verify report (unconfirmed): " + markUnverified(text, known).line),
+   input.budgetTokens - size, cost);
+  if (verify.length && tryLoops([open.loops, ...verify].join("\n"))) {
+   proseUnverified += verify.join("\n").split(UNVERIFIED).length - 1;
+  }
+ }
+ const recent = renderRecent(history, input.budgetTokens - size, cost);
  if (recent) {
   // Repricing the whole can cost more than the lines. Never refit active work for optional history.
   const withHistory = [...before, ...recent, "", ...after].join("\n");
@@ -454,10 +570,10 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
   if (!full.omitted) {
    const expanded = [...before, ...tail(open.decisions, open.loops, full.text)].join("\n");
    const total = measure(expanded);
-   if (total <= input.budgetTokens) return { summary: expanded, proseUnverified, tokens: total };
+   if (total <= input.budgetTokens) { summary = expanded; size = total; }
   }
  }
- return { summary, proseUnverified, tokens: size };
+ return { summary, proseUnverified, tokens: size, coverage };
 }
 
 function labelItems(items: ProgressItem[], known: ReadonlySet<string>): string[] {
