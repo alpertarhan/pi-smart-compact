@@ -8,16 +8,40 @@ Session navigation for [Pi](https://github.com/earendil-works/pi): the `smart_na
 pi install npm:pi-smart-session
 ```
 
-Installing the package is the opt-in: no extra enabled setting. It registers only its own feature and connects to `pi-smart-compact` and `pi-smart-memory` over Pi's event bus when they are loaded, in either order (`/reload` after installing). Do not run it next to 10.9 or older, or an earlier 11.0 release candidate that bundled session in the root: the tools register twice. If you use `pi-smart-compact`, install the stable 11.x package first (`pi install npm:pi-smart-compact`). Compact 11.0.0-rc.3 and rc.4 also support the separate packages.
+Requires Pi 1.6.1+ and Node.js 22.19+. Run `/reload` after installing.
+Session works on its own. If you also use Compact, update it first:
+`pi install npm:pi-smart-compact`. Older bundles (10.x and 11.0 before
+rc.3) register the same tools twice. No anchor migration is required.
+
+## What changed since my last handoff?
+
+Use `smart_navigation` to read the newest compaction anchor on the active
+branch, then compare an **older** compaction anchor by its exact entry ID:
+
+```jsonl
+{"action":"view","target":"latest-compaction"}
+{"action":"view","target":"<older anchor entry ID>","include_delta":true}
+```
+
+Session 0.1.2 and Compact 11.2.0 can count added, updated, closed,
+reopened, superseded and missing entries across linked compactions.
+A missing entry is not necessarily closed. Without a later comparable
+block, or without Compact, `delta` is `"unknown"`, not zero. These counts
+describe the record, not a filesystem diff.
 
 ## Commands and handoff
 
 - `/smart-session` opens the anchor list in the TUI.
 - `smart_navigation(action="view", target="latest")` reads this branch's newest anchor. Use `latest-compaction` or `compaction` for its newest compaction anchor. Exact IDs, names and labels take precedence. These shortcuts never redirect a pivot.
+- Targeted views are historical. `newer_events_available` indicates later entries on this branch, not permission to repeat an earlier action.
 - `/smart-session handoff [dry-run] [-- note]` prepares a new session. Use `dry-run` to preview the seed without opening it.
 - With Compact, `/smart-compact context` and `/smart-compact handoff` open the same actions.
 
-Without Memory, handoff uses the note, anchor, pinned paths and Compact’s ledger when available. No memory query runs. With Memory, a human handoff can request recall even if agent tools are off.
+Handoff uses the note, an eligible anchor, pinned paths and Compact's
+ledger when available. An anchor superseded by a newer compaction or
+context edit remains viewable but does not seed the handoff. With
+Memory loaded, **even a preview** can query the selected backend,
+including when agent tools are off. Without Memory, no recall runs.
 
 ## Without Smart Compact
 

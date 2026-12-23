@@ -435,9 +435,14 @@ The `Agent` and `Session` groups of `/smart-compact settings`. Session rows need
 | --- | --- | --- | --- |
 | `toolLoading` | `Agent tools` | `eager` | `eager` (Always available): permitted tools are present from the start, keeping their prefix stable; the `smart_tools` loader itself stays hidden, since every group is already loaded. `lazy` (On demand): Compact loads groups through `smart_tools`; late loading can rebuild the cache. When Compact is absent there is no loader, so standalone tools stay available unless set to `off`. Loaded groups reset at session start/branch change, not compaction. `off`: no agent context tools; human commands and navigation keep working. |
 | `contextNavigationEnabled` | `Session navigation` | `true` | Anchors, search and returning to an anchor. Off hides the anchors list and `smart_navigation`; recorded anchors and the keys below are kept. |
-| `contextRecallEnabled` | `Search other sessions` | `true` | Read-only search of anchors saved by earlier sessions. The agent's recall stays in this project; the anchors list searches all. |
+| `contextRecallEnabled` | `Search other sessions` | `true` | Read-only search of earlier anchors. Agent recall stays in this project. The anchors list starts here too; press `s` again to include all projects. |
 | `contextPivotEnabled` | `Return to an anchor` | `true` | Returning to an anchor on a new branch with a required carryover. |
-The navigation guide opens on request from `smart_tools guide`; it is never injected automatically. Context fullness is never reported to the agent: pressure is acted on by the host (automatic cleanup/compaction) and shown to you in the status line and Home.
+
+When the loader is visible, `smart_tools(action="guide")` opens the context
+guide on request. It is not injected automatically. Session 0.1.2 can ask
+Compact 11.2.0 for [change counts between compaction anchors](./guide.md#agent-tools)
+with `include_delta=true` on a targeted view. This is a per-call option,
+not a setting.
 
 Group permissions apply in both `lazy` and `eager` modes: `compaction` follows
 `agentToolAccess`, `memory` (when `pi-smart-memory` is loaded) is always permitted, and `navigation` needs `contextNavigationEnabled`. Tools hidden
@@ -556,6 +561,12 @@ Notes on specific keys:
 | `singlePassMaxTokens` | 1,000–500,000 | 40,000 | 30,000 | 20,000 |
 | `batchMaxTokens` | 1,000–500,000 | 30,000 | 24,000 | 18,000 |
 
+Pi's own `compaction.keepRecentTokens` is separate from the preset above.
+On hosts that expose effective settings, a manual run skips model calls
+when retaining Pi's recent messages would leave nothing to summarize.
+This check includes overrides for the active model. A dry run can still
+preview that window and make model calls.
+
 `summaryBudgetTokens` is the requested summary length, not a hard provider cutoff.
 `singlePassMaxTokens` is the largest input the reducer takes in one call;
 a lowered `batchMaxTokens` forces batching instead. A reasoning summary model gets 16,384 more tokens per
@@ -590,10 +601,13 @@ releases are not rewritten.
   notes. The engine reserves room for the final update and marks unsummarized
   batches. No step assigns a coverage score.
 - Check **Constraints & Preferences** for omitted rules and **Critical Context**
-  for rejected changes. A new rule or replacement over 2,000 characters after
-  scrubbing is refused rather than cut short. The previous rule stays active.
-  Restate the instruction more briefly before relying on it.
+  for rejected changes. Rules and user decisions share a 2,000-character
+  limit after scrubbing. A longer message or a preview cannot replace an
+  active decision. Restate the change in a shorter, self-contained message.
 - A stored rule that does not fit the summary stays in `details.block`.
+  The separate storage limit is 30 open decisions, not 30 rules or issues.
+  Pinned decisions take precedence, then sourced user choices, then
+  model choices. A larger summary budget cannot restore an evicted decision.
   Pinned issues keep their IDs even when their previews shrink. `pinPaths`
   still applies. At very small custom targets, the renderer shortens empty
   sections before giving up space for required content. Headings, pins and

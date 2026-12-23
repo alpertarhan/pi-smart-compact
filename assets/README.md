@@ -1,6 +1,7 @@
 # Runtime assets
 
-These files ship with the npm package. Branding belongs in
+Compact and Session both ship the guide below. Memory does not. This
+index stays in the repository. Branding belongs in
 [`docs/assets/`](../docs/identity.md#visual-assets), not here.
 
 | Asset | Runtime purpose |

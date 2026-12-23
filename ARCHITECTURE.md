@@ -434,10 +434,26 @@ anchor footer and the Anthropic anchor cache marker (`packages/session/src/app/a
 type `smart-context-anchor`, plus `smart_navigation` tool results) and legacy
 `context` tool anchors; recall scans other sessions' JSONL read-only.
 
-Every applied compaction also posts a synthetic anchor named `compaction: <first line of the summary>`
-(`packages/compact/src/app/summary-anchor.ts`, posted after the commit when `contextNavigationEnabled`
-is on). It is not shown in the transcript and carries only a one-line pointer, because the summary is already in context; it serves as a recall surface
-and pivot target for the post-compaction branch, and only the newest two are listed in views.
+With Session loaded and `contextNavigationEnabled` on, Compact attempts
+to post a synthetic anchor after each applied Smart Compact summary.
+`packages/compact/src/app/summary-anchor.ts` names it from the goal,
+falling back to a readable line or the entry time. Repeated names get
+a numeric suffix. The hidden message holds a one-line pointer rather
+than repeating the summary in the prompt. Its details keep a bounded
+copy for recall and navigation. Lists show the newest two synthetic
+anchors; older ones remain addressable by ID.
+
+A later context edit or compaction makes an older synthetic anchor
+historical. The handoff and compaction planner skip it when selecting
+current evidence. Navigation can still open it.
+
+A targeted `view` reports whether the active branch has entries after the anchor,
+excluding the request itself. Only `include_delta` invokes Compact's optional
+navigation hook. Compact matches a synthetic anchor to the applied summary
+across its UI receipts, then walks consecutive `block/1` generations linked
+by `details.blockBaseEntryId`. It counts transitions before their one-generation
+tombstones expire. Missing IDs are not supersessions. A missing link, native
+boundary or absent Compact returns `unknown`; Session never imports the engine.
 
 Autonomous agent anchors require the shared early pressure gate by default.
 An early user-requested anchor uses native `ctx.ui.confirm`: only a literal
@@ -634,43 +650,122 @@ can skip maps that exceed the remaining token budget.
    The map provider's concurrency limit bounds in-flight calls within one
    run, not the number of batches. The reducer reads notes in batch order;
    a skipped or failed batch gets a marker, not an invented summary.
-   `engine/block.ts` checks each proposed change against its sources. Quoting a
-   rule in the history does not make it active. Closing a user decision
-   needs a later user citation. A new or rewritten user decision must
-   match the entire scrubbed turn, not a selected span or one sentence.
-   A replacement must quote the user turn that authorizes it. A later
-   exact repeat takes precedence over an earlier reversal. The branch
+   `engine/reduce.ts` records which literal IDs and complete user entries
+   it actually sends. A direct transcript can supply a complete turn even
+   when the table uses a short reference. Clipping precedes redaction;
+   a shorter masked quote does not restore an omitted condition. A map
+   span is a locator, not an instruction. With mapped batches the last
+   user turn can supply a complete literal. The reducer prompt points back
+   to complete user turns by ID, excluding missing sources, bare assent and
+   simple file edits. A long list gets a single reminder instead. This
+   helps the model look for lasting requirements without copying the turns
+   or promoting them to rules. The projected request and the
+   actual request price the same full turns. If map output exceeds that
+   reservation, the reducer drops optional span references first, then
+   whole notes with a marker, never part of a condition.
+
+   `engine/change-resolution.ts` checks proposals against that snapshot
+   before `engine/block.ts` applies them. The model distinguishes standing
+   requirements from one-off work, and can select an independent sentence
+   for a new rule or goal. User decisions and replacements require the
+   whole turn. To replace, withdraw or reinstate a user entry, the model
+   must cite one later user turn, name the change and quote a distinctive
+   subject shared by that turn and the visible entry. When the old choice has a scope, a new one
+   must match it, not an exclusion or a redaction marker. A condition
+   attached to a replacement of a bare choice stays with the new turn.
+   A withdrawal or
+   reinstatement must name its target in the same clause as the action.
+   In “Withdraw the CSV rule; keep SQLite,” the second clause must match
+   a different visible rule. A guessed ID, a split replacement or
+   conflicting evidence cannot remove a rule. Rejected fragments cannot
+   become instructions just by moving to the goal or progress lists.
+   Quotes in history grant no authority.
+
+   A later exact repeat takes precedence over an earlier reversal. The branch
    scan compares the words after Pi's latest edit but before redaction.
-   Only entry IDs and positions survive that comparison: two addresses
-   masked to the same placeholder do not make two decisions identical.
+   Only IDs and positions are recorded. A masked scope needs a matching
+   original turn on this branch; two identical placeholders prove nothing.
    On read, `wholeTurnId` must still match the source on this branch.
    A less restrictive reader keeps an existing mask. A missing source
    removes attribution. If Pi omitted the message or its text contradicts
    the decision, `sourceMismatch` withholds the choice from the reducer,
    summary and capsule until a new whole turn verifies it.
-   Neither case lets the model override a user choice.
-   An overlong user decision is refused with a note, not stored as a prefix.
+   Neither case lets the model override a user choice. An edited rule
+   needs a whole matching turn to restore it. A superseded quote cannot
+   supply the carried goal, recent history or Session's recall query.
+   The original anchor remains available for historical navigation, but a
+   later edit or compaction removes it from new handoffs.
+   Verified user decisions share the 2,000-character limit on scrubbed
+   rules; model and legacy decisions keep their 300-character limit.
+   An explicit change can bring up to 2,000 characters of relevant prior
+   decisions into the reducer request, including older and recently closed
+   entries. Whitespace-sensitive text uses a JSON string. Matching words
+   allocate space, not authority: the old choice and the new instruction
+   must both be visible in full. A replacement must identify the old
+   object, not just mention it in another edit. The goal cannot repeat
+   a shortened decision when the last condition would be lost.
    Only later evidence can close a peer request. A peer reply does not
    prove a fix. A failure can replace one issue with another, but closing
-   the issue requires a citation that is not a failed result.
+   the issue requires task-specific evidence. Without a stored signature,
+   `engine/task-evidence.ts` checks a limited set of named actions against
+   the cited call, not an arbitrary success or words from its output.
+   A file citation selects a native read, edit or write by action and
+   exact path. A successful `codemode` result additionally requires a
+   complete batch with ordered child IDs and one matching action. The
+   script text is never proof. Redaction in a payload need not hide
+   which file changed; redacted identity or scope cannot identify it.
+   Counts come from the edit arguments. A contradictory receipt or a
+   later failed or ambiguous attempt vetoes the match. File tracking
+   remains independent because side effects can outlive a failed script.
+   A command signature proves a retry, not a test count. The same lazy
+   index checks the latest single-target Bash test result against the
+   complete counted claim. A suite or ambiguous filter invalidates earlier
+   counts for that runner. A quoted failure remains eligible for resolution
+   by a matching retry. Both automatic closure and reducer proposals use
+   these checks.
    A failed command cannot establish completion or retire pending work.
-   A later cited failure outweighs an earlier success even when the reducer
-   splits the same task across Done entries. A later user citation or a
-   successful retry of the failed operation can resolve it. When both
-   tool calls are missing, only results naming the same tool can match.
-   Anonymous results do not match. Reports without user or tool support
-   stay unconfirmed in Done and recent history.
+   A later unresolved failure of the same operation outweighs an earlier
+   success, even if the reducer cites only the pass. Tool names alone
+   cannot establish that two scripts did the same work. A later user
+   confirmation or a successful retry can resolve the failure. A user
+   confirmation must tie a positive result to the task in a complete
+   cited turn. A later failure of the same operation overrides it even
+   when the reducer omits that failure. A scoped
+   retry cannot retire a full-suite plan. The model interprets intent;
+   checks for matching subjects, contradictions and scope can reject
+   a proposal, not prove its meaning. Shell signatures retain quoted arguments
+   and explicit working directories without resolving them against the
+   reader's cwd. A redacted command or directory cannot prove a retry.
+   Missing calls do not match. Scripts and searches use a fingerprint of
+   the arguments, not just a tool name, exception class or directory.
+   Unsupported outcomes render as Reported, never Done, including in
+   recent history. A match to an open issue by task text or local ticket
+   number suppresses the duplicate report. Open Loops can show
+   a verification hint if space remains. A match cannot close an issue.
    The engine derives this signal; the reducer cannot assert it.
    A failure resolved by a later retry cannot open an issue on its own. After applying
-   changes, only an open issue can supply the blocker. The newest cited
+   changes, only an open issue can supply the blocker. After three
+   generations from creation, the reducer and reader see a recheck
+   marker instead of treating the report as current. Rewording it
+   cannot reset its age. Age alone never closes an issue. The newest cited
    results lead the progress section. An exact task name drops out of pending
    work on closure, not replacement, unless newer evidence or an open issue
-   keeps it live. A plan alone cannot undo a user dismissal.
+   keeps it live. Edit and update share a pending key for the exact path;
+   read and write stay distinct. A count proves the plain action, not
+   vice versa. A plan alone cannot undo a user dismissal.
+   Recognized message and fact citations in model issue and progress
+   text use session entry IDs, not the next window's local numbering.
+   These labels never add evidence or change a quoted user instruction.
    If an assistant report is the only source for a proposed next step and
-   also describes completed work, a later confirmed result **and** a newer
-   plan can move that proposal to `details.block.notes`. Its status is
+   also describes completed work, a later result matching the proposed
+   action **and** a newer plan can move it to `details.block.notes`. Its status is
    unknown, not done. Open issues and multiple assignments in the same
    report stay active.
+   `domain/continuity.ts` filters recognized one-off grants and temporary
+   status from active decisions and goals, including the legacy projection.
+   Historical quotes carry no authority. A status claim can produce a
+   one-generation recheck note. Only recognized Git status output supplies
+   a clean or dirty observation; exit success alone says neither.
    An identical decision keeps its ID and adds the new evidence. The reducer
    can also group equivalent model notes for display. Older entries keep
    their short previews. A group requires complete, unchanged model rules
@@ -683,20 +778,36 @@ can skip maps that exceed the remaining token budget.
    the newest issue and decision that fit, then adds whole user rules.
    User decisions are shown whole or counted as omitted. A decision
    without proof of its user source waits for live rules and open issues.
-   An oversized decision does not hide shorter choices. Remaining
-   issues, decisions and distinct older model rules take turns. Identical
+   At the 30-decision storage limit, pins take precedence, then sourced
+   user choices, then model notes. Among otherwise equal entries the oldest
+   goes first. A rejected alternative affects display, not eviction.
+   The ledger preview also favors sourced choices.
+   An oversized decision does not hide shorter choices. Sourced user
+   decisions and entries with rejected alternatives precede other model
+   notes, newest first within each group. Issues, decisions and older rules
+   take turns; a carried issue gives one extra turn to decisions. The
+   renderer protects space for a whole user choice before adding more
+   rationales. A peer request can precede older model notes, but waits
+   for current issues and an affordable user choice. Identical
    rules can share a line. Related rewordings use only the space left after
    open work; rules with different exceptions stay eligible in the first
-   pass. Spare room can expand model decision previews, newest first, without
+   pass. Spare room can expand model decision previews in that order without
    displacing user rules or open issues. The renderer counts omissions
    without deleting the stored entries. Open work can borrow from the
    initial 16% path allowance, leaving a 4% path allowance plus reserved
-   pins when available. History uses spare space.
+   pins when available. Before spending spare space on history, the
+   renderer retries omitted issues in order. A shorter issue can fit past
+   a longer one. The scan stops at 20 skipped IDs, the limit of the
+   omission notice. The reader prices the whole result, including a retry
+   with the first skipped issue, before accepting any extra lines.
    Only then can the modified file list expand, and only if the complete list
    fits. File lists describe the current window. A staged result cannot be
    reused after its base block changes.
 
-The engine assigns no coverage score, and its prose can disagree with stored
+The renderer returns counts with its final fit, not a second interpretation
+of the Markdown. They travel outside the staged metrics snapshot until a
+matching host apply. Old rows and uncommitted candidates contribute no
+visibility counts. The engine assigns no coverage score, and its prose can disagree with stored
 state; see [measurements and fallback behavior](./docs/evaluation.md#block-engine-comparison).
 
 ### The typed stage machine
@@ -740,11 +851,15 @@ details. A plan must meet the tail target and at least 10% projected net
 savings before any model call. A pending summary for the same session is reused
 instead of running the pipeline again. `auto` is a selector, not a fourth
 policy (`packages/compact/src/app/mode-policy.ts`): it chooses Fast below 70% or at 85% context and above, and Balanced in between. Legacy `aggressive` maps to Fast. An
-automatic run is capped at four model calls and 300 seconds.
+automatic run is capped at four model calls and 300 seconds. Detailed
+status checks the manual budget separately: if only the smaller automatic
+budget makes a batch too large, it warns instead of blocking manual use.
+An uncertain usage estimate after a model switch cannot start background
+preparation or a model request that the final application check would reject.
 
-Model routes are never inferred from mode. The summary route (the reducer and any single-pass call) defaults to the selected Pi model; `summaryModel` overrides it. The map route (batch notes) defaults to the summary route; `segmentationModel` overrides it. `packages/compact/src/app/stage-auth.ts` checks credential availability just before
-each stage's first network call and reuses the answer for equivalent routes;
-the session runtime resolves the actual auth per request, and call metrics
+Model routes are never inferred from mode. The summary route (the reducer and any single-pass call) defaults to the selected Pi model; `summaryModel` overrides it. The map route (batch notes) defaults to the summary route; `segmentationModel` overrides it. `packages/compact/src/app/stage-auth.ts` checks the summary route first. It checks the map route only for multiple
+batches or a retry and reuses the answer for equivalent routes.
+The session runtime resolves the actual auth per request, and call metrics
 keep the actual route. How routing evidence is gathered is described in
 [evaluation](./docs/evaluation.md#provider-routing-evidence).
 
@@ -777,6 +892,11 @@ sending an oversized one-shot prompt. Manual runs use the profile's absolute
 adaptive tail, so model-window size cannot turn an explicit command into a
 full-context no-op.
 
+Before a manual run that will apply, the command checks Pi's own keep range
+when settings are available. If even the tail after the first visible entry
+falls short, Pi cannot accept a summary. Dry runs bypass this check. Pi
+still decides the actual cut and whether the apply hook runs.
+
 The backup keeps the full pre-prune span. Only after a matching host commit
 does it serialize and scrub that span with `serializeConversationText()`,
 without the host summarizer's implicit 2,000-character tool-result cap.
@@ -806,8 +926,13 @@ damage detection.
 - **Fine tool semantics** separate read/search/list/mutate/delete/execute.
   Pruning deduplicates only identical idempotent access signatures.
 - **Unified token planning** uses a run-bound estimator with bounded
-  process-shared provider/model calibration, counts structured tool-call
-  arguments, keeps an adaptive recent tail, targets mode-specific
+  process-shared provider/model calibration. Reported prompt usage, including
+  cache reads and writes, trains the full request estimate for capacity
+  checks and dispatch. Once request sizes vary, packing estimates how much
+  usage grows with the transcript rather than multiplying fixed overhead
+  by its length. Neither estimate reprices the reader's messages or the
+  summary allowance, even on the same route. The planner counts structured
+  tool-call arguments, keeps an adaptive recent tail, targets mode-specific
   post-compaction headroom, reserves bounded post-summary state sections,
   clamps every request to the model's advertised output limit, and reconciles
   every request against aggregate prompt/output caps. Missing provider usage is
@@ -1120,7 +1245,7 @@ stores by default.
 | `packages/compact/src/app/pending-slot.ts` | encapsulated pending-compaction state cell |
 | `packages/compact/src/app/compaction-commit-store.ts` | holds summaries between `session_before_compact` and `session_compact` |
 | `packages/compact/src/app/compaction-delivery.ts` | opt-in `smart-compact:defer-delivery` gate: FIFO callbacks held across compaction |
-| `packages/compact/src/app/summary-anchor.ts` | synthetic `compaction: …` anchor for an applied summary |
+| `packages/compact/src/app/summary-anchor.ts` | name the compaction anchor and count changes across linked blocks |
 | `packages/compact/src/app/settled-auto-trigger.ts` | guarded proactive host compact requests; no engine or pending-state ownership |
 | `packages/compact/src/app/background-preparation.ts` | early snapshots, invalidation, validated handoff, discard accounting and shutdown drain |
 | `packages/compact/src/app/steps/prepare.ts` | resolve config, provider caps, budgets and cancellation |
@@ -1138,7 +1263,8 @@ Pure semantics: no I/O, no async, no globals.
 | File | Responsibility |
 | --- | --- |
 | `packages/compact/src/domain/summary-parse.ts` | parse canonical H1/H2/H3 sections and merge duplicates |
-| `packages/compact/src/domain/tool-semantics.ts` | fine tool operation taxonomy with broad compatibility wrapper; file-operation paths for superseded ordering |
+| `packages/compact/src/domain/continuity.ts` | classify one-off approvals, transient observations and decision priority |
+| `packages/compact/src/domain/tool-semantics.ts` | classify operations, including nested calls, and identify file paths for cleanup and completion checks |
 | `packages/compact/src/domain/compaction-usage.ts` | applied run's provider usage in Pi's `Usage` shape, priced per route |
 | `packages/compact/src/domain/keywords.ts` | salient-keyword extraction for damage detection |
 | `packages/compact/src/domain/model-capacity.ts` | per-request output clamping and capacity reasons |
