@@ -10,12 +10,13 @@ import type { ObservedFact, SaidCandidate } from "./scan-window.ts";
 
 import type { BlockEntry, BlockKind, BlockOrigin, BlockRecentItem, ContinuityBlock, LlmMessage } from "../../../shared/src/types.ts";
 import type { BlockLiteral, BlockOp, ProgressItem, ReducerOutput, UserEvidence } from "./types.ts";
-import { groundedNarrative, needsWholeTurn, resolveUserChanges, withdrawsPeerRequest } from "./change-resolution.ts";
+import { groundedNarrative, needsWholeTurn, phraseIndex, resolveUserChanges, withdrawsPeerRequest } from "./change-resolution.ts";
 import { CONSTRAINT_STORE_CAP } from "../../../shared/src/constants.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
-import { HISTORY_SUMMARY_RE, isNonLiveConstraintText } from "../utils/extraction.ts";
+import { extractText, HISTORY_SUMMARY_RE, isNonLiveConstraintText } from "../utils/extraction.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
+import { fileKey, fileTask } from "./task-evidence.ts";
 import { legacyGoal, observation, pastDecision, transient } from "../domain/continuity.ts";
 import { directiveKey, labelledEvidence } from "../domain/summary-parse.ts";
 
@@ -281,6 +282,24 @@ export function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number
  return out;
 }
 
+const statusRefs = /^((?:[\w.-]+ ){1,3}(?:failed|passed|ok) at )(m\d+(?:(?:, | and | ve )m\d+)*)(?=[.,;:]?(?:\s|$))/;
+
+// Window ids get reused. Label model citations without adding evidence or touching literal examples.
+function sessionRefs(text: string, cited: ReadonlySet<number>, ctx: EvidenceContext) {
+ if (!/\b[mo]\d+\b/.test(text) || fileTask(text)) return text;
+ const index = (ref: string) => messageIndex(ref) ?? ctx.factMessages.get(ref) ?? -1;
+ const reference = (ref: string) => {
+  const at = index(ref);
+  const id = cited.has(at) && ctx.entryIds[at];
+  return id && /^[\w.:-]{1,48}$/.test(id) && ctx.scrub(id) === id ? "entry:" + id : "[source unavailable]";
+ };
+ return text.replace(statusRefs, (_, prefix: string, refs: string) => prefix + refs.replace(/m\d+/g, reference))
+  .replace(/\x60[^\x60]*\x60|"[^"]*"|'[^']*'|(?<=\s)\(([mo]\d+(?:, [mo]\d+)*)\)(?=[.,;:]|$)/g, (match, refs?: string) => {
+   if (!refs || !refs.split(", ").some(ref => cited.has(index(ref)))) return match;
+   return match.replace(/[mo]\d+/g, reference);
+  });
+}
+
 function onlyResolvedFailures(ev: string[] | undefined, ctx: EvidenceContext, task: string | undefined): boolean {
  return Array.isArray(ev) && ev.length > 0 && ev.every(ref => {
   const retry = ctx.resolvedFailures.get(ref);
@@ -347,14 +366,18 @@ function doneVerdict(item: ProgressItem, ctx: EvidenceContext) {
 }
 
 // Whitespace inside a path or test filter can distinguish two tasks.
-const taskKey = (text: string) => /['"\x60]/.test(text) ? text.trim() : oneLine(text);
+const taskKey = (text: string) => /['"\x60]/.test(text) || fileTask(text) ? text.trim() : oneLine(text);
+
+function pendingKey(text: string) {
+ const file = fileTask(text);
+ return file && file.count === undefined ? fileKey(file.name, file.path) : taskKey(text);
+}
 
 /** A later request can legitimately repeat a completed task. */
 export function currentProgress(block: ContinuityBlock, output: ReducerOutput, ctx: EvidenceContext, messages: readonly LlmMessage[]) {
  const resolved = new Map<string, number>();
  const active = new Set<string>();
- const record = (text: string, at: number) => {
-  const key = taskKey(text);
+ const record = (key: string, at: number) => {
   resolved.set(key, Math.max(at, resolved.get(key) ?? -1));
  };
  // A reducer may split one task's failed attempt and reported retry across sections.
@@ -363,17 +386,18 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
   if (onlyResolvedFailures(item.ev, ctx, item.t)) continue;
   const failed = evIndexesOf(item, ctx).filter(i => ctx.failedResults.has(i));
   if (failed.length) {
-   const key = taskKey(item.t);
+   const key = pendingKey(item.t);
    failures.set(key, [...(failures.get(key) ?? []), ...failed]);
   }
  }
- const outstanding = new Set(block.entries.filter(e => e.kind === "issue" && e.status === "open" && e.sig).map(e => taskKey(e.text)));
+ const outstanding = new Set(block.entries.filter(e => e.kind === "issue" && e.status === "open" && e.sig).map(e => pendingKey(e.text)));
  const reports = new Set<number>();
  let confirmedAt = -1;
  const done: { item: ProgressItem; at: number }[] = [];
- for (const [key, group] of Map.groupBy(output.done, item => taskKey(item.t))) {
-  if (outstanding.has(key)) continue;
+ for (const group of Map.groupBy(output.done, item => taskKey(item.t)).values()) {
   let item = group[0];
+  const key = pendingKey(item.t);
+  if (outstanding.has(key)) continue;
   if (group.length > 1) {
    // Merge citations, never borrow proof fields from a row that did not cite the confirmation.
    let at = -1;
@@ -394,7 +418,12 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
   const pendingFailures = failures.get(key);
   if (pendingFailures && unresolvedAttempt([...pendingFailures, ...verdict.indexes], ctx, item.t, item)) continue;
   for (const i of verdict.indexes) if (messages[i]?.role === "assistant") reports.add(i);
-  if (verdict.at >= 0) record(item.t, verdict.at);
+  if (verdict.at >= 0) {
+   record(key, verdict.at);
+   // A counted edit also proves the plain action, never the reverse.
+   const file = fileTask(item.t);
+   if (file?.count && !ctx.isUser(verdict.at)) record(fileKey(file.name, file.path), verdict.at);
+  }
   confirmedAt = Math.max(confirmedAt, verdict.at);
   // An unconfirmed report can still be dated for display without cancelling work.
   done.push({ item: { ...item, supported: verdict.at >= 0 }, at: verdict.at < 0 ? verdict.latest : verdict.at });
@@ -404,18 +433,31 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
  done.sort((a, b) => b.at - a.at);
  for (const entry of block.entries) {
   if (entry.kind !== "issue") continue;
-  if (entry.status === "open") active.add(taskKey(entry.text));
+  if (entry.status === "open") active.add(pendingKey(entry.text));
   else if (entry.status === "closed" && entry.closedGen === block.gen) {
    // Without a dated closure (e.g. a dismissal), only an open issue establishes a recurrence.
    const at = lastStoredIndex(entry, ctx);
-   record(entry.text, at < 0 ? ctx.entryIds.length : at);
+   record(pendingKey(entry.text), at < 0 ? ctx.entryIds.length : at);
   }
  }
- for (const item of output.inFlight) if (onlyResolvedFailures(item.ev, ctx, item.t)) record(item.t, lastCitationIndex(item, ctx));
+ for (const item of output.inFlight) if (onlyResolvedFailures(item.ev, ctx, item.t)) record(pendingKey(item.t), lastCitationIndex(item, ctx));
+ // A new request need not have a second, dated inFlight row.
+ if (resolved.size) for (const text of [...output.next, ...output.inFlight.map(item => item.t)]) {
+  const task = fileTask(text);
+  if (!task) continue;
+  const key = pendingKey(text);
+  const at = resolved.get(key);
+  if (at === undefined || active.has(key)) continue;
+  for (let i = messages.length - 1; i > at; i--) {
+   if (!ctx.isUser(i) || phraseIndex(extractText(messages[i].content), task.path) < 0) continue;
+   active.add(key);
+   break;
+  }
+ }
  // A redacted match can protect open work, never prove two tasks were both completed.
- const stillOpen = (key: string) => active.has(key) || (active.size > 0 && active.has(taskKey(ctx.scrub(key))));
+ const stillOpen = (key: string) => active.has(key) || (active.size > 0 && active.has(pendingKey(ctx.scrub(key))));
  const pending = output.inFlight.filter(item => {
-  const key = taskKey(item.t);
+  const key = pendingKey(item.t);
   const at = resolved.get(key);
   return at === undefined || lastCitationIndex(item, ctx) > at || stillOpen(key);
  });
@@ -434,21 +476,41 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
  }
  const earlier = new Set<string>();
  const inFlight = pending.filter(item => {
-  if (!movedOn || proposals.get(lastCitationIndex(item, ctx)) !== item || stillOpen(taskKey(item.t))
+  if (!movedOn || proposals.get(lastCitationIndex(item, ctx)) !== item || stillOpen(pendingKey(item.t))
    || !ctx.supportsCompletion(confirmedAt, item.t)) return true;
   earlier.add(taskKey(item.t));
   return false;
  });
  for (const item of inFlight) {
-  const key = taskKey(item.t);
-  active.add(key);
-  earlier.delete(key);
+  active.add(pendingKey(item.t));
+  earlier.delete(taskKey(item.t));
  }
  const next = output.next.filter(step => {
-  const key = taskKey(step);
-  return (!resolved.has(key) && !earlier.has(key)) || stillOpen(key);
+  const key = pendingKey(step);
+  return (!resolved.has(key) && !earlier.has(taskKey(step))) || stillOpen(key);
  });
- return { done: done.map(({ item }) => item), recentDone, inFlight, next, blocker: output.blocker, earlier };
+ // A next step has no ev of its own. Only borrow references from the exact issue it names.
+ const bindStep = (text: string) => {
+  if (!/\b[mo]\d+\b/.test(text)) return text;
+  const cited = new Set<number>();
+  const prefix = statusRefs.exec(text)?.[1];
+  for (const op of output.ops) {
+   if (!("text" in op) || !op.text || ("kind" in op && op.kind !== "issue")) continue;
+   if (op.text === text) {
+    for (const index of evIndexesOf(op, ctx)) cited.add(index);
+   } else if (prefix && op.text.startsWith(prefix)) {
+    const index = messageIndex(op.text.slice(prefix.length));
+    if (index !== null && evIndexesOf(op, ctx).includes(index)) cited.add(index);
+   }
+  }
+  return sessionRefs(text, cited, ctx);
+ };
+ const bind = (item: ProgressItem) => sessionRefs(item.t, new Set(evIndexesOf(item, ctx)), ctx);
+ for (const item of recentDone) if (!item.supported) item.t = bind(item);
+ return {
+  done: done.map(({ item }) => item), recentDone, inFlight: inFlight.map(item => ({ ...item, t: bind(item) })),
+  next: next.map(bindStep), blocker: output.blocker && bindStep(output.blocker), earlier,
+ };
 }
 
 type Sourced = { text: string; origin: BlockOrigin; entryId?: string; from?: string; messageId?: string; role?: BlockLiteral["role"] };
@@ -597,6 +659,9 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   if (kind === "decision") {
    if (source?.origin === "user") return wholeText(source, "Decision");
    if (source?.role || source?.origin === "peer") return;
+  }
+  if (kind === "issue" && source?.origin === "model" && !source.role && "text" in op && op.text) {
+   return storedText(sessionRefs(source.text, new Set(evIndexesOf(op, ctx)), ctx), kind, ctx.scrub);
   }
   if (kind !== "constraint") return source && storedText(source.text, kind, ctx.scrub);
   if (source?.role !== "constraint" || (source.origin !== "user" && source.origin !== "peer")) {
@@ -1045,7 +1110,10 @@ export function selectQuotes(said: ReadonlyArray<SaidCandidate>, nominated: Read
  * Add a generation to the history: its quotes and its best outcomes, and a line for a file it modified that no
  * outcome names. History only: applyOps never reads it, and a quote grants no authority.
  */
-export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number> | null = [], wrote: ReadonlyArray<string> = []): void {
+export function appendRecent(
+ block: ContinuityBlock, output: ReducerOutput, said: ReadonlyArray<SaidCandidate>, nominated: ReadonlyArray<number> | null = [],
+ wrote: readonly string[] = [], fileAction: (path: string, rank: number) => "Edited" | "Wrote" | undefined = () => "Wrote",
+): void {
  const recent = (block.recent ??= []);
  const quotes = selectQuotes(said, nominated)
   .map((candidate) => ({ kind: "said" as const, text: storedQuote(candidate.text), gen: block.gen, from: candidate.from, origin: candidate.origin, by: candidate.by, ...(candidate.messageId ? { messageId: candidate.messageId } : {}) }))
@@ -1060,9 +1128,11 @@ export function appendRecent(block: ContinuityBlock, output: ReducerOutput, said
     ...(item.supported ? { supported: true } : {}), ...(issueId ? { issueId } : {}) };
   });
  // The modified files come newest first; the lines are stored oldest first, as everything in a generation is.
- const wrote_ = wrote.slice(0, WROTE_PER_GEN).reverse()
-  .filter((path) => !output.done.some((item) => item.t.includes(path) || item.t.includes(path.slice(path.lastIndexOf("/") + 1))))
-  .map((path) => ({ kind: "done" as const, text: "Wrote " + path, gen: block.gen, by: "file" as const }));
+ const wrote_ = wrote.slice(0, WROTE_PER_GEN).flatMap((path, rank) => {
+  if (output.done.some(item => item.t.includes(path) || item.t.includes(path.slice(path.lastIndexOf("/") + 1)))) return [];
+  const verb = fileAction(path, rank);
+  return verb ? [{ kind: "done" as const, text: verb + " " + path, gen: block.gen, by: "file" as const }] : [];
+ }).reverse();
  recent.push(...quotes, ...outcomes, ...wrote_);
 }
 

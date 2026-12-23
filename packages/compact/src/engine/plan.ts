@@ -15,7 +15,7 @@ import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { directiveKey } from "../domain/summary-parse.ts";
 import { changeMatch, explicitChange, phraseIndex } from "./change-resolution.ts";
 import { adoptBlock, decisionNotice, decisionOrigin, emptyBlock, goalPreview, importLegacyState, isBlockRecord, oneLine, quoteForms } from "./block.ts";
-import { suiteOnly } from "./task-evidence.ts";
+import { fileEvidence, fileTask, suiteOnly } from "./task-evidence.ts";
 import { isLiveUserTurn, mapBatchInput, scanBatches, scanWindow, SUITE_CLAIM, type ScanInput, type ScanResult } from "./scan-window.ts";
 import { promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, prepareReducerRequest, type ReducerInput } from "./reduce.ts";
 
@@ -192,7 +192,8 @@ export function planWindow(input: WindowPlanInput) {
  }
  const imported = found.legacy ? importLegacyState(block, found.legacy, options.budgetTokens) : block;
  const { pinned, priorities } = applyIssueOverrides(imported, loopOverrides);
- const observed = applyObserved(imported, scan, pinned, entryIds);
+ const supportsFile = fileEvidence(scan.tcIdx, messages);
+ const observed = applyObserved(imported, scan, pinned, entryIds, supportsFile);
  const lastUser = scan.quotes.findLast(candidate => candidate.origin === "user");
  const fields = {
   block: imported, literals: scan.literals, facts: scan.promptFacts, prose: found.baseIsNewest ? "" : prose, quotes: scan.quotes,
@@ -203,7 +204,7 @@ export function planWindow(input: WindowPlanInput) {
  const direct = options.summaryCredentialsUnavailable || (!relaxed && scan.batches.length === 1)
   ? undefined : tryDirect(scan, fields, input, directFactor);
  if (relaxed && !direct) Object.assign(scan, scanBatches({ ...scanInput, batchMaxTokens: mapLimit }));
- return { block: imported, branchIds, latestUserTurn, sameRedactedScope, danglingEv, scan, pinned, priorities, observed, fields, direct, scrub };
+ return { block: imported, branchIds, latestUserTurn, sameRedactedScope, danglingEv, scan, pinned, priorities, observed, fields, direct, scrub, supportsFile };
 }
 
 /** The base: the latest compaction entry on this branch whose details carry a readable block, the newest legacy entry after it for import, and how many block entries newer than the base were passed over. */
@@ -293,7 +294,10 @@ export function branchBlockState(
  * closed in this window or whose command passed; reopen a tombstone of the
  * previous generation whose problem this window shows again.
  */
-export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: ReadonlySet<string>, entryIds: readonly (string | null)[] = []): { autoClosed: number; reopened: number } {
+export function applyObserved(
+ block: ContinuityBlock, scan: ScanResult, pinned: ReadonlySet<string>, entryIds: readonly (string | null)[] = [],
+ supportsFile?: ReturnType<typeof fileEvidence>,
+): { autoClosed: number; reopened: number } {
  let autoClosed = 0;
  let reopened = 0;
  for (const entry of block.entries) {
@@ -304,6 +308,8 @@ export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: 
   const passed = last.kind === "closed" || last.ok === true;
   if (entry.status === "open" && passed && !pinned.has(entry.id)) {
    if (SUITE_CLAIM.test(entry.text) && (!suiteOnly.test(entry.text) || !scan.suiteRuns.has(last.m))) continue;
+   const file = fileTask(entry.text);
+   if (file && !supportsFile?.(last.m, file)) continue;
    entry.status = "closed";
    entry.closedGen = block.gen;
    autoClosed++;
