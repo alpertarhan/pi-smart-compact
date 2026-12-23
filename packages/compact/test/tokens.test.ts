@@ -58,6 +58,16 @@ describe("makeTokenEstimator", () => {
     expect(store.get("p", "m")).toBeCloseTo(0.5, 2);
   });
 
+  it("retains the measured transcript price when subsequent prompts are the same size", () => {
+    const store = new TokenCalibrationStore();
+    store.calibrate(10_000, 30_000, "p", "m", "request");
+    for (let i = 0; i < 60; i++) {
+      store.calibrate(Math.ceil(20_000 * store.get("p", "m", "request")), 40_000, "p", "m", "request");
+    }
+    expect(store.get("p", "m", "request")).toBeCloseTo(2, 2);
+    expect(store.transcriptFactor("p", "m")).toBeCloseTo(1, 2);
+  });
+
   it("keeps only the bounded least-recently-used calibration set", () => {
     const store = new TokenCalibrationStore(2);
     store.calibrate(100, 50, "p", "a");

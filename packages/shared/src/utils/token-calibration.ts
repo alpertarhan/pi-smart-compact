@@ -2,6 +2,11 @@ import { CHARS_PER_TOKEN, TUNING } from "../constants.ts";
 import { lruGet, lruSet } from "./lru.ts";
 import { getProviderCaps } from "./provider-caps.ts";
 
+type CalibrationBasis = "text" | "request";
+type RouteCalibration = Partial<Record<CalibrationBasis, number>> & {
+  trend?: { size: number; usage: number; variance: number; covariance: number; slope?: number };
+};
+
 /**
  * Bounded per-(provider,model) calibration factors smoothed by EMA.
  * Provider/model tokenization is process-wide knowledge rather than session
@@ -9,32 +14,58 @@ import { getProviderCaps } from "./provider-caps.ts";
  * stores. LRU bounding prevents dynamic route names from growing it forever.
  */
 export class TokenCalibrationStore {
-  private readonly factors = new Map<string, number>();
+  private readonly factors = new Map<string, RouteCalibration>();
 
   constructor(private readonly maxEntries = 128) {}
 
   clear(): void { this.factors.clear(); }
 
-  get(provider?: string, model?: string): number {
+  get(provider?: string, model?: string, basis: CalibrationBasis = "text"): number {
     if (!provider) return 1.0;
     const exactKey = calibrationKey(provider, model);
-    const exact = lruGet(this.factors, exactKey);
+    const exact = lruGet(this.factors, exactKey)?.[basis];
     if (exact !== undefined) return exact;
     // Fall back to the provider-wide bucket so a fresh model still benefits
     // from sibling calibration until it builds up its own samples.
-    return lruGet(this.factors, calibrationKey(provider)) ?? 1.0;
+    return lruGet(this.factors, calibrationKey(provider))?.[basis] ?? 1.0;
   }
 
-  calibrate(estimated: number, actual: number, provider?: string, model?: string): void {
-    if (actual <= 0 || estimated <= 0 || !provider) return;
+  // Provider framing is charged once per request, not once per reader message.
+  requestTokens(serialized: string, provider: string, model: string): number {
+    return estimateTokensAtFactor(serialized, provider, this.get(provider, model, "request"));
+  }
+
+  // Only the slope of usage vs. request size belongs to the transcript. Until sizes vary, keep the full price.
+  transcriptFactor(provider: string, model: string): number {
+    const full = Math.max(1, this.get(provider, model, "request"));
+    const slope = this.factors.get(calibrationKey(provider, model))?.trend?.slope;
+    return Math.max(1, Math.min(full, slope ?? full));
+  }
+
+  calibrate(estimated: number, actual: number, provider?: string, model?: string, basis: CalibrationBasis = "text"): void {
+    if (!Number.isFinite(actual) || !Number.isFinite(estimated) || actual <= 0 || estimated <= 0 || !provider) return;
     const key = calibrationKey(provider, model);
-    const prev = lruGet(this.factors, key) ?? 1.0;
+    const route = lruGet(this.factors, key) ?? {};
+    const prev = route[basis] ?? 1.0;
     // `estimated` already includes the previous factor. Convert the observed
     // actual/estimated correction back into an absolute target factor before
     // EMA smoothing; otherwise repeated calibration converges to sqrt(target).
     const target = prev * actual / estimated;
     const clamped = Math.max(TUNING.CALIBRATION_CLAMP_MIN, Math.min(TUNING.CALIBRATION_CLAMP_MAX, target));
-    lruSet(this.factors, key, prev * TUNING.EMA_PREV + clamped * TUNING.EMA_SAMPLE, Math.max(1, this.maxEntries));
+    route[basis] = prev * TUNING.EMA_PREV + clamped * TUNING.EMA_SAMPLE;
+    if (basis === "request") {
+      // Exponentially weighted regression, using the same decay as the request price.
+      const size = estimated / prev;
+      const trend = route.trend ??= { size, usage: actual, variance: 0, covariance: 0 };
+      const dx = size - trend.size, dy = actual - trend.usage;
+      trend.size += TUNING.EMA_SAMPLE * dx;
+      trend.usage += TUNING.EMA_SAMPLE * dy;
+      trend.variance = TUNING.EMA_PREV * (trend.variance + TUNING.EMA_SAMPLE * dx * dx);
+      trend.covariance = TUNING.EMA_PREV * (trend.covariance + TUNING.EMA_SAMPLE * dx * dy);
+      // Repeated same-size requests leave only rounding noise, not a new slope.
+      if (trend.variance >= 1) trend.slope = trend.covariance > 0 ? trend.covariance / trend.variance : undefined;
+    }
+    lruSet(this.factors, key, route, Math.max(1, this.maxEntries));
   }
 
   size(): number { return this.factors.size; }
