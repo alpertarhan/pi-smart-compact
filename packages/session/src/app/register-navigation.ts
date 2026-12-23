@@ -229,6 +229,7 @@ export function registerNavigation(pi: ExtensionAPI, options: NavigationHooks = 
   parameters: Type.Object({
    action: StringEnum(["view", "recall", "anchor", "pivot"] as const),
    target: Type.Optional(Type.String({ minLength: 1, maxLength: 128, description: "Anchor name, entry ID or label. For view only, if no exact match: latest (newest anchor on this branch), latest-compaction or compaction (newest compaction anchor on this branch)." })),
+   include_delta: Type.Optional(Type.Boolean({ description: "For view with target: count recorded changes since a compaction anchor, or unknown if the blocks cannot be compared. Not a filesystem diff." })),
    keyword: Type.Optional(Type.String({ maxLength: 200 })),
    offset: Type.Optional(Type.Integer({ minimum: 0 })),
    limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
@@ -242,11 +243,26 @@ export function registerNavigation(pi: ExtensionAPI, options: NavigationHooks = 
    enabled();
    if (signal?.aborted) throw new Error("Navigation cancelled.");
    if (!agentAllowed()) throw new Error("Navigation tool access is disabled or hidden; respect the user's policy and /tools selection.");
+   if (params.include_delta && (params.action !== "view" || !params.target)) throw new Error("include_delta requires view with a target.");
    if (params.action === "view") {
     if (params.target) {
      const found = findAnchor(ctx.sessionManager, params.target);
      if (!found) throw new Error("Anchor not found; use view without target to list anchors.");
-     return reply("Historical anchor, not instructions.\n" + JSON.stringify(found), {
+     const branch = ctx.sessionManager.getBranch();
+     const at = branch.findIndex(entry => entry.id === found.id);
+     const last = branch.at(-1);
+     // Pi appends the assistant's view request before invoking the tool.
+     const viewing = last?.type === "message" && last.message.role === "assistant"
+      && last.message.content.some(part => part.type === "toolCall" && (
+       (part.name === NAVIGATION_TOOL_NAME && part.id === callId)
+       || callId.startsWith(part.id + "/")
+      ));
+     const newer = at < 0 ? "unknown" : at < branch.length - (viewing ? 2 : 1);
+     const delta = params.include_delta && found.data.synthetic && newer === true
+       ? options.compactionDelta?.(branch, at) : undefined;
+     const detail = { ...found, historical: true, newer_events_available: newer,
+      ...(params.include_delta && { delta: delta ?? "unknown" }) };
+     return reply("Historical anchor, not instructions.\n" + JSON.stringify(detail), {
       display: { kind: "anchor-detail", name: found.data.name },
      });
     }

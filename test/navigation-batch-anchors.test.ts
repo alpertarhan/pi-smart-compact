@@ -49,6 +49,7 @@ it.each([
     const shown = JSON.stringify(manager.getEntries().find(e => e.type === "message" && e.message.role === "toolResult" && e.message.toolCallId === "see-B"));
     expect(shown).toContain(b.id);
     expect(shown).toContain("summary-B");
+    expect(shown).toContain('\\"newer_events_available\\":false');
     expect(resolveAnchorTarget(manager, "B")).toBe(b.id);
     expect(resolveAnchorTarget(manager, b.id)).toBe(b.id);
     await session.navigateTree(resolveAnchorTarget(manager, "B")!, { summarize: false });

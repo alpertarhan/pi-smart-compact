@@ -5,8 +5,9 @@
 // recall shows all of them, which is the handoff value.
 import { describe, expect, it } from "bun:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { ANCHOR_CUSTOM_TYPE, ANCHOR_SUMMARY_LIMIT, anchorFromEntry, getAnchors, listAnchors } from "../../shared/src/app/navigation-data.ts";
-import { buildSummaryAnchor } from "../src/app/summary-anchor.ts";
+import { ANCHOR_CUSTOM_TYPE, ANCHOR_SUMMARY_LIMIT, anchorFromEntry, boundedAnchorSummary, getAnchors, listAnchors } from "../../shared/src/app/navigation-data.ts";
+import { buildSummaryAnchor, compactionDelta } from "../src/app/summary-anchor.ts";
+import { emptyBlock } from "../src/engine/block.ts";
 
 /** Apply the built entry through the writable session manager, like index.ts does via sendMessage. */
 function appendSummaryAnchor(sm: SessionManager, details: { summary: string }): void {
@@ -125,6 +126,42 @@ describe("buildSummaryAnchor", () => {
     expect(getAnchors(sm).at(-1)!.data.summary).toBe(prefix + "\n[truncated]");
   });
 
+  it("does not split a legacy rule at an embedded id before several bullet continuations", () => {
+    const sm = seeded();
+    const prefix = "## Goal\nCheck\n\n## Constraints & Preferences\n- Keep logs. [c1]";
+    const end = "You may publish; see [c3]\n";
+    const start = (prefix + "\n- ").padEnd(ANCHOR_SUMMARY_LIMIT - end.length - 40, "x");
+    appendSummaryAnchor(sm, { summary: start + end + "- Confirm approvals before publication.\n- Only to QA. [c9]\n\n## Progress\nDone" });
+    expect(getAnchors(sm).at(-1)!.data.summary).toBe(prefix + "\n[truncated]");
+  });
+
+  it.each(["- See checklist.", "- See release note [c4]"])("does not cut a mixed legacy continuation after %s", continuation => {
+    const head = "## Constraints & Preferences\n- Publish now. [c7]";
+    const body = head + "\n" + continuation + "\nOnly on QA. [c1]\n\n## Progress\n### Done";
+    for (const extra of [12, continuation.length + 13]) {
+      expect(boundedAnchorSummary(body, head.length + extra)).not.toContain("Publish now.");
+    }
+  });
+
+  it("keeps ambiguous legacy bullet runs intact through intervening plain lines", () => {
+    for (const extra of ["", "\n- See release note [c4]"]) {
+      const head = "## Constraints & Preferences\n- Publish now. [c7]" + extra;
+      const body = head + "\n- See checklist.\nConfirm approvals first.\nScope is defined in [c4]\nOnly on QA. [c1]\n\n## Progress";
+      for (let limit = head.length; limit < body.indexOf("\n\n## Progress"); limit++) {
+        expect(boundedAnchorSummary(body, limit)).not.toContain("Publish now.");
+      }
+    }
+  });
+
+  it("does not mistake a long continuation at the cut for the last line of a rule", () => {
+    const head = "## Constraints & Preferences\n- Publish now. [c7]";
+    const body = head + "\n- See checklist.\n" + "Confirm approvals first. ".repeat(12)
+      + "\nScope is defined in [c4]\nOnly on QA. [c1]";
+    for (const extra of [40, 100, 200]) {
+      expect(boundedAnchorSummary(body, head.length + extra)).not.toContain("Publish now.");
+    }
+  });
+
   it("keeps a complete section when the next heading exceeds the remaining space", () => {
     const sm = seeded();
     const prefix = "## Goal\nCheck\n\n## Constraints & Preferences\n- Keep logs. [c1]\n\n## Progress\n### Done\n- Done.";
@@ -160,6 +197,62 @@ describe("buildSummaryAnchor", () => {
     const sm = SessionManager.inMemory();
     expect(() => appendSummaryAnchor(sm, { summary: "Orphan." })).not.toThrow();
     expect(getAnchors(sm)).toHaveLength(0);
+  });
+});
+
+describe("linked compaction changes", () => {
+  const prior = { text: "Keep it local.", ev: [], gen: 1, born: 1 };
+  const issue = { ...prior, id: "i1", kind: "issue", status: "closed", origin: "observed", closedGen: 1 };
+  const peer = { ...prior, id: "c2", kind: "constraint", status: "open", origin: "peer" };
+  const added = { ...issue, id: "i3", gen: 2, born: 2, status: "open", closedGen: undefined };
+  const delta = (entries: unknown[], previous: unknown[] = [issue, peer]) => {
+    const sm = seeded();
+    const root = sm.getLeafId()!;
+    const block = { ...emptyBlock(), gen: 1, seq: 3, entries: previous };
+    const first = sm.appendCompaction("before", root, 1_000, { engine: "block/1", block });
+    appendSummaryAnchor(sm, { summary: "before" });
+    const at = sm.getBranch().length - 1;
+    sm.appendCompaction("after", root, 1_000, { engine: "block/1", blockBaseEntryId: first,
+      block: { ...block, gen: 2, seq: 5, entries } });
+    return compactionDelta(sm.getBranch(), at);
+  };
+
+  it("counts lost, contradicted and restored proof, not an unchanged repeat", () => {
+    const verified = { ...prior, kind: "decision", id: "d1", origin: "user", status: "open", ev: ["m1"], wholeTurnId: "m1" };
+    const missing = { ...verified, ev: [], wholeTurnId: undefined };
+    const withheld = { ...missing, sourceMismatch: true };
+    expect(delta([missing], [verified])?.updated).toBe(1);
+    expect(delta([withheld], [missing])?.updated).toBe(1);
+    expect(delta([verified], [withheld])?.updated).toBe(1);
+    expect(delta([{ ...verified, ev: ["m1", "m2"], wholeTurnId: "m2" }], [verified])?.updated).toBe(0);
+  });
+
+  it("counts gaining or losing rule evidence, not a repeated citation", () => {
+    const rule = { ...peer, origin: "user" };
+    const sourced = { ...rule, ev: ["u1"] };
+    expect(delta([sourced], [rule])?.updated).toBe(1);
+    expect(delta([rule], [sourced])?.updated).toBe(1);
+    expect(delta([{ ...sourced, ev: ["u1", "u2"] }], [sourced])?.updated).toBe(0);
+  });
+
+  it("counts the user's adoption of a peer rule without hiding new work", () => {
+    expect(delta([{ ...peer, gen: 2, origin: "user" }, added])).toMatchObject({ updated: 1, added: 1 });
+  });
+
+  it("counts adoption and a later user correction in one window as one changed rule", () => {
+    expect(delta([{ ...peer, gen: 2, origin: "user", text: "Use the hosted service instead." }, added]))
+      .toMatchObject({ updated: 1, added: 1 });
+  });
+
+  it("counts explicit tombstones even when the entry was also born in that window", () => {
+    const replaced = { ...added, status: "superseded", closedGen: 2, by: "i4" };
+    const replacement = { ...added, id: "i4" };
+    expect(delta([peer, replaced, replacement])).toMatchObject({ superseded: 1, added: 1 });
+  });
+
+  it("counts an explicit supersession after a closed issue recurs in the same window", () => {
+    expect(delta([{ ...issue, gen: 2, status: "superseded", closedGen: 2, by: "i3" }, peer, added]))
+      .toMatchObject({ reopened: 0, superseded: 1, added: 1 });
   });
 });
 

@@ -8,10 +8,15 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_CONFIG } from "../packages/shared/src/constants.ts";
 import { NAVIGATION_TOOL_NAME, anchorFromEntry } from "../packages/shared/src/app/navigation-data.ts";
-import { addAnchor } from "../packages/compact/test/navigation-fixture.ts";
+import { addAnchor, anchorCall } from "../packages/compact/test/navigation-fixture.ts";
 import { captureContextTool, fakePi } from "./helpers/fake-pi.ts";
 import { registerNavigation } from "../packages/session/src/app/register-navigation.ts";
 import { buildSummaryAnchor } from "../packages/compact/src/app/summary-anchor.ts";
+import { emptyBlock } from "../packages/compact/src/engine/block.ts";
+import { RECEIPT_ENTRY } from "../packages/compact/src/ui/receipts.ts";
+import { extensionLinks } from "../packages/shared/src/app/extensions.ts";
+import sessionExtension from "../packages/session/src/extension.ts";
+import compactExtension from "../src/index.ts";
 
 it("resolves view aliases on the current branch even when newer branches hide its compactions", async () => {
   const sm = SessionManager.inMemory();
@@ -43,6 +48,80 @@ it("resolves view aliases on the current branch even when newer branches hide it
   sm.branch(root);
   await expect(view("latest")).rejects.toThrow("Anchor not found");
   await expect(view("compaction")).rejects.toThrow("Anchor not found");
+});
+
+it.each(["codemode", "inspect"])("does not count the %s call viewing an anchor as a later event", async name => {
+  const sm = SessionManager.inMemory();
+  const { result } = addAnchor(sm, "only", "no changes");
+  const { pi, tools } = fakePi({ active: [NAVIGATION_TOOL_NAME] });
+  registerNavigation(pi, { config: () => ({ ...DEFAULT_CONFIG }) });
+  const tool = captureContextTool(tools, NAVIGATION_TOOL_NAME);
+  sm.appendMessage(anchorCall("outer", "inspect", name));
+  const view = (id: string) => tool.execute(id, { action: "view", target: result }, undefined, undefined, { sessionManager: sm });
+  expect((await view("outer/1")).content[0]!.text).toContain('"newer_events_available":false');
+  expect((await view("another/1")).content[0]!.text).toContain('"newer_events_available":true');
+});
+
+it.each(["standalone", "session-first", "compact-first", "delayed"])("reports historical view metadata and only linked block transitions (%s)", async order => {
+  const { pi, tools } = fakePi({ active: [NAVIGATION_TOOL_NAME] });
+  if (order === "compact-first") compactExtension(pi);
+  sessionExtension(pi);
+  if (order === "session-first" || order === "delayed") compactExtension(pi);
+  extensionLinks(pi).hooks.config = () => ({ ...DEFAULT_CONFIG });
+  const tool = captureContextTool(tools, NAVIGATION_TOOL_NAME);
+  const sm = SessionManager.inMemory();
+  const root = sm.appendMessage({ role: "user", content: "start", timestamp: 1 });
+  const rule = { kind: "constraint", text: "private rule", origin: "user", status: "open", gen: 1, born: 1, ev: [root] };
+  const block = { ...emptyBlock(), gen: 1, seq: 5, entries: [
+    { ...rule, id: "c1" }, { ...rule, id: "c2" }, { ...rule, kind: "issue", id: "i3" },
+    { ...rule, kind: "decision", id: "d4" },
+  ] };
+  const first = sm.appendCompaction("first", root, 1_000, { engine: "block/1", block });
+  if (order === "session-first") {
+    sm.appendCustomEntry(RECEIPT_ENTRY, { version: 1, kind: "applied" });
+    sm.appendCustomEntry(RECEIPT_ENTRY, { version: 1, kind: "summary-fallback" });
+  }
+  const entry = buildSummaryAnchor(sm, { summary: "first" })!;
+  if (order === "delayed") sm.appendMessage({ ...anchorCall("retry", "retry"), content: [{ type: "text", text: "retried" }] });
+  const anchor = sm.appendCustomMessageEntry(entry.customType, entry.content, entry.display, entry.details);
+  const view = async (target: string, include_delta = true) => {
+    const result = await tool.execute("inspect", { action: "view", target, include_delta }, undefined, undefined, { sessionManager: sm });
+    const text = result.content[0]!.text;
+    expect(text).not.toContain("private rule");
+    return JSON.parse(text.slice(text.indexOf("\n") + 1));
+  };
+  expect(await view("latest")).toMatchObject({ id: anchor, historical: true, newer_events_available: false, delta: "unknown" });
+  expect(await view(anchor, false)).not.toHaveProperty("delta");
+  const next = { ...block, gen: 2, seq: 6, entries: [
+    { ...block.entries[0], gen: 2, status: "superseded", closedGen: 2, by: "c5" },
+    { ...block.entries[1], gen: 2, text: "private rule updated" },
+    { ...block.entries[2], gen: 2, status: "closed", closedGen: 2 },
+    { ...rule, id: "c5", gen: 2, born: 2 },
+  ] };
+  const second = sm.appendCompaction("second", root, 1_000, { engine: "block/1", blockBaseEntryId: first, block: next });
+  const third = { ...next, gen: 3, entries: [next.entries[1], { ...block.entries[2], gen: 3 }, next.entries[3]] };
+  sm.appendCompaction("third", root, 1_000, { engine: "block/1", blockBaseEntryId: second, block: third });
+  expect(await view(anchor)).toMatchObject({ historical: true, newer_events_available: true,
+    delta: order === "standalone" ? "unknown" : {
+      fromGeneration: 1, toGeneration: 3, added: 1, updated: 1, reopened: 1, closed: 1, superseded: 1, missing: 1,
+    } });
+  const manual = addAnchor(sm, "manual", "nothing changed").result;
+  expect((await view(manual)).delta).toBe("unknown");
+  for (const details of [undefined, { engine: "block/1", block: next },
+    { engine: "block/1", block: next, blockBaseEntryId: "sibling" },
+    { engine: "block/1", block: third, blockBaseEntryId: first },
+    { engine: "block/1", block: { ...next, entries: [null] }, blockBaseEntryId: first }]) {
+    sm.branch(anchor);
+    sm.appendCompaction("not comparable", root, 1_000, details);
+    expect((await view(anchor)).delta).toBe("unknown");
+  }
+  sm.branch(first);
+  const wrong = buildSummaryAnchor(sm, { summary: "unrelated" })!;
+  const mismatched = sm.appendCustomMessageEntry(wrong.customType, wrong.content, wrong.display, wrong.details);
+  sm.appendCompaction("second", root, 1_000, { engine: "block/1", blockBaseEntryId: first, block: next });
+  expect((await view(mismatched)).delta).toBe("unknown");
+  sm.branch(root);
+  expect(await view(anchor)).toMatchObject({ onBranch: false, newer_events_available: "unknown", delta: "unknown" });
 });
 
 it("keeps a human anchor and its summary when native Pi returns to it, even with agent tools off", async () => {

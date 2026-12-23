@@ -20,8 +20,21 @@ export interface NavigationController {
  handleCommand(args: string, ctx: ExtensionCommandContext): Promise<boolean>;
 }
 
+export interface CompactionDelta {
+ fromGeneration: number;
+ toGeneration: number;
+ added: number;
+ updated: number;
+ closed: number;
+ reopened: number;
+ superseded: number;
+ missing: number;
+}
+
 export interface NavigationHooks {
  config?: () => CompactConfig;
+ /** Only Compact can establish that two stored blocks belong to the same history. */
+ compactionDelta?(branch: readonly SessionEntry[], anchorIndex: number): CompactionDelta | undefined;
  mutationBlocked?: (ctx: ExtensionContext) => string | undefined;
  /** Absent: no ctx badge, and the early-anchor gate treats pressure as unavailable (fails closed). */
  contextPressure?: ContextPressureProvider;
