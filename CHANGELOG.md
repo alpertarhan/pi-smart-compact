@@ -4,17 +4,30 @@
 
 ## [Unreleased]
 
+## [11.2.0] - 2026-12-23
+
 ### Smart Compact
 
-- Protect user decisions from model-only replacements and withhold choices that conflict with their original messages. Keep decision and response pairs together in the continuity ledger.
-- Reconcile duplicate completion reports by the cited results. A failed retry keeps work pending, and unsupported reports stay unconfirmed in history.
-- Give active decisions and open issues room before unpinned paths. Show the current auto mode and distinguish the recent-token preset from the manual target.
-- Prompt for uncertainty and side effects in rewind reports. Plain text still works.
+- Keep user decisions and their conditions together. A new user decision must match a whole message of up to 2,000 characters after scrubbing. A model suggestion cannot replace it. Scope changes, withdrawals and reinstatements to the choice the user named.
+- Separate verified work in **Done** from unconfirmed claims in **Reported**. Match a retry to the failed operation and check test counts against the latest matching result. An edit inside `codemode` can satisfy a matching edit step, not a review or a test.
+- Keep recognized one-time approvals out of standing instructions. Mark old open issues for rechecking. Treat branch, worktree and process status as observations, not decisions.
+- Give active decisions and open issues more room in short summaries. At the 30-decision storage limit, keep pins first, then sourced user choices. Some model notes and unpinned paths may no longer fit.
+- Replace recognized window-local citations with session entry IDs. Show how many rules, decisions and issues reached the handoff in Status → Metrics. Keep the summary boundary intact when compaction interrupts a checkpoint.
+- Use the reader's context percentage consistently for Auto. Distinguish preset retention from manual targets. Skip unnecessary map lookups and avoid preparing a manual summary when Pi must keep the entire conversation. Track discarded preparations and omit incomplete cost totals.
 
-### Smart Session
+### Smart Session 0.1.2 (optional)
 
-- Read the latest anchor or compaction anchor on the current branch with `view`. Keep exact matches and pivot targets unchanged.
-- Keep conditions intact when shortening compaction anchors and handoff ledgers.
+- Open the latest anchor or compaction on this branch with `view`. Exact names and labels still win. Pivot targets are unchanged.
+- Mark historical views and report newer activity. With Compact 11.2.0, `include_delta` counts changes between linked compactions, not file edits.
+- Shorten handoffs between records to preserve conditions. Skip stale compaction anchors and exclude withdrawn goals from memory queries.
+
+### Upgrading from 11.1.0
+
+Update Compact first, then Session if installed, and run `/reload`. Memory stays at 0.1.1. No settings or data migration is required. To roll back, reinstall Compact 11.1.0 and, if used, Session 0.1.1.
+
+### Validation limits
+
+The release owner approved direct stable publication for 11.2.0 only. The [candidate measurements](https://github.com/alpertarhan/pi-smart-compact/blob/main/docs/evaluation.md#continuity-in-1120-rc3) compare local builds, not published prereleases. The independent four-session replay, 50 live compactions over three days on two machines, live downgrade and return, Data Confidence ≥85 and a fresh Claude subscription adapter check remain unverified.
 
 ## [11.1.0] - 2026-12-17
 

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-23
+
+- Read the newest anchor or compaction on this branch with `view` and `latest` or `latest-compaction`. Exact names and labels take precedence. Pivot still requires an exact target.
+- Show whether an anchor has newer entries. With Compact 11.2.0, request change counts between comparable compactions with `include_delta`. Without a comparable later block, the result is `unknown`.
+- Keep conditions together in handoffs. Skip stale compaction anchors and exclude revoked goals from the ledger and memory queries.
+
 ## [0.1.1] - 2026-12-17
 
 - Keep the requested anchor on the branch when viewing or pivoting to the second anchor in a tool batch, including batches that start with a read.
