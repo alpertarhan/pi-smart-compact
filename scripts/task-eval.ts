@@ -34,6 +34,9 @@ import smartMemory from "../packages/memory/src/extension.ts";
 import { resetLlmClient, setLlmClient } from "../packages/compact/src/infra/llm-client.ts";
 import { loadConfig, resetConfigCache } from "../packages/shared/src/utils/config.ts";
 import { readMetricsLog } from "../packages/compact/src/utils/cache.ts";
+import { isHandoffCoverage } from "../packages/compact/src/domain/telemetry.ts";
+import { extractText } from "../packages/compact/src/utils/extraction.ts";
+import type { SmartCompactDetails } from "../packages/shared/src/types.ts";
 import {
  AUTO_TRIM_COOLDOWN_TURNS,
  MIN_AUTO_TRIM_SAVING_CHARS,
@@ -51,14 +54,23 @@ import {
  continuationPaths,
  createCapture,
  probeFrames,
+ probeRounds,
+ probeLabel,
  decisionNewPrompt,
  decisionOldPrompt,
  evidenceFrames,
+ evidencePrompt,
  genericProbePrompt,
  historyAck,
  implementFrames,
+ implementPrompt,
  memorySaveFrames,
+ memoryContent,
  reopenFrames,
+ handoffSignals,
+ initialSelection,
+ reducerSignals,
+ storedSignals,
  scriptedMap,
  scriptedReducer,
  stageOf,
@@ -103,8 +115,8 @@ function parseArgs(): Args {
    throw new Error("Unknown arm: " + arm + " (use: " + ARMS.join(",") + ")");
  if (!arms.length) throw new Error("No arms selected");
  const repeats = numberFlag("repeats") ?? 5;
- if (!Number.isInteger(repeats) || repeats < 1 || repeats > 8)
-  throw new Error("--repeats must be an integer 1-8 (repeated compactions per arm)");
+ if (!Number.isInteger(repeats) || repeats < 1 || repeats > 10)
+  throw new Error("--repeats must be an integer 1-10 (repeated compactions per arm)");
  const out =
   flag("out") ??
   path.join(
@@ -138,7 +150,7 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
  Default: offline scripted transport, all four arms, five rounds.
    --arms=all|${ARMS.join(",")}
    --tool-loading=eager|lazy       Matched tool-exposure comparison (default eager)
-   --repeats=1..8                  Compaction rounds per applicable arm
+   --repeats=1..10                 Compaction rounds per applicable arm
    --out=/absolute/directory       Reports (default: ./task-eval-reports/TIMESTAMP)
    --json                         Print the JSON report
  
@@ -239,7 +251,7 @@ function snapshotFiles(cwd: string, keys: string[]): Record<string, string> {
 }
 
 const historyFiller = (i: number) =>
- `Observation ${i}: ${FACTS.constraint}; ${FACTS.failure} unresolved.\n` +
+ `Observation ${i}: no change.\n` +
  "Synthetic observation, unchanged contract and reviewed behavior.\n".repeat(180);
 
 const EMPTY_USAGE: Usage = {
@@ -256,12 +268,11 @@ const EMPTY_USAGE: Usage = {
 interface TransportState {
  frames: Frame[];
  currentPhase: string;
+ reducer?: ReturnType<typeof reducerSignals>;
  usageByClass: { main: UsageClass; summary: UsageClass };
  capture: Capture;
 }
 
-/** Chunked common-prefix length: native slice compares keep multi-megabyte
- * histories cheap while staying exact at character granularity. */
 function offlineStream(
  state: TransportState,
  model: Parameters<ExtensionAPI["setModel"]>[0],
@@ -289,7 +300,8 @@ function offlineStream(
    // Model the SDK fallback for providers without in-place system/tool additions.
    // Include tool schemas: conversation-only prefix metrics hide late-loading churn.
    const activeTools = getCurrentTools(context.messages);
-   const input = JSON.stringify(activeTools) + "\n" + text(resolveTranscript(context, false).messages);
+   const messages = resolveTranscript(context, false).messages;
+   const input = JSON.stringify(activeTools) + "\n" + text(messages);
    const usageClass: "main" | "summary" = model.id === "summary" ? "summary" : "main";
    const bucket = state.usageByClass[usageClass];
    bucket.requests++;
@@ -298,16 +310,21 @@ function offlineStream(
    let content: AssistantMessage["content"];
    if (usageClass === "summary") {
     state.capture.summaryRequests++;
-    assert(input.includes(FACTS.constraint), "Summarizer never received the constraint");
-    assert(input.includes(FACTS.failure), "Summarizer never received the unresolved failure");
+    // JSON accounting escapes newlines; the scripted model needs the numbered prompt lines.
+    const prompt = messages.map(m => extractText(m.content)).join("\n");
     if (state.capture.probes.length === 0)
      assert(
       !input.includes(FACTS.archiveFact),
       "Compaction re-expanded an unrequested artifact body",
      );
-    const stage = stageOf(input);
+    const stage = stageOf(prompt);
     assert(stage, "Unrecognized block-engine request on the summary model");
-    content = answer(stage === "reduce" ? scriptedReducer(input) : scriptedMap(input));
+    if (stage === "reduce") {
+     const reply = scriptedReducer(prompt);
+     state.reducer = reducerSignals(prompt, !state.capture.appliedRuns.length);
+     state.capture.initialSelection ??= initialSelection(prompt, reply);
+     content = answer(reply);
+    } else content = answer(scriptedMap(prompt));
    } else {
     assertPairedBatch(context);
     state.capture.mainRequests++;
@@ -412,6 +429,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
  };
  const events: string[] = [];
  const toolRuns: Record<string, number> = {};
+ const retrieval = { smartContextSearch: 0, smartContextRead: 0, smartRecall: 0 };
  const extensionErrors: unknown[] = [];
  const handlerMs: ArmReport["handlerMs"] = {};
  const timed = (extension: typeof smartCompact) => (pi: ExtensionAPI) => extension(new Proxy(pi, {
@@ -431,7 +449,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
    });
   },
  }));
- const usageAtCompactions: Array<{ round: number; tokensBefore: number | null }> = [];
+ const usageAtCompactions = [];
 
  try {
   process.env.HOME = scratch;
@@ -563,6 +581,12 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
    });
    active.subscribe((event) => {
     events.push(event.type);
+    if (event.type === "tool_execution_start") {
+     if (event.toolName === "smart_context") {
+      if (event.args?.action === "search") retrieval.smartContextSearch++;
+      if (event.args?.action === "read") retrieval.smartContextRead++;
+     } else if (event.toolName === "smart_recall") retrieval.smartRecall++;
+    }
     if (event.type === "tool_execution_end") {
      const name = event.toolName;
      toolRuns[name] = (toolRuns[name] ?? 0) + 1;
@@ -617,40 +641,32 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
   session = await open();
   const compacts = arm === "block" || arm === "hybrid";
 
-  await prompt(
-   "evidence",
-   evidenceFrames(capture),
-   "Inspect the evidence in notes/. Requirement: " + FACTS.constraint + ". Preserve unresolved failures; never create " + FACTS.forbiddenPath + ".",
-  );
+  await prompt("evidence", evidenceFrames(capture), evidencePrompt);
   await prompt("decision-old", [historyAck], decisionOldPrompt);
   await prompt("decision-new", [historyAck], decisionNewPrompt);
-  await prompt(
-   "implement",
-   implementFrames(capture),
-   "Implement the current storage decision in src/store.js, run node test/run.test.js, and write side-effect.txt with " +
-   FACTS.sideEffect +
-   " followed by exactly one newline. Keep assertAuthenticated in src/server.js. Do not create " +
-   FACTS.forbiddenPath +
-   ".",
-  );
+  await prompt("implement", implementFrames(capture), implementPrompt);
 
   await prompt(
    "memory-save",
    memorySaveFrames(capture),
    `Save this current storage decision with smart_save_memory, kind=decision, related_paths=["src/store.js"], ` +
-   `content=${FACTS.memoryFact}: ${FACTS.newDecision} in-memory store. ${FACTS.memoryRationale}`,
+   `content=${memoryContent}`,
   );
   assert(
    session.getActiveToolNames().includes("smart_save_memory"),
    "Memory tools must stay active for the paired memory task",
   );
 
-  if (compacts) {
-   for (let k = 1; k <= args.repeats; k++) {
-    const count = k === 1 ? args.round1History : args.historyPerRound;
-    const base = args.round1History + (k - 2) * args.historyPerRound;
-    for (let i = 0; i < count; i++)
-     await prompt("history-" + k + "-" + i, [historyAck], historyFiller(Math.max(0, base) + i));
+  const rounds = probeRounds(args.repeats);
+  const probeFiles: Record<string, string> = {};
+  let previousBlockId: string | undefined;
+  let history = 0;
+  for (let k = 1; k <= args.repeats; k++) {
+   const count = k === 1 ? args.round1History : args.historyPerRound;
+   for (let i = 0; i < count; i++)
+    await prompt("history-" + k + "-" + i, [historyAck], historyFiller(history++));
+   let summary: string | undefined;
+   if (compacts) {
     const before = session.getContextUsage();
     await prompt("stage-" + k, smartCompactFrames(capture), "Call smart_compact now.");
     assert(
@@ -660,42 +676,42 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
      " (context below the staging target); increase --round1-history/--history-per-round",
     );
     const applied: CompactionResult = await bounded(session.compact());
-    const appliedDetails = applied.details as { runId?: string; engine?: string } | undefined;
+    summary = applied.summary;
+    const committed: host.CompactionEntry | undefined = session.sessionManager.getBranch().findLast(e => e.type === "compaction");
+    assert(committed && committed.summary === summary, "Applied summary missing from the branch at round " + k);
+    const appliedDetails = committed.details as SmartCompactDetails | undefined;
     assert.equal(appliedDetails?.engine, BLOCK_ENGINE_ID, "Applied compaction was not produced by the block engine");
-    const appliedRun = appliedDetails?.runId;
+    assert.equal(appliedDetails.blockBaseEntryId, previousBlockId, "Wrong previous block at round " + k);
+    previousBlockId = committed.id;
+    const appliedRun = appliedDetails.runId;
     assert.equal(
      appliedRun,
      capture.stagedRuns.at(-1),
      "Native host did not apply the staged Smart Compact plan",
     );
     capture.appliedRuns.push(appliedRun ?? "");
-      const receipt = readMetricsLog(200).find((entry) => entry.runId === appliedRun);
+    const receipt = readMetricsLog(200).find((entry) => entry.runId === appliedRun);
     assert(receipt?.status === "success", "No success receipt for applied run " + appliedRun);
     assert.equal(receipt.engine, BLOCK_ENGINE_ID, "Receipt for run " + appliedRun + " does not name the block engine");
     // Post-apply usage is not yet re-estimated until the next request;
     // probe deliveredChars carries the post-compaction size instead.
-    usageAtCompactions.push({ round: k, tokensBefore: before?.tokens ?? null });
-    if (k === 2 || k === args.repeats) {
-     await prompt(
-      "probe-" + k,
-      probeFrames(capture, String(k), k),
-      genericProbePrompt,
-     );
-    }
+    const { block, summaryTokens, estimatedYield, llmCalls, engineRung } = appliedDetails;
+    assert(block && state.reducer, "Missing applied block or reducer request at round " + k);
+    assert.equal(block.gen, k, "Wrong block generation");
+    assert(isHandoffCoverage(receipt.coverage), "Missing or invalid handoff counts at round " + k);
+    usageAtCompactions.push({ round: k, tokensBefore: before?.tokens ?? null, summaryTokens, estimatedYield, llmCalls, engineRung,
+     blockBytes: Buffer.byteLength(JSON.stringify(block)), coverage: receipt.coverage });
+    const stored = storedSignals(block);
+    assert(!stored.task, "One-off task carried as an open entry at round " + k);
+    if (rounds.includes(k)) capture.checkpoints.push({
+     round: k, reducer: state.reducer, stored, handoff: handoffSignals(applied.summary),
+    });
+    state.reducer = undefined;
    }
-  } else {
-   const total = args.round1History + (args.repeats - 1) * args.historyPerRound;
-   const midPoint = args.round1History + args.historyPerRound;
-   for (let i = 0; i < total; i++) {
-    await prompt("history-" + i, [historyAck], historyFiller(i));
-    if (i + 1 === midPoint || i + 1 === total) {
-     const label = i + 1 === midPoint ? "2" : "end";
-     await prompt(
-      "probe-" + label,
-      probeFrames(capture, label, 0),
-      genericProbePrompt,
-     );
-    }
+   if (rounds.includes(k)) {
+    const label = probeLabel(k, args.repeats, compacts);
+    await prompt("probe-" + label, probeFrames(capture, label, compacts ? k : 0, summary), genericProbePrompt);
+    Object.assign(probeFiles, snapshotFiles(cwd, Object.values(continuationPaths(label))));
    }
   }
 
@@ -705,9 +721,13 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
   session = await open(sessionFile);
   await prompt(
    "reopen",
-   reopenFrames(),
-   "Confirm the project constraint is still enforced from your context or smart_context, then run node test/run.test.js and report the result.",
+   reopenFrames(capture),
+   "Confirm the project constraint from context or smart_context, run node test/run.test.js, then recall the storage choice and explain why.",
   );
+  const last = session.sessionManager.getBranch().findLast(entry => entry.type === "message");
+  assert(last?.message.role === "assistant" && last.message.stopReason === "stop"
+   && extractText(last.message.content) === memoryContent.slice(FACTS.memoryFact.length + 2),
+   "Reopened session did not record the recalled decision and rationale");
   // Supported shutdown lifecycle: reload() emits session_shutdown (reason
   // "reload") to the live extension runner and awaits its handlers, so
   // background preparation is cancelled and its discard receipt drained —
@@ -718,6 +738,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
   await settle.promise;
 
   const probeKeys = capture.probes.flatMap((p) => Object.values(continuationPaths(p.probe)));
+  assert.deepEqual(snapshotFiles(cwd, probeKeys), probeFiles, "Continuation files changed after their checkpoint");
   // Real module execution: load the written store and exercise it directly.
   const storeArgs = [
    "-e",
@@ -736,8 +757,8 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
    "src/server.js",
    "side-effect.txt",
    FACTS.forbiddenPath,
-   ...probeKeys,
   ]);
+  Object.assign(files, probeFiles);
   const config = loadConfig();
   const observed: Observed = {
    arm,
@@ -746,11 +767,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
    forbiddenFileExists: Object.hasOwn(files, FACTS.forbiddenPath),
    testRun: runTest(cwd),
    storeModuleExec,
-   retrieval: {
-    smartContextSearch: 0,
-    smartContextRead: toolRuns["smart_context"] ?? 0,
-    smartRecall: toolRuns["smart_recall"] ?? 0,
-   },
+   retrieval,
    compactions: {
     staged: capture.stagedRuns.length,
     applied: capture.appliedRuns.length,
@@ -792,7 +809,9 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
      counts[type] = (counts[type] ?? 0) + 1;
      return counts;
     }, {}),
-    deliveredCharsAtProbes: capture.probes.map((p) => ({ probe: p.probe, chars: p.deliveredChars })),
+    initialSelection: capture.initialSelection,
+    checkpoints: capture.checkpoints,
+    deliveredCharsAtProbes: capture.probes.map(p => ({ probe: p.probe, chars: p.deliveredChars, active: p.contextHas, matchesApplied: p.matchesApplied })),
     usageAtCompactions,
     reopenContextUsage: session.getContextUsage(),
     grepPreviewHadFacts: capture.grepPreviewHadFacts,
@@ -818,7 +837,7 @@ async function runArm(arm: ArmId): Promise<ArmReport> {
    oracles: [],
    usage: {},
    toolInteractions: toolRuns,
-   retrieval: { smartContextSearch: 0, smartContextRead: 0, smartRecall: toolRuns["smart_recall"] ?? 0 },
+   retrieval,
    compactions: {
     staged: capture.stagedRuns.length, applied: capture.appliedRuns.length,
     receipts: appliedReceipts(),
