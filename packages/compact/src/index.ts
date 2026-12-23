@@ -75,7 +75,7 @@ import { observeThinkingBinding } from "./app/thinking-binding.ts";
 import { createFooterState } from "./app/footer-status.ts";
 import { type FooterSegment, createFooterStatus } from "../../shared/src/ui/footer-status.ts";
 import { createContextToolExposure, registerContextToolLoader } from "./app/lazy-tools.ts";
-import { buildSummaryAnchor } from "./app/summary-anchor.ts";
+import { buildSummaryAnchor, compactionDelta } from "./app/summary-anchor.ts";
 export { findModelById, resolveModels } from "./app/model-routing.ts";
 
 /** Provider-reported usage of the staged run for Pi's session totals; never a local estimate. */
@@ -319,6 +319,7 @@ export function registerCompact(pi: ExtensionAPI): void {
  };
  Object.assign(extensions.hooks, {
   config: automaticConfig,
+  compactionDelta,
   mutationBlocked: ctx => isRunning.isSessionActive(resolveSessionId(ctx)) ? "Compaction is running; wait for it to finish." : undefined,
   contextPressure: ctx => contextPressure(ctx, automaticConfig()),
   onAnchor: (ctx, originId, callId, signal, userConfirmed) => {
