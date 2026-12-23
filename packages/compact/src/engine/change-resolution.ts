@@ -159,6 +159,10 @@ export function withdrawsPeerRequest(entry: BlockEntry, op: BlockOp, at: number,
  return change?.intent === "withdraw" && matchesChange(change, entry, subjectOf(op), [], ctx, source.entryId);
 }
 
+function taskScope(text: string) {
+ return text.toLowerCase().replace(/\blocally\b/g, "local").match(/\b(?:production|prod|staging|development|dev|preview|local|qa)\b/g)?.join();
+}
+
 export function confirmsTask(
  user: string, id: string | null, claim: string, proof: UserEvidence | undefined, literals: ReadonlyMap<string, BlockLiteral>,
 ) {
@@ -172,6 +176,7 @@ export function confirmsTask(
   return parts.some((part, i) => {
    const at = phraseIndex(part.toLowerCase(), target);
    if (at < 0 || part.includes("[REDACTED:")) return false;
+   if (taskScope(part) !== taskScope(claim)) return false;
    const head = part.slice(0, at).trimStart();
    const tail = part.slice(at + target.length).trim();
    // In “the report for X passed”, X is not the subject of the result.
@@ -259,7 +264,7 @@ export function resolveUserChanges(actions: BlockOp[], entries: ReadonlyMap<stri
 }
 
 /** A rejected directive cannot become active by being repeated outside ops. History remains verbatim. */
-export function groundedNarrative(out: ReducerOutput, refused: ReadonlySet<BlockOp>, literals: EvidenceContext["literals"]) {
+export function groundedNarrative(out: ReducerOutput, refused: ReadonlySet<BlockOp>, literals: EvidenceContext["literals"], active: (text: string) => boolean) {
  const blocked = new Set<string>();
  const fragments = new Set<string>();
  for (const literal of literals.values()) if (literal.partial) fragments.add(directiveKey(literal.text));
@@ -268,8 +273,9 @@ export function groundedNarrative(out: ReducerOutput, refused: ReadonlySet<Block
   const literal = literals.get(op.lit) ?? literals.get(op.lit.split(".", 1)[0]);
   if (literal?.origin === "user") blocked.add(directiveKey(literal.text));
  }
- if (!blocked.size && !fragments.size) return out;
  const allowed = (text: string) => {
+  if (!active(text)) return false;
+  if (!blocked.size && !fragments.size) return true;
   const key = directiveKey(text);
   if (!key) return true;
   for (const source of blocked) if (source.startsWith(key)) return false;

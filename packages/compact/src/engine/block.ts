@@ -16,6 +16,7 @@ import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { HISTORY_SUMMARY_RE, isNonLiveConstraintText } from "../utils/extraction.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
+import { legacyGoal, observation, pastDecision, transient } from "../domain/continuity.ts";
 import { directiveKey, labelledEvidence } from "../domain/summary-parse.ts";
 
 const OPS_CAP = 40;
@@ -38,6 +39,13 @@ export const goalBound = (budgetTokens = Number.POSITIVE_INFINITY) => Math.min(G
 
 /** The goal as it is stored or shown: one line of at most goalBound characters. */
 export const boundGoal = (text: string, budgetTokens = Number.POSITIVE_INFINITY) => oneLine(text).slice(0, goalBound(budgetTokens)) || null;
+// A reducer can repeat or reword an old issue without observing it again.
+export const carriedIssue = (entry: BlockEntry, gen: number, generations = 3) =>
+ entry.kind === "issue" && entry.status === "open" && entry.born <= gen - generations;
+
+export const needsRecheck = (entry: BlockEntry, gen: number) =>
+ carriedIssue(entry, gen) || (entry.kind === "issue" && !!observation(entry.text));
+
 const DECISIONS_KEPT = 30;
 const ENTRY_TEXT_CAP = 300;
 const REJECTED_CAP = 200;
@@ -65,7 +73,7 @@ export interface EvidenceContext {
  entryIds: readonly (string | null)[];
  /** A live user turn, optionally matching its entire scrubbed text. */
  isUser: (index: number, wholeText?: string) => boolean;
- supportsCompletion: (index: number, claim: string, proof?: UserEvidence) => boolean;
+ supportsCompletion: (index: number, claim: string, proof?: UserEvidence, signature?: string) => boolean;
  /** Source entry id to the last occurrence of the same original words in this window. */
  latestUserTurn: ReadonlyMap<string, number>;
  sameRedactedScope?: (entry: BlockEntry, sourceId: string) => boolean;
@@ -174,14 +182,30 @@ export function isBlockRecord(value: unknown): value is ContinuityBlock {
  return (block.seq as number) > largest;
 }
 
-const isSummaryDecision = (kind: BlockKind, source?: Sourced) =>
- kind === "decision" && source?.origin === "model" && HISTORY_SUMMARY_RE.test(source.text);
+const historyOnly = (kind: BlockKind, source: Sourced) =>
+ (kind === "decision" && source.origin === "model" && HISTORY_SUMMARY_RE.test(source.text))
+ || (source.origin !== "peer" && (kind === "issue" ? !!observation(source.text)
+  : kind === "decision" ? pastDecision(source.text) : transient(source.text)));
 
-/** Older versions could mistake a Pi summary for a decision. Leave the session record intact. */
+/** Filter the active projection, never rewrite earlier session entries. */
 export function adoptBlock(block: ContinuityBlock): ContinuityBlock {
- const stale = (entry: BlockEntry) => entry.status === "open" && isSummaryDecision(entry.kind, entry);
- if (block.entries.some(stale)) block = { ...block, entries: block.entries.filter(entry => !stale(entry)) };
- if (block.recent?.some(item => !isRecentItem(item))) block = { ...block, recent: block.recent.filter(isRecentItem) };
+ // An existing issue can be pinned. Its title alone cannot dismiss it.
+ const stale = (entry: BlockEntry) => entry.kind !== "issue" && entry.status === "open" && historyOnly(entry.kind, entry);
+ const keepRecent = (item: BlockRecentItem) => isRecentItem(item) && (item.kind !== "done" || !observation(item.text));
+ if (block.recent?.some(item => !keepRecent(item))) block = { ...block, recent: block.recent.filter(keepRecent) };
+ const past = block.entries.filter(stale);
+ if (block.goal && (transient(block.goal) || (past.length && !goalPreview(block, Infinity)))) block = { ...block, goal: null };
+ if (past.length) {
+  const recent = [...(block.recent ?? [])];
+  for (const entry of past) {
+   if (entry.sourceMismatch || observation(entry.text) || HISTORY_SUMMARY_RE.test(entry.text)) continue;
+   const text = storedQuote(entry.text);
+   if (recent.some(item => item.text === text)) continue;
+   if (entry.origin === "user" && entry.ev.length) recent.push({ kind: "said", origin: "user", text, gen: entry.gen, by: "filled" });
+   else recent.push({ kind: "done", text: "Past approval, not current permission: " + text, gen: entry.gen, by: "outcome" });
+  }
+  block = { ...block, recent, entries: block.entries.filter(entry => !stale(entry)) };
+ }
  return block;
 }
 
@@ -219,7 +243,7 @@ export function clipText(text: string, max: number): string {
 
 /** Don't present the start of a user's choice as a separate, less restrictive goal. */
 export function goalPreview(block: ContinuityBlock, room: number, sources?: Iterable<BlockLiteral>): string {
- if (!block.goal || room <= 0) return "";
+ if (!block.goal || room <= 0 || transient(block.goal)) return "";
  const goal = oneLine(block.goal);
  const key = directiveKey(goal);
  if (!key) return "";
@@ -245,7 +269,7 @@ function messageIndex(ref: string): number | null {
  return match ? Number(match[1]) : null;
 }
 
-function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number[] {
+export function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number[] {
  const refs = Array.isArray(op.ev) ? op.ev : [];
  const out: number[] = [];
  for (const ref of refs) {
@@ -257,10 +281,10 @@ function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number[] {
  return out;
 }
 
-function onlyResolvedFailures(ev: string[] | undefined, ctx: EvidenceContext, task?: string): boolean {
+function onlyResolvedFailures(ev: string[] | undefined, ctx: EvidenceContext, task: string | undefined): boolean {
  return Array.isArray(ev) && ev.length > 0 && ev.every(ref => {
   const retry = ctx.resolvedFailures.get(ref);
-  return retry !== undefined && (!task || ctx.supportsCompletion(retry, task));
+  return retry !== undefined && !!task && ctx.supportsCompletion(retry, task);
  });
 }
 
@@ -410,7 +434,8 @@ export function currentProgress(block: ContinuityBlock, output: ReducerOutput, c
  }
  const earlier = new Set<string>();
  const inFlight = pending.filter(item => {
-  if (!movedOn || proposals.get(lastCitationIndex(item, ctx)) !== item || stillOpen(taskKey(item.t))) return true;
+  if (!movedOn || proposals.get(lastCitationIndex(item, ctx)) !== item || stillOpen(taskKey(item.t))
+   || !ctx.supportsCompletion(confirmedAt, item.t)) return true;
   earlier.add(taskKey(item.t));
   return false;
  });
@@ -481,6 +506,12 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  const byId = new Map(block.entries.map((entry) => [entry.id, entry]));
  const actions = ops.slice(0, OPS_CAP);
  const refused = resolveUserChanges(actions, byId, ctx);
+ const observations = new Set<string>();
+ const active = (text: string) => {
+  const state = observation(text);
+  if (state) observations.add(state);
+  return !state;
+ };
  const lastEvidence = (entry: BlockEntry) => Math.max(lastStoredIndex(entry, ctx), peerSources.get(entry.id) ?? -1);
  /** H4: one cited message must be both later than the entry's last evidence and have the authority over it (H5). */
  const laterAuthority = (entry: BlockEntry, indexes: number[], op?: BlockOp) => {
@@ -547,6 +578,10 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  const validatedText = (op: BlockOp, kind: BlockKind, source: Sourced | undefined, previous?: BlockEntry) => {
   const literal = op.lit ? ctx.literals.get(op.lit) : undefined;
   if (literal?.partial || (literal?.parent && previous)) return;
+  if (source && historyOnly(kind, source)) {
+   active(source.text);
+   return;
+  }
   if (kind !== "issue" && source?.origin === "user") {
    if (isTransientRequest(source.text)) return;
    if (op.op === "add" && op.intent !== (literal?.parent ? "independent" : "standing")) return;
@@ -561,7 +596,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    && !wholeUserChoice(op, source, previous)) return;
   if (kind === "decision") {
    if (source?.origin === "user") return wholeText(source, "Decision");
-   if (source?.role || source?.origin === "peer" || isSummaryDecision(kind, source)) return;
+   if (source?.role || source?.origin === "peer") return;
   }
   if (kind !== "constraint") return source && storedText(source.text, kind, ctx.scrub);
   if (source?.role !== "constraint" || (source.origin !== "user" && source.origin !== "peer")) {
@@ -663,10 +698,8 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    const current = indexes.some(index => {
     if (failure ? index <= last : index < last) return false;
     if (staysOpen) return true;
-    if (ctx.failedResults.has(index) || !ctx.supportsCompletion(index, entry.text, op)) return false;
-    if (!entry.sig || ctx.isUser(index)) return true;
-    const sig = ctx.resultSignatures.get(index);
-    return sig === entry.sig || (sig?.startsWith("free\0") && entry.sig.startsWith(sig.split("\0", 2).join("\0") + "\0"));
+    if (ctx.failedResults.has(index) || !ctx.supportsCompletion(index, entry.text, op, entry.sig)) return false;
+    return !entry.sig || ctx.isUser(index) || ctx.resultSignatures.get(index) === entry.sig;
    });
    if (!current || (!staysOpen && unresolvedAttempt(evidence, ctx, entry.text, op))) {
     bump("opsRejected");
@@ -744,7 +777,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
   const entry = byId.get(op.id);
   const indexes = evIndexesOf(op, ctx);
   const evidenced = entry && !entry.by && entry.status === "closed" && entry.closedGen === block.gen - 1
-   && !isSummaryDecision(entry.kind, entry)
+   && !historyOnly(entry.kind, entry)
    && (entry.kind === "issue" ? indexes.some((index) => ctx.isErrorResult(index)) && !unrelatedOrResolved(entry, indexes) : laterAuthority(entry, indexes));
   if (!evidenced) {
    bump("reopenOpsRejected");
@@ -791,7 +824,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
    continue;
   }
   if ((op.op === "add" || op.op === "supersede") && (op.kind ?? byId.get(op.id)?.kind) === "issue"
-    && onlyResolvedFailures(op.ev, ctx)) {
+    && onlyResolvedFailures(op.ev, ctx, entryText(op, ctx)?.text)) {
    bump("opsSkipped");
    continue;
   }
@@ -823,7 +856,7 @@ export function applyOps(block: ContinuityBlock, out: ReducerOutput, ctx: Eviden
  }
  counters.validOpsDiscarded += Math.max(0, ops.length - OPS_CAP);
  if (ops.length > OPS_CAP) (block.notes ??= []).push("ops over cap: " + (ops.length - OPS_CAP) + " valid ops not applied");
- return { counters, output: groundedNarrative(out, refused, ctx.literals) };
+ return { counters, observations, output: groundedNarrative(out, refused, ctx.literals, active) };
 }
 
 const HASH_RE = /\b(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/gi;
@@ -1061,9 +1094,11 @@ export function importLegacyState(base: ContinuityBlock, state: {
  openLoops: Array<{ type: string; status: string; summary: string }>;
 }, budgetTokens = Number.POSITIVE_INFINITY): ContinuityBlock {
  const block: ContinuityBlock = { ...base, entries: base.entries.map((entry) => ({ ...entry })) };
- if (state.goal) block.goal = boundGoal(state.goal, budgetTokens);
+ const goal = legacyGoal(state);
+ if (goal) block.goal = boundGoal(goal, budgetTokens);
  const openKeys = new Set(block.entries.filter((entry) => entry.status === "open").map((entry) => normalizeFactKey(entry.text)));
  const add = (kind: BlockKind, text: string, origin: BlockOrigin): void => {
+  if (historyOnly(kind, { origin, text })) return;
   const key = normalizeFactKey(text);
   if (openKeys.has(key)) return;
   openKeys.add(key);
@@ -1087,7 +1122,7 @@ export function importLegacyState(base: ContinuityBlock, state: {
   if (loop.status === "resolved" || loop.type === "bugfix") continue;
   add("issue", clipText(loop.summary, ENTRY_TEXT_CAP), "model");
  }
- const decisions = state.decisions.filter(item => !HISTORY_SUMMARY_RE.test(item.summary));
+ const decisions = state.decisions.filter(item => !HISTORY_SUMMARY_RE.test(item.summary) && !pastDecision(item.summary, item.userResponse));
  let omitted = 0;
  for (const { summary, userResponse } of decisions.slice(-DECISIONS_KEPT)) {
   const text = labelledEvidence(summary, typeof userResponse === "string" ? userResponse : "");

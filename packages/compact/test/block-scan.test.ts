@@ -376,14 +376,18 @@ describe("observedFacts (case 17)", () => {
     expect(facts.map(f => f.m)).toEqual([1, 5]);
   });
 
-  it("records a free-form tool's first success as a run fact keyed by tool, and failure text in a success opens nothing", () => {
+  it("distinguishes two scripts without storing their code; failure text in a success opens nothing", () => {
     const messages = [
       makeToolCallMessage("c1", "codemode", { code: "text(" }), makeToolResultMessage("c1", "codemode", "Script error:\nSyntaxError: a", true),
       makeToolCallMessage("c2", "codemode", { code: "text(1)" }), makeToolResultMessage("c2", "codemode", "Script completed\nFAIL: parser", false),
     ];
     const out = scan(messages);
-    expect(out.errors.map((error) => error.resolved)).toEqual([true]);
-    expect(out.facts.map((fact) => [fact.kind, fact.sig, fact.ok])).toEqual([["closed", "free" + String.fromCharCode(0) + "codemode" + String.fromCharCode(0) + "SyntaxError", undefined], ["run", "free" + String.fromCharCode(0) + "codemode", true]]);
+    expect(out.errors.map((error) => error.resolved)).toEqual([false]);
+    expect(out.facts.map(fact => [fact.kind, fact.ok])).toEqual([["open", undefined], ["run", true]]);
+    expect(out.facts[0].sig).toBe(out.resultSignatures.get(1));
+    expect(out.facts[1].sig).toBe(out.resultSignatures.get(3));
+    expect(out.facts[1].sig).not.toBe(out.facts[0].sig);
+    for (const fact of out.facts) expect(fact.sig).not.toContain("text(");
   });
 });
 

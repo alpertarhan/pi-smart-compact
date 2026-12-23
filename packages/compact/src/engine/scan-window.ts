@@ -3,7 +3,7 @@
 import type { BlockOrigin, LlmChunk, LlmMessage } from "../../../shared/src/types.ts";
 import type { BlockLiteral } from "./types.ts";
 import type { TokenEstimator } from "../../../shared/src/utils/tokens.ts";
-import { AGENT_MESH_TYPE, EXTENSION_MESSAGE_LABEL, TRIM_RISK_LINE_RE, TRUNC } from "../../../shared/src/constants.ts";
+import { AGENT_MESH_TYPE, EXTENSION_MESSAGE_LABEL, NO_OP_RE, TRIM_RISK_LINE_RE, TRUNC } from "../../../shared/src/constants.ts";
 import { ANCHOR_CUSTOM_TYPE, anchorFromEntry } from "../../../shared/src/app/navigation-data.ts";
 import {
  collectToolEvidence, type ToolEvidence, extractText, hasCommandFailureSignal, isCleanCommandExitOne, isInjectedMessage,
@@ -58,6 +58,7 @@ export interface ScanResult {
  /** Every tool result, including runs absent from the prompt. */
  resultSignatures: ReadonlyMap<number, string>;
  suiteRuns: ReadonlySet<number>;
+ tcIdx: ToolCallIndex;
  literals: Map<string, BlockLiteral>;
  steering: SteeringCandidate[];
  quotes: SaidCandidate[];
@@ -403,44 +404,43 @@ function observedFacts(messages: LlmMessage[], errors: ToolEvidence["errors"], t
  }
  const lastRun = new Map<string, { m: number; ok: boolean; tool: string; nonReplyCommand: boolean }>();
  const freeSuccess = new Map<string, { first: number; last: number }>();
+ const scripts = new Map<string, number>();
  for (let i = 0; i < messages.length; i++) {
   const message = messages[i];
   if (message.role !== "toolResult") continue;
   if (message.isError) failedResults.add(i);
   const call = toolCallForResult(tcIdx, message.toolCallId ?? "", i);
-  if (!call) {
-   // Without a call, compare only named tools; an anonymous result proves no retry.
-   const tool = normalizeToolName(message.toolName);
-   resultSignatures.set(i, "orphan" + NUL + (tool || NUL + i));
+  const sig = call && toolOperationSignature(call.name, call.arguments);
+  if (!call || !sig || !canMatchOperation(sig)) {
+   // A missing or ambiguous call still blocks completion, but can never prove a retry.
+   if (message.isError || failedResults.has(i)) resultSignatures.set(i, "orphan" + NUL + i);
    continue;
   }
   const operation = classifyToolOperation(call.arguments, call.name);
+  if (operation === "mutate" && !message.isError && NO_OP_RE.test(extractText(message.content))) continue;
+  resultSignatures.set(i, sig);
   if (operation === "unknown") {
-   const tool = normalizeToolName(call.name);
-   // Free-form facts group by tool; an uncited failure can contradict only the same script.
-   const code = call.arguments.code;
-   resultSignatures.set(i, "free" + NUL + tool + (typeof code === "string" && code ? NUL + code : ""));
    if (message.isError) continue;
+   const tool = normalizeToolName(call.name);
+   scripts.set(sig, i);
    const prior = freeSuccess.get(tool);
    if (prior) prior.last = i;
    else freeSuccess.set(tool, { first: i, last: i });
    continue;
   }
-  const sig = toolOperationSignature(call.name, call.arguments);
-  resultSignatures.set(i, sig);
   if (operation !== "execute") continue;
   const text = extractText(message.content);
   const command = shellCommandArgument(call.arguments);
   const ok = message.isError ? isCleanCommandExitOne(text, command) : !hasCommandFailureSignal(text, command);
   if (ok) {
    failedResults.delete(i);
-   if (!canMatchOperation(sig)) resultSignatures.delete(i);
-   else if (command && /^(?:(?:bun|npm|pnpm|yarn|cargo|dotnet) test|go test \.\/\.\.\.|pytest|node --test|vitest run)$/.test(command.trim())) suiteRuns.add(i);
+   if (command && /^(?:(?:bun|npm|pnpm|yarn|cargo|dotnet) test|go test \.\/\.\.\.|pytest|node --test|vitest run)$/.test(command.trim())) suiteRuns.add(i);
   } else failedResults.add(i);
   lastRun.set(sig, { m: i, ok, tool: call.name, nonReplyCommand: !!command && !AGM_REPLY.test(command) });
  }
  for (const [tool, { first, last }] of freeSuccess) {
-  push({ kind: "run", tool, sig: "free" + NUL + tool, text: first === last ? "first success" : "last success", m: last, ok: true });
+  push({ kind: "run", tool, sig: resultSignatures.get(last), text: first === last ? "first success" : "last success", m: last, ok: true });
+  scripts.delete(resultSignatures.get(last)!);
  }
  const runs = [...lastRun.entries()].sort((a, b) => Number(RUN_PREFERRED_RE.test(b[0])) - Number(RUN_PREFERRED_RE.test(a[0])));
  for (const [, run] of runs) {
@@ -449,8 +449,10 @@ function observedFacts(messages: LlmMessage[], errors: ToolEvidence["errors"], t
  // Only the prompt is capped. A later run still decides the issue even if no run fits.
  const promptFacts = facts.slice(0, Math.max(errors.length, FACT_CAP));
  for (const [tool, { first, last }] of freeSuccess) {
-  if (first !== last) push({ kind: "run", tool, sig: "free" + NUL + tool, text: "first success", m: first, ok: true });
+  if (first !== last) push({ kind: "run", tool, sig: resultSignatures.get(first), text: "first success", m: first, ok: true });
+  if (scripts.get(resultSignatures.get(first)!) === first) scripts.delete(resultSignatures.get(first)!);
  }
+ for (const [sig, m] of scripts) push({ kind: "run", tool: sig.split(NUL, 2)[1], sig, text: "passed", m, ok: true });
  return { promptFacts, failedResults, resultSignatures, suiteRuns, facts: facts.sort((a, b) => a.m - b.m) };
 }
 
@@ -561,7 +563,7 @@ export function scanWindow(input: ScanInput): ScanResult {
  }
  return {
   ...scanBatches(input), facts, promptFacts, failedResults, resultSignatures, suiteRuns, literals: index.literals, steering: index.steering, quotes: index.quotes, paths: index.paths, commands: index.commands,
-  fileOps, errors, counters: { customOmitted },
+  tcIdx, fileOps, errors, counters: { customOmitted },
  };
 }
 

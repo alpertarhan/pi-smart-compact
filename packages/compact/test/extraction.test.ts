@@ -95,6 +95,23 @@ describe("duplicate tool call ids", () => {
 });
 
 describe("trackFileOps", () => {
+  it("keeps late references and explicit failures without interpreting successful reads as commands", () => {
+    const text = "line: ölçüm output value;\n".repeat(1600);
+    const { fileOps, errors } = collectToolEvidence([
+      makeToolCallMessage("a", "read", { path: "README" }),
+      makeToolResultMessage("a", "read", text),
+      makeToolCallMessage("b", "read", { path: "NOTES" }),
+      makeToolResultMessage("b", "read", text + "docs/last.md\nCommand exited with code 2"),
+      makeToolCallMessage("c", "read", { path: "TODO" }),
+      makeToolResultMessage("c", "read", "Permission denied", true),
+      makeToolCallMessage("d", "bash", { command: "bun test" }),
+      makeToolResultMessage("d", "bash", "Command exited with code 2"),
+    ]);
+    expect(fileOps.referenced).toEqual(["docs/last.md"]);
+    expect(fileOps.read).toEqual(["README", "NOTES"]);
+    expect(errors.map(e => e.index)).toEqual([5, 7]);
+  });
+
   it("records no file effects for an exit-1 chain: later commands never ran", () => {
     // A non-zero exit means the chain stopped early; the rm/sed may never have
     // executed, so their file effects are unknowable (isError or not).
@@ -875,24 +892,25 @@ describe("catalogErrors retry resolution for free-form tools", () => {
     makeToolResultMessage(id, undefined, "Script error:\n" + message + "\n    at codemode.js:5:45\n\nNo tool calls were made.", true),
   ];
 
-  it("closes an error on the next success of the same tool when the script changed", () => {
+  it("keeps an error open when a successful script may have done something else", () => {
     const errors = catalogErrors([
       ...fails("1", "text(await tools.bash({ command: \"git status\" })"),
       makeToolCallMessage("2", "codemode", { code: "text(await run(\"git status\"));" }),
       makeToolResultMessage("2", undefined, "Script completed\nWall time 0.0 seconds\nOutput:\nnothing to commit", false),
     ]);
     expect(errors).toHaveLength(1);
-    expect(errors[0].resolved).toBe(true);
+    expect(errors[0].resolved).toBe(false);
   });
 
-  it("closes each of repeated errors of the same class on the next success of the tool", () => {
+  it("resolves only the matching script even for errors of the same class", () => {
     const errors = catalogErrors([
       ...fails("1", "text(\"unterminated"),
-      ...fails("2", "text(await run(\"git log\");"),
+      ...fails("2", "text(await run(\"git status\"));"),
       makeToolCallMessage("3", "codemode", { code: "text(await run(\"git status\"));" }),
       makeToolResultMessage("3", undefined, "Script completed", false),
     ]);
-    expect(errors.map((error) => error.resolved)).toEqual([true, true]);
+    expect(errors.map((error) => error.resolved)).toEqual([false, true]);
+    expect(errors[1].resolvedAt).toBe(5);
   });
 
   it("keeps two errors open until a success when the classes differ", () => {
@@ -904,14 +922,14 @@ describe("catalogErrors retry resolution for free-form tools", () => {
     expect(errors.map((error) => error.resolved)).toEqual([false, false]);
   });
 
-  it("closes errors of both classes on the next success of the tool", () => {
+  it("leaves both error classes open on an unrelated success", () => {
     const errors = catalogErrors([
       ...fails("1", "text(\"unterminated", "SyntaxError: unexpected end of string"),
       ...fails("2", "text(undefinedFn())", "ReferenceError: undefinedFn is not defined"),
       makeToolCallMessage("3", "codemode", { code: "text(await run(\"git status\"));" }),
       makeToolResultMessage("3", undefined, "Script completed", false),
     ]);
-    expect(errors.map((error) => error.resolved)).toEqual([true, true]);
+    expect(errors.map((error) => error.resolved)).toEqual([false, false]);
   });
 
   it("does not close an error on a success of a different tool", () => {

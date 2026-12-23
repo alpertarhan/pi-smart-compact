@@ -9,7 +9,7 @@ import { fingerprintContext } from "../src/app/pending-slot.ts";
 import { prepareInput, previousProjection } from "../src/app/steps/extract.ts";
 import { applyObserved, branchBlockState, findBase } from "../src/engine/plan.ts";
 import { runBlockEngine, type EngineOptions } from "../src/engine/run.ts";
-import { emptyBlock, goalBound } from "../src/engine/block.ts";
+import { emptyBlock, goalBound, importLegacyState } from "../src/engine/block.ts";
 import { mapBatchInput, scanWindow, type ScanResult } from "../src/engine/scan-window.ts";
 import { ModelCapacityError, YieldGateError } from "../src/domain/error-classes.ts";
 import { BudgetExceededError } from "../src/infra/services.ts";
@@ -20,7 +20,7 @@ import { getPreviousCompactionContext } from "../src/utils/helpers.ts";
 import { makeAssistantMessage, makeBlockEngineOptions, makeState, makeTieredRc, promptOf, makeToolCallMessage, makeToolResultMessage, makeUserMessage } from "./fixtures.ts";
 import { SecretScrubber } from "../../shared/src/domain/scrub.ts";
 import { createCompactionCommitStore } from "../src/app/compaction-commit-store.ts";
-import { isCompactionStateRecord, loadScopedCompactionState, saveCompactionState } from "../src/utils/state.ts";
+import { isCompactionStateRecord, loadScopedCompactionState, renderContinuityCapsule, saveCompactionState } from "../src/utils/state.ts";
 import { normalizeFactKey } from "../../shared/src/utils/text.ts";
 import { REASONING_OUTPUT_HEADROOM_TOKENS, MAX_TOOL_OUTPUT_CHARS } from "../../shared/src/constants.ts";
 import { resetConfigCache } from "../../shared/src/utils/config.ts";
@@ -246,7 +246,8 @@ describe("runBlockEngine", () => {
    { kind: "done", text: "Wrote CHANGELOG.md", gen: 1, by: "file" },
   ]);
   expect(out.rc.finalSummary).toContain("- gen 1 user said: Never push to main.");
-  expect(out.rc.finalSummary).toContain("- gen 1 done: Fixed the publish script");
+  expect(out.rc.finalSummary).toContain("- gen 1 reported: Fixed the publish script (unconfirmed)");
+  expect(out.rc.finalSummary).not.toContain("done: Fixed the publish script");
   expect(out.rc.details.block?.entries.map((entry) => entry.id + ":" + entry.text)).toEqual(["c1:Never push to main.", "d2:Use the block engine"]);
   expect(out.rc.finalSummary).toContain("Never push to main. [c1]");
   expect(out.rc.finalSummary).toContain("1. Open the PR");
@@ -1188,9 +1189,10 @@ describe("runBlockEngine", () => {
   const failingAgain = fresh();
   expect(applyObserved(failingAgain, { facts } as unknown as ScanResult, new Set())).toEqual({ autoClosed: 0, reopened: 0 });
   expect(failingAgain.entries.map((current) => current.id + ":" + current.status)).toEqual(["i1:open", "i2:open"]);
-  // The same facts the other way round end in a success, and close both.
+  // A legacy tool-only success cannot identify the script that failed.
   const passing = fresh();
-  expect(applyObserved(passing, { facts: [...facts].reverse() } as unknown as ScanResult, new Set())).toEqual({ autoClosed: 2, reopened: 0 });
+  expect(applyObserved(passing, { facts: [...facts].reverse() } as unknown as ScanResult, new Set())).toEqual({ autoClosed: 1, reopened: 0 });
+  expect(passing.entries.map(entry => entry.status)).toEqual(["closed", "open"]);
  });
 
  it("does not age or append to the stored history when preparing a new handoff", async () => {
@@ -1204,7 +1206,7 @@ describe("runBlockEngine", () => {
 
  it("uses the last result of a free-form tool for carried issues, not the order facts were collected", async () => {
   const call = (id: string, error: boolean) => [
-   makeToolCallMessage(id, "codemode", { code: error ? "oops()" : "return 1" }),
+   makeToolCallMessage(id, "codemode", { code: "runCheck()" }),
    makeToolResultMessage(id, "codemode", error ? "TypeError: oops is not a function" : "Script completed", error),
   ];
   const unchanged = JSON.stringify({ ops: [], next: ["Check the result"] });
@@ -1246,17 +1248,17 @@ describe("runBlockEngine", () => {
   expect(out.rc.details.openLoops).toHaveLength(0);
  });
 
- it("matches a wrapped tool success to the same tool's carried error", async () => {
+ it.each(["oops()", "return 1"])("checks wrapped tool identity and the full script: %s", async code => {
   const issue = { ops: [{ op: "add", kind: "issue", text: "Script failed", ev: ["m1"] }] };
   const failed = await runOn([
    makeToolCallMessage("a", "codemode", { code: "oops()" }),
    makeToolResultMessage("a", "codemode", "TypeError: oops is not a function", true),
   ], [], JSON.stringify(issue));
   const passed = await runOn([
-   makeToolCallMessage("b", "functions.codemode", { code: "return 1" }),
+   makeToolCallMessage("b", "functions.codemode", { code }),
    makeToolResultMessage("b", "functions.codemode", "Script completed"),
   ], [{ id: "b", type: "compaction", details: failed.rc.details }], reducer);
-  expect(passed.counters.autoClosed).toBe(1);
+  expect(passed.counters.autoClosed).toBe(code === "oops()" ? 1 : 0);
  });
 
  it("keeps unshown modified and read paths in the saved details", async () => {
@@ -1652,6 +1654,264 @@ describe("runBlockEngine", () => {
   expect(rc.finalSummary).toContain("Never deploy to production. [c1]");
  });
 
+ it.each([
+  "Yes, merge this PR just once.",
+  "You may merge PR #372 into main.",
+  "You may deploy just this once.",
+  "You may deploy this once.",
+  "tamam maine al kodu",
+  "Bir defaya mahsus, yalnızca PR #372 için merge izni veriyorum.",
+  "You may deploy only once, only to staging for Phase A.",
+  "Merge PR #372 into main.",
+ ])("keeps a single approval as history, not standing authority: %s", async grant => {
+  const ban = "Never deploy to production.";
+  const { rc } = await runOn([makeUserMessage(grant), makeUserMessage(ban)], [], JSON.stringify({
+   goal: { lit: "L0" }, quotes: ["q0"], ops: [
+    { op: "add", kind: "constraint", lit: "L0", intent: "standing" },
+    { op: "add", kind: "decision", lit: "L0", intent: "standing" },
+    { op: "add", kind: "constraint", lit: "L1", intent: "standing" },
+   ],
+  }));
+  const block = rc.details.block!;
+  expect(block.entries.map(e => e.text)).toEqual([ban]);
+  expect(block.recent?.some(e => e.kind === "said" && e.text === grant)).toBe(true);
+  expect(block.goal).toBeNull();
+
+  const older = { ...block, goal: grant, seq: 10, entries: [...block.entries,
+   { ...block.entries[0], id: "c8", text: grant }, { ...block.entries[0], id: "d9", kind: "decision", text: grant },
+  ] };
+  const branch = [{ id: "base", type: "compaction", details: { engine: "block/1", block: older } }];
+  const state = branchBlockState(branch)!;
+  expect(state.constraints.map(e => e.text)).toEqual([ban]);
+  expect(state.decisions).toEqual([]);
+  expect(state.goal).toBeNull();
+  const next = await runOn([makeUserMessage("Phase B: evaluate the next candidate.")], branch, JSON.stringify({ next: ["Compare builds."] }));
+  expect(next.rc.details.block!.entries.map(e => e.text)).toEqual([ban]);
+  expect(older.entries).toHaveLength(3);
+ });
+
+ it.each([
+  "You may deploy only once. Never merge to main.",
+  "Deploy only once per release.",
+  "Merge into main.",
+  "Deploy only once, only to staging.",
+  "Deploy to production only once.",
+  "Do not merge PR #372 into main.",
+  "Only merge to main after review.",
+  "Bu sefer de main'e alma.",
+ ])("never discards a lasting boundary as a standalone grant: %s", async rule => {
+  const { rc } = await runOn([makeUserMessage(rule)], [], JSON.stringify({
+   ops: [{ op: "add", kind: "constraint", lit: "L0", intent: "standing" }],
+  }));
+  expect(rc.details.block!.entries.map(e => e.text)).toEqual([rule]);
+  expect(rc.finalSummary).toContain(rule + " [c1]");
+ });
+
+ it.each([{ lit: "L0" }, { text: "Merge PR #372 into main." }, { lit: "L0", text: "Deploy to production." }])("ignores a grant instead of clearing an unrelated goal: %j", async goal => {
+  const block = { ...emptyBlock(), goal: "Fix the parser." };
+  const prior = { type: "compaction", id: "prior", details: { engine: "block/1", block } };
+  const { rc } = await runOn([makeUserMessage("Merge PR #372 into main.")], [prior], JSON.stringify({ goal, next: ["Read tests."] }));
+  expect(rc.details.block!.goal).toBe(block.goal);
+ });
+
+ it("does not expose a shorter goal or lose all context when adopting a past grant", async () => {
+  const text = "You may deploy to production only once.";
+  const block = { ...emptyBlock(), seq: 2, gen: 1, goal: "You may deploy to production.", entries: [
+   { id: "c1", kind: "constraint", origin: "user", status: "open", text, gen: 1, born: 1, ev: ["turn"] },
+  ] };
+  const branch = [{ type: "message", id: "turn", message: makeUserMessage(text) },
+   { type: "compaction", id: "prior", details: { engine: "block/1", block } }];
+  expect(branchBlockState(branch)?.goal).toBeNull();
+  const { rc } = await runOn([makeUserMessage("Continue.")], branch, '{"next":["Read tests."]}');
+  expect(rc.details.block!.goal).toBeNull();
+  expect(rc.finalSummary).toContain("gen 1 user said: " + text);
+  expect(rc.finalSummary).not.toContain(text + " [c1]");
+ });
+
+ it("keeps a shortened legacy goal from bypassing a one-time limit", () => {
+  const grant = "You may deploy to production only once.";
+  const state = makeState({ goal: "You may deploy to production.", constraints: [
+   { id: "c1", text: grant, category: "requirement", origin: "human", confidence: 1 },
+  ], decisions: [{ id: "d1", type: "explicit", summary: "Can I merge PR #372 into main?", userResponse: "Yes, merge PR #372 into main." }] });
+  expect(renderContinuityCapsule(state)).toBe("");
+  const block = importLegacyState(emptyBlock(), state);
+  expect(block.goal).toBeNull();
+  expect(block.entries).toEqual([]);
+ });
+
+ it("excludes approval dialogs before the legacy cap but preserves an answer's conditions", () => {
+  const grant = { id: "grant", summary: "Deploy to staging?", userResponse: "You may deploy only once.", type: "explicit" as const };
+  const choice = { ...grant, id: "limit", userResponse: "Only if CI passes. Never deploy to production." };
+  const state = makeState({ decisions: [choice, ...Array.from({ length: 29 }, (_, i) => ({ id: "d" + i, summary: "Keep option " + i, type: "implicit" as const })), grant] });
+  const imported = importLegacyState(emptyBlock(), state);
+  expect(imported.entries).toHaveLength(30);
+  expect(imported.entries[0].text).toContain(choice.userResponse);
+  const ledger = renderContinuityCapsule({ ...state, decisions: [grant, choice] });
+  expect(ledger).toContain(choice.userResponse);
+  expect(ledger).not.toContain(grant.userResponse);
+ });
+
+ it.each(["clean", "dirty", "unknown"])("uses the last git observation, not the reducer's worktree claim: %s", async status => {
+  const claim = "Worktree is clean.";
+  const check = (id: string, text: string) => [
+   makeToolCallMessage(id, "bash", { command: "git status" }),
+   makeToolResultMessage(id, "bash", "On branch main\n" + text),
+  ];
+  const { rc } = await runOn([
+   ...check("a", "nothing to commit, working tree clean"),
+   ...check("b", status === "dirty" ? "modified: docs/guide.md" : status === "clean" ? "nothing to commit, working tree clean" : "incomplete"),
+  ], [], JSON.stringify({
+   ops: [{ op: "add", kind: "decision", text: claim, ev: ["m1"] }],
+   done: [{ t: claim, s: "observed", ev: ["m1"] }], next: ["Inspect the next change."],
+  }));
+  expect(rc.finalSummary).not.toContain(claim);
+  expect(rc.finalSummary).toContain(status === "unknown" ? "Recheck worktree (unconfirmed)" : "Last observed worktree: " + status + "; recheck");
+  expect(rc.details.block!.entries).toEqual([]);
+  expect(rc.details.block!.recent?.some(item => item.text === claim)).toBe(false);
+  const branch = [{ type: "compaction", id: "prior", details: rc.details }];
+  expect(renderContinuityCapsule(branchBlockState(branch)!)).not.toContain(claim);
+  const next = await runOn([makeUserMessage("Continue.")], branch, '{"next":["Read tests."]}');
+  expect(next.rc.finalSummary).not.toMatch(/Worktree is clean|Last observed worktree/);
+ });
+
+ it.each([
+  ["Current branch: main", "branch"], ["On branch topic/a", "branch"],
+  ["Process 4281 is running.", "process"], ["The server is stopped.", "process"],
+  ["Working tree clean", "worktree"], ["Worktree temiz.", "worktree"],
+ ])("keeps a temporary observation out of carried choices and actions: %s", async (claim, kind) => {
+  const rule = "Never publish if the worktree is dirty.";
+  const { rc } = await runOn([makeUserMessage(rule), makeAssistantMessage(claim)], [], JSON.stringify({
+   goal: { text: claim }, ops: [
+    { op: "add", kind: "constraint", lit: "L0", intent: "standing" },
+    { op: "add", kind: "decision", text: claim, ev: ["m1"] },
+   ], done: [{ t: claim, s: "observed", ev: ["m1"] }], inFlight: [{ t: claim, s: "observed" }], next: [claim, "Read tests."],
+  }));
+  expect(rc.finalSummary).not.toContain(claim);
+  expect(rc.finalSummary).toContain("Recheck " + kind + " (unconfirmed)");
+  expect(rc.finalSummary).toContain("1. Read tests.");
+  expect(rc.details.block!.entries.map(e => e.text)).toEqual([rule]);
+  const legacy = makeState({ goal: claim, decisions: [{ id: "d1", summary: claim, type: "implicit" }] });
+  expect(renderContinuityCapsule(legacy)).not.toContain(claim);
+  expect(importLegacyState(emptyBlock(), legacy).entries).toEqual([]);
+ });
+
+ it.each(["git status\n", "git -C . status", "git status --porcelain", "git -C other status"])("invalidates a clean note after a later status command: %j", async command => {
+  const { rc } = await runOn([
+   makeToolCallMessage("a", "bash", { command: "git status" }),
+   makeToolResultMessage("a", "bash", "nothing to commit, working tree clean"),
+   makeToolCallMessage("b", "bash", { command }),
+   makeToolResultMessage("b", "bash", "modified: x.ts"),
+  ], [], JSON.stringify({ done: [{ t: "Worktree is clean.", s: "observed", ev: ["m1"] }] }));
+  expect(rc.finalSummary).toMatch(/Last observed worktree: dirty; recheck|Recheck worktree \(unconfirmed\)/);
+  expect(rc.finalSummary).not.toContain("worktree: clean");
+ });
+
+ it.each(["Worktree is clean.", "nothing to commit, working tree clean", "On branch topic"])("does not carry temporary status as an open issue: %s", async summary => {
+  const { rc } = await runOn([makeAssistantMessage(summary)], [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text: summary, ev: ["m0"] }], blocker: "i1",
+  }));
+  expect(rc.details.block!.entries).toEqual([]);
+  expect(rc.finalSummary).toContain("Recheck ");
+  expect(rc.finalSummary).not.toContain(summary);
+  const legacy = makeState({ openLoops: [{ id: "i1", type: "pending", summary, status: "open", priority: "normal", files: [] }] });
+  expect(importLegacyState(emptyBlock(), legacy).entries).toEqual([]);
+  expect(renderContinuityCapsule(legacy)).not.toContain(summary);
+ });
+
+ it.each([
+  "User approved merging PR #372 only if CI passes. Never deploy to production.",
+  "User approved merging PR #372. Never deploy to production.",
+  "Kullanıcı onayı verildi: PR #37 merge edilecek. Production'a deploy etme.",
+ ])("does not lose a condition or ban attached to a past PR report: %s", summary => {
+  const legacy = makeState({ decisions: [{ id: "d1", summary, type: "implicit" }] });
+  expect(renderContinuityCapsule(legacy)).toContain(summary);
+  expect(importLegacyState(emptyBlock(), legacy).entries[0].text).toBe(summary);
+ });
+
+ it("keeps destination-qualified past approvals out of a legacy handoff", () => {
+  const summary = "User approved merging PR #372 into main.";
+  const legacy = makeState({ decisions: [{ id: "d1", summary, type: "implicit" }] });
+  expect(renderContinuityCapsule(legacy)).not.toContain(summary);
+  expect(importLegacyState(emptyBlock(), legacy).entries).toEqual([]);
+ });
+
+ it.each([
+  "Kullanıcı onayı verildi: PR #37 merge edilecek; yayın A → B sırasıyla, yalnızca CI geçerse yapılacak.",
+  "Kullanıcı onayı verildi: PR #37 merge edilecek ve iki paket (CI geçmeden yayınlama) stable yayınlanacak.",
+ ])("retains a conditional rollout report intact: %s", summary => {
+  const legacy = makeState({ decisions: [{ id: "d1", summary, type: "implicit" }] });
+  expect(renderContinuityCapsule(legacy)).toContain(summary);
+  expect(importLegacyState(emptyBlock(), legacy).entries[0].text).toBe(summary);
+ });
+
+ it.each(["Server stopped", "Worker is dead."])("keeps a pin on a prior issue even if its title resembles status: %s", async text => {
+  const block = { ...emptyBlock(), gen: 3, seq: 2, entries: [
+   { id: "i1", kind: "issue", text, status: "open", origin: "model", gen: 1, born: 1, ev: [] },
+  ] };
+  const rc = prepareInput(makeTieredRc([makeUserMessage("Check rollout.")]));
+  rc.branch = [{ id: "base", type: "compaction", details: { engine: "block/1", block } }, ...rc.branch];
+  rc.loopOverrides = [{ id: "i1", summaryKey: normalizeFactKey(text), pinned: true }];
+  rc.compactionPlan = plan(); rc.totalTokens = 50_000;
+  const out = await runBlockEngine(rc, options({ complete: async () => makeAssistantMessage('{"blocker":"i1","next":["Read tests."]}') }));
+  expect(out.rc.details.openLoops?.map(e => e.id)).toEqual(["i1"]);
+  expect(out.rc.finalSummary).toContain("- Recheck: " + text + " [i1]");
+  expect(out.rc.finalSummary).toContain("Recheck earlier report [i1]");
+  expect(out.rc.details.block!.entries[0].status).toBe("open");
+ });
+
+ it("does not mistake a rollout order for a question and answer", () => {
+  const summary = "Kullanıcı onayı verildi: PR #37 merge edilecek ve iki paket (A 1.0.0, B 2.0.0) stable yayınlanacak; yayın A → B sırasıyla yapılacak.";
+  const legacy = makeState({ decisions: [{ id: "d1", summary, type: "implicit" }] });
+  expect(renderContinuityCapsule(legacy)).not.toContain(summary);
+  expect(importLegacyState(emptyBlock(), legacy).entries).toEqual([]);
+ });
+
+ it("preserves a model's report of approval for an earlier PR only as history", async () => {
+  const text = "Kullanıcı onayı verildi: PR #372 merge edilecek ve üç paket yayınlanacak.";
+  const older = { ...emptyBlock(), gen: 1, seq: 2, entries: [
+   { id: "d1", kind: "decision", origin: "model", text, status: "open", gen: 1, born: 1, ev: [] },
+  ] };
+  const branch = [{ type: "compaction", id: "base", details: { engine: "block/1", block: older } }];
+  expect(renderContinuityCapsule(branchBlockState(branch)!)).not.toContain(text);
+  const { rc } = await runOn([makeUserMessage("Review PR #374.")], branch, '{"next":["Read tests."]}');
+  expect(rc.details.block!.entries).toEqual([]);
+  expect(rc.finalSummary).toContain("reported: Past approval, not current permission: " + text);
+ });
+
+ it("never uses an entire test run as proof of a composite action on the next generation", async () => {
+  const text = "Run all tests and deploy to production";
+  const prior = await runOn(testAttempt("a", true), [], JSON.stringify({ ops: [{ op: "add", kind: "issue", text, ev: ["m1"] }] }));
+  const { rc } = await runOn(testAttempt("b", false), [{ type: "compaction", id: "base", details: prior.rc.details }], JSON.stringify({ next: [text] }));
+  expect(rc.details.block!.entries[0].status).toBe("open");
+  expect(rc.finalSummary).toContain("1. " + text);
+ });
+
+ it("does not resolve a signed edit failure on a no-op edit", async () => {
+  const text = "Edited x.ts";
+  const edit = (id: string, error: boolean) => [
+   makeToolCallMessage(id, "edit", { path: "x.ts", edits: [{ oldText: "x", newText: "y" }] }),
+   makeToolResultMessage(id, "edit", error ? "failed" : "applied: 0", error),
+  ];
+  const prior = await runOn(edit("a", true), [], JSON.stringify({ ops: [{ op: "add", kind: "issue", text, ev: ["m1"] }] }));
+  const { rc } = await runOn([...edit("c", true), ...edit("b", false)], [{ type: "compaction", id: "base", details: prior.rc.details }], JSON.stringify({
+   ops: [{ op: "close", id: "i1", ev: ["m3"] }], next: [text],
+  }));
+  expect(rc.details.block!.entries[0].status).toBe("open");
+  expect(rc.finalSummary).toContain("1. " + text);
+ });
+
+ it("does not promote old branch state from a previous block to a fresh fact", async () => {
+  const text = "Current branch: main";
+  const older = { ...emptyBlock(), gen: 1, seq: 2, goal: text, entries: [
+   { id: "d1", kind: "decision", origin: "model", text, status: "open", gen: 1, born: 1, ev: [] },
+  ], recent: [{ kind: "done", by: "outcome", text, supported: true, gen: 1 }] };
+  const branch = [{ type: "compaction", id: "base", details: { engine: "block/1", block: older } }];
+  expect(renderContinuityCapsule(branchBlockState(branch)!)).not.toContain(text);
+  const { rc } = await runOn([makeUserMessage("Continue.")], branch, '{"next":["Read tests."]}');
+  expect(rc.finalSummary).not.toContain(text);
+  expect(older.entries).toHaveLength(1);
+ });
+
  it("keeps a one-off and bare assent out of the block without a language-specific filter", async () => {
   const msgs = ["Entendu, on continue.", "Bitte aktualisiere die Installationsanleitung.", "Keep the archive local."].map(t => makeUserMessage(t));
   const { rc } = await runOn(msgs, [], JSON.stringify({
@@ -2040,8 +2300,9 @@ describe("runBlockEngine", () => {
    ],
    next: ["Verify", "Publish"],
   }));
-  expect(rc.details.block!.recent?.map(item => item.text)).toEqual(["Verify"]);
-  expect(rc.finalSummary).toContain("1. Publish");
+  expect(rc.details.block!.recent?.some(item => item.supported)).toBe(false);
+  expect(rc.finalSummary).toContain("1. Verify");
+  expect(rc.finalSummary).toContain("2. Publish");
  });
 
  it.each(retries)("checks all cited attempts before closing an unsigned issue: %s", async (_, firstFailed, command, completed) => {
@@ -2064,8 +2325,8 @@ describe("runBlockEngine", () => {
  it.each([
   ["bash", "read", false],
   [undefined, undefined, false],
-  ["functions.bash", "bash", true],
- ] as const)("matches a missing call only to another result from the same known tool: %s → %s", async (failed, passed, completed) => {
+  ["functions.bash", "bash", false],
+ ] as const)("never infers a retry from tool names alone: %s → %s", async (failed, passed, completed) => {
   const task = "Check the build";
   const { rc } = await runOn([
    makeToolResultMessage("a", failed, "failed", true), makeToolResultMessage("b", passed, "ok"),
@@ -2124,6 +2385,170 @@ describe("runBlockEngine", () => {
    [], JSON.stringify({ done: reverse ? done.reverse() : done, next: [t] }));
   expect(rc.details.block!.recent?.filter(item => item.kind === "done")).toEqual([expect.objectContaining({ text: t, supported: true })]);
   expect(rc.finalSummary).not.toContain("1. " + t);
+ });
+
+ it.each([
+  ["git status", false], ["read", false], ["bun lint", false], ["bun run export:dry", false],
+  ["echo export", false], ["bun run export --dry-run", false], ["bun run export", true],
+ ] as const)("requires matching evidence for a reported issue across generations: %s", async (command, matches) => {
+  const t = "The export job is failing with exit code 1.";
+  const prior = await runOn([makeAssistantMessage(t)], [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text: t, ev: ["m0"] }],
+  }), ["report"]);
+  const result = command === "read"
+   ? [makeToolCallMessage("r", "read", { path: "README.md" }), makeToolResultMessage("r", "read", "bun run export")]
+   : testAttempt("r", false, command);
+  const { rc } = await runOn(result, [{ type: "compaction", id: "base", details: prior.rc.details }], JSON.stringify({
+   ops: [{ op: "close", id: "i1", ev: ["m1"] }],
+   done: [{ t: "Export succeeded", s: "observed", ev: ["m1"] }],
+   next: [t],
+  }));
+  expect(rc.details.block!.entries[0].status).toBe(matches ? "closed" : "open");
+  expect(rc.finalSummary.includes("1. " + t)).toBe(!matches);
+  expect(rc.finalSummary.split("### Done")[1].split("###")[0].includes("Export succeeded")).toBe(matches);
+  const later = await runOn([makeUserMessage("Continue.")], [{ type: "compaction", id: "base", details: rc.details }], '{"next":["Check status."]}');
+  expect(later.rc.details.openLoops?.some(loop => loop.summary === t) ?? false).toBe(!matches);
+ });
+
+ it.each(["git status", "bun lint", "bun test", "bun run export:dry", "bun run export --dry-run"])("keeps an unrelated %s result from retiring work", async command => {
+  const t = "Run bun run export";
+  const { rc } = await runOn(testAttempt("a", false, command), [], JSON.stringify({
+   done: [{ t, s: "observed", ev: ["m1"] }], inFlight: [{ t, s: "planned" }], next: [t],
+  }));
+  expect(rc.finalSummary).toContain("1. " + t);
+  expect(rc.finalSummary).toContain(t + " (planned)");
+  expect(rc.details.block!.recent?.find(row => row.text === t)?.supported).not.toBe(true);
+ });
+
+ it("does not use a different script to retire a failure via either facts or reducer citations", async () => {
+  const t = "Build the report";
+  const call = (id: string, code: string, error: boolean) => [
+   makeToolCallMessage(id, "codemode", { code }), makeToolResultMessage(id, "codemode", error ? "failed" : "done", error),
+  ];
+  const failed = call("a", "build()", true);
+  const pass = call("b", "lint()", false);
+  const prior = await runOn(failed, [], JSON.stringify({ ops: [{ op: "add", kind: "issue", text: t, ev: ["m1"] }] }));
+  const again = await runOn(pass, [{ id: "old", type: "compaction", details: prior.rc.details }], JSON.stringify({
+   ops: [{ op: "close", id: "i1", ev: ["m1"] }], next: [t],
+  }));
+  expect(again.rc.details.block!.entries[0].status).toBe("open");
+  const mixed = await runOn([...failed, ...pass], [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text: t, ev: ["m1"] }], next: [t],
+  }));
+  expect(mixed.rc.details.block!.entries[0].status).toBe("open");
+  expect(JSON.stringify(mixed.rc.details.block)).not.toContain("build()");
+ });
+
+ it.each(["m1", "o0"])("does not borrow an unrelated retry from %s to retire a report or a pending task", async ref => {
+  const task = "Run bun run export";
+  const { rc } = await runOn([...testAttempt("a", true, "bun lint"), ...testAttempt("b", false, "bun lint")], [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text: "Publish the changelog", ev: [ref] }],
+   inFlight: [{ t: task, s: "planned", ev: [ref] }], next: [task],
+  }));
+  expect(rc.details.block!.entries.map(e => e.text)).toEqual(["Publish the changelog"]);
+  expect(rc.finalSummary).toContain(task + " (planned)");
+  expect(rc.finalSummary).toContain("1. " + task);
+ });
+
+ it("does not use confirmed build work and a newer plan to retire an unrelated assignment", async () => {
+  const task = "Publish the changelog";
+  const { rc } = await runOn([makeAssistantMessage("Built. Publish the changelog."), ...testAttempt("a", false, "bun build"), makeAssistantMessage("Check lint.")], [], JSON.stringify({
+   done: [{ t: "Build", s: "observed", ev: ["m0", "m2"] }],
+   inFlight: [{ t: task, s: "planned", ev: ["m0"] }, { t: "Check lint", s: "planned", ev: ["m3"] }], next: [task],
+  }));
+  expect(rc.finalSummary).toContain(task + " (planned)");
+  expect(rc.finalSummary).toContain("1. " + task);
+ });
+
+ it.each([
+  ["bash", { command: ["bun", "test"] }, { command: ["git", "status"] }],
+  ["grep", { path: "src", pattern: "migration_v2" }, { path: "src", pattern: "TODO" }],
+  ["codemode", { code: "run()", cwd: "/a" }, { code: "run()", cwd: "/b" }],
+ ] as const)("never matches different arguments on %s as a retry", async (tool, first, second) => {
+  const call = (id: string, args: unknown, error: boolean) => [makeToolCallMessage(id, tool, args), makeToolResultMessage(id, tool, error ? "failed" : "ok", error)];
+  const prior = await runOn(call("a", first, true), [], JSON.stringify({ ops: [{ op: "add", kind: "issue", text: "Check source", ev: ["m1"] }] }));
+  const { rc } = await runOn(call("b", second, false), [{ type: "compaction", id: "b", details: prior.rc.details }], '{"ops":[{"op":"close","id":"i1","ev":["m1"]}]}');
+  expect(rc.details.block!.entries[0].status).toBe("open");
+ });
+
+ it.each([
+  ["bash", { command: "verify" }, "Publish release", "Publish release"],
+  ["edit", { path: "x.ts", edits: [] }, "applied: 0", "Edited x.ts"],
+  ["bash", { command: "bun test" }, "1 pass", "Run all tests and deploy to production"],
+ ] as const)("never confirms unrelated, no-op or composite work: %s %j", async (tool, args, output, t) => {
+  const { rc } = await runOn([makeToolCallMessage("a", tool, args), makeToolResultMessage("a", tool, output)], [], retryReport(t, ["m1"]));
+  expect(rc.details.block!.entries[0].status).toBe("open");
+  expect(rc.finalSummary).toContain("1. " + t);
+  expect(rc.details.block!.recent?.some(e => e.supported)).toBe(false);
+ });
+
+ it("does not let a partial target erase a conflicting confirmation scope", async () => {
+  const t = "Production smoke test passed";
+  const { rc } = await runOn([makeUserMessage("The staging smoke test passed.")], [], retryReport(t, ["m0"], { lit: "L0", target: "smoke test", intent: "confirm" }));
+  expect(rc.details.block!.entries[0].status).toBe("open");
+  expect(rc.finalSummary).toContain("1. " + t);
+ });
+
+ it.each([
+  [{ script: "printf done" }, "Ran `printf done`", "printf done"],
+  [{ script: "build(); publish();" }, "Run build(); publish();", "build(); publish();"],
+  [{ code: "return 42" }, "Executed return 42", "return 42"],
+  [{ command: "set -e\nrun-checks" }, "Ran set -e run-checks", "run-checks"],
+ ] as const)("never copies an embedded script into a report: %j", async (args, t, source) => {
+  const { rc } = await runOn([
+   makeToolCallMessage("a", "shell", args), makeToolResultMessage("a", "shell", "ok"),
+  ], [], JSON.stringify({ done: [{ t, s: "observed", ev: ["m1"] }] }));
+  expect(rc.finalSummary).not.toContain(source);
+  expect(JSON.stringify(rc.details.block!.recent)).not.toContain(source);
+ });
+
+ it.each([
+  [{ code: "1" }, "read", { path: "v1.ts" }, "Read v1.ts"],
+  [{ script: "true" }, "write", { path: "true-config.ts", content: "ok" }, "Wrote true-config.ts"],
+ ] as const)("never lets an unrelated script suppress a file outcome: %j", async (args, name, file, t) => {
+  const { rc } = await runOn([
+   makeToolCallMessage("a", "shell", args), makeToolResultMessage("a", "shell", "ok"),
+   makeToolCallMessage("b", name, file), makeToolResultMessage("b", name, "ok"),
+  ], [], JSON.stringify({ done: [{ t, s: "observed", ev: ["m3"] }] }));
+  expect(rc.finalSummary).toContain("### Done\n- " + t);
+  expect(rc.details.block!.recent).toContainEqual(expect.objectContaining({ text: t, supported: true }));
+ });
+
+ it("keeps script bodies out of operation identities and progress", async () => {
+  const code = "return 42";
+  const script = "set -e\nrun-checks";
+  const { rc } = await runOn([
+   makeToolCallMessage("a", "codemode", { code }), makeToolResultMessage("a", "codemode", "42"),
+   makeToolCallMessage("b", "shell", { script }), makeToolResultMessage("b", "shell", "failed", true),
+  ], [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text: "Shell script failed", ev: ["m3"] }],
+   done: [{ t: code, s: "observed", ev: ["m1"] }],
+  }));
+  expect(rc.details.block!.entries[0].sig).toBeDefined();
+  expect(rc.details.block!.entries[0].sig).not.toContain("run-checks");
+  expect(JSON.stringify(rc.details.block!.recent)).not.toContain(code);
+  expect(rc.finalSummary).not.toContain(code);
+ });
+
+ it("marks old reports for recheck in the reducer and handoff even when repeated without evidence", async () => {
+  const text = "Reopening the fixture failed.";
+  const block = { ...emptyBlock(), gen: 4, seq: 2, entries: [
+   { id: "i1", kind: "issue", text, status: "open", origin: "model", gen: 2, born: 2, ev: [] },
+  ] };
+  const rc = prepareInput(makeTieredRc([makeUserMessage("Review the next change.")]));
+  rc.branch = [...(rc.branch as unknown[]), { type: "compaction", id: "base", details: { engine: "block/1", block } }];
+  rc.compactionPlan = plan();
+  rc.totalTokens = 50_000;
+  let prompt = "";
+  const result = await runBlockEngine(rc, options({ complete: async (_m, body) => {
+   if (!/NOTES/.test(promptOf(body))) return makeAssistantMessage(mapNote);
+   prompt = promptOf(body);
+   return makeAssistantMessage(JSON.stringify({ ops: [{ op: "add", kind: "issue", text }], blocker: "i1" }));
+  } }));
+  expect(prompt).toContain("i1 [issue/model recheck]");
+  expect(result.rc.details.openLoops?.map(e => e.id)).toEqual(["i1"]);
+  expect(result.rc.finalSummary).toContain("Recheck earlier report [i1]");
+  expect(result.rc.finalSummary).toContain("- Recheck: " + text + " [i1]");
  });
 
  it("a lint pass cannot confirm a carried test failure", async () => {
@@ -2362,7 +2787,7 @@ describe("runBlockEngine", () => {
  });
 
  it("an identical script failing later invalidates its own earlier pass", async () => {
-  const t = "Build the report";
+  const t = "Run build";
   const { rc } = await runOn([
    makeToolCallMessage("a", "codemode", { code: "build()" }), makeToolResultMessage("a", "codemode", "done"),
    makeToolCallMessage("b", "codemode", { code: "build()" }), makeToolResultMessage("b", "codemode", "failed", true),
@@ -2371,7 +2796,7 @@ describe("runBlockEngine", () => {
  });
 
  it("does not revoke Done on another free-form script's failure", async () => {
-  const t = "Build the report";
+  const t = "Run build";
   const { rc } = await runOn([
    makeToolCallMessage("a", "codemode", { code: "build()" }), makeToolResultMessage("a", "codemode", "done"),
    makeToolCallMessage("b", "codemode", { code: "lint()" }), makeToolResultMessage("b", "codemode", "lint failed", true),
@@ -2427,6 +2852,17 @@ describe("runBlockEngine", () => {
   expect(rc.finalSummary).toContain("1. " + t);
  });
 
+ it.each([
+  ["bun test", "Tested #294"], ["bun test -t '#2940'", "Tested #294"],
+  ["verify", "Verify the package"], ["bun test auth.ts", "Verify the suite"],
+  ["bun run Export", "Export succeeded"], ["echo 'ok && bun run export && ok'", "Export succeeded"],
+ ] as const)("does not infer a target missing from %s: %s", async (command, t) => {
+  const { rc } = await runOn(testAttempt("a", false, command), [], retryReport(t, ["m1"]));
+  expect(rc.details.block!.entries[0].status).toBe("open");
+  expect(rc.finalSummary).toContain("1. " + t);
+  expect(rc.finalSummary.split("### Done")[1].split("###")[0]).not.toContain(t);
+ });
+
  it("shows an unsupported close report only with the open issue, not as current or historical Done", async () => {
   const issue = "#294 still needs a merge and CI";
   const claim = "#295 ve #294 kapatıldı";
@@ -2434,7 +2870,7 @@ describe("runBlockEngine", () => {
    ops: [{ op: "add", kind: "issue", text: issue }],
   }));
   const { rc } = await runOn([
-   makeAssistantMessage(claim), makeToolCallMessage("a", "bash", { command: "bun test" }),
+   makeAssistantMessage(claim), makeToolCallMessage("a", "bash", { command: "bun test -t '#294'" }),
    makeToolResultMessage("a", "bash", "1 pass"),
   ], [{ id: "b", type: "compaction", details: opened.rc.details }], JSON.stringify({
    ops: [{ op: "close", id: "i1", ev: ["m0"] }],
@@ -2448,7 +2884,7 @@ describe("runBlockEngine", () => {
   expect(rc.details.block!.recent?.some(item => item.text === claim)).toBe(true);
   const [head, loops] = rc.finalSummary.split("## Open Loops");
   expect(head).not.toContain(claim);
-  expect(head).toContain("Tested #294");
+  expect(head.split("### Done")[1].split("###")[0]).toContain("Tested #294");
   expect(head).toContain("Closed #2940 (unconfirmed)");
   expect(loops).toContain(issue + " [i1]");
   expect(loops).toContain(claim);
@@ -2505,7 +2941,8 @@ describe("runBlockEngine", () => {
    ],
    inFlight: [{ t: claim, s: "planned" }],
   }));
-  expect(rc.finalSummary).toContain("### Done\n- " + claim + " (unconfirmed)\n- One test passed\n");
+  expect(rc.finalSummary).toContain("### Done\n- One test passed\n### Reported\n- " + claim + " (unconfirmed)\n");
+  expect(rc.finalSummary.split("### Done")[1].split("###")[0]).not.toContain(claim);
   expect(rc.finalSummary).toContain(claim + " (planned)");
   let latest = rc;
   for (let gen = 2; gen <= 10; gen++) {
@@ -2513,7 +2950,8 @@ describe("runBlockEngine", () => {
    latest = (await runOn([makeUserMessage("Continue.")], branch, JSON.stringify({ next: ["Check progress."] }))).rc;
   }
   expect(latest.details.block?.gen).toBe(10);
-  expect(latest.finalSummary).toContain("gen 1 done: " + claim + " (unconfirmed)");
+  expect(latest.finalSummary).toContain("gen 1 reported: " + claim + " (unconfirmed)");
+  expect(latest.finalSummary).not.toContain("done: " + claim);
   expect(latest.finalSummary).toContain("gen 1 done: One test passed\n");
  });
 
@@ -2521,7 +2959,8 @@ describe("runBlockEngine", () => {
   const { rc } = await runOn([makeAssistantMessage("Working on the suite.")], [], JSON.stringify({
    done: [{ t: "All tests passed " + "with extra checks ".repeat(100), s: "observed" }],
   }));
-  expect(rc.finalSummary).toMatch(/### Done\n- All tests passed .*… \(unconfirmed\)\n/);
+  expect(rc.finalSummary).toMatch(/### Reported\n- All tests passed .*… \(unconfirmed\)\n/);
+  expect(rc.finalSummary.split("### Done")[1].split("###")[0]).not.toContain("All tests passed");
  });
 
  it("keeps planned work visible without promoting it to completion in this or the next handoff", async () => {
@@ -2530,12 +2969,14 @@ describe("runBlockEngine", () => {
    done: [{ t: plan, s: "planned" }, { t: "Built the package", s: "observed" }],
   }));
   expect(planned.rc.finalSummary).toContain("### In Progress\n- " + plan + " (planned)");
-  expect(planned.rc.finalSummary).toContain("### Done\n- Built the package");
+  expect(planned.rc.finalSummary).toContain("### Reported\n- Built the package (unconfirmed)");
+  expect(planned.rc.finalSummary.split("### Done")[1].split("###")[0]).not.toContain("Built the package");
   const next = await runOn([makeUserMessage("Review the build.")], [
    { id: "b", type: "compaction", details: planned.rc.details },
   ], reducer);
   expect(next.rc.finalSummary).not.toContain("gen 1 done: " + plan);
-  expect(next.rc.finalSummary).toContain("gen 1 done: Built the package");
+  expect(next.rc.finalSummary).toContain("gen 1 reported: Built the package (unconfirmed)");
+  expect(next.rc.finalSummary).not.toContain("done: Built the package");
  });
 
  it.each([
@@ -2578,12 +3019,12 @@ describe("runBlockEngine", () => {
    makeToolCallMessage(id, "bash", { command: "test -f output.lock" }),
    makeToolResultMessage(id, "bash", "Command exited with code 1", true),
   ]), [], JSON.stringify({ done: [
-   { t: "First lock check", s: "observed", ev: ["m1"] },
-   { t: "Last lock check", s: "observed", ev: ["m3"] },
+   { t: "First check `test -f output.lock`", s: "observed", ev: ["m1"] },
+   { t: "Last check `test -f output.lock`", s: "observed", ev: ["m3"] },
   ] }));
   const done = rc.finalSummary.split("### Done")[1]?.split("###")[0] ?? "";
-  expect(done).toContain("First lock check");
-  expect(done).toContain("Last lock check");
+  expect(done).toContain("First check `test -f output.lock`");
+  expect(done).toContain("Last check `test -f output.lock`");
   expect(rc.details.block!.recent?.filter(entry => entry.kind === "done")).toHaveLength(2);
  });
 
@@ -2591,7 +3032,7 @@ describe("runBlockEngine", () => {
   const task = "Verify the package";
   const out = await runOn([
    makeUserMessage(task),
-   makeToolCallMessage("a", "bash", { command: "verify" }),
+   makeToolCallMessage("a", "bash", { command: "verify package" }),
    makeToolResultMessage("a", "bash", "Checks passed", false),
   ], [], JSON.stringify({ done: [{ t: task, s: "observed", ev: ["m2"] }], inFlight: [{ t: task, s: "planned", ev: ["m0"] }], next: [task] }));
   const summary = out.rc.finalSummary;
@@ -3000,10 +3441,10 @@ describe("runBlockEngine", () => {
  });
 
  it("keeps an overtaken assistant proposal out of pending work, not out of the record", async () => {
-  const request = "Approve registry access in the terminal";
+  const request = "Run check-registry";
   const messages = [
    makeUserMessage("Send me the archive too."),
-   makeAssistantMessage("Local install complete. Please approve registry access in the terminal."),
+   makeAssistantMessage("Local install complete. Run check-registry."),
    makeToolCallMessage("check", "bash", { command: "check-registry" }),
    makeToolResultMessage("check", "bash", "Both packages registered"),
    makeAssistantMessage("Check both release jobs."),
@@ -3011,7 +3452,7 @@ describe("runBlockEngine", () => {
   const { rc } = await runOn(messages, [], JSON.stringify({
    done: [
     { t: "Installation verified", s: "observed", ev: ["m1"] },
-    { t: "Both packages registered", s: "observed", ev: ["m3"] },
+    { t: "check-registry passed", s: "observed", ev: ["m3"] },
    ],
    inFlight: [
     { t: request, s: "planned", ev: ["m1"] },
@@ -3081,23 +3522,23 @@ describe("runBlockEngine", () => {
 
  it("only a non-failed citation can resolve an issue, including a retry fact or a clean no-match", async () => {
   const messages = [
-   makeToolCallMessage("a", "bash", { command: "verify" }), makeToolResultMessage("a", "bash", "Login required", true),
-   makeToolCallMessage("b", "bash", { command: "verify" }), makeToolResultMessage("b", "bash", "Verified"),
+   makeToolCallMessage("a", "bash", { command: "verify login" }), makeToolResultMessage("a", "bash", "Login required", true),
+   makeToolCallMessage("b", "bash", { command: "verify login" }), makeToolResultMessage("b", "bash", "Verified"),
    makeToolCallMessage("c", "bash", { command: "build" }), makeToolResultMessage("c", "bash", "Command exited with code 2", false),
    makeToolCallMessage("d", "bash", { command: "test -f output.lock" }), makeToolResultMessage("d", "bash", "Command exited with code 1", true),
   ];
   const { rc, counters } = await runOn(messages, [], JSON.stringify({ ops: [
    { op: "add", kind: "issue", text: "Check login" }, { op: "close", id: "i1", ev: ["m1"] },
    { op: "add", kind: "issue", text: "Check build" }, { op: "close", id: "i2", ev: ["m5"] },
-   { op: "add", kind: "issue", text: "Retry login check" }, { op: "close", id: "i3", ev: ["o0"] },
-   { op: "add", kind: "issue", text: "Check lock" }, { op: "close", id: "i4", ev: ["m7"] },
+   { op: "add", kind: "issue", text: "Retry verify login" }, { op: "close", id: "i3", ev: ["o0"] },
+   { op: "add", kind: "issue", text: "Check test -f output.lock" }, { op: "close", id: "i4", ev: ["m7"] },
   ] }));
   expect(rc.details.openLoops?.map(loop => loop.summary)).toEqual(["Check login", "Check build"]);
   expect(counters.ops?.opsRejected).toBe(2);
   expect(rc.details.block!.entries.slice(2).map(entry => entry.ev)).toEqual([["m-3"], ["m-7"]]);
   expect(rc.finalSummary).toContain("Check login");
   expect(rc.finalSummary).toContain("Check build");
-  expect(rc.finalSummary).not.toMatch(/Retry login check|Check lock/);
+  expect(rc.finalSummary).not.toMatch(/Retry verify login|Check test -f output.lock/);
  });
 
  it("a stale batch cannot turn a successful retry back into an issue, a blocker or pending work", async () => {
@@ -3107,15 +3548,15 @@ describe("runBlockEngine", () => {
    makeToolCallMessage("b", "bash", { command: "verify-release" }), makeToolResultMessage("b", "bash", "Verified"),
   ];
   const response = {
-   ops: [{ op: "add", kind: "issue", text: "Registry needs login", ev: ["m2"] }],
-   done: [{ t: "Registry verified", s: "observed", ev: ["m4"] }],
-   inFlight: [{ t: "Request access", s: "planned", ev: ["m2"] }, { t: "Install locally", s: "planned" }],
+   ops: [{ op: "add", kind: "issue", text: "verify-release failed", ev: ["m2"] }],
+   done: [{ t: "verify-release passed", s: "observed", ev: ["m4"] }],
+   inFlight: [{ t: "Retry verify-release", s: "planned", ev: ["m2"] }, { t: "Install locally", s: "planned" }],
    blocker: "Waiting for login", next: ["Install locally"],
   };
   const { rc } = await runOn(messages, [], JSON.stringify(response));
   expect(rc.details.openLoops).toEqual([]);
-  expect(rc.finalSummary).not.toMatch(/Waiting for login|Request access|Registry needs login/);
-  expect(rc.finalSummary).toContain("Registry verified");
+  expect(rc.finalSummary).not.toMatch(/Waiting for login|Retry verify-release|verify-release failed/);
+  expect(rc.finalSummary).toContain("### Done\n- verify-release passed");
   expect(rc.finalSummary).toContain("Install locally (planned)");
  });
 
