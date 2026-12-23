@@ -382,6 +382,24 @@ describe("run credentials", () => {
     expect(buildMetricsReport([{ ...row, status: "success" }])).toContain("- Blocked: none");
   });
 
+  it.each([false, true])("only resolves the secondary route on a direct run if retrying: %s", async retry => {
+    const ctx = context([]);
+    const mapModel = { ...model, id: "secondary" };
+    const events: string[] = [];
+    ctx.modelRegistry.getApiKeyAndHeaders = async asked => {
+      events.push("resolve " + asked.id);
+      return { ok: true, apiKey: "offline" };
+    };
+    setLlmClient({ complete: async asked => {
+      events.push("use " + asked.id);
+      const text = retry && asked.id === model.id ? "invalid" : JSON.stringify({ next: ["Continue the task"] });
+      return { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" } as never;
+    } });
+    const outcome = await run(ctx, mapModel);
+    expect(outcome).toMatchObject({ kind: "dry-run", details: { engineRung: retry ? 2 : 1 } });
+    expect(events).toEqual(["resolve " + model.id, "use " + model.id, ...(retry ? ["resolve secondary", "use secondary"] : [])]);
+  });
+
   /** Small batches: more than one, so the maps are needed. */
   const smallBatches: Partial<CompactConfig> = { profiles: { ...DEFAULT_CONFIG.profiles, aggressive: { ...DEFAULT_CONFIG.profiles.aggressive, batchMaxTokens: 4_000 } } };
 

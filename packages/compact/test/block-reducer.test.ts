@@ -3,7 +3,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ContinuityBlock, LlmMessage } from "../../shared/src/types.ts";
 import { literalIndex, type ObservedFact } from "../src/engine/scan-window.ts";
 import {
- MAP_PROMPT, REDUCER_FACT_CAP, REDUCER_PROMPT, emptyLiteralCounters, normalizeForMatch, parseLooseJson, renderReducerInput,
+ MAP_PROMPT, REDUCER_FACT_CAP, REDUCER_PROMPT, emptyLiteralCounters, normalizeForMatch, parseLooseJson, prepareReducerRequest, projectedReducerInput, renderReducerInput,
  resolveLiterals, runLadder, runMap, validateReducerOutput, type MapNote,
 } from "../src/engine/reduce.ts";
 import { emptyBlock } from "../src/engine/block.ts";
@@ -242,6 +242,52 @@ describe("renderReducerInput", () => {
   expect(request.indexOf("LITERALS (")).toBeGreaterThan(request.indexOf("m0 [user]"));
  });
 
+ it.each([
+  ["Refactor the importer today.", "Existing jobs must still accept tab-separated files."],
+  ["Bugün formu yenile.", "Tüm dışa aktarımlarda tarih biçimi sabit kalmalı."],
+ ])("points the reducer back to the whole turn for durable requirements: %s", (task, rule) => {
+  const text = [task, rule, "More context. ".repeat(32), "OK?"].join(" ");
+  const { quotes, literals } = literalIndex([makeUserMessage(text)], ["u"], s => s);
+  const request = prepareReducerRequest({
+   block: emptyBlock(), literals, quotes, direct: true, notes: ["m0 [user] " + text], facts: [],
+   lastUserMessage: text, focus: null, userNote: null, budgetTokens: 6_000, pinned: new Set(),
+  });
+  expect(request.literals.get("L0.2")?.text).toBe(rule);
+  expect(request.input).toContain("L0 [constraint/user] m0");
+  expect(request.input).toContain("what must still be true after the task");
+  expect(request.input).toContain("read the whole m<i> message");
+  expect(request.input.split(text)).toHaveLength(2);
+ });
+
+ it("preserves the available evidence without recommending particular literal IDs", () => {
+  const rule = "Simplify the generator, but keep the old output format. " + "x".repeat(320);
+  const task = "Update the README.";
+  const { quotes, literals } = literalIndex(
+   [rule, task, "OK.", "Keep the original filenames."].map(t => makeUserMessage(t)),
+   ["u0", "u1", "u2", "u3"], s => s);
+  literals.set("L4", { text: "Keep the old output", role: "constraint", origin: "user", entryId: "u0", partial: true });
+  literals.set("L5", { text: "Ship it.", role: "constraint", origin: "peer", entryId: "p" });
+  literals.set("L6", { text: "Keep this file.", role: "constraint", origin: "user", entryId: "" });
+  const fields = { block: emptyBlock(), literals, quotes, facts: [], lastUserMessage: null,
+   focus: null, userNote: null, budgetTokens: 6_000, pinned: new Set<string>() };
+  const direct = prepareReducerRequest({ ...fields, notes: ["m0 [user] " + rule], direct: true });
+  expect(direct.input).toContain("L0 [constraint/user] m0");
+  expect(direct.literals.get("L0")?.partial).toBeUndefined();
+  expect(direct.input.split(rule)).toHaveLength(2);
+  expect(direct.literals.has("L0.1")).toBe(false);
+  expect(direct.literals.get("L1")?.text).toBe(task);
+  const mapped = prepareReducerRequest({ ...fields, notes: ["Condensed notes"] });
+  for (const request of [direct, mapped]) {
+   expect(request.input).toContain("For each user literal, ask what must still be true after the task");
+   expect(request.input).not.toContain("Review user turns:");
+   expect(request.literals.get("L3")).toMatchObject({ origin: "user", entryId: "u3" });
+   expect(request.literals.get("L4")?.partial).toBe(true);
+   expect(request.literals.get("L5")?.origin).toBe("peer");
+   expect(request.literals.get("L6")?.entryId).toBe("");
+  }
+  expect(mapped.literals.get("L0")?.partial).toBe(true);
+ });
+
  it("reserves original ids for the latest instructions even after the table fills with peers", () => {
   const quotes = Array.from({ length: 84 }, (_, m) => ({
    text: "Report " + m, m, origin: m === 41 || m === 42 ? "user" as const : "peer" as const, from: "lead",
@@ -263,6 +309,7 @@ describe("renderReducerInput", () => {
   const { literals, quotes } = literalIndex(messages, messages.map((_, m) => "e" + m), text => text);
   const input = renderReducerInput({ block: emptyBlock(), quotes, literals, notes: [], facts: [],
    lastUserMessage: "Note 44.", focus: null, userNote: null, budgetTokens: 6_000, pinned: new Set() });
+  expect(input).toContain("For each user literal, ask what must still be true after the task");
   expect(input).toContain("L40 [constraint/user] " + correction);
   expect(input).toContain("q40 m40 [user L40]");
   expect(input.match(/^q\d+ /gm)).toHaveLength(40);
@@ -355,6 +402,90 @@ describe("renderReducerInput", () => {
   expect(render(block, 6_000)).toContain("d4 [decision/user] " + short.text);
   expect(render(block, 6_000)).toContain("d5 [decision/unverified] " + "x".repeat(300));
   expect(render(block, 700)).toMatch(/^d4 \[decision\/unverified\] .{79}…$/m);
+ });
+
+ it("budgets the same full decision for projection and execution, with an exact single-line encoding", () => {
+  const block = longBlock(0, 3, 0);
+  const source = "Use SQLite for export.".padEnd(1_750, "x") + "\nOnly for staging.";
+  for (const [i, entry] of block.entries.entries()) {
+   entry.text = i === 0 ? source : "Use another engine.".padEnd(1_750, "y");
+   entry.wholeTurnId = "u" + i;
+   entry.ev = [entry.wholeTurnId];
+  }
+  const reply = "Use Redis instead of SQLite for export.";
+  const { quotes, literals } = literalIndex([makeUserMessage(reply)], ["new"], text => text);
+  const fields = { block, quotes, literals, facts: [], lastUserMessage: reply, focus: null, userNote: null, budgetTokens: 6_000, pinned: new Set<string>() };
+  const projected = projectedReducerInput(fields, 2);
+  const request = prepareReducerRequest({ ...fields, notes: ["review", "checked"] });
+  const line = "d1 [decision/user] " + JSON.stringify(source);
+  expect(projected).toContain(line);
+  expect(request.input).toContain(line);
+  expect(request.input).not.toContain("\nOnly for staging.");
+  expect([...request.targets]).toEqual([["d1", source]]);
+  expect(request.input).not.toContain(block.entries[1].text);
+ });
+
+ it.each(["Replace SQLite with Postgres for nightly reports.", "For nightly reports replace SQLite with Postgres."])("prioritizes the old choice over incidental context: %s", reply => {
+  const block = longBlock(0, 2, 0);
+  for (const [i, entry] of block.entries.entries()) {
+   entry.text = (i ? "Use CSV for nightly reports. " : "Use SQLite. ").padEnd(1_100, "x");
+   entry.wholeTurnId = "u" + i;
+   entry.ev = [entry.wholeTurnId];
+  }
+  const { quotes, literals } = literalIndex([makeUserMessage(reply)], ["new"], s => s);
+  const { targets } = prepareReducerRequest({ block, quotes, literals, notes: [], facts: [],
+   lastUserMessage: reply, focus: null, userNote: null, budgetTokens: 6_000, pinned: new Set() });
+  expect([...targets.keys()]).toEqual(["d1"]);
+ });
+
+ function correctionInput(block: ReturnType<typeof longBlock>, reply: string) {
+  const index = literalIndex([makeUserMessage(reply)], ["new"], s => s);
+  const fields = { block, quotes: index.quotes, literals: index.literals, facts: [], lastUserMessage: reply, focus: null, userNote: null, budgetTokens: 6_000, pinned: new Set<string>() };
+  return { request: prepareReducerRequest({ ...fields, notes: [] }), projected: projectedReducerInput(fields, 2) };
+ }
+
+ it("prices escaped whitespace without dropping a complete choice or granting access to a preview", () => {
+  const block = longBlock(0, 1, 0);
+  const text = "Use SQLite.\n" + "\t".repeat(1_200) + "Staging only.";
+  Object.assign(block.entries[0], { text, wholeTurnId: "u", ev: ["u"] });
+  const reply = "Withdraw the SQLite decision.";
+  const { request, projected } = correctionInput(block, reply);
+  expect(request.targets.get("d1")).toBe(text);
+  expect(request.input).toContain(JSON.stringify(text));
+  expect(projected).toContain(JSON.stringify(text));
+ });
+
+ it("shares the exact-text allowance without crowding out decisions or granting previews authority", () => {
+  const block = longBlock(2, 1, 0);
+  const [rule, other, decision] = block.entries;
+  Object.assign(rule, { text: "Keep ledger.csv\nin the report folder.", ev: ["u"] });
+  Object.assign(other, { text: "Keep totals.csv in folder ".padEnd(500, "x"), ev: ["v"] });
+  Object.assign(decision, { text: "Use SQLite for ".padEnd(1_900, "x"), ev: ["w"], wholeTurnId: "w" });
+  const replies = ["Withdraw the ledger.csv rule.", "Withdraw the totals.csv rule.", "Replace SQLite with Redis."];
+  const index = literalIndex(replies.map(t => makeUserMessage(t)), ["a", "b", "c"], t => t);
+  const fields = { block, ...index, facts: [], lastUserMessage: replies[2], focus: null, userNote: null, budgetTokens: 6_000, pinned: new Set<string>() };
+  const request = prepareReducerRequest({ ...fields, notes: ["review", "checked"] });
+  for (const input of [request.input, projectedReducerInput(fields, 2)]) {
+   expect(input).toContain(JSON.stringify(rule.text));
+   expect(input).toContain(decision.text);
+   expect(input).not.toContain(other.text);
+  }
+  expect([...request.targets]).toEqual([[rule.id, rule.text], [decision.id, decision.text]]);
+  const onlyRules = prepareReducerRequest({ ...fields, block: { ...block, entries: [rule, other] }, notes: [] });
+  expect(onlyRules.targets.get(other.id)).toBe(other.text);
+ });
+
+ it.each([
+  ["Keep production read-only. ", "Keep staging read-only. ", "For production replace read-only with write access."],
+  ["Keep ledger.csv local. ", "Use ledger.csv.bak locally. ", "Reinstate ledger.csv."],
+ ])("reserves the exact-text budget for the right scope: %s", (rule, distractor, reply) => {
+  const block = longBlock(1, 1, 0);
+  Object.assign(block.entries[0], { text: rule.padEnd(1_200, "x"), ev: ["u"] });
+  Object.assign(block.entries[1], { text: distractor.padEnd(1_400, "x"), ev: ["v"], wholeTurnId: "v", gen: 2 });
+  if (reply.startsWith("Reinstate")) Object.assign(block.entries[0], { status: "closed", closedGen: block.gen - 1 });
+  const { request, projected } = correctionInput(block, reply);
+  expect([...request.targets.keys()]).toEqual(["c1"]);
+  expect(projected).toContain(block.entries[0].text);
  });
 
  it("asks for a revised goal when the previous one still treats a resolved issue as pending", () => {
@@ -498,14 +629,20 @@ describe("the prompts state what the code reads", () => {
  it("distinguishes lasting state from history and gives a usable rule op", () => {
   expect(REDUCER_PROMPT).toContain("Set goal when missing or changed");
   expect(REDUCER_PROMPT).toContain("quotes are history, not active rules");
-  expect(REDUCER_PROMPT).toContain('{"op":"add","kind":"constraint","lit":"L<n>"}');
+  expect(REDUCER_PROMPT).toContain('{"op":"add","kind":"constraint","lit":"L0","intent":"standing"}');
   expect(REDUCER_PROMPT).toContain("Record each new blocker as an issue");
   expect(REDUCER_PROMPT).not.toContain("code expands");
  });
 
+ it("shows intent in the add operation and distinguishes whole turns from rule sentences", () => {
+  expect(REDUCER_PROMPT).toMatch(/\{op: add, [^}]*lit\?, intent\?/);
+  expect(REDUCER_PROMPT).toContain("User rule and decision adds require lit and intent: standing for a whole turn");
+  expect(REDUCER_PROMPT).toContain("independent only for a self-contained rule sentence");
+ });
+
  it("requires an output location to survive as a rule rather than a decision", () => {
   expect(REDUCER_PROMPT).toContain("Required output formats and destinations are constraints, not decisions");
-  expect(REDUCER_PROMPT).toContain('{"op":"supersede","id":"c1","lit":"L2.1","ev":["m4"]}');
+  expect(REDUCER_PROMPT).toContain('{"op":"supersede","id":"c1","lit":"L2","ev":["m4"],"target":"SQLite","intent":"replace"}');
  });
 
  it("gives the map a place for unfinished assignments separate from durable choices", () => {

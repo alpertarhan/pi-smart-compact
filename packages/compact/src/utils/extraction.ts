@@ -135,7 +135,7 @@ export function buildToolCallIndex(msgs: readonly LlmMessage[]): ToolCallIndex {
         for (let t = 0; t < nested.length; t++) {
           const tool = nested[t];
           const id = nestedToolCallId(b.id, i, t, tool.id);
-          idx.set(id, {
+          setToolCall(idx, id, {
             name: tool.name,
             arguments: tool.arguments,
             msgIndex: i,
@@ -387,15 +387,13 @@ function resolvesErrorResult(
   result: LlmMessage | undefined,
   retry: FlatToolCall,
   tcIdx: ToolCallIndex,
-  resultIndex = Infinity,
+  retryIndex: number,
+  resultIndex: number,
 ): boolean {
   if (!result || result.role !== "toolResult") return false;
   const resultCall = toolCallForResult(tcIdx, result.toolCallId ?? "", resultIndex);
-  const matches =
-    retry.id == null
-      ? Boolean(resultCall && sameToolOperation(retry, resultCall))
-      : result.toolCallId === retry.id;
-  if (!matches) return false;
+  if (retry.id != null && result.toolCallId !== retry.id) return false;
+  if (resultCall?.msgIndex !== retryIndex || !sameToolOperation(retry, resultCall)) return false;
   const text = extractText(result.content);
   const execute = classifyToolOperation(retry.arguments, retry.name) === "execute";
   const command = shellCommandArgument(retry.arguments);
@@ -502,7 +500,7 @@ export function catalogErrors(
           k < Math.min(msgs.length, j + ERROR_RESOLVE_WINDOW);
           k++
         ) {
-          if (resolvesErrorResult(msgs[k], retryTool, tcIdx, k)) {
+          if (resolvesErrorResult(msgs[k], retryTool, tcIdx, j, k)) {
             err.resolved = true;
             err.resolvedAt = k;
             break;

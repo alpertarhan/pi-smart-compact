@@ -31,6 +31,13 @@ export function decisionSource(origin: BlockOrigin | undefined): string {
 	}
 }
 
+/** A period or ellipsis added by the reducer must not hide a missing condition. */
+export function directiveKey(text: string): string {
+	return inlineEvidence(text).toLowerCase()
+		.replace(/^(?:(?:#{1,6}|[-*+>]|\d+[.)])\s+)+/u, "")
+		.replace(/[.!?…。！？]+$/u, "").trimEnd();
+}
+
 /** After a label, Markdown markers can be meaningful operators (e.g. "> 5%"). */
 function inlineEvidence(value: string): string {
 	return value

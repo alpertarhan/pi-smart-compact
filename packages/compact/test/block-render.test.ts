@@ -151,6 +151,17 @@ describe("renderHandoff", () => {
   }
  });
 
+ it("omits a carried decision from Goal rather than losing its last condition on a smaller budget", () => {
+  const block = emptyBlock();
+  const choice = "Publish the package.".padEnd(600, "x") + " Only in staging.";
+  block.goal = choice;
+  block.entries = [entry("d1", "decision", { text: choice, ev: ["u1"], wholeTurnId: "u1" })];
+  expect(renderHandoff(block, input({ budgetTokens: 6_000 })).summary).toContain("## Goal\n" + choice);
+  const smaller = renderHandoff(block, input({ budgetTokens: 3_000 }));
+  expect(smaller.summary.split("## Constraints")[0]).not.toContain("Publish the package.");
+  expect(smaller.summary).toContain(choice + " [d1]");
+ });
+
  it("borrows spare space for a complete modified list without displacing the recent record", () => {
   const block = emptyBlock();
   block.recent = [{ kind: "said", text: "Keep the old export.", gen: 1, origin: "user" }];
@@ -269,6 +280,20 @@ describe("renderHandoff", () => {
     expect(choices).toContain("Model: " + text + " [d2]");
   });
 
+  it.each([300, 301])("does not import a legacy decision as unconditional permission at %i characters", length => {
+    const end = " Only on staging.";
+    const summary = "Publish the preview.".padEnd(length - end.length, "x") + end;
+    const block = importLegacyState(emptyBlock(), { goal: null, constraints: [], decisions: [{ summary }], unresolvedErrors: [], openLoops: [] });
+    if (length > 300) {
+      expect(block.entries).toHaveLength(0);
+      expect(block.notes?.join(" ")).toContain("omitted");
+    } else {
+      expect(block.entries[0].text).toBe(summary);
+      const tight = renderHandoff(block, input({ budgetTokens: 700, done: [], inFlight: [], next: [] }), s => s.length);
+      expect(tight.summary).not.toContain("Publish the preview.");
+    }
+  });
+
   it.each([160, 161, 300, 301])("keeps a legacy decision and response together at %i characters", length => {
     const summary = "Ready to publish?";
     const suffix = " Only on staging.";
@@ -324,6 +349,19 @@ describe("renderHandoff", () => {
     const render = (budgetTokens: number) => renderHandoff(block, input({ budgetTokens, done: [], inFlight: [], next: [] }), s => s.length);
     expect(findSection(render(700).summary, "decisions")!.body).toBe("- " + text + " [d1]");
     expect(findSection(render(575).summary, "decisions")!.body).toBe("1 more decisions in details.block");
+  });
+
+  it("uses the last decision slot for a verified choice ahead of a newer unverified one", () => {
+    const block = emptyBlock();
+    block.entries = [
+      entry("d1", "decision", { text: "Use Postgres.".padEnd(280, "a"), ev: ["u1"], wholeTurnId: "u1" }),
+      entry("d2", "decision", { text: "Use Redis.".padEnd(280, "b") }),
+    ];
+    const out = renderHandoff(block, input({ budgetTokens: 256, done: [], inFlight: [], next: [],
+      files: { modified: [], read: [], deleted: [] } }), s => Math.ceil(s.length / 4));
+    expect(out.summary).toContain("User: Use Postgres.");
+    expect(out.summary).not.toContain("Use Redis.");
+    expect(out.coverage).toMatchObject({ decisionsShown: 1, decisionsOmitted: 1, decisionsWithoutSource: 1 });
   });
 
   it("skips an oversized user decision and keeps the shorter one behind it", () => {
@@ -412,6 +450,23 @@ describe("renderHandoff", () => {
     if (origin === "model") expect(out.summary).toContain("… [d2]");
     else expect(findSection(out.summary, "decisions")!.body).toBe("1 more decisions in details.block");
     expect(out.tokens).toBeLessThanOrEqual(1000);
+  });
+
+  it("looks past an oversized issue before admitting an unverified decision", () => {
+    const block = emptyBlock();
+    block.entries = [
+      entry("i1", "issue", { text: "Fix reports.".padEnd(155, "w") }),
+      entry("i2", "issue", { text: "big ".padEnd(300, "m") }),
+      entry("i3", "issue", { text: "Newest ".padEnd(260, "n") }),
+      entry("d4", "decision", { text: "Use ".padEnd(155, "d") }),
+    ];
+    const out = renderHandoff(block, input({
+      budgetTokens: 256, done: [], inFlight: [], next: [], files: { modified: [], read: [], deleted: [] },
+    }), s => Math.ceil(s.length / 4));
+    expect(out.summary).toContain("[i1]\n1 open issues omitted (i2)");
+    expect(out.summary).not.toContain("[d4]");
+    expect(out.coverage).toMatchObject({ issuesShown: 2, issuesOmitted: 1, decisionsShown: 0 });
+    expect(out.tokens).toBeLessThanOrEqual(256);
   });
 
   it("fits all pending issues before an unverified decision", () => {
@@ -627,6 +682,38 @@ describe("renderHandoff", () => {
     expect(block).toEqual(before);
   });
 
+  it("keeps pinned issue references without counting ID-only lines as shown", () => {
+    const block = emptyBlock();
+    block.entries = Array.from({ length: 20 }, (_, i) => entry("i" + (i + 1), "issue"));
+    const pinned = new Set(block.entries.map(e => e.id));
+    const out = renderHandoff(block, input({ budgetTokens: 700, pinned }), text => text.length);
+    expect(out.summary.match(/- … \[i\d+\]/g)).toHaveLength(20);
+    expect(out.coverage).toMatchObject({ issuesShown: 0, issuesOmitted: 20 });
+    block.entries[0].text = "X";
+    const short = renderHandoff(block, input({ budgetTokens: 700, pinned }), text => text.length);
+    expect(short.summary).toContain("- X [i1]");
+    expect(short.coverage).toMatchObject({ issuesShown: 1, issuesOmitted: 19 });
+  });
+
+  it("counts the final selection, separating withheld choices, omitted rules and unlinked blockers", () => {
+    const block = emptyBlock();
+    block.entries = [
+      entry("c1", "constraint", { text: "Keep logs.", ev: ["u1"] }),
+      entry("c2", "constraint", { text: "Only for staging. ".repeat(110) }),
+      entry("i3", "issue"), entry("d4", "decision", { sourceMismatch: true }),
+      entry("c5", "constraint", { origin: "peer", from: "other" }),
+    ];
+    const out = renderHandoff(block, input({ budgetTokens: 900, blocker: "closed" }), text => Math.ceil(text.length / 2));
+    expect(out.summary).toContain("Decision withheld:");
+    expect(out.summary).toContain("constraints omitted (c2)");
+    expect(out.coverage).toMatchObject({
+      rulesShown: 2, rulesOmitted: 1, userRulesOmitted: 1, rulesWithoutSource: 1,
+      decisionsShown: 0, decisionsWithheld: 1, decisionsOmitted: 0, decisionsWithoutSource: 1,
+      issuesShown: 1, issuesOmitted: 0, blocker: "unmatched",
+    });
+    expect(renderHandoff(block, input({ blocker: "i3" })).coverage.blocker).toBe("linked");
+  });
+
   it("omits an unaffordable rule by id instead of turning its prefix into permission", () => {
     const block = emptyBlock();
     block.entries = [
@@ -740,6 +827,138 @@ describe("renderHandoff", () => {
       for (const id of [...pinned, "d1", "c1", "i15"]) expect(out.summary).toContain("[" + id + "]");
       expect(out.summary).toContain(modified.at(-1)!);
     }
+  });
+
+  it.each([["#7 pending", "Fixed #7"], ["Retry  export", "Retry  export"]])("shows an unconfirmed report only once when room permits: %s", (issue, report) => {
+    const block = emptyBlock();
+    block.entries = [entry("i1", "issue", { text: issue })];
+    block.recent = [{ kind: "done", by: "outcome", gen: block.gen, text: report.replace("  ", " ") }];
+    const out = renderHandoff(block, input({
+      budgetTokens: 400, files: { modified: [], read: [], deleted: [] }, inFlight: [], next: [],
+      done: [{ t: report, s: "observed", supported: false }],
+    }), s => Math.ceil(s.length / 4));
+    expect(out.summary.split("## Open Loops")[0]).not.toContain(report.replace("  ", " "));
+    expect(out.summary).toContain("Verify report (unconfirmed): " + report.replace("  ", " "));
+    expect(out.tokens).toBeLessThanOrEqual(400);
+  });
+
+  it("does not link reports to a different quoted path when comparing whitespace", () => {
+    const block = emptyBlock();
+    block.entries = [entry("i1", "issue", { text: 'Retry "client  A"' })];
+    const out = renderHandoff(block, input({ done: [{ t: 'Retry "client A"', s: "observed", supported: false }] }));
+    expect(out.summary).not.toContain("Verify report");
+    expect(out.summary).toContain('Retry "client A" (unconfirmed)');
+  });
+
+  it("never displaces a fitting user rule to repeat an unsupported report under open work", () => {
+    const block = emptyBlock();
+    block.entries = [
+      entry("i1", "issue", { text: "#7 pending" }),
+      entry("c2", "constraint", { text: "Never deploy. ".padEnd(1800, "x"), ev: ["u"] }),
+    ];
+    const out = renderHandoff(block, input({
+      budgetTokens: 560, files: { modified: [], read: [], deleted: [] }, inFlight: [], next: [],
+      done: [{ t: "Closed #7", s: "observed", supported: false }],
+    }), s => Math.ceil(s.length / 4));
+    expect(out.tokens).toBeLessThanOrEqual(560);
+    expect(out.summary).toContain(block.entries[1].text + " [c2]");
+    expect(out.summary).toContain("#7 pending [i1]");
+    expect(out.summary.split("## Open Loops")[0]).not.toContain("Closed #7");
+  });
+
+  it.each([1_800, 2_000])("uses room left by a refit for whole open issues before optional history (%i tokens)", budgetTokens => {
+    const block = emptyBlock();
+    block.entries = Array.from({ length: 60 }, (_, i) => entry("i" + (i + 1), "issue", {
+      text: ("Verify result " + i).padEnd(135, "x"),
+    }));
+    block.recent = Array.from({ length: 8 }, (_, i) => ({
+      gen: 1, kind: "done" as const, by: "file" as const, text: ("Wrote " + i).padEnd(110, "y"),
+    }));
+    const cost = (s: string) => Math.ceil(s.length / 4);
+    const out = renderHandoff(block, input({ budgetTokens }), cost);
+    const active = out.summary.replace(/## Recent record[\s\S]*?## Key Decisions/, "## Key Decisions");
+    expect(out.tokens).toBeLessThanOrEqual(budgetTokens);
+    expect(out.coverage.issuesShown + out.coverage.issuesOmitted).toBe(60);
+    expect(active.match(/\[i\d+\]/g)).toHaveLength(out.coverage.issuesShown);
+    expect(cost(active + "- " + block.entries[0].text + " [i1]\n")).toBeGreaterThan(budgetTokens);
+  });
+
+  it("fits a shorter open issue behind an oversized one without stealing a pin or a user rule", () => {
+    const block = emptyBlock();
+    const rule = "Protect the user rule.".padEnd(450, "r");
+    block.entries = [
+      entry("c1", "constraint", { text: rule, ev: ["u"] }),
+      entry("i1", "issue", { text: "Check totals." }),
+      entry("i2", "issue", { text: "A".repeat(300) }),
+      entry("i3", "issue", { text: "Fix checkout." }),
+      entry("i4", "issue", { text: "Pin.".padEnd(60, "p") }),
+    ];
+    const original = structuredClone(block);
+    const out = renderHandoff(block, input({
+      budgetTokens: 300, pinned: new Set(["i4"]),
+      files: { modified: [], read: [], deleted: [] }, done: [], inFlight: [], next: [],
+    }), s => Math.ceil(s.length / 4));
+    expect(out.tokens).toBeLessThanOrEqual(300);
+    expect(out.summary).toContain(rule + " [c1]");
+    expect(out.summary).toContain("[i4]\n- Fix checkout. [i3]\n- Check totals. [i1]\n1 open issues omitted (i2)");
+    expect(out.coverage).toMatchObject({ issuesShown: 3, issuesOmitted: 1 });
+    expect(block).toEqual(original);
+  });
+
+  it("names skipped issues in order and stops at the notice limit", () => {
+    const block = emptyBlock();
+    block.entries = Array.from({ length: 27 }, (_, i) => entry("i" + (i + 1), "issue", {
+      text: ("Row " + (i + 1)).padEnd([1, 22, 23, 25, 27].includes(i + 1) ? 10 : 300, "x"),
+    }));
+    const out = renderHandoff(block, input({
+      budgetTokens: 190, files: { modified: [], read: [], deleted: [] }, done: [], inFlight: [], next: [],
+    }), s => Math.ceil(s.length / 4));
+    expect(out.summary.match(/\[i\d+\]/g)).toEqual(["[i27]", "[i25]", "[i23]", "[i22]"]);
+    expect(out.coverage).toMatchObject({ issuesShown: 4, issuesOmitted: 23 });
+    expect(out.summary).toContain("23 open issues omitted (i26, i24, i21, i20, i19, i18, i17, i16, i15, i14, i13, i12, i11, i10, i9, i8, i7, i6, i5, i4, …)");
+  });
+
+  it.each([12, 40])("checks a dense issue before a shorter one of length %i", length => {
+    const block = emptyBlock();
+    block.entries = [
+      entry("c1", "constraint", { text: "r".repeat(200), ev: ["u"] }),
+      entry("i1", "issue", { text: "Short issue.".padEnd(length, "x") }),
+      entry("i2", "issue", { text: "{}".repeat(8) + "x".repeat(284) }),
+      entry("i3", "issue", { text: "Newest issue." }),
+    ];
+    const out = renderHandoff(block, input({
+      budgetTokens: 256, files: { modified: [], read: [], deleted: [] }, done: [], inFlight: [], next: [],
+    }));
+    expect(out.tokens).toBeLessThanOrEqual(256);
+    expect(out.summary).toContain(block.entries[0].text + " [c1]");
+    const last = length === 12 ? "- Short issue. [i1]" : "1 open issues omitted (i1)";
+    expect(out.summary).toContain("[i3]\n- " + block.entries[2].text + " [i2]\n" + last);
+    expect(out.coverage).toMatchObject(length === 12
+      ? { issuesShown: 3, issuesOmitted: 0 } : { issuesShown: 2, issuesOmitted: 1 });
+  });
+
+  it("keeps the fitting prefix if a shorter issue raises the price of the whole handoff", () => {
+    const block = emptyBlock();
+    block.entries = ["Check totals.", "A".repeat(300), ...[3, 4, 5].map(n => "Verify " + String(n).padEnd(95, "x"))]
+      .map((text, i) => entry("i" + (i + 1), "issue", { text }));
+    const cost = (s: string) => Math.ceil(s.length / 4) + (s.startsWith("## Goal") && s.includes("[i1]") ? 300 : 0);
+    const out = renderHandoff(block, input({
+      budgetTokens: 266, files: { modified: [], read: [], deleted: [] }, done: [], inFlight: [], next: [],
+    }), cost);
+    expect(out.tokens).toBeLessThanOrEqual(266);
+    expect(out.coverage).toMatchObject({ issuesShown: 3, issuesOmitted: 2 });
+    expect(out.summary).toContain("2 open issues omitted (i2, i1)");
+  });
+
+  it("credits a shorter omission notice when the next whole issue just fits", () => {
+    const block = emptyBlock();
+    block.entries = Array.from({ length: 14 }, (_, i) => entry("i" + (i + 1), "issue", { text: "x".repeat(48) }));
+    const out = renderHandoff(block, input({
+      budgetTokens: 258, files: { modified: [], read: [], deleted: [] }, done: [], inFlight: [], next: [],
+    }), s => Math.ceil(s.length / 4));
+    expect(out.tokens).toBeLessThanOrEqual(258);
+    expect(out.coverage).toMatchObject({ issuesShown: 10, issuesOmitted: 4 });
+    expect(out.summary).toContain("4 open issues omitted (i4, i3, i2, i1)");
   });
 
   it("shows pinned issues first and all remaining issues that fit (case 54)", () => {

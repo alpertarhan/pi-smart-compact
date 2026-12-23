@@ -5,14 +5,18 @@ import type { SmartCompactServices } from "../infra/services.ts";
 import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { BLOCK_ENGINE_ID, VERSION } from "../../../shared/src/constants.ts";
 import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
-import { estimateTokens, outputCeiling } from "../../../shared/src/utils/tokens.ts";
-import { extractText } from "../utils/extraction.ts";
+import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
+import { estimateTokensAtFactor } from "../../../shared/src/utils/token-calibration.ts";
+import { extractText, flattenToolCallBlock } from "../utils/extraction.ts";
+import { originalCommandSignature } from "../domain/tool-semantics.ts";
 import { applyLoopOverrides, isCompactionStateRecord, loadScopedLoopOverrides } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
-import { adoptBlock, decisionNotice, decisionOrigin, emptyBlock, importLegacyState, isBlockRecord } from "./block.ts";
-import { isLiveUserTurn, mapBatchInput, scanWindow, type ScanInput, type ScanResult } from "./scan-window.ts";
-import { promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, renderReducerInput, type ReducerInput } from "./reduce.ts";
+import { directiveKey } from "../domain/summary-parse.ts";
+import { changeMatch, explicitChange, phraseIndex } from "./change-resolution.ts";
+import { adoptBlock, decisionNotice, decisionOrigin, emptyBlock, goalPreview, importLegacyState, isBlockRecord, oneLine, quoteForms } from "./block.ts";
+import { isLiveUserTurn, mapBatchInput, scanBatches, scanWindow, SUITE_CLAIM, type ScanInput, type ScanResult } from "./scan-window.ts";
+import { promptContext, REDUCER_FACT_CAP, REDUCER_PROMPT, prepareReducerRequest, type ReducerInput } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
 const NUL = String.fromCharCode(0);
@@ -39,38 +43,71 @@ interface WindowPlanInput extends Pick<ScanInput, "messages" | "entryIds" | "bra
  inputBudget: number;
 }
 
-/** An older writer can change a decision without clearing the whole-turn id it doesn't know about. */
+/** Validate carried evidence against the branch Pi still exposes, without rewriting history. */
 function carriedEntries(
- branch: readonly unknown[], entries: readonly BlockEntry[], scrubber?: SmartCompactServices["scrubber"],
+ branch: readonly unknown[], base: ContinuityBlock, scrubber?: SmartCompactServices["scrubber"],
  window?: { entryIds: ScanInput["entryIds"]; quotes: ScanResult["quotes"] },
 ) {
  const branchIds = new Set<string | null>();
  const turns = new Map<string, string | undefined>();
- for (const entry of entries) {
-  if (entry.kind === "decision" && entry.origin === "user" && entry.wholeTurnId) turns.set(entry.wholeTurnId, undefined);
+ for (const entry of base.entries) {
+  if (entry.origin !== "user") continue;
+  if (entry.kind === "decision" && entry.wholeTurnId) turns.set(entry.wholeTurnId, undefined);
+  else if (entry.kind === "constraint" || entry.kind === "decision") for (const id of entry.ev) turns.set(id, undefined);
  }
  if (window) for (const { origin, m } of window.quotes) {
   const id = window.entryIds[m];
   if (origin === "user" && id) turns.set(id, undefined);
  }
  // Pi retains the source id across edits. Only the last replacement is visible.
- const edits = new Map<string, unknown>();
- if (window || turns.size) {
+ const edits = new Map<string, unknown[]>();
+ let goal = base.goal;
+ const invalidQuotes = new Set<string>();
+ const scrub = (text: string) => scrubber?.scrubText(text).value ?? text;
+ if (window || turns.size || goal) {
   for (let i = branch.length - 1; i >= 0; i--) {
    const source = branch[i];
    if (!isRecord(source) || typeof source.id !== "string") continue;
    if (window) branchIds.add(source.id);
-   if (source.type === "context_edit" && typeof source.targetId === "string" && turns.has(source.targetId) && !edits.has(source.targetId)) {
-    edits.set(source.targetId, isRecord(source.replacement) ? source.replacement.content : null);
+   if (source.type === "context_edit" && typeof source.targetId === "string") {
+    const versions = edits.get(source.targetId) ?? [];
+    versions.push(isRecord(source.replacement) ? source.replacement.content : null);
+    edits.set(source.targetId, versions);
    }
-   if (!turns.has(source.id) || source.type !== "message" || source.customType !== undefined) continue;
+   if (source.type !== "message" || source.customType !== undefined) continue;
+   const versions = edits.get(source.id);
+   if (!versions && !turns.has(source.id)) continue;
    const { message } = source as Partial<SessionMessageEntry>;
    if (message?.role !== "user") continue;
-   const text = extractText(edits.has(source.id) ? edits.get(source.id) : message.content);
-   if (isLiveUserTurn(message, text)) turns.set(source.id, text);
+   const text = extractText(versions ? versions[0] : message.content);
+   let ambiguousEdit = false;
+   if (versions) {
+    const latest = scrub(text);
+    // A goal or recent quote may have been saved between two edits, without an evidence ID.
+    for (const content of [message.content, ...versions.slice(1)]) {
+     const previous = extractText(content);
+     if (!previous || previous === text) continue;
+     const masked = scrub(previous);
+     if (masked === latest) ambiguousEdit = true;
+     const visible = oneLine(masked);
+     if (goal && phraseIndex(directiveKey(visible), directiveKey(goal)) >= 0) goal = null;
+     if (window && base.recent?.length) {
+      for (const quote of quoteForms(visible)) invalidQuotes.add(quote);
+     }
+    }
+   }
+   if (!ambiguousEdit && turns.has(source.id) && isLiveUserTurn(message, text)) turns.set(source.id, text);
   }
  }
- // Two originals can have the same redacted text. Only ids and positions leave this scope.
+ // Never match two placeholders. Compare the original turns locally without exposing their contents.
+ const sameRedactedScope = (entry: BlockEntry, sourceId: string) => {
+  const priorId = entry.wholeTurnId ?? (entry.ev.length === 1 ? entry.ev[0] : undefined);
+  const prior = priorId && turns.get(priorId);
+  const source = turns.get(sourceId);
+  if (!prior || !source || scrub(prior) !== entry.text) return false;
+  const original = explicitChange(source);
+  return !!original?.scope && changeMatch(prior, original) === 2;
+ };
  const latestUserTurn = new Map<string, number>();
  if (window) {
   const last = new Map<string, number>();
@@ -82,12 +119,34 @@ function carriedEntries(
    if (text !== undefined) latestUserTurn.set(id, last.get(text) ?? -1);
   }
  }
- const copies = entries.map(entry => {
+ const copies = base.entries.map(entry => {
   const copy = { ...entry };
-  if (entry.kind !== "decision" || entry.origin !== "user" || !entry.wholeTurnId) return copy;
+  if (window && entry.kind === "issue" && entry.sig && /^execute\0[^\0]+\0[^\0]*['"\x60\\]/.test(entry.sig)) {
+   const result = branch.findIndex(row => isRecord(row) && row.type === "message" && typeof row.id === "string"
+    && entry.ev.includes(row.id) && !edits.has(row.id) && isRecord(row.message) && row.message.role === "toolResult");
+   const id = (branch[result] as SessionMessageEntry | undefined)?.message.toolCallId;
+   for (let i = result - 1; id && i >= 0; i--) {
+    const row = branch[i] as SessionMessageEntry;
+    if (row?.type !== "message" || row.message?.role !== "assistant" || !Array.isArray(row.message.content)) continue;
+    const call = row.message.content.flatMap(flattenToolCallBlock).find(call => call.id === id);
+    if (!call) continue;
+    if (!edits.has(row.id) && scrubber) copy.sig = originalCommandSignature(entry.sig, call.name, scrubber.scrubValue(call.arguments).value) ?? entry.sig;
+    break;
+   }
+  }
+  if (entry.origin !== "user") return copy;
+  if ((entry.kind === "constraint" || (entry.kind === "decision" && !entry.wholeTurnId)) && entry.ev.some(id => edits.has(id))) {
+   // A matching prefix can have acquired a new exception. Only another whole turn can vouch for it.
+   if (entry.ev.some(id => {
+    const turn = turns.get(id);
+    return turn !== undefined && scrub(turn) === entry.text;
+   })) delete copy.sourceMismatch;
+   else copy.sourceMismatch = true;
+  }
+  if (entry.kind !== "decision" || !entry.wholeTurnId) return copy;
   const turn = turns.get(entry.wholeTurnId);
   if (turn !== undefined) {
-   const visible = scrubber?.scrubText(turn).value ?? turn;
+   const visible = scrub(turn);
    if (turn === entry.text) copy.text = visible;
    if (visible === copy.text) return copy;
    // A less restrictive reader must not unmask a previous writer's quote.
@@ -97,24 +156,31 @@ function carriedEntries(
   delete copy.wholeTurnId;
   return copy;
  });
- return { entries: copies, branchIds, latestUserTurn };
+ return { goal, entries: copies, branchIds, latestUserTurn, sameRedactedScope, invalidQuotes };
 }
 
 export function planWindow(input: WindowPlanInput) {
  const { found, branch, messages, entryIds, toolEvidence, loopOverrides, prose, readerEstimator, services, options } = input;
  const base = found.base ?? emptyBlock();
  const scrub = (text: string) => services.scrubber.scrubText(text).value;
- const scan = scanWindow({
+ const { summaryModel, mapModel, batchMaxTokens } = options;
+ const prices = services.tokenCalibration;
+ const mapFactor = Math.max(1, prices.get(mapModel.provider, mapModel.id, "request"));
+ // A single batch goes to the reducer; the mapper's framing must not force a split.
+ const directFactor = prices.transcriptFactor(summaryModel.provider, summaryModel.id);
+ const mapLimit = Math.floor(batchMaxTokens / mapFactor);
+ const target = Math.max(mapLimit, Math.floor(batchMaxTokens / directFactor));
+ const scanInput: ScanInput = {
   messages, toolEvidence, entryIds, branch, navigationEnabled: options.navigationEnabled,
-  batchMaxTokens: options.batchMaxTokens, maxMaps: options.maxMaps,
-  estimator: readerEstimator, scrubText: scrub,
- });
- const { entries, branchIds, latestUserTurn } = carriedEntries(branch, base.entries, services.scrubber, { entryIds, quotes: scan.quotes });
+  batchMaxTokens: target, maxMaps: options.maxMaps, estimator: readerEstimator, scrubText: scrub,
+ };
+ const scan = scanWindow(scanInput);
+ const { goal, entries, branchIds, latestUserTurn, sameRedactedScope, invalidQuotes } = carriedEntries(branch, base, services.scrubber, { entryIds, quotes: scan.quotes });
  // This generation: the base plus one; a legacy state lands on it before any model call.
  const block: ContinuityBlock = {
-  ...base, gen: base.gen + 1, notes: [],
+  ...base, goal, gen: base.gen + 1, notes: [],
   entries,
-  recent: base.recent?.map((item) => ({ ...item })),
+  recent: base.recent?.filter(item => item.origin !== "user" || !invalidQuotes.has(item.text)).map(item => ({ ...item })),
  };
  // Ids the branch still contains: evidence and anchors that left the path are dropped, never refused (4.5).
  let danglingEv = 0;
@@ -127,14 +193,17 @@ export function planWindow(input: WindowPlanInput) {
  const imported = found.legacy ? importLegacyState(block, found.legacy, options.budgetTokens) : block;
  const { pinned, priorities } = applyIssueOverrides(imported, loopOverrides);
  const observed = applyObserved(imported, scan, pinned, entryIds);
- const lastUserIndex = scan.steering.findLast((candidate) => candidate.origin === "user")?.m;
+ const lastUser = scan.quotes.findLast(candidate => candidate.origin === "user");
  const fields = {
   block: imported, literals: scan.literals, facts: scan.promptFacts, prose: found.baseIsNewest ? "" : prose, quotes: scan.quotes,
-  lastUserMessage: lastUserIndex === undefined ? null : extractText(messages[lastUserIndex].content),
+  lastUserMessage: lastUser?.text ?? null,
   focus: options.focus, userNote: options.userNote, budgetTokens: options.budgetTokens, pinned,
  };
- const direct = options.summaryCredentialsUnavailable ? undefined : tryDirectPair(scan, fields, input);
- return { block: imported, branchIds, latestUserTurn, danglingEv, scan, pinned, priorities, observed, fields, direct, scrub };
+ const relaxed = target > mapLimit;
+ const direct = options.summaryCredentialsUnavailable || (!relaxed && scan.batches.length === 1)
+  ? undefined : tryDirect(scan, fields, input, directFactor);
+ if (relaxed && !direct) Object.assign(scan, scanBatches({ ...scanInput, batchMaxTokens: mapLimit }));
+ return { block: imported, branchIds, latestUserTurn, sameRedactedScope, danglingEv, scan, pinned, priorities, observed, fields, direct, scrub };
 }
 
 /** The base: the latest compaction entry on this branch whose details carry a readable block, the newest legacy entry after it for import, and how many block entries newer than the base were passed over. */
@@ -202,15 +271,16 @@ export function branchBlockState(
 ): CompactionState | null {
  const { base, legacy } = findBase(branch);
  if (!base || legacy) return null;
- const open = base.entries.filter(entry => entry.status === "open").reverse();
- const { entries: decisions } = carriedEntries(branch, open.filter(entry => entry.kind === "decision" && entry.origin !== "peer"), scrubber);
+ const { goal, entries } = carriedEntries(branch, base, scrubber);
+ const open = entries.filter(entry => entry.status === "open").reverse();
  const loops = blockIssues(base);
  const overrides = scope && loops.length ? loadScopedLoopOverrides(scope, scope.branchAncestryIds) : null;
  return {
-  goal: base.goal, openLoops: overrides?.length ? applyLoopOverrides(loops, overrides) : loops,
-  constraints: open.filter(entry => entry.kind === "constraint" && entry.origin === "user")
+  goal: goalPreview({ ...base, goal, entries }, Infinity) || null,
+  openLoops: overrides?.length ? applyLoopOverrides(loops, overrides) : loops,
+  constraints: open.filter(entry => entry.kind === "constraint" && entry.origin === "user" && !entry.sourceMismatch)
    .map(entry => ({ id: entry.id, text: entry.text, category: "requirement", confidence: 1, origin: "human" })),
-  decisions: decisions.map(entry => ({
+  decisions: open.filter(entry => entry.kind === "decision" && entry.origin !== "peer").map(entry => ({
    id: entry.id, summary: decisionNotice(entry) ?? entry.text, type: "implicit", origin: decisionOrigin(entry),
   })),
   modifiedFiles: [], readFiles: [], deletedFiles: [], unresolvedErrors: [], resolvedErrors: [],
@@ -235,6 +305,7 @@ export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: 
   if (!last) continue;
   const passed = last.kind === "closed" || last.ok === true;
   if (entry.status === "open" && passed && !pinned.has(entry.id)) {
+   if (SUITE_CLAIM.test(entry.text) && !scan.suiteRuns.has(last.m)) continue;
    entry.status = "closed";
    entry.closedGen = block.gen;
    autoClosed++;
@@ -252,27 +323,31 @@ export function applyObserved(block: ContinuityBlock, scan: ScanResult, pinned: 
  return { autoClosed, reopened };
 }
 
-/** Only bypass a pair of maps on the same route. The one-pass limit covers the transcript;
- * the model and the run budget must also fit the block, steering, facts and prompt. */
-function tryDirectPair(
+/** Before skipping maps, price the complete request including the block, steering, facts and prompt. */
+function tryDirect(
  scan: ScanResult,
  fields: Omit<ReducerInput, "notes">,
  { options, messages, readerEstimator, services, inputBudget }: WindowPlanInput,
+ factor: number,
 ) {
  const { summaryModel, mapModel, singlePassMaxTokens } = options;
- if (scan.batches.length !== 2 || singlePassMaxTokens <= 0 || fields.facts.length > REDUCER_FACT_CAP ||
-     summaryModel.provider !== mapModel.provider || summaryModel.id !== mapModel.id) return;
- const estimate = (text: string) => estimateTokens(text, summaryModel.provider, summaryModel.id, services.tokenCalibration);
+ const pair = scan.batches.length === 2;
+ if (scan.batches.length !== 1 && !pair) return;
+ if (pair && (singlePassMaxTokens <= 0 || fields.facts.length > REDUCER_FACT_CAP ||
+     summaryModel.provider !== mapModel.provider || summaryModel.id !== mapModel.id)) return;
+ const { provider, id } = summaryModel;
  const transcript = scan.batches.map(mapBatchInput).join(NL);
- if (estimate(transcript) > singlePassMaxTokens) return;
+ if (pair && estimateTokensAtFactor(transcript, provider, factor) > singlePassMaxTokens) return;
  const notes = [transcript];
- const input = renderReducerInput({ ...fields, notes, direct: true });
- const request = services.scrubber.scrubValue(promptContext(REDUCER_PROMPT, input)).value;
- const tokens = estimate(JSON.stringify(request));
+ const prepared = prepareReducerRequest({ ...fields, notes, direct: true });
+ const request = services.scrubber.scrubValue(promptContext(REDUCER_PROMPT, prepared.input)).value;
+ const tokens = services.tokenCalibration.requestTokens(JSON.stringify(request), provider, id);
  if (tokens > inputBudget || modelRequestCapacityReason(summaryModel, tokens, outputCeiling(summaryModel, fields.budgetTokens))) return;
 
- const tokenEstimate = readerEstimator.text(transcript);
- scan.batches = [{ ...scan.batches[0], mapText: transcript, messages, endIndex: messages.length, tokenEstimate }];
- scan.mapInputTokens = tokenEstimate;
- return { notes, input };
+ if (pair) {
+  const tokenEstimate = readerEstimator.text(transcript);
+  scan.batches = [{ ...scan.batches[0], mapText: transcript, messages, endIndex: messages.length, tokenEstimate }];
+  scan.mapInputTokens = tokenEstimate;
+ }
+ return { notes, ...prepared };
 }

@@ -248,7 +248,18 @@ interface YieldEvidence {
  hardBoundaryAdjusted?: boolean;
 }
 
+/** Counts only: a withheld decision contributes a notice, not a displayed choice. */
+export const HANDOFF_COUNTS = [
+ "rulesShown", "rulesOmitted", "userRulesOmitted", "rulesWithoutSource",
+ "decisionsShown", "decisionsOmitted", "decisionsWithheld", "decisionsWithoutSource", "decisionsDropped",
+ "issuesShown", "issuesOmitted", "grouped",
+] as const;
+export interface HandoffCoverage extends Record<typeof HANDOFF_COUNTS[number], number> {
+ blocker: "none" | "linked" | "unmatched";
+}
+
 export interface CompactMetricsEntry extends YieldEvidence {
+ coverage?: HandoffCoverage;
  ts: string;
  /** Local-only lifecycle id used to join post-compaction observations. */
  runId?: string;
@@ -364,6 +375,8 @@ export interface SmartCompactDetails extends YieldEvidence {
  /** Set by the block engine (11.0.0-rc.2); absent on every earlier entry. */
  engine?: "block/1";
  block?: ContinuityBlock;
+ /** Pi entry the engine read, not necessarily the preceding compaction. */
+ blockBaseEntryId?: string;
  engineRung?: 1 | 2 | 3;
  /** Block entries passed over as bases because their block could not be read; maps not sent because the request would not fit the model's context window. */
  basesSkipped?: number;
@@ -440,6 +453,8 @@ export interface PendingCompaction {
  details: SmartCompactDetails;
  /** Complete metrics payload, appended only after Pi emits session_compact. */
  metricsSnapshot?: MetricsSnapshot;
+ /** Kept outside the snapshot until the host confirms apply. */
+ coverage?: HandoffCoverage;
  compactionState?: CompactionState;
  /** Exact backup source, written only after native apply confirmation. */
  preparedBackup?: PreparedConversationBackup;
@@ -565,6 +580,8 @@ export interface BlockRecentItem {
  by?: "nominated" | "filled" | "rules" | "outcome" | "file";
  /** For outcomes only: a live user or non-failed tool result was cited, not just a model report. */
  supported?: true;
+ /** Display-only link for unconfirmed outcomes whose text may be shortened in history. */
+ issueId?: string;
  /** said only: who said it, read from the message. A line without it is shown as a peer line, whatever its name. */
  origin?: "peer" | "user";
 }
@@ -577,16 +594,18 @@ export interface BlockEntry {
  /** kind letter + block.seq, assigned by code and never reused: "c3", "d2", "i7" */
  id: string;
  kind: BlockKind;
- /** decision / issue: at most 300 chars; constraint: a contained, scrubbed user or peer quote, stored whole */
+ /** User decisions and constraint quotes are stored whole after scrubbing (up to 2,000 chars); other decisions and issues use 300. */
  text: string;
  status: "open" | "closed" | "superseded";
  /** peer = an agent_mesh request; never promoted to user */
  origin: BlockOrigin;
  /** branch entry ids inside block.cover: opening evidence first, closing evidence appended */
  ev: string[];
+ /** Imported decisions may contain user conditions even without a separate response. */
+ legacy?: true;
  /** User decisions only. Earlier records could cite a span that omitted a condition. */
  wholeTurnId?: string;
- /** A live source contradicted this user decision before its stale proof was removed. */
+ /** The underlying user message was edited or omitted and no longer supports this quote. */
  sourceMismatch?: true;
  rejected?: string;
  /** issue only: signature of the failing call */

@@ -9,7 +9,7 @@ import {
  collectToolEvidence, type ToolEvidence, extractText, hasCommandFailureSignal, isCleanCommandExitOne, isInjectedMessage,
  isNonLiveConstraintText, toolCallForResult, type ToolCallIndex, HISTORY_SUMMARY_RE,
 } from "../utils/extraction.ts";
-import { BASH_TOOL, CODEMODE_TOOL, normalizeToolName, toolOperationSignature, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
+import { BASH_TOOL, CODEMODE_TOOL, normalizeToolName, toolOperationSignature, canMatchOperation, boundedJsonPreview, classifyToolOperation, extractToolPath, shellCommandArgument } from "../domain/tool-semantics.ts";
 import { isLikelyFileRef } from "../utils/file-ref-detect.ts";
 import { clipText, foldRepeatedSentences } from "./block.ts";
 import { transcriptRole } from "../infra/ai-messages.ts";
@@ -57,6 +57,7 @@ export interface ScanResult {
  failedResults: ReadonlySet<number>;
  /** Every tool result, including runs absent from the prompt. */
  resultSignatures: ReadonlyMap<number, string>;
+ suiteRuns: ReadonlySet<number>;
  literals: Map<string, BlockLiteral>;
  steering: SteeringCandidate[];
  quotes: SaidCandidate[];
@@ -115,6 +116,7 @@ export function unitsOf(messages: LlmMessage[]): Array<{ from: number; to: numbe
 
 // ── Map input (spec 4.1a) ───────────────────────────────────────────────────
 
+const USER_TRANSCRIPT_CAP = 2_000;
 const CUSTOM_IN = new Set([AGENT_MESH_TYPE, "smart-context-anchor"]);
 const CUSTOM_OUT_RE = /^(?:ad-process:notification|subagent-notification|subagent-update|i-have-adhd-rules|smart-compact-|smart-context-)/;
 
@@ -163,7 +165,7 @@ export function renderForMap(message: LlmMessage): string {
   return call.name + " " + JSON.stringify(boundedJsonPreview(args, TOOL_ARGS_LIMITS)).slice(0, TRUNC.DETAIL);
  }).join("; ");
  if (!custom && message.role === "assistant" && calls && !text) return "[assistant calls] " + calls;
- const cap = custom === AGENT_MESH_TYPE ? 800 : message.role === "user" ? 2_000 : TRUNC.PREVIEW_XL;
+ const cap = custom === AGENT_MESH_TYPE ? 800 : message.role === "user" ? USER_TRANSCRIPT_CAP : TRUNC.PREVIEW_XL;
  const omitted = text.length - cap;
  // User and peer offsets must still address the original text for literal extraction.
  const preview = text.slice(0, cap);
@@ -383,11 +385,15 @@ export function peerBlocks(text: string): PeerBlock[] {
 const RUN_PREFERRED_RE = /test|build|lint|tsc|check/;
 const FACT_CAP = 20;
 
+// A scoped green run can support its own outcome, not an assertion about the entire suite.
+export const SUITE_CLAIM = /\b(?:(?:all|every|full|whole|entire|complete)\s+(?:the\s+)?(?:\d+\s+)?(?:tests?|checks?|suites?|passed)|(?:test\s+)?suite\s+pass(?:ed|es)?)\b|(?:tüm|bütün)\s+(?:test|kontrol)/iu;
+
 /** All errors, the last run per command, and the latest free-form success per tool. */
 function observedFacts(messages: LlmMessage[], errors: ToolEvidence["errors"], tcIdx: ToolCallIndex) {
  const facts: ObservedFact[] = [];
  const failedResults = new Set(errors.map(error => error.index));
  const resultSignatures = new Map<number, string>();
+ const suiteRuns = new Set<number>();
  const push = (fact: Omit<ObservedFact, "id">) => facts.push({ id: "o" + facts.length, ...fact });
  for (const error of errors) {
   const text = error.message.split(NL)[0].slice(0, 160);
@@ -411,7 +417,9 @@ function observedFacts(messages: LlmMessage[], errors: ToolEvidence["errors"], t
   const operation = classifyToolOperation(call.arguments, call.name);
   if (operation === "unknown") {
    const tool = normalizeToolName(call.name);
-   resultSignatures.set(i, "free" + NUL + tool);
+   // Free-form facts group by tool; an uncited failure can contradict only the same script.
+   const code = call.arguments.code;
+   resultSignatures.set(i, "free" + NUL + tool + (typeof code === "string" && code ? NUL + code : ""));
    if (message.isError) continue;
    const prior = freeSuccess.get(tool);
    if (prior) prior.last = i;
@@ -424,23 +432,26 @@ function observedFacts(messages: LlmMessage[], errors: ToolEvidence["errors"], t
   const text = extractText(message.content);
   const command = shellCommandArgument(call.arguments);
   const ok = message.isError ? isCleanCommandExitOne(text, command) : !hasCommandFailureSignal(text, command);
-  if (ok) failedResults.delete(i);
-  else failedResults.add(i);
+  if (ok) {
+   failedResults.delete(i);
+   if (!canMatchOperation(sig)) resultSignatures.delete(i);
+   else if (command && /^(?:(?:bun|npm|pnpm|yarn|cargo|dotnet) test|go test \.\/\.\.\.|pytest|node --test|vitest run)$/.test(command.trim())) suiteRuns.add(i);
+  } else failedResults.add(i);
   lastRun.set(sig, { m: i, ok, tool: call.name, nonReplyCommand: !!command && !AGM_REPLY.test(command) });
  }
  for (const [tool, { first, last }] of freeSuccess) {
   push({ kind: "run", tool, sig: "free" + NUL + tool, text: first === last ? "first success" : "last success", m: last, ok: true });
  }
  const runs = [...lastRun.entries()].sort((a, b) => Number(RUN_PREFERRED_RE.test(b[0])) - Number(RUN_PREFERRED_RE.test(a[0])));
- for (const [sig, run] of runs) {
-  push({ kind: "run", sig, text: run.ok ? "passed" : "failed", ...run });
+ for (const [, run] of runs) {
+  push({ kind: "run", sig: resultSignatures.get(run.m), text: run.ok ? "passed" : "failed", ...run });
  }
  // Only the prompt is capped. A later run still decides the issue even if no run fits.
  const promptFacts = facts.slice(0, Math.max(errors.length, FACT_CAP));
  for (const [tool, { first, last }] of freeSuccess) {
   if (first !== last) push({ kind: "run", tool, sig: "free" + NUL + tool, text: "first success", m: first, ok: true });
  }
- return { promptFacts, failedResults, resultSignatures, facts: facts.sort((a, b) => a.m - b.m) };
+ return { promptFacts, failedResults, resultSignatures, suiteRuns, facts: facts.sort((a, b) => a.m - b.m) };
 }
 
 // ── Literal index and steering candidates (spec 4.1) ────────────────────────
@@ -458,6 +469,8 @@ export interface LiteralIndex {
 /** A peer block or a live user message of the window: what the history may quote, and who said it. */
 export interface SaidCandidate {
  text: string;
+ /** The numbered transcript is clipped before cross-block redaction can shorten the quote. */
+ transcriptClipped?: boolean;
  from: string;
  /** who said it, read from the message itself; a name parsed out of the text is never trusted for this */
  origin: "peer" | "user";
@@ -519,7 +532,8 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
    if (isLiveUserTurn(message, text)) {
     steering.push({ m: i, origin: "user" });
     const scrubbed = scrubText(text);
-    quotes.push({ text: scrubbed, from: "user", origin: "user", m: i });
+    const clipped = text.length > USER_TRANSCRIPT_CAP || message.customType !== undefined;
+    quotes.push({ text: scrubbed, from: "user", origin: "user", m: i, ...(clipped ? { transcriptClipped: true } : {}) });
     add(scrubbed, i, "constraint", "user");
    }
   }
@@ -536,10 +550,23 @@ export function literalIndex(messages: LlmMessage[], entryIds: readonly (string 
 // ── The scan ────────────────────────────────────────────────────────────────
 
 export function scanWindow(input: ScanInput): ScanResult {
- const { messages, entryIds, branch } = input;
+ const { messages, entryIds } = input;
  const { tcIdx, fileOps, errors } = input.toolEvidence?.messages === messages ? input.toolEvidence : collectToolEvidence(messages);
  const index = literalIndex(messages, entryIds, input.scrubText);
- const { facts, promptFacts, failedResults, resultSignatures } = observedFacts(messages, errors, tcIdx);
+ const { facts, promptFacts, failedResults, resultSignatures, suiteRuns } = observedFacts(messages, errors, tcIdx);
+ const customOmitted: Record<string, number> = {};
+ for (const message of messages) {
+  const custom = message.customType;
+  if (custom !== undefined && omittedFromMap(custom)) customOmitted[custom] = (customOmitted[custom] ?? 0) + 1;
+ }
+ return {
+  ...scanBatches(input), facts, promptFacts, failedResults, resultSignatures, suiteRuns, literals: index.literals, steering: index.steering, quotes: index.quotes, paths: index.paths, commands: index.commands,
+  fileOps, errors, counters: { customOmitted },
+ };
+}
+
+export function scanBatches(input: ScanInput) {
+ const { messages, entryIds, branch } = input;
  const anchors = anchorEntryIds(branch, input.navigationEnabled);
  const anchorAt = new Set<number>();
  messages.forEach((message, i) => {
@@ -555,13 +582,5 @@ export function scanWindow(input: ScanInput): ScanResult {
   const mapText = numbered(lines.slice(from, to), from);
   return { startIndex: from, endIndex: to, tokenEstimate: input.estimator.text(mapText), topic: "window", priority: "normal", messages: messages.slice(from, to), mapText };
  });
- const customOmitted: Record<string, number> = {};
- for (const message of messages) {
-  const custom = message.customType;
-  if (custom !== undefined && omittedFromMap(custom)) customOmitted[custom] = (customOmitted[custom] ?? 0) + 1;
- }
- return {
-  batches, facts, promptFacts, failedResults, resultSignatures, literals: index.literals, steering: index.steering, quotes: index.quotes, paths: index.paths, commands: index.commands,
-  fileOps, errors, mapInputTokens: batches.reduce((sum, batch) => sum + batch.tokenEstimate, 0), counters: { customOmitted },
- };
+ return { batches, mapInputTokens: batches.reduce((sum, batch) => sum + batch.tokenEstimate, 0) };
 }

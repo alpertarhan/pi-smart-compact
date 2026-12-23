@@ -66,6 +66,15 @@ describe("duplicate tool call ids", () => {
     expect(trackFileOps(msgs).modified.map((f) => f.path)).toEqual(["a.ts"]);
   });
 
+  it("does not borrow a reused retry id's later lint result", () => {
+    const errors = catalogErrors([
+      makeToolCallMessage("first", "bash", { command: "bun test" }), makeToolResultMessage("first", "bash", "1 fail", true),
+      makeToolCallMessage("r", "bash", { command: "bun test" }), makeToolResultMessage("r", "bash", "1 fail", true),
+      makeToolCallMessage("r", "bash", { command: "bun lint" }), makeToolResultMessage("r", "bash", "ok"),
+    ]);
+    expect(errors.map(e => e.resolved)).toEqual([false, false]);
+  });
+
   it("keeps every binding when one id is used by three calls", () => {
     const msgs = ["a.ts", "b.ts", "c.ts"].flatMap((path) => [
       makeToolCallMessage("id", "write", { path, content: "x" }), makeToolResultMessage("id", "write", "done"),
@@ -788,6 +797,17 @@ describe("buildToolCallIndex — multi_tool_use.parallel", () => {
     const errs = catalogErrors(msgs);
     expect(errs.length).toBe(1);
     expect(errs[0].tool).toBe("bash");
+  });
+
+  it("does not let a reused nested call id move an earlier failure to a different worktree", () => {
+    const errors = catalogErrors([
+      parallel("a", ["r", "bash", { command: "bun test", cwd: "/a" }]),
+      makeToolResultMessage("r", "bash", "1 fail", true),
+      parallel("b", ["r", "bash", { command: "bun test", cwd: "/b" }]),
+      makeToolResultMessage("r", "bash", "1 pass"),
+    ]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0].resolved).toBe(false);
   });
 
   it("detects retry and resolution inside multi_tool_use.parallel", () => {

@@ -6,7 +6,7 @@
  */
 
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
-import type { ContinuityBlock, LlmMessage, LoopOverride, SmartCompactDetails } from "../../../shared/src/types.ts";
+import type { ContinuityBlock, HandoffCoverage, LlmMessage, LoopOverride, SmartCompactDetails } from "../../../shared/src/types.ts";
 import type { ReducerOutput } from "./types.ts";
 import type { ExtractedRc, ReducedRc } from "../app/run-context.ts";
 import { advance } from "../app/run-context.ts";
@@ -15,16 +15,17 @@ import { modelRequestCapacityReason } from "../domain/model-capacity.ts";
 import { verifyCompactionYield } from "../domain/yield-gate.ts";
 import { BudgetExceededError } from "../infra/services.ts";
 import { BLOCK_ENGINE_ID, VERSION } from "../../../shared/src/constants.ts";
-import { estimateTokens, outputCeiling } from "../../../shared/src/utils/tokens.ts";
+import { outputCeiling } from "../../../shared/src/utils/tokens.ts";
 import { extractText } from "../utils/extraction.ts";
 import { paddedOverrideState } from "../utils/state.ts";
 import { normalizeFactKey } from "../../../shared/src/utils/text.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
-import { appendRecent, applyOps, clipText, fitBlock, boundGoal, quotableLiterals, resolveLiteral, currentProgress, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
+import { confirmsTask } from "./change-resolution.ts";
+import { appendRecent, applyOps, clipText, fitBlock, boundGoal, goalBound, goalPreview, quotableLiterals, currentProgress, MAP_NOTE_MAX_TOKENS, type EvidenceContext } from "./block.ts";
 import { blockIssues, findBase, planWindow, type PlanOptions } from "./plan.ts";
 import { groupForDisplay, renderHandoff, type RenderInput } from "./render.ts";
-import { literalKey, mapBatchInput, meshReplies } from "./scan-window.ts";
-import { emptyLiteralCounters, groupingCandidates, projectedReducerInput, promptContext, REDUCER_PROMPT, renderReducerInput, resolveLiterals, runLadder, runMaps, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
+import { literalKey, mapBatchInput, meshReplies, SUITE_CLAIM } from "./scan-window.ts";
+import { emptyLiteralCounters, groupingCandidates, projectedReducerInput, promptContext, REDUCER_PROMPT, prepareReducerRequest, resolveLiterals, runLadder, runMaps, type EngineRung, type LadderResult, type MapOutcome, type LiteralCounters, type MapNote, type Complete } from "./reduce.ts";
 
 const NL = String.fromCharCode(10);
 const textOf = (message: LlmMessage) => extractText(message.content);
@@ -39,12 +40,13 @@ export interface EngineOptions extends PlanOptions {
  signal?: AbortSignal;
  /** The segmentation thinking level, given to map calls only. */
  mapThinkingLevel?: string;
- mapCredentialsUnavailable?: boolean;
+ resolveMap?: () => Promise<boolean>;
  complete: Complete;
 }
 
 export interface EngineCounters {
- ops: ReturnType<typeof applyOps> | null;
+ coverage: HandoffCoverage;
+ ops: ReturnType<typeof applyOps>["counters"] | null;
  literals: LiteralCounters;
  autoClosed: number;
  reopened: number;
@@ -71,8 +73,8 @@ export interface EngineCounters {
 }
 
 function evidenceContext(
- { pinned, scan, latestUserTurn, scrub }: ReturnType<typeof planWindow>,
- messages: LlmMessage[], entryIds: readonly (string | null)[],
+ { pinned, scan, latestUserTurn, sameRedactedScope, scrub }: ReturnType<typeof planWindow>,
+ messages: LlmMessage[], entryIds: readonly (string | null)[], { literals, targets }: Pick<EvidenceContext, "literals" | "targets">,
 ): EvidenceContext {
  const users = new Map<number, string>();
  const seen = new Set<string>();
@@ -86,30 +88,39 @@ function evidenceContext(
  }
  const { resultSignatures, promptFacts } = scan;
  const factMessages = new Map<string, number>();
- const open = new Map<string, number>();
- for (const fact of promptFacts) {
-  factMessages.set(fact.id, fact.m);
-  const sig = resultSignatures.get(fact.m);
-  if (sig && fact.kind === "open") open.set(sig, fact.m);
+ for (const fact of promptFacts) factMessages.set(fact.id, fact.m);
+ // A reducer may cite the old pass alone. Check the whole window, including runs outside the prompt.
+ const openFailures = new Map<string, number>();
+ for (const [index, sig] of resultSignatures) {
+  if (/^free\0[^\0]*$/.test(sig) || sig.startsWith("orphan\0")) continue;
+  if (scan.failedResults.has(index)) openFailures.set(sig, index);
+  else openFailures.delete(sig);
  }
  // A closed fact still names a real retry, but a later failure can make its task pending again.
- const resolvedFailures = new Set<string>();
+ const resolvedFailures = new Map<string, number>();
  for (const fact of promptFacts) {
   if (fact.kind !== "closed") continue;
   const sig = resultSignatures.get(fact.m);
-  if (sig && (open.get(sig) ?? -1) > fact.m) continue;
-  resolvedFailures.add(fact.id);
-  if (fact.from !== undefined) resolvedFailures.add("m" + fact.from);
+  if (sig && (openFailures.get(sig) ?? -1) > fact.m) continue;
+  resolvedFailures.set(fact.id, fact.m);
+  if (fact.from !== undefined) resolvedFailures.set("m" + fact.from, fact.m);
  }
  return {
-  entryIds, pinned, resultSignatures, factMessages, resolvedFailures,
-  latestUserTurn, ambiguousUserText,
+  entryIds, targets, pinned, resultSignatures, openFailures, factMessages, resolvedFailures,
+  latestUserTurn, sameRedactedScope, ambiguousUserText,
+  supportsCompletion: (index, claim, proof) => {
+   const user = users.get(index);
+   if (user !== undefined) return (!SUITE_CLAIM.test(claim) || SUITE_CLAIM.test(user))
+    && confirmsTask(user, entryIds[index], claim, proof, literals);
+   if (SUITE_CLAIM.test(claim)) return scan.suiteRuns.has(index);
+   return messages[index]?.role === "toolResult";
+  },
   isUser: (index, text) => text === undefined ? users.has(index) : users.get(index) === text,
   peerSender: (index, expected) => scan.steering.find(candidate => candidate.m === index && candidate.origin === "peer" && (!expected || candidate.from === expected))?.from ?? null,
-  isErrorResult: (index) => messages[index]?.role === "toolResult" && Boolean(messages[index].isError),
+  isErrorResult: index => scan.failedResults.has(index),
   failedResults: scan.failedResults,
   facts: scan.promptFacts,
-  literals: scan.literals,
+  literals,
   scrub,
  };
 }
@@ -152,21 +163,33 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   }
  };
  let mapFallbacks = 0;
+ const missingNote = (index: number, reason?: string) => {
+  const batch = scan.batches[index];
+  mapFallbacks++;
+  return "batch " + (index + 1) + " (m" + batch.startIndex + "-m" + (batch.endIndex - 1) + ") not summarized: " + reason;
+ };
  let mapsSkipped = 0;
  const mapped = scan.batches.length > 1;
+ // The secondary route is needed only for maps or a retry, and a failed lookup is final for this run.
+ let mapReady: boolean | undefined;
+ const canMap = async () => mapReady ??= (await options.resolveMap?.()) ?? true;
+ const { budget, scrubber, tokenCalibration } = rc.services;
+ const price = (model: Model<Api>, body: Context) =>
+  tokenCalibration.requestTokens(JSON.stringify(scrubber.scrubValue(body).value), model.provider, model.id);
+ const reducerPrice = (input: string) => price(options.summaryModel, promptContext(REDUCER_PROMPT, input));
+ let reserved = Infinity;
  if (!mapped) {
   notes = direct?.notes ?? [scan.batches[0] ? mapBatchInput(scan.batches[0]) : ""];
  } else {
   const anchors = options.anchors.map((anchor) => anchor.id + " " + anchor.name);
-  const { budget, scrubber, tokenCalibration } = rc.services;
-  const price = (model: Model<Api>, body: Context) =>
-   estimateTokens(JSON.stringify(scrubber.scrubValue(body).value), model.provider, model.id, tokenCalibration);
   const model = options.mapModel;
   const maxTokens = outputCeiling(model, MAP_NOTE_MAX_TOKENS);
   let room = budget.remainingInputTokens();
   let outputRoom = budget.remainingOutputTokens() - outputCeiling(options.summaryModel, options.budgetTokens);
-  if (!noSummary && !options.mapCredentialsUnavailable && Number.isFinite(room)) {
-   room -= price(options.summaryModel, promptContext(REDUCER_PROMPT, projectedReducerInput(fields, scan.batches.length)));
+  const available = !noSummary && await canMap();
+  if (available && Number.isFinite(room)) {
+   reserved = reducerPrice(projectedReducerInput(fields, scan.batches.length));
+   room -= reserved;
   }
   // Charge each accepted map once, synchronously, before dispatching the next one in parallel.
   const refusal = (body: Context) => {
@@ -179,19 +202,18 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   };
   // Without map credentials no map is tried: every batch keeps a marker naming the cause.
   const outcomes: MapOutcome[] = noSummary ? []
-   : options.mapCredentialsUnavailable ? scan.batches.map(() => ({ note: null, error: "map credentials unavailable" }))
+   : !available ? scan.batches.map(() => ({ note: null, error: "map credentials unavailable" }))
    : await runMaps(scan, { model, maxTokens, refusal }, complete, anchors, options.signal);
   options.signal?.throwIfAborted();
   mapsSkipped = outcomes.filter((outcome) => outcome.skipped).length;
   // A failed map leaves one marker naming its range; the facts of that range still reach the reducer.
   notes = outcomes.map((outcome, index) => {
    if (outcome.note) { mapNotes.push(outcome.note); return JSON.stringify(outcome.note); }
-   mapFallbacks++;
-   const batch = scan.batches[index];
-   return "batch " + (index + 1) + " (m" + batch.startIndex + "-m" + (batch.endIndex - 1) + ") not summarized: " + outcome.error;
+   return missingNote(index, outcome.error);
   });
  }
- // The prompt and the applier share the scan's table and numbering.
+ // Keep the scan's table and numbering intact if optional map references exceed the reservation.
+ let table = scan.literals;
  if (mapNotes.length) {
   const sourceOf = (index: number) => scan.steering.find((candidate) => candidate.m === index)?.origin ?? null;
   const known = new Set(Array.from(scan.literals.values(), literalKey));
@@ -199,28 +221,44 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
    const key = literalKey(literal);
    if (known.has(key)) continue;
    known.add(key);
-   scan.literals.set("L" + scan.literals.size, literal);
+   if (table === scan.literals) table = new Map(table);
+   table.set("L" + table.size, literal);
   }
  }
- const ctx = evidenceContext(plan, rc.llmMessages, entryIds);
-
- const input = direct?.input ?? renderReducerInput({ ...fields, notes, direct: !mapped });
+ let request = direct ?? prepareReducerRequest({ ...fields, literals: table, notes, direct: !mapped });
+ while (Number.isFinite(reserved) && reducerPrice(request.input) > reserved) {
+  if (table !== scan.literals) table = scan.literals;
+  else {
+   // A map can exceed its estimate. Omit the largest whole note, never a condition inside it.
+   const index = notes.reduce((best, note, i) =>
+    !note.startsWith("batch ") && (best < 0 || note.length > notes[best].length) ? i : best, -1);
+   if (index < 0) break;
+   notes[index] = missingNote(index, "exceeds reducer reservation");
+  }
+  request = prepareReducerRequest({ ...fields, notes });
+ }
+ const { input, literals } = request;
+ const ctx = evidenceContext(plan, rc.llmMessages, entryIds, request);
  // Rung 2 retries on the map model: without its credentials that call cannot succeed.
  const ladder: LadderResult = noSummary
   ? { output: null, rung: 3, notesOnly: true, parseFailures: 0 }
-  : await runLadder(input, options.summaryModel, options.mapModel, outputCeiling(options.summaryModel, options.budgetTokens), complete, async () => !options.signal?.aborted && !options.mapCredentialsUnavailable && options.allowRung2(), fields);
+  : await runLadder(input, options.summaryModel, options.mapModel, outputCeiling(options.summaryModel, options.budgetTokens), complete,
+   async () => !options.signal?.aborted && await options.allowRung2() && canMap(),
+   { ...fields, literals, withheld: request.withheld });
  options.signal?.throwIfAborted();
- const output: ReducerOutput | null = ladder.output;
- const duplicates = output?.duplicates ?? [];
+ const duplicates = ladder.output?.duplicates ?? [];
  const candidates = duplicates.length ? groupingCandidates(imported, options.budgetTokens) : undefined;
  const peerSources = new Map<string, number>();
- const ops = output ? applyOps(imported, output, ctx, peerSources) : null;
+ const applied = ladder.output && applyOps(imported, ladder.output, ctx, peerSources);
+ const output = applied?.output;
+ const ops = applied?.counters ?? null;
  // The goal is bounded once, to its share of the handoff budget; one that scrubs to nothing clears it instead of resurrecting the carried one.
  const goal = output?.goal;
  if (goal && "lit" in goal) {
-  const literal = resolveLiteral(scan.literals, goal.lit);
+  const literal = literals.get(goal.lit);
   if (literal?.origin === "user") imported.goal = boundGoal(literal.text, options.budgetTokens);
  } else if (goal) imported.goal = boundGoal(scrub(goal.text), options.budgetTokens);
+ if (imported.goal && !goalPreview(imported, goalBound(options.budgetTokens), literals.values())) imported.goal = null;
  imported.cover = { from: entryIds[0] ?? "", to: entryIds[entryIds.length - 1] ?? "" };
  // A peer request the agent has answered closes in code: its own successful reply is the evidence. A pinned one stays open.
  const replied = new Map(meshReplies(rc.llmMessages).filter((reply) => reply.ok).map((reply) => [reply.replyTo, reply.m]));
@@ -245,7 +283,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  for (const entry of imported.entries) entry.text = scrub(entry.text);
  const { earlier, recentDone, ...progress } = currentProgress(imported, narrative, ctx, rc.llmMessages);
  appendRecent(imported, { ...narrative, done: recentDone }, scan.quotes, nominated, wrote);
- fitBlock(imported);
+ const decisionsDropped = fitBlock(imported);
  // Issues that stay open generation after generation (3.6): all open ones past three generations, free-form ones past two.
  const carried = (generations: number, free: boolean) => imported.entries.filter((entry) => entry.kind === "issue" && entry.status === "open" && entry.born <= imported.gen - generations && (!free || Boolean(entry.sig?.startsWith("free")))).length;
  for (const item of imported.recent ?? []) item.text = scrub(item.text);
@@ -269,8 +307,9 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  }
  const banner = notesOnly ? "⚠ Handoff not updated by the model; previous state carried, notes below." + NL + NL : "";
  if (earlier.size) (imported.notes ??= []).push("Earlier assistant proposals, status unknown: " + earlier.size + " in details.block.notes");
- const view = candidates ? groupForDisplay(imported, duplicates, candidates, pinned) : imported;
- const rendered = renderHandoff(view, {
+ const display = candidates ? groupForDisplay(imported, duplicates, candidates, pinned) : undefined;
+ const rendered = renderHandoff(display?.view ?? imported, {
+  equivalents: display?.equivalents,
   budgetTokens: options.budgetTokens, pinned, pinnedPaths: options.pinnedPaths, knownPaths: scan.paths, knownCommands: scan.commands,
   backup: rc.backupPath, anchors: options.anchors.filter((anchor) => branchIds.has(anchor.id)),
   files: { modified: scan.fileOps.modified.map((file) => file.path), read: scan.fileOps.read, deleted: scan.fileOps.deleted },
@@ -294,7 +333,7 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   method: "eesv", generationFallbacks, summarySource: notesOnly ? "fallback" : "llm",
   chunkCount: scan.batches.length,
   // Topics are the goal and the open entries (5.2): they feed the damage signal, not the batch layout.
-  topics: [imported.goal ?? "", ...imported.entries.filter((entry) => entry.status === "open").map((entry) => entry.text.slice(0, 60))].filter(Boolean).slice(0, 10),
+  topics: [imported.goal ?? "", ...imported.entries.filter((entry) => entry.status === "open" && !entry.sourceMismatch).map((entry) => entry.text.slice(0, 60))].filter(Boolean).slice(0, 10),
   readFiles: scan.fileOps.read, modifiedFiles: scan.fileOps.modified.map((file) => file.path),
   totalMessages: rc.toCompact.length, totalTokensSummarized: scan.mapInputTokens,
   llmCalls: calls.batch + calls.assemble,
@@ -302,7 +341,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   model: rc.modelLabel,
   version: VERSION, tokensBefore: rc.totalTokens, ...yieldEstimate,
   openLoops, redactions: rc.services.scrubber.count(),
-  engine: BLOCK_ENGINE_ID, block: imported, engineRung: ladder.rung, basesSkipped: found.basesSkipped, mapsSkipped,
+  engine: BLOCK_ENGINE_ID, block: imported, blockBaseEntryId: found.baseEntryId ?? undefined,
+  engineRung: ladder.rung, basesSkipped: found.basesSkipped, mapsSkipped,
    identifiersSeen: identifiers.length, identifiersKept: identifiers.filter((text) => summary.includes(text)).length,
  };
  // Last gate before the session file (E4): the block and its details are scrubbed as one value.
@@ -320,7 +360,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
   finalSummary: summary, generationFallbacks, llmCalls: details.llmCalls,
   chunkCount: scan.batches.length, compactionState, details: safe.details, tokensSaved: yieldEstimate.estimatedSavedTokens,
  });
- const counters = { ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls: calls.batch, mapFallbacks, mapsSkipped, basesSkipped: found.basesSkipped, rung: ladder.rung, parseFailures: ladder.parseFailures,
+ const coverage = { ...rendered.coverage, decisionsDropped };
+ const counters = { coverage, ops, literals: literalCounters, autoClosed: observed.autoClosed, reopened: observed.reopened, danglingEv, mapCalls: calls.batch, mapFallbacks, mapsSkipped, basesSkipped: found.basesSkipped, rung: ladder.rung, parseFailures: ladder.parseFailures,
    mapInputTokens: scan.mapInputTokens, customOmitted: scan.counters.customOmitted, neverClosedIssues: carried(3, false), freeFormIssuesCarried2: carried(2, true), proseUnverified: rendered.proseUnverified, peerAnswered, peerOpenOver2: imported.entries.filter((entry) => entry.origin === "peer" && entry.status === "open" && entry.born <= imported.gen - 2).length };
  rc.engineRun.counters = counters;
  return { rc: advance<ExtractedRc, ReducedRc>(rc, "reduced"), counters };

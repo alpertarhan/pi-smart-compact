@@ -493,14 +493,36 @@ function stableValue(value: unknown): JsonCompatibleValue {
   );
 }
 
-function commandIdentity(args: Args): string {
-  const raw = shellCommandArgument(args) ?? "";
-  return raw
-    .trim()
+const WORKING_DIRECTORY_KEYS = ["cwd", "workdir", "workDir", "workingDirectory", "working_directory", "working_dir"] as const;
+
+function simpleCommand(raw: string): string {
+  return raw.trim()
     .replace(/\s+/g, " ")
     .split(" ")
     .filter(token => token !== "--" && !/^--?(?:retry|force|runInBand|no-cache|verbose|silent)(?:=|$)/i.test(token))
     .join(" ");
+}
+
+function commandIdentity(args: Args, legacy = false): string {
+  const raw = shellCommandArgument(args) ?? "";
+  // Keep quoting and embedded flags intact. Escapes and multiline scripts require an exact retry.
+  let identity: string;
+  if (legacy) identity = simpleCommand(raw);
+  else if (/[\x60\\\r\n]/.test(raw)) identity = "\0literal\0" + raw;
+  else if (/['"]/.test(raw)) identity = "\0literal\0" + raw.trim().replace(/"[^"]*"|'[^']*'|[ \t]+/g, part => part.trim() ? part : " ");
+  else identity = simpleCommand(raw);
+  // Keep legacy unscoped signatures. Never resolve a tool's path against the reader's cwd.
+  for (const key of WORKING_DIRECTORY_KEYS) {
+    const dir = args[key];
+    if (typeof dir === "string" && dir) identity += "\0" + key + "=" + JSON.stringify(dir);
+  }
+  return identity;
+}
+
+/** Recover a lossy pre-quotation signature only from the actual call that produced the failure. */
+export function originalCommandSignature(stored: string, name: string, args: Args): string | undefined {
+  if (!shellCommandArgument(args) || stored !== "execute\0" + normalizeToolName(name) + "\0" + commandIdentity(args, true)) return;
+  return toolOperationSignature(name, args);
 }
 
 /** Stable identity for deciding whether a later call is a retry of an earlier one. */
@@ -521,5 +543,11 @@ export function sameToolOperation(
   left: { name: string; arguments: Record<string, unknown> },
   right: { name: string; arguments: Record<string, unknown> },
 ): boolean {
-  return toolOperationSignature(left.name, left.arguments) === toolOperationSignature(right.name, right.arguments);
+  const sig = toolOperationSignature(left.name, left.arguments);
+  return canMatchOperation(sig) && sig === toolOperationSignature(right.name, right.arguments);
+}
+
+/** Distinct commands or worktrees can have the same scrubbed text. */
+export function canMatchOperation(sig: string): boolean {
+  return !sig.startsWith("execute\0") || !sig.includes("[REDACTED:");
 }
