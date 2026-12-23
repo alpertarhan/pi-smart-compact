@@ -1,5 +1,5 @@
 import type { LLMCallMetric, CacheAwareOptions } from "../../../shared/src/types.ts";
-import { calibrateFromResponse, estimateTokens, getProviderCaps } from "../../../shared/src/utils/tokens.ts";
+import { estimateTokens, getProviderCaps } from "../../../shared/src/utils/tokens.ts";
 import * as log from "../../../shared/src/utils/logger.ts";
 import type { Model, Api, AssistantMessage, Context } from "@earendil-works/pi-ai";
 import { getDefaultServices, type SmartCompactServices } from "../infra/services.ts";
@@ -111,12 +111,8 @@ export async function trackedComplete(
  const svc = services ?? getDefaultServices();
  const safeRequest = svc.scrubber.scrubValue(reqBody).value;
  const rawRequest = JSON.stringify(safeRequest);
- const estimatedInput = estimateTokens(
-  rawRequest,
-  model.provider,
-  model.id,
-  svc.tokenCalibration,
- );
+ const calibration = svc.tokenCalibration;
+ const estimatedInput = calibration.requestTokens(rawRequest, model.provider, model.id);
  const maxTokens = clampCompletionMaxTokens(model, opts.maxTokens);
  const capacityReason = modelRequestCapacityReason(model, estimatedInput, maxTokens);
  if (capacityReason) throw new ModelCapacityError(phase, capacityReason);
@@ -181,14 +177,13 @@ export async function trackedComplete(
    billing: oauth ? "subscription" : "api",
   });
   try {
-   if (hasInputUsage && inputT > 0) {
-    const calibration = svc.tokenCalibration;
-    calibrateFromResponse(
-     estimateTokens(rawRequest, model.provider, model.id, calibration),
+   if (hasInputUsage) {
+    calibration.calibrate(
+     calibration.requestTokens(rawRequest, model.provider, model.id),
      effectivePromptInputTokens(inputT, cacheT, cacheWriteT),
      model.provider,
      model.id,
-     calibration,
+     "request",
     );
    }
   } catch (e) {
