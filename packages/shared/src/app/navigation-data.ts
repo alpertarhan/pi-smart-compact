@@ -14,6 +14,7 @@ import type {
  AnchorState,
  NavigationSession,
 } from "./navigation-types.ts";
+import { CONSTRAINT_STORE_CAP } from "../constants.ts";
 import { isRecord } from "../utils/type-guards.ts";
 import { fileStamp, openAnchorIndex, type LineRange } from "./anchor-index.ts";
 
@@ -33,8 +34,9 @@ const SUMMARY_HEADINGS = new Set([
 /** Keep whole records: a missing continuation can turn a restriction into permission. */
 export function boundedAnchorSummary(text: string, limit = ANCHOR_SUMMARY_LIMIT, maxLines = Infinity): string {
  if (text.length <= limit && maxLines === Infinity) return text;
- // A complete record may fit even when the following heading does not.
- const lines = text.slice(0, limit + PEER_HEADING.length).split("\n");
+ // Look past the cut by one stored rule; a heading alone cannot disambiguate legacy bullets.
+ const lookahead = limit + CONSTRAINT_STORE_CAP;
+ const lines = text.slice(0, lookahead).split("\n");
  if (text.length <= limit && lines.length <= maxLines) return text;
  const marker = "[truncated]";
  let room = limit - marker.length;
@@ -53,8 +55,12 @@ export function boundedAnchorSummary(text: string, limit = ANCHOR_SUMMARY_LIMIT,
   if (section === "## Constraints & Preferences" && lines[i].startsWith("- ") && line !== "- None recorded.") pendingRule = true;
   if (pendingRule) {
    if (!ruleEnd.test(line)) continue;
-   // Older summaries didn't indent continuations. Don't split two possible endings at the cut.
-   if (next.startsWith("- ") && ruleEnd.test(next.trimEnd()) && next.length + 1 > room) continue;
+   if (next.startsWith("- ") && room < CONSTRAINT_STORE_CAP) {
+    // Only separate a final two-line rule if its ending is real, not the end of the lookahead.
+    const finalRule = text.length <= lookahead && i + 3 === lines.length && next.length + 1 <= room
+     && !ruleEnd.test(next.trimEnd()) && ruleEnd.test(lines[i + 2].trimEnd());
+    if (!finalRule) continue;
+   }
    const endOfRules = next === "" && (lines[i + 2] === "## Progress" || lines[i + 2] === PEER_HEADING);
    if (!endOfRules && !next.startsWith("- ") && !/^\d+ open constraints omitted /.test(next)) continue;
    pendingRule = false;
@@ -143,12 +149,25 @@ export function getAnchors(sm: NavigationSession): AnchorRecord[] {
  return anchors;
 }
 
-/** The anchors a branch snapshot carries, oldest first: what getAnchors lists for the branch, read from the snapshot alone. */
+/** A delayed synthetic anchor can already be obsolete when Pi posts it. */
+export function currentAnchorFilter(branch: readonly unknown[]) {
+ const targets = new Set<string>();
+ for (let i = branch.length - 1; i >= 0; i--) {
+  const entry = branch[i];
+  if (!isRecord(entry)) continue;
+  if (typeof entry.id === "string") targets.add(entry.id);
+  if (entry.type === "compaction" || entry.type === "context_edit") break;
+ }
+ return (data: AnchorState) => !data.synthetic || targets.has(data.targetId);
+}
+
+/** Historical snapshots remain navigable, but their names are not current instructions. */
 export function branchAnchors(branch: readonly unknown[]): Array<{ id: string; name: string }> {
  const anchors: Array<{ id: string; name: string }> = [];
+ const current = currentAnchorFilter(branch);
  for (const entry of branch as Array<{ id: string }>) {
   const data = anchorFromEntry(entry);
-  if (data) anchors.push({ id: entry.id, name: data.name });
+  if (data && current(data)) anchors.push({ id: entry.id, name: data.name });
  }
  return anchors;
 }

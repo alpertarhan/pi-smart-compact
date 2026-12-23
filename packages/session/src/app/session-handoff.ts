@@ -4,7 +4,7 @@
  * paths, memory recall); no model writes it.
  */
 import type { ExtensionCommandContext, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_CONFIG, HANDOFF_MAX_CHARS, HANDOFF_RECALL_MAX_CHARS } from "../../../shared/src/constants.ts";
+import { DEFAULT_CONFIG, HANDOFF_MAX_CHARS, HANDOFF_PREVIEW_LINES, HANDOFF_RECALL_MAX_CHARS } from "../../../shared/src/constants.ts";
 import { SecretScrubber } from "../../../shared/src/domain/scrub.ts";
 import { boundedBranchLineageIds, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
 import type { CompactConfig, CompactionState } from "../../../shared/src/types.ts";
@@ -14,7 +14,7 @@ import { loadConfig } from "../../../shared/src/utils/config.ts";
 import { deriveProjectIdFromCwd } from "../../../shared/src/utils/fingerprint.ts";
 import { errorDetail, notifyUser } from "../../../shared/src/utils/issues.ts";
 import { isRecord } from "../../../shared/src/utils/type-guards.ts";
-import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry, boundedAnchorSummary, lastAnchorBoundary } from "../../../shared/src/app/navigation-data.ts";
+import { ANCHOR_CUSTOM_TYPE, ANCHOR_NAME_LIMIT, ANCHOR_SUMMARY_LIMIT, anchorFromEntry, boundedAnchorSummary, currentAnchorFilter } from "../../../shared/src/app/navigation-data.ts";
 import type { HandoffRecall } from "../../../shared/src/app/navigation-types.ts";
 import { showHandoffPanel } from "../ui/handoff-overlay.ts";
 import { handoffHeader, type Handoff, type HandoffSources, type PreparedHandoff } from "./handoff-model.ts";
@@ -47,9 +47,14 @@ export async function collectHandoffSources(
  const lineageIds = boundedBranchLineageIds(branch);
  const branchHeadId = lineageIds[lineageIds.length - 1];
 
- const anchorId = lastAnchorBoundary(branch);
- const anchorData = anchorId ? anchorFromEntry(sm.getEntry(anchorId)) : null;
- const anchor = anchorData ? { name: anchorData.name, summary: anchorData.summary } : undefined;
+ const current = currentAnchorFilter(branch);
+ let anchor: HandoffSources["anchor"];
+ for (let i = branch.length - 1; i >= 0; i--) {
+  const data = anchorFromEntry(branch[i]);
+  if (!data || !current(data)) continue;
+  anchor = { name: data.name, summary: data.summary };
+  break;
+ }
 
  const reader = options.state;
  const render = (state: CompactionState | null) => {
@@ -164,11 +169,11 @@ export function buildHandoff(
  const summary = () => {
   const anchor = sources.anchor?.summary.trim();
   if (anchor) return boundedAnchorSummary(scrub(anchor));
-  if (sources.ledger) return boundedAnchorSummary(scrub(sources.ledger), ANCHOR_SUMMARY_LIMIT, 12);
+  if (sources.ledger) return boundedAnchorSummary(scrub(sources.ledger), ANCHOR_SUMMARY_LIMIT, HANDOFF_PREVIEW_LINES);
   // Only the assembler knows where a free-form note ends.
   for (let count = sections.length; count >= 0; count--) {
    const preview = scrub(count === sections.length ? content : render(sections.slice(0, count)) + "\n" + TRUNCATED);
-   if (preview.length <= ANCHOR_SUMMARY_LIMIT && preview.split("\n", 13).length <= 12) return preview;
+   if (preview.length <= ANCHOR_SUMMARY_LIMIT && preview.split("\n", HANDOFF_PREVIEW_LINES + 1).length <= HANDOFF_PREVIEW_LINES) return preview;
   }
   return TRUNCATED;
  };
