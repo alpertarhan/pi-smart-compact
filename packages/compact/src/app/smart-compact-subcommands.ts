@@ -183,12 +183,12 @@ export function showReport(pi: ReportSink, ctx: ExtensionCommandContext, report:
 
 /** The status screen with a TUI; the same sections as one text report without one (print, RPC, SDK). */
 export async function showStatus(
- pi: ReportSink,
+ pi: ReportSink & Pick<ExtensionAPI, "getActiveTools">,
  ctx: ExtensionCommandContext,
  dependencies: SmartCompactCommandDependencies,
  esc: "close" | "back" = "close",
 ): Promise<void> {
- const data = await buildStatus(ctx, dependencies);
+ const data = await buildStatus(ctx, dependencies, pi.getActiveTools());
  if (ctx.hasUI && ctx.mode === "tui") return showStatusList(ctx, data, esc);
  showReport(pi, ctx, await formatStatusText(data));
 }

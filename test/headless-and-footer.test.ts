@@ -61,7 +61,7 @@ function extension() {
     appendEntry: () => { },
     events: { on: () => { }, emit: () => { } },
   } as any);
-  return { handlers, commands };
+  return { handlers, commands, active };
 }
 
 function context(hasUI: boolean) {
@@ -195,6 +195,18 @@ describe("no-UI modes", () => {
     expect(report).toContain("Agent tool");
     expect(report).not.toMatch(/Mnemopi|Memory readiness|Memory selected|Hindsight/);
     expect(report).toContain("Smart Compact storage — read-only");
+  });
+
+  it("reports the two enabled memory tools without claiming either store is available", async () => {
+    const { commands, active } = extension();
+    const status = async () => (await captureStdout(() => commands.get("smart-compact").handler("status", context(false).ctx))).out;
+    expect(await status()).not.toContain("External memory:");
+    active.add("memory_search");
+    expect(await status()).not.toContain("External memory:");
+    active.add("smart_recall");
+    expect(await status()).toContain("External memory: memory_search and smart_recall are enabled. Smart Compact does not call memory_search.");
+    active.delete("memory_search");
+    expect(await status()).not.toContain("External memory:");
   });
 
   const MENU_VERBS = ["run", "status", "undo", "settings", "extensions"];
