@@ -16,6 +16,7 @@ import { formatBytes, formatStorageReport } from "../ui/storage-report.ts";
 import { inspectArtifactStorage } from "./artifact-storage.ts";
 import { START_WHEN } from "../ui/settings-categories.ts";
 import { describeEffectiveState, describeReadiness } from "./effective-state.ts";
+import { memoryToolsLine } from "./external-memory.ts";
 import { createModelFeasibilityResolver } from "./model-feasibility.ts";
 import { agentToolState, type SmartCompactPolicy } from "./smart-compact-policy.ts";
 import type { EffectiveRuntimeState } from "./effective-state.ts";
@@ -141,6 +142,7 @@ async function storage(signal?: AbortSignal) {
 export async function buildStatus(
  ctx: ExtensionCommandContext,
  dependencies: { policy: Pick<SmartCompactPolicy, "snapshot">; extensions?: SmartExtensions; getRuntimeState?: (ctx: ExtensionCommandContext) => EffectiveRuntimeState },
+ activeTools: readonly string[] = [],
 ): Promise<StatusData> {
  const config = compactConfig(dependencies.extensions);
  const snapshot = dependencies.policy.snapshot();
@@ -153,6 +155,7 @@ export async function buildStatus(
  const check = async () => describeReadiness(ctx, effectiveConfig, runtime, await createModelFeasibilityResolver(ctx, effectiveConfig));
  const readiness = interactive ? await describeReadiness(ctx, effectiveConfig, runtime) : await check();
  const tool = agentToolState(snapshot, config.toolLoading, runtime?.compactionReachable);
+ const externalMemory = memoryToolsLine(activeTools);
  const allIssues = formatRecentIssues();
  const issues = allIssues.split("\n").slice(1, 1 + RECENT_LIMIT);
  return {
@@ -164,6 +167,7 @@ export async function buildStatus(
      ...readiness.blockers.map((value) => ({ label: "Blocked", value })),
      ...readiness.warnings.map((value) => ({ label: "Warning", value })),
      ...(backend ? [{ label: "Memory readiness", value: backend.reason }] : []),
+     ...(externalMemory ? [{ label: "External memory", value: externalMemory }] : []),
     ],
    },
    {

@@ -119,7 +119,7 @@ export function unitsOf(messages: LlmMessage[]): Array<{ from: number; to: numbe
 
 const USER_TRANSCRIPT_CAP = 2_000;
 const CUSTOM_IN = new Set([AGENT_MESH_TYPE, "smart-context-anchor"]);
-const CUSTOM_OUT_RE = /^(?:ad-process:notification|subagent-notification|subagent-update|i-have-adhd-rules|smart-compact-|smart-context-)/;
+const CUSTOM_OUT_RE = /^(?:ad-process:notification|subagent-notification|subagent-update|i-have-adhd-rules|smart-compact-|smart-context-|agentmemory-)/;
 
 const firstLine = (text: string, max: number): string => {
  const line = text.split(NL).find((candidate) => candidate.trim()) ?? "";

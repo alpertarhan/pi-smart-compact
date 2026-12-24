@@ -482,8 +482,13 @@ describe("extension lifecycle end to end", () => {
     expect(result.message.content).not.toContain("Totals mismatch");
   });
 
-  it("keeps the continuity capsule after Pi's own compaction through a passive append", async () => {
-    const { pi, handlers } = fakePi();
+  it.each([
+    { active: [], note: false },
+    { active: ["smart_recall"], note: false },
+    { active: ["memory_search"], note: true },
+    { active: ["memory_search", "smart_recall"], note: true },
+  ])("keeps the native continuity capsule through a passive append with tools %j", async ({ active, note }) => {
+    const { pi, handlers } = fakePi({ active: [...active] });
     smartCompactExtension(pi);
     const session = SessionManager.inMemory(cwd);
     const first = session.appendMessage({ role: "user", content: "Keep the billing retry decision", timestamp: 1 });
@@ -503,10 +508,13 @@ describe("extension lifecycle end to end", () => {
       const result = await dispatch(handlers, "before_agent_start", { type: "before_agent_start" }, ctx);
       expect(result?.message?.customType).toBe("smart-compact-native-continuity");
       expect(result.message.content).toContain("Keep the billing retry decision");
+      expect(result.message.content.includes("Do not copy those notes")).toBe(note);
       expect(reads).toHaveBeenCalledTimes(1);
     } finally {
       reads.mockRestore();
     }
+    const next = await dispatch(handlers, "before_agent_start", { type: "before_agent_start" }, ctx);
+    expect(next?.message).toBeUndefined();
   });
 
   it("marks committed summary fallbacks and warns when they repeat in the session", async () => {

@@ -126,6 +126,8 @@ describe("renderForMap (map input rules, case 53)", () => {
   it("omits the listed custom types, keeps agent_mesh and anchors, and degrades an unknown type to 200 chars", () => {
     expect(renderForMap({ role: "user", customType: "ad-process:notification", content: "x" } as LlmMessage)).toBe("");
     expect(renderForMap({ role: "user", customType: "smart-compact-attention", content: "x" } as LlmMessage)).toBe("");
+    expect(renderForMap({ role: "user", customType: "agentmemory-recall", content: "pasted recall" } as LlmMessage)).toBe("");
+    expect(renderForMap({ role: "user", customType: "agentmemory-context", content: "pasted context" } as LlmMessage)).toBe("");
     expect(renderForMap(makeUserMessage("agm message 1 from a:\n  hi", { customType: "agent_mesh" }))).toContain("agm message 1 from a:");
     const unknown = renderForMap({ role: "user", customType: "some-new-extension", content: fill(80) } as LlmMessage);
     expect(unknown.startsWith("[some-new-extension] ")).toBe(true);
@@ -547,6 +549,20 @@ describe("injected custom messages in a recovered session (custom-message proven
     expect(out.steering).toEqual([{ m: 0, origin: "user" }, { m: 1, origin: "user" }, { m: 5, origin: "peer", from: "peer-a" }]);
     expect([...out.literals.values()].filter((literal) => literal.origin === "user").map((literal) => literal.text)).toEqual([RULE, GOAL]);
     expect(JSON.stringify([...out.literals.values()])).not.toMatch(/ADHD_RULE|REWIND_FINDING|PRESSURE_HINT/);
+  });
+
+  it("omits AgentMemory notes from map input but keeps the original messages and user instructions", () => {
+    const messages = recovered(session => {
+      session.appendCustomMessageEntry("agentmemory-recall", "Old decision from memory", false);
+      session.appendCustomMessageEntry("agentmemory-context", "Old context from memory", false);
+      session.appendMessage({ role: "user", content: "Keep the new decision.", timestamp: 2 });
+    });
+    const out = scan(messages);
+    const input = out.batches.map(mapBatchInput).join("\n");
+    expect(input).not.toContain("from memory");
+    expect(input).toContain("m5 [user] Keep the new decision.");
+    expect(out.counters.customOmitted).toEqual({ "agentmemory-recall": 1, "agentmemory-context": 1 });
+    expect(out.batches.flatMap(batch => batch.messages)).toEqual(messages);
   });
 
   it("a restored backup stays a user turn, so its rules are sources, while a peer message beside it stays a peer", () => {

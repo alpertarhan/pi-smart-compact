@@ -60,6 +60,7 @@ import {
 } from "./utils/state.ts";
 import { branchBlockState } from "./engine/plan.ts";
 import { createNativeContinuityBridge } from "./app/native-continuity-bridge.ts";
+import { externalMemoryNote } from "./app/external-memory.ts";
 import { createSettledAutoTrigger } from "./app/settled-auto-trigger.ts";
 import { contextPressure, createBackgroundPreparation } from "./app/background-preparation.ts";
 import { createHostCacheLedger, formatCacheLedgerSummary } from "./app/host-cache-ledger.ts";
@@ -713,7 +714,8 @@ export function registerCompact(pi: ExtensionAPI): void {
     customType: "smart-compact-native-continuity",
     content:
      "Native compaction continuity bridge (preserve these unresolved facts):\n\n" +
-     continuityScrubber().scrubText(content).value,
+     continuityScrubber().scrubText(content).value +
+     externalMemoryNote(pi.getActiveTools()),
     display: false,
     details: { sessionId, branchHeadId },
    },
