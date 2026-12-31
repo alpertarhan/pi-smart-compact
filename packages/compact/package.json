@@ -1,6 +1,6 @@
 {
   "name": "pi-smart-compact-app",
-  "version": "11.2.0",
+  "version": "11.2.1",
   "private": true,
   "description": "The Smart Compact application: compaction pipeline, context tools and settings (internal package, bundled into pi-smart-compact).",
   "type": "module",

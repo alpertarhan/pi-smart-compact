@@ -144,11 +144,11 @@ and `undo` for `restore`.
 
 ## Upgrading an existing installation
 
-**From 11.0 or 11.1:** update Compact first. If you use Session, update it
+**From an earlier stable 11.x:** update Compact first. If you use Session, update it
 next. No settings or data migration is required. Memory stays at 0.1.1.
 
 ```sh
-pi install npm:pi-smart-compact     # 11.2.0
+pi install npm:pi-smart-compact     # 11.2.1
 pi install npm:pi-smart-session     # 0.1.3, only if you use navigation
 ```
 
