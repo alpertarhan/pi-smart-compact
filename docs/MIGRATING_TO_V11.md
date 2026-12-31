@@ -5,8 +5,8 @@
 
 ## Updating within 11.x
 
-From 11.0 or 11.1, update Compact directly to 11.2.0. If you use Session,
-update it to 0.1.2 for the new anchor views. Memory stays at 0.1.1.
+From an earlier stable 11.x, update Compact directly to 11.2.1. If you use
+Session, update it to 0.1.3 as well. Memory stays at 0.1.1.
 No settings or data migration is required. Run `/reload` and check
 `/smart-compact extensions`. The [update steps](./guide.md#update-an-existing-installation)
 also cover installs pinned to an older version or the `next` tag.

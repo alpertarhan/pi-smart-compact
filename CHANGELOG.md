@@ -4,8 +4,13 @@
 
 ## [Unreleased]
 
+## [11.2.1] - 2026-12-31
+
 - Apply Smart Compact's summary when Pi compacts at its own threshold. It was dropped, and the main model summarized instead, when the result was estimated above the preset's target or when the model's output limit was close to its context window (Kimi K3, DeepSeek V4, MiniMax M3). In six recorded sessions this took 4 to 11 seconds instead of 44 to 351.
+- Keep notes recalled by AgentMemory out of summaries. They stay in the session. When both are enabled, Status explains that Smart Compact does not call AgentMemory's `memory_search`.
 - Add `Claude 1h cache` (`contextCacheRetention`) to the Session settings, for use with Session 0.1.3.
+
+No settings or data migration is required. Run `/reload` after updating. To roll back, reinstall Compact 11.2.0. The release owner approved direct stable publication for this patch only. The checks listed under 11.2.0's validation limits remain unverified.
 
 ## [11.2.0] - 2026-12-23
 
