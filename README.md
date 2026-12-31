@@ -149,7 +149,7 @@ next. No settings or data migration is required. Memory stays at 0.1.1.
 
 ```sh
 pi install npm:pi-smart-compact     # 11.2.0
-pi install npm:pi-smart-session     # 0.1.2, only if you use navigation
+pi install npm:pi-smart-session     # 0.1.3, only if you use navigation
 ```
 
 Run `/reload`, then check `/smart-compact extensions`. The commands follow

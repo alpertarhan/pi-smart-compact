@@ -4,7 +4,7 @@
 
 ## [Unreleased]
 
-- Add `Claude 1h cache` (`contextCacheRetention`) to the Session settings, for use with the next Session release.
+- Add `Claude 1h cache` (`contextCacheRetention`) to the Session settings, for use with Session 0.1.3.
 
 ## [11.2.0] - 2026-12-23
 
