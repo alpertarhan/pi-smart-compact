@@ -78,7 +78,7 @@ Requirements: Pi Coding Agent 1.6.1 or newer, Node.js 22.19 or newer.
 pi install npm:pi-smart-compact
 ```
 
-This guide covers Compact 11.2.0, Session 0.1.2 and Memory 0.1.1. The
+This guide covers Compact 11.2.0, Session 0.1.3 and Memory 0.1.1. The
 command installs the stable Compact package from npm. If Pi is already
 running, run `/reload`. Session and Memory are separate installs.
 

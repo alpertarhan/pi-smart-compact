@@ -2,7 +2,7 @@
 
 [Project overview](../README.md) · [User guide](./guide.md) · [Configuration](./configuration.md)
 
-These pages describe Compact 11.2.0, Session 0.1.2 and Memory 0.1.1.
+These pages describe Compact 11.2.0, Session 0.1.3 and Memory 0.1.1.
 Install Compact for cleanup, compaction and recovery. The other packages
 are optional and can also run on their own.
 
