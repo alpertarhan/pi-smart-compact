@@ -26,6 +26,7 @@
  * longer life once they don't. All message markers share one TTL, because a
  * `1h` marker cannot read a `5m` entry and would write that span again. The
  * switch comes after a pause, when the `5m` entries have expired anyway.
+ * `contextCacheRetention: "long"` uses `1h` from the start.
  * Nothing happens without an existing rolling message marker (retention
  * `none` emits none) or when the anchor is not in the projected history
  * (e.g. summarized away); such payloads are left byte-identical, which keeps
@@ -39,7 +40,7 @@ import { isRecord } from "../../../shared/src/utils/type-guards.ts";
 import { getProviderCacheCaps } from "../../../shared/src/utils/tokens.ts";
 import { anchorFromMessage } from "../../../shared/src/app/navigation-data.ts";
 
-type AnchorCacheConfig = Pick<CompactConfig, "contextNavigationEnabled">;
+type AnchorCacheConfig = Pick<CompactConfig, "contextNavigationEnabled" | "contextCacheRetention">;
 
 interface CacheControl {
   type: "ephemeral";
@@ -120,7 +121,7 @@ function applyAnchorCache(
 
   const control: CacheControl = { type: "ephemeral" };
   if (hasLongMarker(payload)) {
-    control.ttl = hasPaused(branch, Date.now()) ? "1h" : "5m";
+    control.ttl = settings.contextCacheRetention === "long" || hasPaused(branch, Date.now()) ? "1h" : "5m";
     // Longer TTLs must come first, so system and tools stay 1h. Fresh objects: pi-ai shares one cache_control.
     forEachMarker({ ...payload, messages: [] }, (block) => (block.cache_control = { ...block.cache_control, ttl: "1h" }));
     forEachMarker({ messages: payload.messages }, (block) => (block.cache_control = { ...block.cache_control, ttl: control.ttl }));

@@ -170,6 +170,7 @@ export const DEFAULT_CONFIG: CompactConfig = {
  contextNavigationEnabled: true,
  contextRecallEnabled: true,
  contextPivotEnabled: true,
+ contextCacheRetention: "auto" as const,
  pinPaths: [],
 };
 

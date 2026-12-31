@@ -437,6 +437,7 @@ The `Agent` and `Session` groups of `/smart-compact settings`. Session rows need
 | `contextNavigationEnabled` | `Session navigation` | `true` | Anchors, search and returning to an anchor. Off hides the anchors list and `smart_navigation`; recorded anchors and the keys below are kept. |
 | `contextRecallEnabled` | `Search other sessions` | `true` | Read-only search of earlier anchors. Agent recall stays in this project. The anchors list starts here too; press `s` again to include all projects. |
 | `contextPivotEnabled` | `Return to an anchor` | `true` | Returning to an anchor on a new branch with a required carryover. |
+| `contextCacheRetention` | `Claude 1h cache` | `auto` | Message cache lifetime once a session has an anchor. Applies only when Pi uses long retention (`PI_CACHE_RETENTION=long`) on Anthropic-style requests. `auto` (After a long pause): five minutes until the branch has its first pause over five minutes, then one hour. `long` (Always): one hour from the start. System prompt and tools stay at one hour. With short retention Pi's five-minute cache is left as it is. |
 
 When the loader is visible, `smart_tools(action="guide")` opens the context
 guide on request. It is not injected automatically. Session 0.1.2 can ask
@@ -523,6 +524,7 @@ settings. Tracking does not retry writes or start an agent turn.
 | `contextNavigationEnabled` | boolean | `true` | `Session navigation` |
 | `contextRecallEnabled` | boolean | `true` | `Search other sessions` |
 | `contextPivotEnabled` | boolean | `true` | `Return to an anchor` |
+| `contextCacheRetention` | `auto` \| `long` | `auto` | `Claude 1h cache` |
 | `scrubSecrets` | boolean | `true` | `Scrub secrets` |
 | `scrubPii` | boolean | `false` | `Scrub personal data` |
 | `backupEnabled` | boolean | `true` | `Backups` |

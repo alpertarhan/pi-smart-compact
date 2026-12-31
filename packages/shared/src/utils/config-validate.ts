@@ -11,6 +11,7 @@ const VALID_MODES = ["auto", ...EFFECTIVE_COMPACTION_MODES] as const;
 const VALID_AUTO_TRIGGER_STRATEGIES = ["native-hook", "settled", "background"] as const;
 const VALID_AGENT_TOOL_ACCESS = ["inherit", "enabled", "disabled"] as const;
 const VALID_TOOL_LOADING = ["lazy", "eager", "off"] as const;
+const VALID_CACHE_RETENTION = ["auto", "long"] as const;
 const VALID_THINKING_LEVELS = [
  "minimal",
  "low",
@@ -91,6 +92,9 @@ function validateBasicFields(sc: Record<string, unknown>): void {
  }
  if ("toolLoading" in sc && !isOneOf(VALID_TOOL_LOADING, sc.toolLoading)) {
   discard(sc, "toolLoading", "smart-compact config: toolLoading must be lazy|eager|off.");
+ }
+ if ("contextCacheRetention" in sc && !isOneOf(VALID_CACHE_RETENTION, sc.contextCacheRetention)) {
+  discard(sc, "contextCacheRetention", "smart-compact config: contextCacheRetention must be auto|long.");
  }
  if (sc.mode === "aggressive") {
   configIssue("mode", "mode 'aggressive' is deprecated; using 'fast'.");

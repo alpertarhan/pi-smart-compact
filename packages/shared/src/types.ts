@@ -124,6 +124,8 @@ export interface CompactConfig {
  contextNavigationEnabled: boolean;
  contextRecallEnabled: boolean;
  contextPivotEnabled: boolean;
+ /** Claude cache lifetime for messages when Pi uses long retention: 5m until the first long pause, or always 1h. */
+ contextCacheRetention: "auto" | "long";
  /** File paths that must always survive compaction, regardless of what the
   *  LLM summary chooses to include. Surfaced in the summary's Files Read. */
  pinPaths: string[];
