@@ -130,17 +130,47 @@ describe("anchor cache layout", () => {
     expect(layout(value)).toEqual(["system", "tools", "N", "w3"]);
   });
 
-  it("1h retention: anchor and bridge read 1h, rolling markers after the anchor restart at 5m without mutating shared controls", () => {
-    const transition = payload([["M"], ["w1"], ["N"]], { ttl: "1h", shared: true });
-    hook().run(transition, [toolAnchor("M"), toolAnchor("N")]);
-    expect(layout(transition)).toEqual(["system", "tools", "M", "N"]);
-    expect(ttls(transition)).toEqual(["1h", "1h", "1h", "1h"]);
+  it("1h retention: message markers share 5m until the branch pauses, then 1h, without mutating shared controls", () => {
+    const now = Date.now();
+    const minutes = (value: number) => now - value * 60_000;
+    /** A reply that ran from `start` to `end` minutes ago. */
+    const reply = (start: number, end: number) => ({
+      type: "message", timestamp: new Date(minutes(end)).toISOString(), message: { role: "assistant", timestamp: minutes(start) },
+    });
+    const warm = (at: number) => ({ type: "usage", kind: "cache_warm", timestamp: new Date(minutes(at)).toISOString() });
+    const run = (rounds: string[][], branch: unknown[]) => {
+      const value = payload(rounds, { ttl: "1h", shared: true });
+      const shared = value.system[0].cache_control!;
+      hook().run(value, branch);
+      expect(shared.ttl).toBe("1h");
+      return ttls(value);
+    };
+    const anchors = [toolAnchor("M"), toolAnchor("N")];
+    const short = ["1h", "1h", "5m", "5m"];
+    const long = ["1h", "1h", "1h", "1h"];
 
-    const steady = payload([["N"], ["w1"]], { ttl: "1h", shared: true });
-    const shared = steady.system[0].cache_control!;
-    hook().run(steady, [toolAnchor("N")]);
-    expect(ttls(steady)).toEqual(["1h", "1h", "1h", "5m"]);
-    expect(shared.ttl).toBe("1h");
+    // A new anchor and the requests after it use the same TTL, so nothing cached is written again.
+    for (const rounds of [[["M"], ["w1"], ["N"]], [["M"], ["N"], ["w1"]], [["M"], ["N", "w1"]]]) {
+      expect(run(rounds, [reply(9, 8), reply(4, 1), ...anchors]).slice(-2)).toEqual(["5m", "5m"]);
+      expect(run(rounds, [reply(20, 19), reply(2, 1), ...anchors]).slice(-2)).toEqual(["1h", "1h"]);
+    }
+    const steady = [["N"], ["w1"]];
+    expect(run(steady, anchors)).toEqual(short);
+    // A long reply is not a pause. The pause that ends with this request counts.
+    expect(run(steady, [reply(12, 1), ...anchors])).toEqual(short);
+    expect(run(steady, [reply(8, 6), ...anchors])).toEqual(long);
+    // A cache refresh keeps the entries alive.
+    expect(run(steady, [reply(8, 7), warm(3), ...anchors])).toEqual(short);
+    expect(run(steady, [reply(20, 19), warm(15), reply(11, 1), ...anchors])).toEqual(short);
+  });
+
+  it("1h retention: a nested marker never puts 1h after 5m", () => {
+    const value = payload([["N"], ["w1"]], { ttl: "1h" });
+    delete value.tools[0].cache_control;
+    const nested = { type: "text", text: "part", cache_control: marker("1h") };
+    value.messages[4].content[0].content = [nested];
+    hook().run(value, [toolAnchor("N")]);
+    expect(nested.cache_control?.ttl).toBe("5m");
   });
 
   it("default retention adds no explicit TTL", () => {
