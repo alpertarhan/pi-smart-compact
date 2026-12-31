@@ -148,7 +148,8 @@ export function revalidatePending(pending: PendingCompaction, ctx: ExtensionCont
     summaryTokens = Math.max(before, next);
   }
   const after = estimatedAfter + growth + summaryGrowth;
-  const reserve = Math.max(8_192, model.maxTokens ?? 0, reserveTokens);
+  // Not the model's output limit: Pi fits a reply into the room that is left, and some limits are as large as the window.
+  const reserve = Math.max(8_192, reserveTokens);
   const target = pending.details.targetAfterTokens;
   if (!Number.isFinite(reserve) || after >= model.contextWindow - reserve
     || (tokens - after) / tokens < MIN_COMPACTION_SAVING_RATIO

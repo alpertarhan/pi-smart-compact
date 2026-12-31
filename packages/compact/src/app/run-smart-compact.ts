@@ -88,6 +88,8 @@ export interface SmartCompactOptions {
  force?: boolean;
  /** Native hook reason is overflow; the engine must not resend the rejected window to native summarization. */
  overflowRecovery?: boolean;
+ /** Pi is compacting now and writes its own summary if this run declines. */
+ hostRequested?: boolean;
  /** Optional hard budget for native auto-trigger only. Manual/tool runs do not time out by default. */
  timeoutMs?: number;
  /** Host cancellation for tool/manual callers. Linked to the pipeline controller. */
@@ -145,6 +147,7 @@ function makeBase(opts: SmartCompactOptions): RcBase {
    skipCompact: !!opts.skipCompact,
    force: !!opts.force,
    overflowRecovery: !!opts.overflowRecovery,
+   hostRequested: !!opts.hostRequested,
   },
   userNote: opts.userNote,
   focus: opts.focus,

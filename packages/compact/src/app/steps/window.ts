@@ -44,6 +44,8 @@ interface CompactionWindowPlanInput {
  mode: EffectiveCompactionMode;
  profileCfg: ProfileConfig;
  force: boolean;
+ /** Pi is compacting now. Declining would only hand the summary to the main model, so the preset target is a goal here, not a gate. */
+ hostRequested?: boolean;
  /** Estimated final summary size in the same local units as messageTokens. */
  finalSummaryAllowanceTokens?: number;
 }
@@ -150,6 +152,7 @@ export function planCompactionWindow(
   mode,
   profileCfg,
   force,
+  hostRequested,
   finalSummaryAllowanceTokens,
  } = input;
  const tokenPrefix = new Array<number>(messageTokens.length + 1);
@@ -278,10 +281,13 @@ export function planCompactionWindow(
  const projectedSavedTokens = Math.max(0, totalTokens - projectedAfterTokens);
  const projectedYield =
   totalTokens > 0 ? projectedSavedTokens / totalTokens : 0;
- const targetAfterTokens =
+ const presetTargetTokens =
   !force && modelContextWindow
    ? (modelContextWindow * targetPercent) / 100
    : fixedContextTokens + effectiveRetentionCeiling + finalSummaryAllowance;
+ const targetAfterTokens = hostRequested
+  ? Math.max(presetTargetTokens, projectedAfterTokens)
+  : presetTargetTokens;
 
  let reason: CompactionPlanReason = "viable";
  const firstKeptMessage = msgs[keepFrom]?.message;
@@ -355,6 +361,7 @@ export function resolveCompactionWindow(rc: PreparedRc): WindowedRc | null {
   mode,
   profileCfg: rc.profileCfg,
   force: rc.flags.force,
+  hostRequested: rc.flags.hostRequested,
   // The allowance lands in the READER's post-compaction prompt: chars come
   // from the summary budget via the summary model's ratio, priced in reader
   // tokens by the reader estimator.

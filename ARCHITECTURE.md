@@ -848,8 +848,9 @@ calibrated estimator, adaptive profile, active branch and pure window planner
 as execution. It compares exactly Fast, Balanced and Thorough; `M` changes the
 summary route and replans all three, and `D` reveals estimator/boundary
 details. A plan must meet the tail target and at least 10% projected net
-savings before any model call. A pending summary for the same session is reused
-instead of running the pipeline again. `auto` is a selector, not a fourth
+savings before any model call; once Pi has started a compaction
+(`hostRequested`), only the savings floor applies. A pending summary for the
+same session is reused instead of running the pipeline again. `auto` is a selector, not a fourth
 policy (`packages/compact/src/app/mode-policy.ts`): it chooses Fast below 70% or at 85% context and above, and Balanced in between. Legacy `aggressive` maps to Fast. An
 automatic run is capped at four model calls and 300 seconds. Detailed
 status checks the manual budget separately: if only the smaller automatic
@@ -877,18 +878,21 @@ content-free `CompactionWindowPlan` from the selected mode budget:
 - **soft recent-user/checkpoint/topical preferences**: keep raw only when the
   suffix still fits the planned budget;
 - **yield contract**: the projected replacement must meet its target and save
-  at least 10% after reserving the summary budget.
+  at least 10% after reserving the summary budget. When Pi has started the
+  compaction, the target rises to the projected size: a refusal would only
+  move the summary to the main model.
 
 A relaxed soft boundary is recorded rather than silently overriding the
 target. Long turns may be summarized through their older prefix; a cut inside a
 tool exchange either keeps the complete pair within budget or advances past it.
 The planner also advances past complete historical exchanges whose tool names
 violate the portable provider contract, so model switches cannot expose an
-unsendable raw tail. If no provider-safe hard boundary meets the target,
-automatic and tool runs normally return control to Pi's native compactor before
-any LLM call. An already-overflowed context is the exception: measured usage is
-mapped across active messages and the engine batches the prefix instead of
-sending an oversized one-shot prompt. Manual runs use the profile's absolute
+unsendable raw tail. If no provider-safe hard boundary meets the target, tool
+runs and background preparation stop before any LLM call. In a compaction Pi
+has started, missing the target alone does not return control to Pi's native
+compactor; missing the savings floor does. An already-overflowed context is
+the exception: measured usage is mapped across active messages and the engine
+batches the prefix instead of sending an oversized one-shot prompt. Manual runs use the profile's absolute
 adaptive tail, so model-window size cannot turn an explicit command into a
 full-context no-op.
 

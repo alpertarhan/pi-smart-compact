@@ -248,8 +248,11 @@ All modes run the block engine; see [Block engine](#block-engine).
   70% context or at 85% and above, and `balanced` in between.
 - A reasoning summary model adds 16,384 output tokens of thinking headroom per
   allowed call (automatic `fast`: 20K + 3 × 16,384).
-- For automatic and agent runs the mode's context target is binding: a plan that
-  cannot reach it is not used. Manual runs keep the mode's recent tail instead.
+- For agent runs and background preparation the mode's context target is
+  binding: a plan that cannot reach it is not used. Once Pi has started a
+  compaction, the target is a goal. Declining would only make the main model
+  write the summary, which costs more and takes longer. The 10% minimum saving
+  still applies. Manual runs keep the mode's recent tail instead.
   Recent turns stay raw only if they fit the planned tail.
 - The summary and tail sizes come from the profile each mode uses (`fast` →
   `aggressive`, `balanced` → `balanced`, `thorough` → `light`). Change them in
@@ -437,7 +440,7 @@ The `Agent` and `Session` groups of `/smart-compact settings`. Session rows need
 | `contextNavigationEnabled` | `Session navigation` | `true` | Anchors, search and returning to an anchor. Off hides the anchors list and `smart_navigation`; recorded anchors and the keys below are kept. |
 | `contextRecallEnabled` | `Search other sessions` | `true` | Read-only search of earlier anchors. Agent recall stays in this project. The anchors list starts here too; press `s` again to include all projects. |
 | `contextPivotEnabled` | `Return to an anchor` | `true` | Returning to an anchor on a new branch with a required carryover. |
-| `contextCacheRetention` | `Claude 1h cache` | `auto` | Message cache lifetime once a session has an anchor. Applies only when Pi uses long retention (`PI_CACHE_RETENTION=long`) on Anthropic-style requests. `auto` (After a long pause): five minutes until the branch has its first pause over five minutes, then one hour. `long` (Always): one hour from the start. System prompt and tools stay at one hour. With short retention Pi's five-minute cache is left as it is. Needs Session 0.1.3. Compact 11.2.0 does not show this row; set the key in the settings file. |
+| `contextCacheRetention` | `Claude 1h cache` | `auto` | Message cache lifetime once a session has an anchor. Applies only when Pi uses long retention (`PI_CACHE_RETENTION=long`) on Anthropic-style requests. `auto` (After a long pause): five minutes until the branch has its first pause over five minutes, then one hour. `long` (Always): one hour from the start. System prompt and tools stay at one hour. With short retention Pi's five-minute cache is left as it is. Needs Session 0.1.3. Compact before 11.2.1 does not show this row; set the key in the settings file. |
 
 When the loader is visible, `smart_tools(action="guide")` opens the context
 guide on request. It is not injected automatically. Session 0.1.2 can ask

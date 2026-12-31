@@ -560,6 +560,7 @@ export function registerCompact(pi: ExtensionAPI): void {
       autoTriggered: true,
       userNote: event.customInstructions,
       overflowRecovery: event.reason === "overflow",
+      hostRequested: true,
       timeoutMs: effectiveTimeoutMs,
       abortSignal: event.signal,
       cancellationOut,

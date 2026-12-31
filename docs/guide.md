@@ -78,7 +78,7 @@ Requirements: Pi Coding Agent 1.6.1 or newer, Node.js 22.19 or newer.
 pi install npm:pi-smart-compact
 ```
 
-This guide covers Compact 11.2.0, Session 0.1.3 and Memory 0.1.1. The
+This guide covers Compact 11.2.1, Session 0.1.3 and Memory 0.1.1. The
 command installs the stable Compact package from npm. If Pi is already
 running, run `/reload`. Session and Memory are separate installs.
 
@@ -119,10 +119,10 @@ Without Memory, handoff works from the note, anchors, ledger and `pinPaths` and 
 
 ## Update an existing installation
 
-**From 11.0 or 11.1:** you can update directly to 11.2.0. No settings
+**From an earlier stable 11.x:** you can update directly to 11.2.1. No settings
 or session migration is required. Previous summaries are not rewritten.
-For change counts between compaction anchors, update Session to 0.1.2 as
-well. Memory 0.1.1 needs no change.
+For change counts between compaction anchors, update Session to 0.1.2 or
+later as well. Memory 0.1.1 needs no change.
 
 To follow npm `latest` from an older version or a prerelease:
 
@@ -458,7 +458,8 @@ What to expect:
 - A plan projected below 10% net savings does not start. Provider-reported
   prompt usage counts against the run budget but does not increase the
   estimated size of the next summary. A finished summary that misses
-  its mode target or savings floor is rejected before apply.
+  its mode target or savings floor is rejected before apply. Once Pi has
+  started a compaction, missing only the mode target does not reject it.
 - A manual timeout or failure leaves the conversation unchanged and does not
   start Pi's own compactor.
 - Models too small for the planned requests are shown as unavailable with a

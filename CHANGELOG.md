@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- Apply Smart Compact's summary when Pi compacts at its own threshold. It was dropped, and the main model summarized instead, when the result was estimated above the preset's target or when the model's output limit was close to its context window (Kimi K3, DeepSeek V4, MiniMax M3). In six recorded sessions this took 4 to 11 seconds instead of 44 to 351.
 - Add `Claude 1h cache` (`contextCacheRetention`) to the Session settings, for use with Session 0.1.3.
 
 ## [11.2.0] - 2026-12-23
