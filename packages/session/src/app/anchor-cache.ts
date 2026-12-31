@@ -20,8 +20,12 @@
  * tail, which is what advances the cache every turn (pi-ai's OAuth layout
  * already carries four markers: identity, system prompt, tools, tail).
  *
- * TTL follows the payload: a `1h` marker (Pi long retention) makes the anchor
- * `1h` and rolling markers after it `5m`; otherwise markers stay default.
+ * TTL: without a `1h` marker (Pi long retention) markers stay default. With
+ * one, message markers use `5m` until the branch has its first pause over five
+ * minutes, then `1h`: the cheaper write while requests follow each other, the
+ * longer life once they don't. All message markers share one TTL, because a
+ * `1h` marker cannot read a `5m` entry and would write that span again. The
+ * switch comes after a pause, when the `5m` entries have expired anyway.
  * Nothing happens without an existing rolling message marker (retention
  * `none` emits none) or when the anchor is not in the projected history
  * (e.g. summarized away); such payloads are left byte-identical, which keeps
@@ -74,6 +78,9 @@ interface BlockRef {
 /** Anthropic rejects a fifth cache breakpoint. */
 const MARKER_LIMIT = 4;
 
+/** Life of a `5m` cache entry. */
+const SHORT_TTL_MS = 5 * 60_000;
+
 /** Blocks carrying a marker this hook placed during the current request. */
 const OWNED = new WeakSet<object>();
 
@@ -104,15 +111,20 @@ function applyAnchorCache(
   const provider = ctx.model?.provider;
   if (provider && getProviderCacheCaps(provider).level === "explicit-toplevel") return undefined;
 
-  const anchors = branchAnchors(ctx.sessionManager?.getBranch?.() ?? []);
+  const branch = ctx.sessionManager?.getBranch?.() ?? [];
+  const anchors = branchAnchors(branch);
   const newest = anchors.at(-1);
   if (!newest) return undefined;
   const anchorLoc = locate(payload, newest, payload.messages.length);
   if (!anchorLoc) return undefined;
 
-  const long = hasLongMarker(payload);
-  if (long) forEachMarker(payload, (block) => (block.cache_control = { ...block.cache_control, ttl: "1h" }));
-  const control: CacheControl = long ? { type: "ephemeral", ttl: "1h" } : { type: "ephemeral" };
+  const control: CacheControl = { type: "ephemeral" };
+  if (hasLongMarker(payload)) {
+    control.ttl = hasPaused(branch, Date.now()) ? "1h" : "5m";
+    // Longer TTLs must come first, so system and tools stay 1h. Fresh objects: pi-ai shares one cache_control.
+    forEachMarker({ ...payload, messages: [] }, (block) => (block.cache_control = { ...block.cache_control, ttl: "1h" }));
+    forEachMarker({ messages: payload.messages }, (block) => (block.cache_control = { ...block.cache_control, ttl: control.ttl }));
+  }
 
   for (const m of listMarkers(payload)) {
     if (m.section !== "messages") continue;
@@ -124,15 +136,6 @@ function applyAnchorCache(
   const bridge = transitionBridge(payload, anchors, anchorLoc);
   if (bridge && bridgeFits(payload)) setMarker(payload, bridge, control);
 
-  // Rolling markers after the anchor restart every turn; pay the 1h premium once per anchor.
-  if (long) {
-    for (let i = anchorLoc.msgIdx + 1; i < payload.messages.length; i++) {
-      const content = payload.messages[i].content;
-      if (!Array.isArray(content)) continue;
-      // Fresh objects: pi-ai shares one cache_control object with system/tools markers.
-      for (const block of content) if (block?.cache_control) block.cache_control = { ...block.cache_control, ttl: "5m" };
-    }
-  }
   enforceMarkerLimit(payload);
   return payload;
 }
@@ -144,6 +147,21 @@ function isAnthropicPayload(payload: unknown): payload is AnthropicPayload {
   if (isRecord(system) && system.type === "text") return true;
   const tool = Array.isArray(payload.tools) ? payload.tools[0] : undefined;
   return isRecord(tool) && "input_schema" in tool;
+}
+
+/** Whether a request on this branch, or the one about to be sent, came after the `5m` entries had expired. */
+function hasPaused(branch: readonly unknown[], now: number): boolean {
+  let last = Infinity;
+  for (const entry of branch) {
+    if (!isRecord(entry)) continue;
+    const message = entry.type === "message" && isRecord(entry.message) && entry.message.role === "assistant" ? entry.message : undefined;
+    // A reply's own timestamp is its start; the entry is written when it ends. A cache_warm refresh has only the latter.
+    if (!message && !(entry.type === "usage" && entry.kind === "cache_warm")) continue;
+    const end = Date.parse(String(entry.timestamp));
+    if ((typeof message?.timestamp === "number" ? message.timestamp : end) - last > SHORT_TTL_MS) return true;
+    if (Number.isFinite(end)) last = end;
+  }
+  return now - last > SHORT_TTL_MS;
 }
 
 function branchAnchors(branch: readonly unknown[]): AnchorLocator[] {

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Stop writing cached history to Anthropic's prompt cache twice when Pi uses long retention. A new anchor used to rewrite everything since the previous one, and the part after it expired after five minutes. Message markers now share one lifetime: five minutes until the branch has its first pause longer than that, then one hour.
+
 ## [0.1.2] - 2026-12-23
 
 - Read the newest anchor or compaction on this branch with `view` and `latest` or `latest-compaction`. Exact names and labels take precedence. Pivot still requires an exact target.
