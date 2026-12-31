@@ -156,12 +156,12 @@ describe("anchor cache layout", () => {
     }
     const steady = [["N"], ["w1"]];
     expect(run(steady, anchors)).toEqual(short);
-    // A long reply is not a pause. The pause that ends with this request counts.
-    expect(run(steady, [reply(12, 1), ...anchors])).toEqual(short);
+    // The pause that ends with this request counts. So does a long reply: the lifetime runs from its start.
     expect(run(steady, [reply(8, 6), ...anchors])).toEqual(long);
+    expect(run(steady, [reply(12, 1), ...anchors])).toEqual(long);
     // A cache refresh keeps the entries alive.
     expect(run(steady, [reply(8, 7), warm(3), ...anchors])).toEqual(short);
-    expect(run(steady, [reply(20, 19), warm(15), reply(11, 1), ...anchors])).toEqual(short);
+    expect(run(steady, [reply(12, 11), warm(8), reply(4, 1), ...anchors])).toEqual(short);
   });
 
   it("1h retention: a nested marker never puts 1h after 5m", () => {

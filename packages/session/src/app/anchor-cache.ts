@@ -155,11 +155,11 @@ function hasPaused(branch: readonly unknown[], now: number): boolean {
   for (const entry of branch) {
     if (!isRecord(entry)) continue;
     const message = entry.type === "message" && isRecord(entry.message) && entry.message.role === "assistant" ? entry.message : undefined;
-    // A reply's own timestamp is its start; the entry is written when it ends. A cache_warm refresh has only the latter.
     if (!message && !(entry.type === "usage" && entry.kind === "cache_warm")) continue;
-    const end = Date.parse(String(entry.timestamp));
-    if ((typeof message?.timestamp === "number" ? message.timestamp : end) - last > SHORT_TTL_MS) return true;
-    if (Number.isFinite(end)) last = end;
+    // Anthropic counts from the start of a request, which is a reply's own timestamp. A one-token cache_warm has only its end.
+    const start = typeof message?.timestamp === "number" ? message.timestamp : Date.parse(String(entry.timestamp));
+    if (start - last > SHORT_TTL_MS) return true;
+    if (Number.isFinite(start)) last = start;
   }
   return now - last > SHORT_TTL_MS;
 }
