@@ -2,9 +2,9 @@ import { describe, expect, it } from "bun:test";
 import { registerAnchorCache } from "../src/app/anchor-cache.ts";
 
 type Handler = (event: { type: string; payload: unknown }, ctx: unknown) => unknown;
-type Flags = { contextNavigationEnabled: boolean };
+type Flags = { contextNavigationEnabled: boolean; contextCacheRetention: "auto" | "long" };
 
-function hook(flags: Flags = { contextNavigationEnabled: true }) {
+function hook(flags: Flags = { contextNavigationEnabled: true, contextCacheRetention: "auto" }) {
   let handler: Handler | undefined;
   registerAnchorCache({ on: (event: string, fn: Handler) => void (event === "before_provider_request" && (handler = fn)) } as never, {
     config: () => flags,
@@ -173,10 +173,18 @@ describe("anchor cache layout", () => {
     expect(nested.cache_control?.ttl).toBe("5m");
   });
 
-  it("default retention adds no explicit TTL", () => {
-    const value = payload([["N"], ["w1"]]);
-    hook().run(value, [toolAnchor("N")]);
-    expect(ttls(value)).toEqual([undefined, undefined, undefined, undefined]);
+  it("contextCacheRetention long keeps every marker at 1h without a pause", () => {
+    const value = payload([["N"], ["w1"]], { ttl: "1h" });
+    hook({ contextNavigationEnabled: true, contextCacheRetention: "long" }).run(value, [toolAnchor("N")]);
+    expect(ttls(value)).toEqual(["1h", "1h", "1h", "1h"]);
+  });
+
+  it("default retention adds no explicit TTL, whatever the setting", () => {
+    for (const contextCacheRetention of ["auto", "long"] as const) {
+      const value = payload([["N"], ["w1"]]);
+      hook({ contextNavigationEnabled: true, contextCacheRetention }).run(value, [toolAnchor("N")]);
+      expect(ttls(value)).toEqual([undefined, undefined, undefined, undefined]);
+    }
   });
 
   it("finds anchors created on another model by their pi-ai-normalized tool_use_id", () => {

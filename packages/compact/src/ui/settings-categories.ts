@@ -222,6 +222,13 @@ const GROUPS: readonly Group[] = [
         description: "Moves the conversation back to an anchor on a new branch, with a required note of what to carry over. Files and running processes are not rolled back.",
         values: BOOLEAN_VALUES,
       }, needsNavigation),
+      choice({
+        id: "contextCacheRetention",
+        label: "Claude 1h cache",
+        description: "Applies once a session has an anchor and Pi uses long cache retention. After a long pause (default) writes messages to the cheaper 5-minute cache until the first pause over five minutes. Always suits sessions with many long pauses.",
+        values: ["auto", "long"],
+        labels: { auto: "After a long pause", long: "Always" },
+      }, needsNavigation),
     ],
   },
   {
@@ -325,7 +332,7 @@ const GROUPS: readonly Group[] = [
 ];
 
 /** Rows that need the Session package (anchors, search, return); the Memory category needs Memory. */
-const SESSION_ROWS = new Set(["contextNavigationEnabled", "contextRecallEnabled", "contextPivotEnabled"]);
+const SESSION_ROWS = new Set(["contextNavigationEnabled", "contextRecallEnabled", "contextPivotEnabled", "contextCacheRetention"]);
 
 /** The categories and rows to show; with no extensions given, everything (flat-list callers). */
 export function visibleCategories(extensions?: SmartExtensions): typeof CATEGORIES {

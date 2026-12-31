@@ -21,7 +21,7 @@ const TOP_LEVEL_KEYS = [
   "requireApproval", "agentToolAccess", "summaryModel", "segmentationModel",
   "summaryThinkingLevel", "segmentationThinkingLevel", "memoryBackend", "hindsightBaseUrl", "hindsightBankId",
   "hindsightApiKeyEnv", "hindsightTimeoutMs", "mnemopiDataDir", "toolLoading", "contextNavigationEnabled",
-  "contextRecallEnabled", "contextPivotEnabled", "contextHygieneEnabled", "artifactOffloadEnabled", "pinPaths",
+  "contextRecallEnabled", "contextPivotEnabled", "contextCacheRetention", "contextHygieneEnabled", "artifactOffloadEnabled", "pinPaths",
   "scrubSecrets", "scrubPii", "backupEnabled", "backupDir", "showStatus", "maxLlmCalls",
   "maxLlmInputTokens", "maxLatencyMs", "autoTriggerTimeoutMs", "pendingTtlMs",
 ];
@@ -86,7 +86,7 @@ describe("settings rows", () => {
   it("hides Memory and only the Session rows of Context when those packages are absent, keeping cleanup", () => {
     const ids = (extensions: object) => itemsOf(overlay.createSettingsList(env({ extensions } as never), () => { })).map((item) => item.id);
     const none = ids({});
-    for (const id of ["memoryBackend", "hindsightBaseUrl", "mnemopiDataDir", "contextNavigationEnabled", "contextRecallEnabled", "contextPivotEnabled"]) expect(none).not.toContain(id);
+    for (const id of ["memoryBackend", "hindsightBaseUrl", "mnemopiDataDir", "contextNavigationEnabled", "contextRecallEnabled", "contextPivotEnabled", "contextCacheRetention"]) expect(none).not.toContain(id);
     for (const id of ["contextHygieneEnabled", "artifactOffloadEnabled", "pinPaths", "autoTrigger"]) expect(none).toContain(id);
     const sessionOnly = ids({ session: {} });
     expect(sessionOnly).toContain("contextNavigationEnabled");

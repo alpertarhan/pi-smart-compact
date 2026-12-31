@@ -24,7 +24,7 @@ const WHAT = {
 } as const;
 
 const SETTINGS = {
- session: ["contextNavigationEnabled", "contextRecallEnabled", "contextPivotEnabled"],
+ session: ["contextNavigationEnabled", "contextRecallEnabled", "contextPivotEnabled", "contextCacheRetention"],
  memory: ["memoryBackend", "mnemopiDataDir", "hindsightBaseUrl", "hindsightBankId", "hindsightApiKeyEnv", "hindsightTimeoutMs"],
 } as const satisfies Record<Entry["id"], readonly GlobalConfigPath[]>;
 

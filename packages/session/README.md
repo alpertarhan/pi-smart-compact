@@ -43,6 +43,15 @@ context edit remains viewable but does not seed the handoff. With
 Memory loaded, **even a preview** can query the selected backend,
 including when agent tools are off. Without Memory, no recall runs.
 
+## Claude prompt cache
+
+Session keeps a cache marker on the newest anchor and follows Pi's cache retention:
+
+- **Short retention** (Pi's default): the five-minute cache. With Pi's `"cacheWarming": "idle"`, Pi refreshes large prompts during tool runs and for up to 30 minutes between runs. Each refresh is a one-token request.
+- **Long retention** (`PI_CACHE_RETENTION=long`): `smartCompact.contextCacheRetention` decides. `auto` uses the five-minute cache until the first pause over five minutes, then the one-hour cache. `long` uses the one-hour cache from the start.
+
+There is no "always five minutes" value for long retention: Pi would still expect a one-hour cache and refresh it too late. Use short retention instead.
+
 ## Without Smart Compact
 
 Without `pi-smart-compact` there is no compaction controller: anchors are recorded, but no context cleanup follows them, and the context-pressure badge is not shown. Settings are read from the same Smart Compact settings file; existing anchors and settings are kept. `toolLoading: "off"` hides `smart_navigation` from the agent, not the human commands.

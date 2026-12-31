@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Add `Claude 1h cache` (`contextCacheRetention`) to the Session settings, for use with the next Session release.
+
 ## [11.2.0] - 2026-12-23
 
 ### Smart Compact
