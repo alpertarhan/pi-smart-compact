@@ -722,6 +722,29 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     expect(plan.viable).toBeFalse();
   });
 
+  it("treats the preset target as a goal once Pi is compacting, but still requires a real saving", () => {
+    const profileCfg = {
+      summaryBudgetTokens: 3_000, keepRecentTokens: 10_000,
+      singlePassMaxTokens: 20_000, batchMaxTokens: 18_000,
+    };
+    const msgs = Array.from({ length: 5 }, (_, index) => messageEntry(
+      "m-" + index,
+      index ? "m-" + (index - 1) : null,
+      { role: index === 0 || index === 4 ? "user" : "assistant", content: "message " + index },
+    ));
+    const plan = (totalTokens: number, hostRequested: boolean) => planCompactionWindow({
+      msgs, branch: msgs, messageTokens: [20_000, 20_000, 20_000, 20_000, 10_000],
+      totalTokens, modelContextWindow: 200_000, mode: "fast", profileCfg, force: false, hostRequested,
+    });
+
+    expect(plan(170_000, false).reason).toBe("mode-target-not-met");
+    const accepted = plan(170_000, true);
+    expect(accepted.viable).toBeTrue();
+    expect(accepted.targetAfterTokens).toBe(accepted.projectedAfterTokens);
+    expect(verifyCompactionYield(170_000, 3_000, accepted).estimatedYield).toBeGreaterThan(0.3);
+    expect(plan(1_700_000, true).reason).toBe("insufficient-projected-saving");
+  });
+
   it("rejects a plan whose protected tail cannot drop below the target", () => {
     const branch = [
       messageEntry("very-old", null, { role: "user", content: [{ type: "text", text: "very old" }] }),

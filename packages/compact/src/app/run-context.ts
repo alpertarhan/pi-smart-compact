@@ -45,6 +45,8 @@ interface RunFlags {
   force: boolean;
   /** Pi is retrying a provider turn that exceeded the active model window. */
   overflowRecovery?: boolean;
+  /** Pi is compacting now and writes its own summary if this run declines. */
+  hostRequested?: boolean;
 }
 
 export interface ResolvedAuth {
