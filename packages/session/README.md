@@ -47,7 +47,7 @@ including when agent tools are off. Without Memory, no recall runs.
 
 Session keeps a cache marker on the newest anchor and follows Pi's cache retention:
 
-- **Short retention** (Pi's default): the five-minute cache. With Pi's `"cacheWarming": "idle"`, Pi refreshes large prompts during tool runs and for up to 30 minutes between runs. Each refresh is a one-token request.
+- **Short retention** (Pi's default): the five-minute cache. With Pi's `"cacheWarming": "idle"`, Pi refreshes large prompts during tool runs and for up to 30 minutes between runs. Each refresh is a one-token request. In Pi 1.12.0 the refreshes between runs stop when an extension handles `turn_end`, as Compact does, and the session holds a compaction summary or a hidden message ([pi#10956](https://github.com/earendil-works/pi/issues/10956)). Long retention does not depend on them.
 - **Long retention** (`PI_CACHE_RETENTION=long`): `smartCompact.contextCacheRetention` decides. `auto` uses the five-minute cache until the first pause over five minutes, then the one-hour cache. `long` uses the one-hour cache from the start.
 
 There is no "always five minutes" value for long retention: Pi would still expect a one-hour cache and refresh it too late. Use short retention instead.
