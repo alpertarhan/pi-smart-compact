@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Stop writing cached history to Anthropic's prompt cache twice when Pi uses long retention. A new anchor used to rewrite everything since the previous one, and the part after it expired after five minutes. Message markers now share one lifetime: five minutes until the branch has its first pause longer than that, then one hour. Set `contextCacheRetention` to `long` to use one hour from the start.
+- Suggest anchors for larger stages of work, together with other tool calls. In one user's sessions, 153 of 163 anchors were the only call in their turn, so each one read the whole context again.
 
 ## [0.1.2] - 2026-12-23
 

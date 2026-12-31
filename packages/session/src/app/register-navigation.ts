@@ -225,7 +225,7 @@ export function registerNavigation(pi: ExtensionAPI, options: NavigationHooks = 
  registerSessionTool(pi, ["anchor", "pivot"], {
   name: NAVIGATION_TOOL_NAME,
   label: "Context Navigation",
-  description: "Call anchor and pivot directly, outside codemode. When you finish a unit of work, anchor it with a short handoff (done, in progress, next step) so it can be returned to. view lists this session's anchors, or opens one by name or entry ID (target). recall lists this project's anchors from earlier sessions. pivot returns to an anchor (target) with a carryover and ends the turn; files and processes are never rolled back. A requested cleanup may need the user's confirmation: never claim approval and never retry a refusal.",
+  description: "Call anchor and pivot directly, outside codemode. When a larger stage of work is done, anchor it with a short handoff (done, in progress, next step) so it can be returned to, where possible in the same batch as your next tool calls. Small steps need none, and compaction records its own. view lists this session's anchors, or opens one by name or entry ID (target). recall lists this project's anchors from earlier sessions. pivot returns to an anchor (target) with a carryover and ends the turn; files and processes are never rolled back. A requested cleanup may need the user's confirmation: never claim approval and never retry a refusal.",
   parameters: Type.Object({
    action: StringEnum(["view", "recall", "anchor", "pivot"] as const),
    target: Type.Optional(Type.String({ minLength: 1, maxLength: 128, description: "Anchor name, entry ID or label. For view only, if no exact match: latest (newest anchor on this branch), latest-compaction or compaction (newest compaction anchor on this branch)." })),
