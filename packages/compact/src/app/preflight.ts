@@ -1,4 +1,4 @@
-import { contextUsage, createUsagePricing, estimateReaderMessageTokens, readerPercent } from "./context-usage.ts";
+import { contextUsage, estimateReaderMessageTokens, readerPercent, sessionUsagePricing } from "./context-usage.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { PROFILES } from "../../../shared/src/constants.ts";
@@ -76,12 +76,7 @@ export function prepareManualPreflightContext(
   const msgs = contextMessageEntries(branch);
   // Run-scoped pricing snapshot: the basis reprices a stale cross-model
   // measurement in the ACTIVE reader's domain, never the summarizer's.
-  const usagePricing = createUsagePricing(
-    ctx.model
-      ? { provider: ctx.model.provider, id: ctx.model.id, api: ctx.model.api, input: ctx.model.input }
-      : { provider: summaryModel.provider, id: summaryModel.id, api: summaryModel.api, input: summaryModel.input },
-    tokenCalibration,
-  );
+  const usagePricing = sessionUsagePricing(ctx, summaryModel, tokenCalibration);
   const usage = contextUsage(ctx, usagePricing);
   const modelContextWindow = ctx.model?.contextWindow;
   const readerEstimator = ctx.model
