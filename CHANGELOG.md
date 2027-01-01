@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Keep more recent turns after compaction. Tool output often costs the model more tokens than Smart Compact estimated, and the difference was reserved as fixed context. The estimate now follows the active model's own usage in the session. Summary length and preset targets are unchanged. In 165 recorded 11.x compactions, the median error of the size estimate fell from about 28,600 to 5,000 tokens.
+
 ## [11.2.1] - 2026-12-31
 
 - Apply Smart Compact's summary when Pi compacts at its own threshold. It was dropped, and the main model summarized instead, when the result was estimated above the preset's target or when the model's output limit was close to its context window (Kimi K3, DeepSeek V4, MiniMax M3). In six recorded sessions this took 4 to 11 seconds instead of 44 to 351.

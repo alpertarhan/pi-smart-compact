@@ -9,6 +9,7 @@
  */
 
 import { calculateContextTokens, estimateTokens, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { Api, Model } from "@earendil-works/pi-ai";
 import { contextMessageEntries } from "../infra/ai-messages.ts";
 import { getProcessTokenCalibration } from "../infra/services.ts";
 import { createHash } from "node:crypto";
@@ -34,6 +35,13 @@ function measuredTokens(entry: SessionEntry): number {
   if (entry.type !== "message" || entry.message.role !== "assistant") return 0;
   const { stopReason, usage } = entry.message;
   return stopReason === "aborted" || stopReason === "error" || !usage ? 0 : calculateContextTokens(usage);
+}
+
+/** What the request behind a response carried, without the response itself. */
+function promptTokens(entry: SessionEntry): number {
+  if (entry.type !== "message" || entry.message.role !== "assistant") return 0;
+  const { input, cacheRead, cacheWrite } = entry.message.usage;
+  return input + cacheRead + cacheWrite;
 }
 
 /**
@@ -86,8 +94,8 @@ export function estimateReaderMessageTokens(
   );
 }
 
-export function createUsagePricing(reader: ReaderIdentity, calibration: TokenCalibrationStore): UsagePricing {
-  const estimate = makeReaderTokenEstimator(reader, calibration);
+export function createUsagePricing(reader: ReaderIdentity, calibration: TokenCalibrationStore, messageFactor = 1): UsagePricing {
+  const estimate = makeReaderTokenEstimator(reader, calibration, messageFactor);
   const readerFactor = calibration.get(reader.provider, reader.id);
   const captured = new Map<string, { estimator: TokenEstimator; factor: number }>();
   return {
@@ -108,8 +116,55 @@ export function createUsagePricing(reader: ReaderIdentity, calibration: TokenCal
     },
     // Frozen numeric factors actually used: a mid-run calibration change can
     // neither reprice this snapshot nor let a new one hit the old result.
-    factors: () => JSON.stringify([readerFactor, ...[...captured.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, v]) => v.factor)]),
+    factors: () => JSON.stringify([readerFactor, messageFactor, ...[...captured.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, v]) => v.factor)]),
   };
+}
+
+/** Below this share of new tokens, the measured growth says little about the whole prompt. */
+const MIN_MEASURED_GROWTH = 0.5;
+const MAX_MESSAGE_FACTOR = 1.5;
+
+/**
+ * How many tokens the reader really charges for each estimated token of this session's messages.
+ * Dense tool output can cost a third more than its character estimate, and the planner would
+ * reserve that difference as fixed context it cannot remove.
+ *
+ * Compares the first and last prompt the reader measured since the last compaction. Both carried
+ * the same system prompt and tools, so the growth belongs to the messages between them.
+ * Returns 1, the default price, when the responses cannot be compared.
+ */
+function measuredMessageFactor(branch: SessionEntry[], reader: ReaderIdentity, calibration: TokenCalibrationStore, systemPrompt: string): number {
+  let first = -1, last = -1;
+  for (let i = branch.length - 1; i >= 0 && branch[i].type !== "compaction"; i--) {
+    if (measuredTokens(branch[i]) <= 0) continue;
+    if (!sameReaderExact(measuredProducerIdentity((branch[i] as { message?: unknown }).message), reader)) break;
+    first = i;
+    if (last < 0) last = i;
+  }
+  if (first === last) return 1;
+  const start = promptTokens(branch[first]), end = promptTokens(branch[last]);
+  if (end - start < end * MIN_MEASURED_GROWTH) return 1;
+  // Output tokens and images have their own prices. Doubling the factor isolates the characters it applies to.
+  const price = (until: number, factor: number) => estimateReaderMessageTokens(
+    makeReaderTokenEstimator(reader, calibration, factor), contextMessageEntries(branch.slice(0, until)),
+  ).reduce((sum, tokens) => sum + tokens, 0);
+  const before = price(first, 1), after = price(last, 1);
+  const allText = price(last, 2) - after;
+  const newText = allText - (price(first, 2) - before);
+  if (newText <= 0) return 1;
+  const growth = 1 + (end - start - (after - before)) / newText;
+  // The measured prompt also holds the system prompt, so the messages cannot account for all of it.
+  const room = 1 + (end - makeReaderTokenEstimator(reader, calibration).text(systemPrompt) - after) / allText;
+  return Math.max(1, Math.min(growth, room, MAX_MESSAGE_FACTOR));
+}
+
+/** Message pricing for one compaction. The preview and the run share it so they plan the same window. */
+export function sessionUsagePricing(ctx: ExtensionContext, fallback: Model<Api>, calibration: TokenCalibrationStore): UsagePricing {
+  const model = ctx.model ?? fallback;
+  const reader: ReaderIdentity = { provider: model.provider, id: model.id, api: model.api, input: model.input };
+  // Without an active model no response belongs to the reader.
+  return createUsagePricing(reader, calibration, ctx.model &&
+    measuredMessageFactor(ctx.sessionManager.getBranch(), reader, calibration, ctx.getSystemPrompt?.() ?? ""));
 }
 
 /** Provenance of the returned token figure: what was measured, estimated, or provably missing. */

@@ -209,21 +209,25 @@ function replayProxyTokens(
  *   images, the SDK replaces user/toolResult images with a coalesced text
  *   placeholder — priced as that text. Missing capability info keeps the
  *   vision estimate (uncertain, never an assumption).
+ * - `messageFactor` reprices the characters of stored messages only. Summary text
+ *   keeps the calibrated price, so its budget buys the same number of characters.
  */
 export function makeReaderTokenEstimator(
   reader: ReaderIdentity,
   calibration: TokenCalibrationStore = _fallbackCalibration,
+  messageFactor = 1,
 ): TokenEstimator {
   // Capture the calibration factor once: a mid-run calibration update (e.g. a
   // summary response calibrating this same bucket) must not reprice an in-flight basis.
   const readerFactor = calibration.get(reader.provider, reader.id);
   const text = (value: string) => estimateTokensAtFactor(value, reader.provider, readerFactor);
+  const messageText = (value: string) => estimateTokensAtFactor(value, reader.provider, readerFactor * messageFactor);
   const knownApi = reader.api === "anthropic-messages" || reader.api === "openai-responses"
    || reader.api === "openai-codex-responses" || reader.api === "openai-completions";
   const supportsImages = reader.input === undefined || reader.input.includes("image");
   /** Per-block replay rule for thinking content: "keep" prices the visible text, "drop" prices nothing. */
   const charEstimate = (message: SerializableMessage, thinkingRule: ThinkingRule): number => {
-    if (!Array.isArray(message.content)) return text(JSON.stringify(serializableMessage(message)));
+    if (!Array.isArray(message.content)) return messageText(JSON.stringify(serializableMessage(message)));
     let imageTokens = 0;
     const content = message.content.map(block => {
       if (!isLooseBlock(block)) return block;
@@ -240,7 +244,7 @@ export function makeReaderTokenEstimator(
       }
       return clone;
     });
-    return text(JSON.stringify({ ...serializableMessage(message), content })) + imageTokens;
+    return messageText(JSON.stringify({ ...serializableMessage(message), content })) + imageTokens;
   };
   /** The SDK's image downgrade for text-only readers: each run of adjacent images becomes one placeholder. */
   const withImagePlaceholders = (message: SerializableMessage): SerializableMessage => {
