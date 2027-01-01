@@ -935,7 +935,12 @@ damage detection.
   checks and dispatch. Once request sizes vary, packing estimates how much
   usage grows with the transcript rather than multiplying fixed overhead
   by its length. Neither estimate reprices the reader's messages or the
-  summary allowance, even on the same route. The planner counts structured
+  summary allowance, even on the same route. Message prices come from the
+  active model's own responses instead: the planner compares the first and last
+  prompt measured since the last compaction and raises the price of the text
+  between them by at most 1.5×. Without that correction, underpriced tool output
+  counts as fixed context and pushes recent turns out of the tail. Without two
+  comparable responses from the same model, the default price applies. The planner counts structured
   tool-call arguments, keeps an adaptive recent tail, targets mode-specific
   post-compaction headroom, reserves bounded post-summary state sections,
   clamps every request to the model's advertised output limit, and reconciles
