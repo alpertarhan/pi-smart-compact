@@ -4240,6 +4240,48 @@ describe("runBlockEngine", () => {
   expect(cleared.rc.finalSummary).toContain("## Goal\nContinue the current task.");
  });
 
+ it("never stores the placeholder for a missing goal as the goal", async () => {
+  const echo = (text: string) => JSON.stringify({ goal: { text }, ops: [], done: [], inFlight: [], next: ["Check the parser."] });
+  const base = (goal: string) => [{ id: "b1", type: "compaction", details: { engine: "block/1", block: { ...emptyBlock(), goal } } }];
+  for (const filler of ["Continue the current task.", "Follow d2 below."]) {
+   const kept = await runOn([makeUserMessage("Continue.")], base("Ship the importer."), echo(filler));
+   expect(kept.rc.details.block!.goal).toBe("Ship the importer.");
+  }
+  // Blocks written by 11.2 can already carry it.
+  const quiet = JSON.stringify({ ops: [], done: [], inFlight: [], next: ["Check the parser."] });
+  const healed = await runOn([makeUserMessage("Continue.")], base("Continue the current task."), quiet);
+  expect(healed.rc.details.block!.goal).toBeNull();
+ });
+
+ it("points a missing goal to the user's latest request shown in full below", async () => {
+  const request = "Publish the release. ".padEnd(1_050, "y") + " Only after approval.";
+  const ops = [{ op: "add", kind: "constraint", lit: "L0", intent: "standing" }, { op: "add", kind: "decision", lit: "L1", intent: "standing" }];
+  const { rc } = await runOn([makeUserMessage("Keep the public API unchanged."), makeUserMessage(request)], [], JSON.stringify({ goal: { lit: "L1" }, ops }));
+  expect(rc.details.block!.goal).toBeNull();
+  expect(rc.finalSummary).toContain("## Goal\nFollow d2 below.");
+  expect(rc.finalSummary).toContain(request + " [d2]");
+  // A model choice is not the user's request.
+  const model = await runOn([makeUserMessage("Hm.")], [], JSON.stringify({ ops: [{ op: "add", kind: "decision", text: "Use SQLite.", ev: ["m0"] }] }));
+  expect(model.rc.details.block!.entries).toHaveLength(1);
+  expect(model.rc.finalSummary).toContain("## Goal\nContinue the current task.");
+ });
+
+ it("replaces window numbers after a preposition, not product names or quoted text", async () => {
+  const { rc } = await runOn([makeUserMessage("Compare the m3 model."), makeAssistantMessage("Report"), makeAssistantMessage("Failures")], [], JSON.stringify({
+   ops: [{ op: "add", kind: "issue", text: "Review finished; final report received at m1 and fixes not applied", ev: ["m1"] }],
+   inFlight: [{ t: "Fix the 4 failures from m2, run 'grep at m2' and try MiniMax m3", ev: ["m2"], s: "planned" }],
+   next: ["Apply the fixes listed in m88-m90", "Compare the built-in m2 preset"],
+  }), ["aa01", "deadbeef", "c0ffee00"]);
+  for (const text of ["Beklenen çıktı: codemode Script failed at m1", "Örnek: çalışma at m1", "ÇIKTI: çalışma at m1", "Expected output: the whole test script failed at m1"]) {
+   const literal = await runOn([makeUserMessage("Go."), makeAssistantMessage("Report")], [], JSON.stringify({ ops: [{ op: "add", kind: "issue", text, ev: ["m1"] }] }), ["aa01", "deadbeef"]);
+   expect(literal.rc.details.block!.entries[0].text).toBe(text);
+  }
+  expect(rc.details.block!.entries[0].text).toBe("Review finished; final report received at entry:deadbeef and fixes not applied");
+  expect(rc.finalSummary).toContain("Fix the 4 failures from entry:c0ffee00, run 'grep at m2' and try MiniMax m3");
+  expect(rc.finalSummary).toContain("1. Apply the fixes listed in [source unavailable]");
+  expect(rc.finalSummary).toContain("2. Compare the built-in m2 preset");
+ });
+
  it.each(["agent_mesh", "bash", "codemode"])("does not accept a %s reply as the fix for a peer issue", async tool => {
   const id = "0123456789abcdef";
   const args = tool === "agent_mesh" ? { action: "reply", reply_to: id }

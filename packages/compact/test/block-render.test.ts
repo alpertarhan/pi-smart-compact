@@ -456,6 +456,18 @@ describe("renderHandoff", () => {
     expect(out.tokens).toBeLessThanOrEqual(1000);
   });
 
+  it("points a missing goal to the newest request, and only when its own line is shown", () => {
+    const goal = (entries: BlockEntry[], budgetTokens = 6_000) => {
+      const block = { ...emptyBlock(), gen: 3, goal: null, entries };
+      return findSection(renderHandoff(block, input({ budgetTokens, done: [], inFlight: [], next: [], files: { modified: [], read: [], deleted: [] } }), s => s.length).summary, "goal")!.body;
+    };
+    // Confirming an older request again updates its generation, not its place in the list.
+    expect(goal([entry("d1", "decision", { gen: 3, ev: ["e1"], wholeTurnId: "e1" }), entry("d2", "decision", { gen: 2, ev: ["e2"], wholeTurnId: "e2" })])).toBe("Follow d1 below.");
+    // Another entry can mention a request that did not fit.
+    const mention = entry("c1", "constraint", { text: "Keep the earlier note [d2]\nand its source [d2]" });
+    expect(goal([mention, entry("d2", "decision", { text: "y".repeat(900), ev: ["e2"], wholeTurnId: "e2" })], 1_000)).toBe("Continue the current task.");
+  });
+
   it("looks past an oversized issue before admitting an unverified decision", () => {
     const block = emptyBlock();
     block.entries = [

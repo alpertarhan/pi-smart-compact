@@ -32,7 +32,12 @@ function reportedApproval(text: string) {
  return !release || /^ ve [\p{L}\d]+ paket(?: \([\w.-]+ \d[\w.-]*(?:, [\w.-]+ \d[\w.-]*)*\))?(?: doğrudan)?(?: stable)? yayınlanacak$/u.test(release);
 }
 
-export const transient = (text: string) => !!observation(text) || isOneTimeApproval(text) || reportedApproval(text);
+/** Shown when no goal is stored, unless the renderer can point to a user request. */
+export const NO_GOAL = "Continue the current task.";
+/** The model can copy either line back from an earlier summary. Neither is a goal. */
+const goalFiller = (text: string) => text.trim() === NO_GOAL || /^Follow [cd]\d+ below\.$/.test(text.trim());
+
+export const transient = (text: string) => goalFiller(text) || !!observation(text) || isOneTimeApproval(text) || reportedApproval(text);
 
 // A rationale earns display priority only. It cannot keep a model choice in storage ahead of a user quote.
 export const decisionPriority = (origin?: BlockOrigin, rejected?: string) => !origin ? 0 : origin === "user" || rejected ? 2 : 1;
