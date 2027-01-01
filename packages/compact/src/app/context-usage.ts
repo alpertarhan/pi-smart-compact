@@ -11,7 +11,7 @@
 import { calculateContextTokens, estimateTokens, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { contextMessageEntries } from "../infra/ai-messages.ts";
-import { pendingKeptTrim } from "./context-operations.ts";
+import { carriedKeptTrims } from "./context-operations.ts";
 import { getProcessTokenCalibration } from "../infra/services.ts";
 import { createHash } from "node:crypto";
 import {
@@ -46,12 +46,12 @@ function promptTokens(entry: SessionEntry): number {
 }
 
 /**
- * `entries` as a request carries them. Requests before the first turn after a compaction ends
+ * The entries behind a request at `until`. Requests before the first turn after a compaction ends
  * already have its markers, although the edits are not stored yet.
  */
-function requestEntries(entries: SessionEntry[]): SessionEntry[] {
-  const carried = [...entries];
-  for (const { id, marker } of pendingKeptTrim(entries)?.trims ?? []) {
+function requestEntries(branch: SessionEntry[], until: number): SessionEntry[] {
+  const carried = branch.slice(0, until);
+  for (const { id, marker } of carriedKeptTrims(branch, until)) {
     // Pi builds the projection along parentId from the last entry.
     carried.push({ type: "context_edit", id: "kept-" + id, parentId: carried.at(-1)!.id, timestamp: "", targetId: id, replacement: { content: marker } });
   }
@@ -72,8 +72,8 @@ export function anchoredContextTokens(branch: SessionEntry[], estimate: Estimate
   const later = branch.slice(anchor + 1);
   if (!later.some(entry => entry.type === "context_edit") || later.some(entry => entry.type === "compaction")) return null;
   // What the measured request carried versus what the next one carries.
-  const then = estimatedTokens(requestEntries(branch.slice(0, anchor + 1)), estimate);
-  const now = estimatedTokens(requestEntries(branch), estimate);
+  const then = estimatedTokens(requestEntries(branch, anchor + 1), estimate);
+  const now = estimatedTokens(requestEntries(branch, branch.length), estimate);
   return Math.max(0, Math.round(measuredTokens(branch[anchor]) + now - then));
 }
 
@@ -174,7 +174,7 @@ function measuredMessageFactor(branch: SessionEntry[], reader: ReaderIdentity, c
   if (!(end - start >= end * MIN_MEASURED_GROWTH)) return 1;
   // Output tokens and images have their own prices. Doubling the factor isolates the characters it applies to.
   const price = (until: number, factor: number) => estimateReaderMessageTokens(
-    makeReaderTokenEstimator(reader, calibration, factor), contextMessageEntries(requestEntries(branch.slice(0, until))),
+    makeReaderTokenEstimator(reader, calibration, factor), contextMessageEntries(requestEntries(branch, until)),
   ).reduce((sum, tokens) => sum + tokens, 0);
   const before = price(first, 1), after = price(last, 1);
   const allText = price(last, 2) - after;

@@ -677,6 +677,18 @@ export function pendingKeptTrim(branch: SessionEntry[]): { compactionId: string;
   return trims.length ? { compactionId: branch[at].id, trims } : null;
 }
 
+/** The markers a request at `until` carried. Once its turn ended, the stored record names exactly what was sent. */
+export function carriedKeptTrims(branch: SessionEntry[], until: number): KeptTrim[] {
+  const trims = pendingKeptTrim(branch.slice(0, until))?.trims ?? [];
+  if (!trims.length) return trims;
+  const planned = new Set(trims.map(item => item.id));
+  for (const entry of branch.slice(until)) {
+    const data = controlData(entry);
+    if (data?.action === "trim" && data.references.some(id => planned.has(id))) return trims.filter(item => data.references.includes(item.id));
+  }
+  return trims;
+}
+
 /** Why a trim plan queues nothing, with its numbers, so a skipped cleanup is diagnosable without debug mode. */
 export function describeTrimSkip(plan: { entries: unknown[]; savedChars: number; automatic: string; cooldownTurns: number }, floorChars: number): string {
   if (!plan.entries.length) {

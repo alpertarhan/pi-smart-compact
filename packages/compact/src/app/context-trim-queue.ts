@@ -182,12 +182,11 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
     // An edit another handler made, in this turn or before, wins.
     const open = new Set(pending.trims.map(item => item.id));
     for (const draft of drafts) if (draft.type === "context_edit") open.delete(draft.targetId);
-    const trims = sent.trims.filter(item => open.has(item.id));
-    if (!trims.length) return [];
+    if (!sent.trims.length) return [];
     deps.onContextChange?.(ctx);
     return [
-      ...trims.map(({ id, marker }) => ({ type: "context_edit" as const, targetId: id, replacement: { content: marker } })),
-      contextControlEntry(keptTrimRecord(trims)),
+      ...sent.trims.filter(item => open.has(item.id)).map(({ id, marker }) => ({ type: "context_edit" as const, targetId: id, replacement: { content: marker } })),
+      contextControlEntry(keptTrimRecord(sent.trims)),
     ];
   };
   const turnEnd: ExtensionHandler<TurnEndEvent, TurnEndEventResult> = (event, ctx) => {

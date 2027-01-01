@@ -145,7 +145,29 @@ it("leaves an output alone when another extension edits it in the same turn", as
   expect(JSON.stringify(after[1])).toContain("Edited elsewhere");
   expect(JSON.stringify(after[1]).match(/Archived codemode output/g)).toHaveLength(trimmed.length - 1);
   const stored = manager.getBranch().findLast(entry => entry.type === "custom" && entry.customType === "smart-compact-context");
-  expect(stored).toMatchObject({ data: { references: trimmed.filter(id => id !== edited) } });
+  // The record names what the request carried, so measured size stays explainable.
+  expect(stored).toMatchObject({ data: { references: trimmed } });
+});
+
+it("records only what was sent when another extension changes an output in every request", async () => {
+  let changed: string | undefined;
+  const { manager, branch, compaction, after: [first, second] } = await run(true, "threshold", { other: pi => {
+    pi.on("context", (event, ctx) => {
+      const last = ctx.sessionManager.getBranch().findLast(entry => entry.type === "compaction");
+      if (!last) return;
+      changed = (last.details as SmartCompactDetails).keptTrim!.references[0];
+      const source = ctx.sessionManager.getEntry(changed);
+      const id = source?.type === "message" && source.message.role === "toolResult" ? source.message.toolCallId : undefined;
+      return { messages: event.messages.map(message => message.role === "toolResult" && message.toolCallId === id
+        ? { ...message, content: [{ type: "text" as const, text: "Pruned elsewhere" }] } : message) };
+    });
+  } });
+  const sent = compaction.details!.keptTrim!.references.filter(id => id !== changed);
+  expect(JSON.stringify(first)).toContain("Pruned elsewhere");
+  expect(JSON.stringify(second.slice(0, first.length))).toBe(JSON.stringify(first));
+  expect(branch.flatMap(entry => entry.type === "context_edit" ? [entry.targetId] : [])).toEqual(sent);
+  const stored = manager.getBranch().findLast(entry => entry.type === "custom" && entry.customType === "smart-compact-context");
+  expect(stored).toMatchObject({ data: { references: sent } });
 });
 
 it("keeps more requests than without cleanup and changes nothing when cleanup is off", async () => {
