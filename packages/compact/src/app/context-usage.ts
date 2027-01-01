@@ -143,7 +143,8 @@ function measuredMessageFactor(branch: SessionEntry[], reader: ReaderIdentity, c
   }
   if (first === last) return 1;
   const start = promptTokens(branch[first]), end = promptTokens(branch[last]);
-  if (end - start < end * MIN_MEASURED_GROWTH) return 1;
+  // Negated so that a missing usage field (NaN) also keeps the default price.
+  if (!(end - start >= end * MIN_MEASURED_GROWTH)) return 1;
   // Output tokens and images have their own prices. Doubling the factor isolates the characters it applies to.
   const price = (until: number, factor: number) => estimateReaderMessageTokens(
     makeReaderTokenEstimator(reader, calibration, factor), contextMessageEntries(branch.slice(0, until)),

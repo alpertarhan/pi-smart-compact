@@ -106,6 +106,13 @@ describe("message prices learned from the reader's own usage", () => {
     single.work(1, 5_000);
     expect(factor(single)).toBe(1);
 
+    // An older record without cache counts cannot be compared.
+    const partial = longSession(2.7).s;
+    for (const entry of partial.sm.getBranch()) {
+      if (entry.type === "message" && entry.message.role === "assistant") delete (entry.message.usage as Partial<AssistantMessage["usage"]>).cacheWrite;
+    }
+    expect(factor(partial)).toBe(1);
+
     // Another model produced the history, or the last response.
     expect(factor(longSession(2.7).s, OTHER)).toBe(1);
     const switched = longSession(2.7).s;
