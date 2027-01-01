@@ -633,8 +633,11 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  }
  if (goal === NO_GOAL && size <= input.budgetTokens) {
   // A long request is never cut to fit Goal. Point to it once every section has its place.
-  const request = block.entries.findLast(entry => entry.kind !== "issue" && entry.status === "open" && !entry.sourceMismatch && decisionOrigin(entry) === "user");
-  if (request && (open.constraints + "\n" + open.decisions).includes(" [" + request.id + "]")) {
+  const request = block.entries.filter(entry => entry.kind !== "issue" && entry.status === "open" && !entry.sourceMismatch && decisionOrigin(entry) === "user")
+   .sort((a, b) => a.gen - b.gen || a.born - b.born).at(-1);
+  // A line ends with its own id. The same id inside another entry, or before its continuation line, is only a mention.
+  const lines = (open.constraints + "\n" + open.decisions).split("\n");
+  if (request && lines.some((line, i) => line.endsWith(" [" + request.id + "]") && !lines[i + 1]?.startsWith("  "))) {
    const pointed = summary.replace(NO_GOAL, "Follow " + request.id + " below.");
    const total = measure(pointed);
    if (total <= input.budgetTokens) { summary = pointed; size = total; }

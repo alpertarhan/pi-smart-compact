@@ -285,8 +285,8 @@ export function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number
 const statusRefs = /^((?:[\w.-]+ ){1,3}(?:failed|passed|ok) at )(m\d+(?:(?:, | and | ve )m\d+)*)(?=[.,;:]?(?:\s|$))/;
 
 const SOURCE_GONE = "[source unavailable]";
-/** Quoted text, a citation list in parentheses, or window numbers after at, in or from. A phrase right after a colon is an example. */
-const windowRefs = /\x60[^\x60]*\x60|"[^"]*"|'[^']*'|(?<=\s)\(([mo]\d+(?:, [mo]\d+)*)\)(?=[.,;:]|$)|(?<=(?:^|[\s(])(?:at|in|from) )(?<!: (?:[\w.-]+ ){0,2}(?:at|in|from) )(m\d+(?:(?:, | and | ve |[-/])m\d+)*)(?=[.,;:)]?(?:\s|$))/g;
+/** Quoted text and a labelled example or output, which stay as written; a citation list in parentheses; or window numbers after at, in or from. */
+const windowRefs = /\x60[^\x60]*\x60|"[^"]*"|'[^']*'|(?:[Oo]utput|[Ee]xample|[Öö]rnek|[Çç]ıktı(?:sı)?): .*|(?<=\s)\(([mo]\d+(?:, [mo]\d+)*)\)(?=[.,;:]|$)|(?<=(?:^|[\s(])(?:at|in|from) )(m\d+(?:(?:, | and | ve |[-/])m\d+)*)(?=[.,;:)]?(?:\s|$))/g;
 
 // Window ids get reused. Label model citations without adding evidence or touching literal examples.
 function sessionRefs(text: string, cited: ReadonlySet<number>, ctx: EvidenceContext) {
