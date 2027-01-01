@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- Stop saving the placeholder "Continue the current task." as the goal. When no goal is stored, Goal points to the user's latest open request if the summary shows it.
+- Replace more temporary message numbers, such as "received at m171", with session entry IDs, or mark the source unavailable. The same number means a different message after the next compaction.
+
 ## [11.2.1] - 2026-12-31
 
 - Apply Smart Compact's summary when Pi compacts at its own threshold. It was dropped, and the main model summarized instead, when the result was estimated above the preset's target or when the model's output limit was close to its context window (Kimi K3, DeepSeek V4, MiniMax M3). In six recorded sessions this took 4 to 11 seconds instead of 44 to 351.
