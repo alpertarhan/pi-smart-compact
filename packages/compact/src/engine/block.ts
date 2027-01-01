@@ -284,6 +284,10 @@ export function evIndexesOf(op: { ev?: string[] }, ctx: EvidenceContext): number
 
 const statusRefs = /^((?:[\w.-]+ ){1,3}(?:failed|passed|ok) at )(m\d+(?:(?:, | and | ve )m\d+)*)(?=[.,;:]?(?:\s|$))/;
 
+const SOURCE_GONE = "[source unavailable]";
+/** Quoted text and a labelled example or output, which stay as written; a citation list in parentheses; or window numbers after at, in or from. */
+const windowRefs = /\x60[^\x60]*\x60|"[^"]*"|'[^']*'|(?:[Oo]utput|OUTPUT|[Ee]xample|EXAMPLE|[Öö]rnek|ÖRNEK|[Çç]ıktı(?:sı)?|ÇIKTI(?:SI)?): .*|(?<=\s)\(([mo]\d+(?:, [mo]\d+)*)\)(?=[.,;:]|$)|(?<=(?:^|[\s(])(?:at|in|from) )(m\d+(?:(?:, | and | ve |[-/])m\d+)*)(?=[.,;:)]?(?:\s|$))/g;
+
 // Window ids get reused. Label model citations without adding evidence or touching literal examples.
 function sessionRefs(text: string, cited: ReadonlySet<number>, ctx: EvidenceContext) {
  if (!/\b[mo]\d+\b/.test(text) || fileTask(text)) return text;
@@ -291,10 +295,14 @@ function sessionRefs(text: string, cited: ReadonlySet<number>, ctx: EvidenceCont
  const reference = (ref: string) => {
   const at = index(ref);
   const id = cited.has(at) && ctx.entryIds[at];
-  return id && /^[\w.:-]{1,48}$/.test(id) && ctx.scrub(id) === id ? "entry:" + id : "[source unavailable]";
+  return id && /^[\w.:-]{1,48}$/.test(id) && ctx.scrub(id) === id ? "entry:" + id : SOURCE_GONE;
  };
  return text.replace(statusRefs, (_, prefix: string, refs: string) => prefix + refs.replace(/m\d+/g, reference))
-  .replace(/\x60[^\x60]*\x60|"[^"]*"|'[^']*'|(?<=\s)\(([mo]\d+(?:, [mo]\d+)*)\)(?=[.,;:]|$)/g, (match, refs?: string) => {
+  .replace(windowRefs, (match, refs?: string, located?: string) => {
+   if (located) {
+    const bound = located.replace(/m\d+/g, reference);
+    return bound.includes("entry:") ? bound : SOURCE_GONE;
+   }
    if (!refs || !refs.split(", ").some(ref => cited.has(index(ref)))) return match;
    return match.replace(/[mo]\d+/g, reference);
   });

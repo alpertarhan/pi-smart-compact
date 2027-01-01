@@ -3,7 +3,7 @@ import type { ProgressItem } from "./types.ts";
 import { receiptTask } from "./task-evidence.ts";
 import { estimateTokens } from "../../../shared/src/utils/tokens.ts";
 import { extractFileRefs } from "../utils/file-ref-detect.ts";
-import { decisionPriority } from "../domain/continuity.ts";
+import { decisionPriority, NO_GOAL } from "../domain/continuity.ts";
 import { decisionSource, RESPONSE_SEPARATOR } from "../domain/summary-parse.ts";
 import { boundedOutcome, needsRecheck, clipText, openWork, decisionNotice, decisionOrigin, foldRepeatedSentences, goalBound, goalPreview, oneLine, ONE_LINE_SHARE, quotableLiterals, SECTION_SHARE } from "./block.ts";
 
@@ -523,7 +523,7 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
  const quote = input.unreduced?.latestUser && lineLimit > 0 ? clipText(oneLine(input.unreduced.latestUser), Math.min(240, lineLimit)) : "";
  const goalRoom = goalBound(B) - quote.length;
  const previous = goalPreview(block, goalRoom);
- let goal = previous || "Continue the current task.";
+ let goal = previous || NO_GOAL;
  let work = empty ?? "- Continue current work.";
  let steps = next.join("\n") || (empty ?? "");
  if (input.unreduced) {
@@ -629,6 +629,18 @@ function renderAt(block: ContinuityBlock, input: RenderInput, B: number, measure
    const expanded = [...before, ...tail(open.decisions, open.loops, full.text)].join("\n");
    const total = measure(expanded);
    if (total <= input.budgetTokens) { summary = expanded; size = total; }
+  }
+ }
+ if (goal === NO_GOAL && size <= input.budgetTokens) {
+  // A long request is never cut to fit Goal. Point to it once every section has its place.
+  const request = block.entries.filter(entry => entry.kind !== "issue" && entry.status === "open" && !entry.sourceMismatch && decisionOrigin(entry) === "user")
+   .sort((a, b) => a.gen - b.gen || a.born - b.born).at(-1);
+  // A line ends with its own id. The same id inside another entry, or before its continuation line, is only a mention.
+  const lines = (open.constraints + "\n" + open.decisions).split("\n");
+  if (request && lines.some((line, i) => line.endsWith(" [" + request.id + "]") && !lines[i + 1]?.startsWith("  "))) {
+   const pointed = summary.replace(NO_GOAL, "Follow " + request.id + " below.");
+   const total = measure(pointed);
+   if (total <= input.budgetTokens) { summary = pointed; size = total; }
   }
  }
  return { summary, proseUnverified, tokens: size, coverage };

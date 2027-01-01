@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 - Keep more recent turns after compaction. Tool output often costs the model more tokens than Smart Compact estimated, and the difference was reserved as fixed context. The estimate now follows the active model's own usage in the session. Summary length and preset targets are unchanged. In 165 recorded 11.x compactions, the median error of the size estimate fell from about 28,600 to 5,000 tokens.
+- Stop saving the placeholder "Continue the current task." as the goal. When no goal is stored, Goal points to the user's latest open request if the summary shows it.
+- Replace more temporary message numbers, such as "received at m171", with session entry IDs, or mark the source unavailable. The same number means a different message after the next compaction.
 
 ## [11.2.1] - 2026-12-31
 
