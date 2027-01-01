@@ -751,6 +751,24 @@ describe("codemode context edits", () => {
     expect(readContextReference(session.getBranch(), session.getSessionId(), result)).toBe(output);
   });
 
+  it.each(["echo change > x", "sort --o result src/a.ts", "make test"])("treats a script's shell like a direct one: trims the old output of %s, never rewinds it", command => {
+    const session = manager();
+    const cp = checkpoint(session);
+    const { call, result } = script(session, { nestedCalls: { complete: true, calls: [read, { ...shell, arguments: { command } }] } });
+    tail(session);
+    expect(planContextTrim(session.getBranch()).references).toEqual([result]);
+    const rewind = planContextRewind(session.getBranch(), session.getSessionId(), cp, "Kept script");
+    expect(rewind.entries.some(e => e.type === "context_edit" && (e.targetId === call || e.targetId === result))).toBe(false);
+  });
+
+  it("keeps an instruction file in context when a direct shell printed it", () => {
+    const session = manager();
+    toolBatch(session, "bash", output, false, { command: "cat docs/AGENTS.md" });
+    const plain = toolBatch(session, "bash", output, false, { command: "cat docs/notes.md" });
+    tail(session);
+    expect(planContextTrim(session.getBranch()).references).toEqual([plain.result]);
+  });
+
   it("keeps opaque, failed, mixed, misattributed and instruction-bearing scripts intact", () => {
     const unsafe: Partial<ToolResultMessage>[] = [
       { nestedCalls: undefined }, { nestedCalls: { ...recorded, complete: false } },
@@ -761,9 +779,8 @@ describe("codemode context edits", () => {
       { ...shell, status: "error" }, { ...shell, status: "unfinished" }, { ...shell, id: "other/2" },
       { ...read, id: "script/2", arguments: undefined, argumentsBytes: 9000 },
       { ...read, id: "script/2", arguments: {} }, { ...read, id: "script/2", arguments: { path: "AGENTS.md" } },
-      { ...shell, arguments: { command: "cat docs/SKILL.md" } }, { ...shell, arguments: { command: "echo change > x" } },
+      { ...shell, arguments: { command: "cat docs/SKILL.md" } },
       { ...shell, name: "edit" }, { ...shell, name: "unknown" }, { ...shell, name: "process", arguments: { action: "start" } },
-      { ...shell, arguments: { command: "sort --o result src/a.ts" } }, { ...shell, arguments: { command: "file -C -m rules" } },
       { ...shell, name: "smart_context", arguments: { action: "rewind" } }, null,
     ]) unsafe.push({ nestedCalls: { complete: true, calls: [read, bad] } as ToolResultMessage["nestedCalls"] });
     for (const changes of unsafe) {

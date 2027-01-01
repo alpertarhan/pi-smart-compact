@@ -217,10 +217,8 @@ function safeScript(result: ToolResultMessage, admit: (call: FlatToolCall) => bo
       || !isPlainObject(child.arguments)) return false;
     const { name, arguments: args } = child;
     if (normalizeToolName(name) === "read" && !extractToolPath(args)?.trim()) return false;
-    // A shell child can hide a write or instruction read among otherwise harmless results.
-    if (isShellTool(name)) {
-      if (!isRemovableResearchCall(name, args)) return false;
-    } else if (!isArchivableToolResult(name, args) || !admit({ name, arguments: args })) return false;
+    // Trim admits any shell, as for a direct call: only its old output goes. Rewind admits proven reads alone.
+    if (!isArchivableToolResult(name, args) || !admit({ name, arguments: args })) return false;
   }
   return true;
 }

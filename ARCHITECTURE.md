@@ -266,8 +266,8 @@ session mutations, tree-navigation hacks, or summarizer calls.
 For `codemode`, the group check uses the result's `nestedCalls`, not the
 script source. Each recorded call must belong to the script, have complete
 arguments, succeed and qualify for archival and the requested operation.
-Nested shell commands require the stricter read-only rewind check even for
-trim. Pi stores no child outputs, so the only retrieval ID is the outer
+Trim admits any nested shell command, as it does for a direct call, because
+only the old output goes. Rewind still requires proven read-only commands. Pi stores no child outputs, so the only retrieval ID is the outer
 result's entry ID. An unsafe script keeps the whole group.
 
 `requestManualTrim` on that controller backs both `/smart-compact trim` and the
