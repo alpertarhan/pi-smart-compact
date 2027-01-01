@@ -286,7 +286,7 @@ const statusRefs = /^((?:[\w.-]+ ){1,3}(?:failed|passed|ok) at )(m\d+(?:(?:, | a
 
 const SOURCE_GONE = "[source unavailable]";
 /** Quoted text and a labelled example or output, which stay as written; a citation list in parentheses; or window numbers after at, in or from. */
-const windowRefs = /\x60[^\x60]*\x60|"[^"]*"|'[^']*'|(?:[Oo]utput|[Ee]xample|[Öö]rnek|[Çç]ıktı(?:sı)?): .*|(?<=\s)\(([mo]\d+(?:, [mo]\d+)*)\)(?=[.,;:]|$)|(?<=(?:^|[\s(])(?:at|in|from) )(m\d+(?:(?:, | and | ve |[-/])m\d+)*)(?=[.,;:)]?(?:\s|$))/g;
+const windowRefs = /\x60[^\x60]*\x60|"[^"]*"|'[^']*'|(?:[Oo]utput|OUTPUT|[Ee]xample|EXAMPLE|[Öö]rnek|ÖRNEK|[Çç]ıktı(?:sı)?|ÇIKTI(?:SI)?): .*|(?<=\s)\(([mo]\d+(?:, [mo]\d+)*)\)(?=[.,;:]|$)|(?<=(?:^|[\s(])(?:at|in|from) )(m\d+(?:(?:, | and | ve |[-/])m\d+)*)(?=[.,;:)]?(?:\s|$))/g;
 
 // Window ids get reused. Label model citations without adding evidence or touching literal examples.
 function sessionRefs(text: string, cited: ReadonlySet<number>, ctx: EvidenceContext) {

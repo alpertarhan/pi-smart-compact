@@ -4272,7 +4272,7 @@ describe("runBlockEngine", () => {
    inFlight: [{ t: "Fix the 4 failures from m2, run 'grep at m2' and try MiniMax m3", ev: ["m2"], s: "planned" }],
    next: ["Apply the fixes listed in m88-m90", "Compare the built-in m2 preset"],
   }), ["aa01", "deadbeef", "c0ffee00"]);
-  for (const text of ["Beklenen çıktı: codemode Script failed at m1", "Örnek: çalışma at m1", "Expected output: the whole test script failed at m1"]) {
+  for (const text of ["Beklenen çıktı: codemode Script failed at m1", "Örnek: çalışma at m1", "ÇIKTI: çalışma at m1", "Expected output: the whole test script failed at m1"]) {
    const literal = await runOn([makeUserMessage("Go."), makeAssistantMessage("Report")], [], JSON.stringify({ ops: [{ op: "add", kind: "issue", text, ev: ["m1"] }] }), ["aa01", "deadbeef"]);
    expect(literal.rc.details.block!.entries[0].text).toBe(text);
   }
