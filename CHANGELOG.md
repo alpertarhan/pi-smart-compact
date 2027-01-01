@@ -4,11 +4,17 @@
 
 ## [Unreleased]
 
+## [11.2.2] - 2027-01-01
+
 - Keep more recent turns after compaction. Tool output often costs the model more tokens than Smart Compact estimated, and the difference was reserved as fixed context. The estimate now follows the active model's own usage in the session. Summary length and preset targets are unchanged. In 165 recorded 11.x compactions, the median error of the size estimate fell from about 28,600 to 5,000 tokens.
 - Shorten old tool output when compacting and use the room for earlier turns. The agent can still read the originals with `smart_context read`. Replanning 182 recorded 11.x compactions kept a median of 84 messages instead of 57 at the same planned size. This follows **Automatic cleanup** and needs **Agent tools** enabled.
 - Clean up old `codemode` output that came from any shell command, as for direct shell calls. Output from commands that name an instruction file, such as `AGENTS.md`, now always stays.
 - Stop saving the placeholder "Continue the current task." as the goal. When no goal is stored, Goal points to the user's latest open request if the summary shows it.
 - Replace more temporary message numbers, such as "received at m171", with session entry IDs, or mark the source unavailable. The same number means a different message after the next compaction.
+
+More stays in context after a compaction, so the next one comes sooner. No settings or data migration is required. Run `/reload` after updating. To roll back, finish one turn after the last compaction, then reinstall Compact 11.2.1. Before that turn ends, 11.2.1 sends the shortened output in full again. If it does not fit, Pi compacts again only when its own automatic compaction is on; otherwise run `/compact`.
+
+The release owner approved direct stable publication for this patch only. The checks listed under 11.2.0's validation limits remain unverified, and shortening output during compaction was not tried in a live session.
 
 ## [11.2.1] - 2026-12-31
 
