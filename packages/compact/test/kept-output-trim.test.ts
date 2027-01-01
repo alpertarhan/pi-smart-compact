@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Message, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import {
   createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager,
-  type AgentSession, type CompactionEntry,
+  type AgentSession, type CompactionEntry, type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import { offlineModel, offlineTurn } from "./offline-pi.ts";
 import { makeAssistantMessage } from "./fixtures.ts";
@@ -36,7 +36,8 @@ afterEach(() => {
 const OUTPUT = "compiled module\n".repeat(700);
 
 /** Old requests, then scripts with long output, in real Pi with an offline provider. */
-async function run(contextHygieneEnabled: boolean, trigger: "threshold" | "settled" = "threshold") {
+async function run(contextHygieneEnabled: boolean, trigger: "threshold" | "settled" = "threshold",
+  { callId = (i: number) => "script-" + i, other }: { callId?: (i: number) => string; other?: (pi: ExtensionAPI) => void } = {}) {
   fs.writeFileSync(path.join(root, "settings.json"), JSON.stringify({ smartCompact: {
     autoTrigger: true, autoTriggerStrategy: "settled", minContextPercent: 60, contextHygieneEnabled, toolLoading: "eager",
     agentToolAccess: "enabled", requireApproval: false, backupEnabled: false, showStatus: false,
@@ -51,7 +52,7 @@ async function run(contextHygieneEnabled: boolean, trigger: "threshold" | "settl
   for (let i = 0; i < 6; i++) manager.appendMessage({ role: "user", content: `History ${i} ` + "Prior observation. ".repeat(400), timestamp: 100 + i });
   for (let i = 0; i < 30; i++) {
     if (i % 5 === 0) manager.appendMessage({ role: "user", content: "Request " + i / 5, timestamp: 200 + i });
-    const id = "script-" + i;
+    const id = callId(i);
     manager.appendMessage({
       role: "assistant", stopReason: "toolUse", provider: model.provider, api: model.api, model: model.id, timestamp: 200 + i,
       content: [{ type: "toolCall", id, name: "codemode", arguments: { code: "await tools.bash({ command: 'make' })" } }],
@@ -67,6 +68,7 @@ async function run(contextHygieneEnabled: boolean, trigger: "threshold" | "settl
     cwd: root, agentDir: root, settingsManager: settings,
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
     extensionFactories: [pi => {
+      other?.(pi);
       registerCompact(pi);
       pi.registerTool({ name: "ping", label: "Ping", description: "Offline fixture", parameters: { type: "object", properties: {} },
         execute: async () => ({ content: [{ type: "text", text: "pong" }], details: undefined }) });
@@ -117,6 +119,33 @@ it.each(["threshold", "settled"] as const)("a %s compaction shortens kept output
   const kept = branch.slice(branch.findIndex(entry => entry.id === compaction.firstKeptEntryId), branch.indexOf(compaction));
   expect(kept.map(entry => entry.id)).toEqual(expect.arrayContaining(trimmed));
   expect(sent).toContain("Script 29\\ncompiled module");
+});
+
+it("stores what the first request carried when a model repeats tool call ids", async () => {
+  const { branch, compaction, after: [first, second] } = await run(true, "threshold", { callId: i => "call_" + i % 5 });
+  const trimmed = compaction.details!.keptTrim!.references;
+  expect(trimmed.length).toBeGreaterThan(5);
+  expect(JSON.stringify(first).match(/Archived codemode output/g)).toHaveLength(trimmed.length);
+  expect(JSON.stringify(second.slice(0, first.length))).toBe(JSON.stringify(first));
+  expect(branch.flatMap(entry => entry.type === "context_edit" ? [entry.targetId] : [])).toEqual(trimmed);
+});
+
+it("leaves an output alone when another extension edits it in the same turn", async () => {
+  let edited: string | undefined;
+  const { manager, branch, compaction, after } = await run(true, "threshold", { other: pi => {
+    pi.on("turn_end", (event, ctx) => {
+      const last = ctx.sessionManager.getBranch().findLast(entry => entry.type === "compaction");
+      if (edited || !last) return;
+      edited = (last.details as SmartCompactDetails).keptTrim!.references[1];
+      return { entries: [...event.entries, { type: "context_edit", targetId: edited, replacement: { content: "Edited elsewhere" } }] };
+    });
+  } });
+  const trimmed = compaction.details!.keptTrim!.references;
+  expect(branch.filter(entry => entry.type === "context_edit" && entry.targetId === edited)).toHaveLength(1);
+  expect(JSON.stringify(after[1])).toContain("Edited elsewhere");
+  expect(JSON.stringify(after[1]).match(/Archived codemode output/g)).toHaveLength(trimmed.length - 1);
+  const stored = manager.getBranch().findLast(entry => entry.type === "custom" && entry.customType === "smart-compact-context");
+  expect(stored).toMatchObject({ data: { references: trimmed.filter(id => id !== edited) } });
 });
 
 it("keeps more requests than without cleanup and changes nothing when cleanup is off", async () => {

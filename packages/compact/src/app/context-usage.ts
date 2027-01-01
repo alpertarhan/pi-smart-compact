@@ -11,6 +11,7 @@
 import { calculateContextTokens, estimateTokens, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { contextMessageEntries } from "../infra/ai-messages.ts";
+import { pendingKeptTrim } from "./context-operations.ts";
 import { getProcessTokenCalibration } from "../infra/services.ts";
 import { createHash } from "node:crypto";
 import {
@@ -21,7 +22,7 @@ import {
   type TokenCalibrationStore,
   type TokenEstimator,
 } from "../../../shared/src/utils/tokens.ts";
-import type { SmartCompactDetails, UsagePricing } from "../../../shared/src/types.ts";
+import type { UsagePricing } from "../../../shared/src/types.ts";
 
 type Estimate = (message: Parameters<typeof estimateTokens>[0]) => number;
 
@@ -45,17 +46,16 @@ function promptTokens(entry: SessionEntry): number {
 }
 
 /**
- * The entries behind a request measured at `until`. The first request after a compaction already
- * carried the outputs that compaction shortened; their edits are stored when its turn ends.
+ * `entries` as a request carries them. Requests before the first turn after a compaction ends
+ * already have its markers, although the edits are not stored yet.
  */
-function requestEntries(branch: SessionEntry[], until: number): SessionEntry[] {
-  const entries = branch.slice(0, until);
-  const compaction = entries.findLast(entry => entry.type === "compaction");
-  const shortened = new Set((compaction?.details as Partial<SmartCompactDetails> | undefined)?.keptTrim?.references);
-  for (const [index, entry] of shortened.size ? branch.entries() : []) {
-    if (entry.type === "context_edit" && shortened.delete(entry.targetId) && index >= until) entries.push(entry);
+function requestEntries(entries: SessionEntry[]): SessionEntry[] {
+  const carried = [...entries];
+  for (const { id, marker } of pendingKeptTrim(entries)?.trims ?? []) {
+    // Pi builds the projection along parentId from the last entry.
+    carried.push({ type: "context_edit", id: "kept-" + id, parentId: carried.at(-1)!.id, timestamp: "", targetId: id, replacement: { content: marker } });
   }
-  return entries;
+  return carried;
 }
 
 /**
@@ -72,8 +72,8 @@ export function anchoredContextTokens(branch: SessionEntry[], estimate: Estimate
   const later = branch.slice(anchor + 1);
   if (!later.some(entry => entry.type === "context_edit") || later.some(entry => entry.type === "compaction")) return null;
   // What the measured request carried versus what the next one carries.
-  const then = estimatedTokens(requestEntries(branch, anchor + 1), estimate);
-  const now = estimatedTokens(branch, estimate);
+  const then = estimatedTokens(requestEntries(branch.slice(0, anchor + 1)), estimate);
+  const now = estimatedTokens(requestEntries(branch), estimate);
   return Math.max(0, Math.round(measuredTokens(branch[anchor]) + now - then));
 }
 
@@ -174,7 +174,7 @@ function measuredMessageFactor(branch: SessionEntry[], reader: ReaderIdentity, c
   if (!(end - start >= end * MIN_MEASURED_GROWTH)) return 1;
   // Output tokens and images have their own prices. Doubling the factor isolates the characters it applies to.
   const price = (until: number, factor: number) => estimateReaderMessageTokens(
-    makeReaderTokenEstimator(reader, calibration, factor), contextMessageEntries(requestEntries(branch, until)),
+    makeReaderTokenEstimator(reader, calibration, factor), contextMessageEntries(requestEntries(branch.slice(0, until))),
   ).reduce((sum, tokens) => sum + tokens, 0);
   const before = price(first, 1), after = price(last, 1);
   const allText = price(last, 2) - after;

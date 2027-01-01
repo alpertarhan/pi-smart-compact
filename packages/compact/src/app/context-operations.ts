@@ -627,7 +627,12 @@ export function planContextTrim(branch: SessionEntry[], afterId?: string, option
 }
 
 /** A tool result that compaction keeps as a marker. The marker depends on the entry alone, so it can be rebuilt byte for byte. */
-export interface KeptTrim { id: string; callId: string; text: string; marker: string }
+export interface KeptTrim { id: string; key: string; text: string; marker: string }
+
+/** Finds a result in an outgoing request, where entry ids are gone. Some models repeat call ids across turns. */
+export function toolResultKey(message: ToolResultMessage): string {
+  return message.toolCallId + "@" + message.timestamp;
+}
 
 function trimmableResults(branch: SessionEntry[]): KeptTrim[] {
   const calls = archivableResults(branch);
@@ -638,7 +643,7 @@ function trimmableResults(branch: SessionEntry[]): KeptTrim[] {
     if (!call || message?.role !== "toolResult" || edited.has(sourceEntry.id)) return [];
     const text = extractText(message.content);
     return text.length < MIN_TRIM_CHARS ? []
-      : [{ id: sourceEntry.id, callId: message.toolCallId, text, marker: resultMarker(sourceEntry, message.toolName, text, call) }];
+      : [{ id: sourceEntry.id, key: toolResultKey(message), text, marker: resultMarker(sourceEntry, message.toolName, text, call) }];
   });
 }
 

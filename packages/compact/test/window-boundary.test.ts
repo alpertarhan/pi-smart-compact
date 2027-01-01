@@ -75,7 +75,7 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     const totalTokens = messageTokens.reduce((sum, tokens) => sum + tokens, 0);
     const input = { msgs, branch: msgs, messageTokens, totalTokens, modelContextWindow: totalTokens * 1.1, mode: "balanced" as const,
       profileCfg: { ...PROFILES.balanced, keepRecentTokens: 1_000 }, force: false, finalSummaryAllowanceTokens: 500 };
-    const all = msgs.slice(0, 20).filter((_, i) => i % 2).map(entry => ({ id: entry.id, callId: "", text: "", marker: "[Archived]" }));
+    const all = msgs.slice(0, 20).filter((_, i) => i % 2).map(entry => ({ id: entry.id, key: "", text: "", marker: "[Archived]" }));
     const untrimmed = planTrimmedWindow(input, estimator, []);
     const { plan, trims } = planTrimmedWindow(input, estimator, all);
     expect(untrimmed.plan.viable).toBe(true);
