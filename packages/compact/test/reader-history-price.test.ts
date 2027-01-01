@@ -21,6 +21,8 @@ function session(charsPerToken: number) {
   return {
     sm,
     measured: () => prompt,
+    /** What the next request measures after a compaction. */
+    reset(tokens: number) { prompt = tokens; },
     user(text: string, ratio = charsPerToken) {
       prompt += Math.ceil(text.length / ratio);
       return sm.appendMessage({ role: "user", content: [{ type: "text", text }], timestamp: 1 });
@@ -142,6 +144,23 @@ describe("message prices learned from the reader's own usage", () => {
       stopReason: "aborted", timestamp: 4, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } } as AssistantMessage);
     expect(factor(aborted)).toBeCloseTo(before, 5);
+  });
+
+  it("learns from the first request after a compaction although its shortened output is stored later", () => {
+    const s = session(2.7);
+    s.user("Build the importer.");
+    s.work(20, 5_000);
+    const outputs = s.sm.getBranch().flatMap(entry => entry.type === "message" && entry.message.role === "toolResult" ? [entry.id] : []);
+    s.sm.appendCompaction("Summary", s.sm.getBranch()[0].id, 120_000, {
+      keptTrim: { version: 1, action: "trim", references: outputs, archives: [] },
+    }, true);
+    s.reset(FRAMING + 20 * OUTPUT);
+    s.work(1, 5_000);
+    for (const id of outputs) s.sm.appendContextEdit(id, { content: "[Archived]" });
+    s.work(30, 5_000);
+    const plain = factor(longSession(2.7).s);
+    expect(plain).toBeGreaterThan(1.2);
+    expect(Math.abs(factor(s) - plain)).toBeLessThan(0.05);
   });
 
   it("leaves room for the system prompt when the learned price would use all of it", () => {

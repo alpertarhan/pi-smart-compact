@@ -47,6 +47,8 @@ interface RunFlags {
   overflowRecovery?: boolean;
   /** Pi is compacting now and writes its own summary if this run declines. */
   hostRequested?: boolean;
+  /** Old tool output in the kept part may become markers: cleanup is on and the agent can read the originals back. */
+  trimKept?: boolean;
 }
 
 export interface ResolvedAuth {
@@ -171,6 +173,8 @@ interface WindowedExt extends PreparedExt {
   accTokens: number;
   /** Content-free plan used to gate execution and, later, preview it in the UI. */
   compactionPlan: CompactionWindowPlan;
+  /** Kept tool outputs this compaction shortens. */
+  keptTrim?: SmartCompactDetails["keptTrim"];
 }
 export type WindowedRc = RcBase & WindowedExt;
 

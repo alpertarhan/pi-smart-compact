@@ -387,6 +387,8 @@ export interface SmartCompactDetails extends YieldEvidence {
  identifiersSeen?: number;
  /** Block engine: how many of the seen identifiers the rendered handoff still names. */
  identifiersKept?: number;
+ /** Kept tool outputs shortened to a marker; the originals stay in the session. */
+ keptTrim?: { version: 1; action: "trim"; references: string[]; archives: Array<{ id: string; sha256: string; chars: number }> };
 }
 
 

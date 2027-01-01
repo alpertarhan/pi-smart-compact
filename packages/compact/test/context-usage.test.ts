@@ -46,6 +46,17 @@ describe("anchoredContextTokens", () => {
     expect(anchoredContextTokens(s.getBranch(), estimate)).toBe(100_500 - Math.ceil(MARKER.length / 4));
   });
 
+  it("does not subtract output twice that a compaction had shortened in the measured request", () => {
+    const { s, result } = session();
+    const keptTrim = { version: 1, action: "trim", references: [result], archives: [] };
+    s.appendCompaction("Summary", s.getBranch()[0].id, 110_000, { keptTrim }, true);
+    s.appendMessage(measured(20_000)); // carried the marker; the edit is stored when its turn ends
+    s.appendContextEdit(result, { content: MARKER });
+    expect(anchoredContextTokens(s.getBranch(), estimate)).toBe(20_000);
+    s.appendContextEdit(result, null); // a later rewind removes the marker as well
+    expect(anchoredContextTokens(s.getBranch(), estimate)).toBe(20_000 - Math.ceil(MARKER.length / 4));
+  });
+
   it("adds messages that arrived after the measurement", () => {
     const { s, result } = session();
     s.appendContextEdit(result, { content: MARKER });

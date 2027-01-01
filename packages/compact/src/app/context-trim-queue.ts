@@ -1,4 +1,6 @@
 import type {
+ ContextEventResult,
+ ContextWithSystemEvent,
  ExtensionContext,
  SessionBoundaryDraft,
  SessionEntry,
@@ -11,6 +13,7 @@ import type {
  TurnEndEventResult,
 } from "@earendil-works/pi-coding-agent";
 import { contextMessageEntries } from "../infra/ai-messages.ts";
+import { extractText } from "../utils/extraction.ts";
 import { isUnresolvedSessionId, resolveSessionId } from "../../../shared/src/infra/session-identity.ts";
 import { AUTO_TRIM_BREAK_EVEN_REQUESTS } from "../../../shared/src/constants.ts";
 import type { CompactConfig, ContextEditKind } from "../../../shared/src/types.ts";
@@ -22,8 +25,10 @@ import {
  describeTrimSkip,
  inspectContext,
  invalidCheckpoint,
+ keptTrimRecord,
  matchesRewind,
  MIN_AUTO_TRIM_SAVING_CHARS,
+ pendingKeptTrim,
  planContextRewind,
  planContextTrim,
  trimBreakEvenRequests,
@@ -134,7 +139,9 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
       deps.onContextEdit?.(ctx, edit.kind);
     }
   };
-  const reset = () => { queued = null; warm = null; releaseDetour(); };
+  // The compaction whose shortened outputs the last request carried.
+  let keptTrimSent: string | null = null;
+  const reset = () => { queued = null; warm = null; keptTrimSent = null; releaseDetour(); };
   const clear = () => { reset(); staged = null; research.stop(); };
   // A real response supersedes any earlier refresh; its own timestamp dates the entry again.
   const messageEnd: ExtensionHandler<MessageEndEvent, MessageEndEventResult> = (event, ctx) => {
@@ -147,10 +154,41 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
     warm = { sessionId, at: deps.now() };
     deps.onCacheWarm?.(ctx, warm.at);
   };
+  /** The first request after a compaction already carries the shortened outputs, so the prompt cache is written once. */
+  const contextWithSystem: ExtensionHandler<ContextWithSystemEvent, ContextEventResult> = (event, ctx) => {
+    const pending = pendingKeptTrim(ctx.sessionManager.getBranch());
+    keptTrimSent = pending?.compactionId ?? null;
+    if (!pending) return;
+    const trims = new Map(pending.trims.map(item => [item.callId, item]));
+    return {
+      messages: event.messages.map(message => {
+        const trim = message.role === "toolResult" ? trims.get(message.toolCallId) : undefined;
+        // Pi stores a string replacement as one text block; send the same bytes.
+        return trim && message.role === "toolResult" && extractText(message.content) === trim.text
+          ? { ...message, content: [{ type: "text" as const, text: trim.marker }] } : message;
+      }),
+    };
+  };
+  /** Store exactly what that request carried. Otherwise history would change before the response it produced. */
+  const storeKeptTrim = (ctx: ExtensionContext): SessionBoundaryDraft[] => {
+    const pending = keptTrimSent ? pendingKeptTrim(ctx.sessionManager.getBranch()) : null;
+    if (!pending || pending.compactionId !== keptTrimSent) return [];
+    keptTrimSent = null;
+    deps.onContextChange?.(ctx);
+    return [
+      ...pending.trims.map(({ id, marker }) => ({ type: "context_edit" as const, targetId: id, replacement: { content: marker } })),
+      contextControlEntry(keptTrimRecord(pending.trims)),
+    ];
+  };
   const turnEnd: ExtensionHandler<TurnEndEvent, TurnEndEventResult> = (event, ctx) => {
     research.turnEnd(event, ctx);
     const request = queued;
     queued = null;
+    const kept = storeKeptTrim(ctx);
+    if (kept.length) {
+      const entries = request ? cancelled(event, "Cleanup from the last compaction takes priority. Try again.").entries : event.entries;
+      return { entries: [...entries, ...kept] };
+    }
     if (staged?.kind === "rewind") staged = null;
     if (detour) {
       if (event.outcome === "completed") detour.batches++;
@@ -364,6 +402,7 @@ export function createTrimQueue(deps: TrimQueueDependencies) {
     deferPreparation,
     messageEnd,
     cacheWarmingDecision,
+    contextWithSystem,
     turnEnd,
     requestTrim
   };

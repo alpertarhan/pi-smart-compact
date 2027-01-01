@@ -337,7 +337,7 @@ stay on disk and manual `/smart-compact trim` still works.
 
 | Key | TUI label | Default | Effect |
 | --- | --- | --- | --- |
-| `contextHygieneEnabled` | `Automatic cleanup` | `true` | Batched, recoverable trimming. Needs 16,384 characters of net savings and eight assistant turns since the last trim, rewind or compaction. Works with `autoTrigger: false`. |
+| `contextHygieneEnabled` | `Automatic cleanup` | `true` | Batched, recoverable trimming. Needs 16,384 characters of net savings and eight assistant turns since the last trim, rewind or compaction. Works with `autoTrigger: false`. Each compaction also shortens old tool output it keeps, to make room for earlier turns. |
 | `artifactOffloadEnabled` | `Offload huge outputs` | `false` | Saves eligible read-only text results above a window-relative floor (2% of the active model's window, bounded to 8,192–65,536 characters) before the model sees them. Independent of pressure gates. |
 | `pinPaths` | `Always-kept files` | `[]` | Paths every summary must keep |
 
@@ -345,7 +345,7 @@ User-guided early anchors use Pi's native confirmation when `requireApproval`
 is on; turning it off provides standing host approval and skips that dialog.
 Standing approval saves the anchor but is not consent to early cleanup: its
 cleanup keeps the agent's pressure and readiness gates. There is no model-settable override. A dialog approval is scoped to one anchor/cleanup;
-`contextHygieneEnabled: false` disables periodic cleanup, not explicit confirmed
+`contextHygieneEnabled: false` disables periodic cleanup and shortening at compaction, not explicit confirmed
 work. Tool/navigation permissions, prepared work and signed-thinking guards
 still apply; the last steps aside on Claude models whose requests Pi sends with
 `drop_block`, once one was seen for the current model and thinking level (the

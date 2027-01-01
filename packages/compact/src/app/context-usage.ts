@@ -21,7 +21,7 @@ import {
   type TokenCalibrationStore,
   type TokenEstimator,
 } from "../../../shared/src/utils/tokens.ts";
-import type { UsagePricing } from "../../../shared/src/types.ts";
+import type { SmartCompactDetails, UsagePricing } from "../../../shared/src/types.ts";
 
 type Estimate = (message: Parameters<typeof estimateTokens>[0]) => number;
 
@@ -45,6 +45,20 @@ function promptTokens(entry: SessionEntry): number {
 }
 
 /**
+ * The entries behind a request measured at `until`. The first request after a compaction already
+ * carried the outputs that compaction shortened; their edits are stored when its turn ends.
+ */
+function requestEntries(branch: SessionEntry[], until: number): SessionEntry[] {
+  const entries = branch.slice(0, until);
+  const compaction = entries.findLast(entry => entry.type === "compaction");
+  const shortened = new Set((compaction?.details as Partial<SmartCompactDetails> | undefined)?.keptTrim?.references);
+  for (const [index, entry] of shortened.size ? branch.entries() : []) {
+    if (entry.type === "context_edit" && shortened.delete(entry.targetId) && index >= until) entries.push(entry);
+  }
+  return entries;
+}
+
+/**
  * Last measured usage plus the estimated change since: edits to messages it covered and messages
  * added after it. Null when Pi's own figure is already right (no edit newer than the measurement)
  * or nothing can anchor it (no measured response, or a compaction replaced the measured window).
@@ -58,7 +72,7 @@ export function anchoredContextTokens(branch: SessionEntry[], estimate: Estimate
   const later = branch.slice(anchor + 1);
   if (!later.some(entry => entry.type === "context_edit") || later.some(entry => entry.type === "compaction")) return null;
   // What the measured request carried versus what the next one carries.
-  const then = estimatedTokens(branch.slice(0, anchor + 1), estimate);
+  const then = estimatedTokens(requestEntries(branch, anchor + 1), estimate);
   const now = estimatedTokens(branch, estimate);
   return Math.max(0, Math.round(measuredTokens(branch[anchor]) + now - then));
 }
@@ -92,6 +106,19 @@ export function estimateReaderMessageTokens(
       currentTurn: lastWireUserItem >= 0 && index > lastWireUserItem,
     }),
   );
+}
+
+/** What each message costs if compaction keeps it: an old tool output counts as its marker. */
+export function keptMessageTokens(
+  readerEstimator: TokenEstimator,
+  msgs: ReturnType<typeof contextMessageEntries>,
+  messageTokens: number[],
+  trims: ReadonlyMap<string, { marker: string }>,
+): number[] {
+  return msgs.map((entry, index) => {
+    const trim = trims.get(entry.id);
+    return trim ? Math.min(messageTokens[index], readerEstimator.message({ ...entry.message, content: [{ type: "text", text: trim.marker }] })) : messageTokens[index];
+  });
 }
 
 export function createUsagePricing(reader: ReaderIdentity, calibration: TokenCalibrationStore, messageFactor = 1): UsagePricing {
@@ -147,7 +174,7 @@ function measuredMessageFactor(branch: SessionEntry[], reader: ReaderIdentity, c
   if (!(end - start >= end * MIN_MEASURED_GROWTH)) return 1;
   // Output tokens and images have their own prices. Doubling the factor isolates the characters it applies to.
   const price = (until: number, factor: number) => estimateReaderMessageTokens(
-    makeReaderTokenEstimator(reader, calibration, factor), contextMessageEntries(branch.slice(0, until)),
+    makeReaderTokenEstimator(reader, calibration, factor), contextMessageEntries(requestEntries(branch, until)),
   ).reduce((sum, tokens) => sum + tokens, 0);
   const before = price(first, 1), after = price(last, 1);
   const allText = price(last, 2) - after;

@@ -90,6 +90,8 @@ export interface SmartCompactOptions {
  overflowRecovery?: boolean;
  /** Pi is compacting now and writes its own summary if this run declines. */
  hostRequested?: boolean;
+ /** Old tool output in the kept part may become markers: cleanup is on and the agent can read the originals back. */
+ trimKept?: boolean;
  /** Optional hard budget for native auto-trigger only. Manual/tool runs do not time out by default. */
  timeoutMs?: number;
  /** Host cancellation for tool/manual callers. Linked to the pipeline controller. */
@@ -148,6 +150,7 @@ function makeBase(opts: SmartCompactOptions): RcBase {
    force: !!opts.force,
    overflowRecovery: !!opts.overflowRecovery,
    hostRequested: !!opts.hostRequested,
+   trimKept: !!opts.trimKept,
   },
   userNote: opts.userNote,
   focus: opts.focus,

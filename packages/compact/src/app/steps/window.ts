@@ -1,6 +1,7 @@
 /** Step 2: select and validate the active-context prefix to summarize. */
 
-import { contextUsage, estimateReaderMessageTokens } from "../context-usage.ts";
+import { contextUsage, estimateReaderMessageTokens, keptMessageTokens } from "../context-usage.ts";
+import { keptTrimRecord, keptTrims, type KeptTrim } from "../context-operations.ts";
 import { usageRefusesApplication, USAGE_UNCERTAIN } from "../pending-slot.ts";
 import type {
  CompactionPlanReason,
@@ -39,6 +40,8 @@ interface CompactionWindowPlanInput {
  msgs: SessionMessageEntry[];
  branch: unknown[];
  messageTokens: number[];
+ /** Price of each message if kept: an old tool output counts as its marker. Defaults to messageTokens. */
+ keptTokens?: number[];
  totalTokens: number;
  modelContextWindow?: number;
  mode: EffectiveCompactionMode;
@@ -147,6 +150,7 @@ export function planCompactionWindow(
  const {
   msgs,
   messageTokens,
+  keptTokens = messageTokens,
   totalTokens,
   modelContextWindow,
   mode,
@@ -161,6 +165,8 @@ export function planCompactionWindow(
   tokenPrefix[index + 1] = tokenPrefix[index] + messageTokens[index];
  }
  const allMessageTokens = tokenPrefix[messageTokens.length];
+ const keptSuffix = new Array<number>(keptTokens.length + 1).fill(0);
+ for (let index = keptTokens.length - 1; index >= 0; index--) keptSuffix[index] = keptSuffix[index + 1] + keptTokens[index];
  // Host usage can include system prompt, tool schemas, images, and provider
  // accounting that are absent from our message estimator. Treat any positive
  // remainder as uncompactable fixed context. Scaling message estimates up to
@@ -198,7 +204,7 @@ export function planCompactionWindow(
  let rawRetained = 0;
  let keepFrom = msgs.length - 1;
  for (let i = msgs.length - 1; i >= 0; i--) {
-  const next = messageTokens[i];
+  const next = keptTokens[i];
   if (
    rawRetained >= rawMinimumTail &&
    rawRetained + next > rawRetentionCeiling
@@ -212,7 +218,7 @@ export function planCompactionWindow(
 
  const relaxedSoftBoundaries: RelaxedSoftBoundary[] = [];
  const retainedAt = (from: number) =>
-  Math.round((allMessageTokens - tokenPrefix[from]) * messageScale);
+  Math.round(keptSuffix[from] * messageScale);
  const toolCallIndex = buildToolCallBoundaryIndex(msgs);
  // Message boundaries can overshoot the token ceiling by one message; that
  // baseline is the tightest plan this pipeline can represent.
@@ -327,6 +333,22 @@ export function planCompactionWindow(
  };
 }
 
+/**
+ * Plans with old tool output priced as its marker, so earlier turns fit in the room it frees.
+ * If everything then fits, nothing is left to summarize: shorten fewer outputs, at last none.
+ */
+export function planTrimmedWindow(
+ input: Omit<CompactionWindowPlanInput, "keptTokens">,
+ estimator: TokenEstimator,
+ trims: KeptTrim[],
+): { plan: CompactionWindowPlan; trims: KeptTrim[] } {
+ for (let count = trims.length; ; count >>= 1) {
+  const used = new Map(trims.slice(trims.length - count).map(item => [item.id, item]));
+  const plan = planCompactionWindow({ ...input, keptTokens: keptMessageTokens(estimator, input.msgs, input.messageTokens, used) });
+  if (plan.viable || !count) return { plan, trims: input.msgs.slice(plan.keepFrom).flatMap(entry => used.get(entry.id) ?? []) };
+ }
+}
+
 export function resolveCompactionWindow(rc: PreparedRc): WindowedRc | null {
  const usageBasis = contextUsage(rc.ctx, rc.usagePricing);
  if (usageRefusesApplication(usageBasis)) {
@@ -352,7 +374,7 @@ export function resolveCompactionWindow(rc: PreparedRc): WindowedRc | null {
   (Number.isFinite(modelContextWindow) &&
    (modelContextWindow ?? 0) > 0 &&
    totalTokens > (modelContextWindow as number));
- const plan = planCompactionWindow({
+ const { plan, trims } = planTrimmedWindow({
   msgs,
   branch: branch as unknown[],
   messageTokens: estimateReaderMessageTokens(rc.readerEstimator, msgs),
@@ -370,7 +392,7 @@ export function resolveCompactionWindow(rc: PreparedRc): WindowedRc | null {
    rc.readerEstimator,
    rc.providerCaps,
   ),
- });
+ }, rc.readerEstimator, rc.flags.trimKept ? keptTrims(branch) : []);
 
  if (!plan.viable) {
   if (rc.flags.force) {
@@ -430,5 +452,6 @@ export function resolveCompactionWindow(rc: PreparedRc): WindowedRc | null {
  out.compactTokens = plan.compactTokens;
  out.accTokens = plan.retainedTokens;
  out.compactionPlan = plan;
+ out.keptTrim = trims.length ? keptTrimRecord(trims) : undefined;
  return advance<PreparedRc, WindowedRc>(out, "windowed");
 }

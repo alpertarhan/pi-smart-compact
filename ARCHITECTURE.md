@@ -322,6 +322,15 @@ pressure and readiness gates. Below the compaction gate an agent trim or anchor
 cleanup must also pay back within the break-even limit (unknown prices keep
 today's behavior).
 
+A compaction also shortens old output in the part it keeps, under
+`contextHygieneEnabled` and with `smart_context` reachable. `planTrimmedWindow`
+prices up to 32 of those outputs as their markers, so earlier turns fit in the
+same target. The compaction entry lists them in `details.keptTrim`. The
+`context_with_system` handler sends the markers in the first request after the
+compaction, and `turn_end` stores the same bytes as context edits, so the prompt
+cache is written once. Until that first turn ends, Pi's own size estimate still
+counts the full output.
+
 Instruction and skill sources stay inline through trim, rewind, artifact
 spill and pre-compaction pruning; recovery tool output is not recursively
 re-archived. Pre-compaction dedup requires identical text content plus

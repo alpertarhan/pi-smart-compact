@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { estimateFinalSummaryAllowance, planCompactionWindow, resolveCompactionWindow } from "../src/app/steps/window.ts";
+import { estimateFinalSummaryAllowance, planCompactionWindow, planTrimmedWindow, resolveCompactionWindow } from "../src/app/steps/window.ts";
 import type { PreparedRc } from "../src/app/run-context.ts";
 import type { LlmMessage, SessionMessageEntry } from "../../shared/src/types.ts";
 import { getProviderCaps, makeReaderTokenEstimator,
   makeTokenEstimator, TokenCalibrationStore } from "../../shared/src/utils/tokens.ts";
-import { DEFAULT_CONFIG, POST_SUMMARY_RESERVE_RATIO } from "../../shared/src/constants.ts";
+import { DEFAULT_CONFIG, POST_SUMMARY_RESERVE_RATIO, PROFILES } from "../../shared/src/constants.ts";
 import { verifyCompactionYield } from "../src/domain/yield-gate.ts";
 import { fakeModel, makeAssistantMessage, makeUserMessage } from "./fixtures.ts";
 import { buildSessionContext, type ContextUsage, convertToLlm, type SessionEntry } from "@earendil-works/pi-coding-agent";
@@ -65,6 +65,25 @@ describe("resolveCompactionWindow tool-result boundary", () => {
     const uncertain = makePreparedRc(branch, 1_000);
     uncertain.ctx.getContextUsage = () => ({ ...measured!, basis: "uncertain" });
     expect(resolveCompactionWindow(uncertain)).toBeNull();
+  });
+
+  it("shortens fewer outputs when all of them together would leave nothing to summarize", () => {
+    const msgs = Array.from({ length: 24 }, (_, i) => messageEntry("m" + i, i ? "m" + (i - 1) : null,
+      i % 2 ? { role: "toolResult", toolCallId: "c" + i, toolName: "bash", content: [{ type: "text", text: "line\n".repeat(4_000) }], timestamp: i } : makeUserMessage("Request " + i)));
+    const estimator = makeTokenEstimator("anthropic", "claude-opus-5-5");
+    const messageTokens = msgs.map(entry => estimator.message(entry.message));
+    const totalTokens = messageTokens.reduce((sum, tokens) => sum + tokens, 0);
+    const input = { msgs, branch: msgs, messageTokens, totalTokens, modelContextWindow: totalTokens * 1.1, mode: "balanced" as const,
+      profileCfg: { ...PROFILES.balanced, keepRecentTokens: 1_000 }, force: false, finalSummaryAllowanceTokens: 500 };
+    const all = msgs.slice(0, 20).filter((_, i) => i % 2).map(entry => ({ id: entry.id, callId: "", text: "", marker: "[Archived]" }));
+    const untrimmed = planTrimmedWindow(input, estimator, []);
+    const { plan, trims } = planTrimmedWindow(input, estimator, all);
+    expect(untrimmed.plan.viable).toBe(true);
+    expect(plan.viable).toBe(true);
+    expect(trims.length).toBeGreaterThan(0);
+    expect(trims.length).toBeLessThan(all.length);
+    expect(plan.keepFrom).toBeLessThan(untrimmed.plan.keepFrom);
+    expect(plan.projectedAfterTokens).toBeLessThanOrEqual(plan.targetAfterTokens);
   });
 
   it("preserves every host-visible entry through preview, planning, and recovery", async () => {

@@ -335,6 +335,7 @@ export function registerSmartContextTool(pi: ExtensionAPI, options: {
   });
   pi.on("session_before_compact", (_event, ctx) => { queue.beforeCompact(ctx); });
   pi.on("context", (_event, ctx) => { queue.confirmStaged(ctx); research.context(ctx); });
+  pi.on("context_with_system", queue.contextWithSystem);
   pi.on("message_end", queue.messageEnd);
   pi.on("cache_warming_decision", queue.cacheWarmingDecision);
   pi.on("session_shutdown", resetSession);
