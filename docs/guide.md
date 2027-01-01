@@ -330,7 +330,12 @@ it with **Automatic cleanup** (`contextHygieneEnabled`). It uses the same eligib
 command and needs `smart_context` reachable by the model, since the digest
 points it there (any **Agent tools** choice except **Off**).
 
-A batch needs at least 16,384 characters of net savings and eight assistant
+Each compaction also shortens old tool output in the part it keeps and uses the
+room for earlier turns. The last four assistant turns stay whole, and the agent
+can read the originals with `smart_context read`. The limits below do not apply
+here, because a compaction rewrites the prompt cache anyway.
+
+Otherwise, a batch needs at least 16,384 characters of net savings and eight assistant
 turns after the last trim, rewind or compaction. In the early cleanup band,
 automatic trims must also pay back their cache rewrite within 24 requests;
 unknown prices or poor payback leave history unchanged. A priced agent trim with

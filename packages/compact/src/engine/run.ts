@@ -399,6 +399,8 @@ export async function runBlockEngine(rc: ExtractedRc, options: EngineOptions): P
  const safe = rc.services.scrubber.scrubValue({ block: imported, details }).value as { block: ContinuityBlock; details: SmartCompactDetails };
  // A generated correlation id can resemble a phone number but must match the staged run.
  safe.details.runId = rc.runId;
+ // Entry ids and hashes, added after scrubbing for the same reason.
+ safe.details.keptTrim = rc.keptTrim;
  safe.details.redactions = rc.services.scrubber.count();
  const overrides: LoopOverride[] = [];
  for (const { id, text, status } of safe.block.entries) {

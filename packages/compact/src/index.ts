@@ -172,6 +172,7 @@ export function registerCompact(pi: ExtensionAPI): void {
    .map(({ sourceInfo: _source, ...definition }) => definition);
   return captureReader(ctx, runPrompt, JSON.stringify([[...active], definitions]));
  };
+ const canTrimKept = () => automaticConfig().contextHygieneEnabled && toolExposure.reachable("history");
  const background = createBackgroundPreparation({
   captureReader: readerOf,
   async prepare(ctx, config, signal, reader) {
@@ -181,7 +182,7 @@ export function registerCompact(pi: ExtensionAPI): void {
    // A cancelled background run must never clear or replace a foreground payload.
    const localPending = createPendingSlot({ ttlMs: config.pendingTtlMs });
    const outcome = await runSmartCompact({
-    ctx, config, reader, summaryModel: sumModel, segModel,
+    ctx, config, reader, summaryModel: sumModel, segModel, trimKept: canTrimKept(),
     mode: config.mode, autoTriggered: true, background: true,
     pendingRef: localPending, isRunning, abortSignal: signal,
     timeoutMs: Math.min(config.autoTriggerTimeoutMs, AUTO_TRIGGER_TIMEOUT_CAP_MS),
@@ -365,7 +366,7 @@ export function registerCompact(pi: ExtensionAPI): void {
  });
 
  registerSmartCompactCommand(pi, {
-  runManualCompaction: opts => delivery.runManual({ ...opts, reader: readerOf(opts.ctx) }),
+  runManualCompaction: opts => delivery.runManual({ ...opts, reader: readerOf(opts.ctx), trimKept: canTrimKept() }),
   pendingRef,
   runLock: isRunning,
   onNativeApplyError,
@@ -550,7 +551,7 @@ export function registerCompact(pi: ExtensionAPI): void {
 
     try {
      await runSmartCompact({
-      ctx, config, reader: readerOf(ctx),
+      ctx, config, reader: readerOf(ctx), trimKept: canTrimKept(),
       summaryModel: sumModel,
       segModel: segModel ?? sumModel,
       mode: config.mode,
@@ -764,6 +765,7 @@ export function registerCompact(pi: ExtensionAPI): void {
  registerSmartCompactTool(pi, {
   extensions,
   captureReader: readerOf,
+  canTrimKept,
   pendingRef,
   runLock: isRunning,
   onNativeApplyError,

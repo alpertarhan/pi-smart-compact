@@ -21,8 +21,9 @@ import { contextMessageEntries } from "../infra/ai-messages.ts";
 import type { CompactionWindowPlan } from "./run-context.ts";
 import {
   estimateFinalSummaryAllowance,
-  planCompactionWindow,
+  planTrimmedWindow,
 } from "./steps/window.ts";
+import { keptTrims, type KeptTrim } from "./context-operations.ts";
 
 interface PreparedPreflightProfile {
   profileCfg: ProfileConfig;
@@ -57,6 +58,8 @@ export function preparePreflightProfile(input: {
 interface ManualPreflightContext {
   branch: unknown[];
   msgs: SessionMessageEntry[];
+  /** Old outputs the run may shorten; empty when cleanup is off. */
+  trims: KeptTrim[];
   messageTokens: number[];
   /** Reader-domain estimator for the ACTIVE model; summaries keep their own domain. */
   readerEstimator: TokenEstimator;
@@ -71,6 +74,7 @@ export function prepareManualPreflightContext(
   ctx: ExtensionContext,
   summaryModel: Model<Api>,
   tokenCalibration: TokenCalibrationStore,
+  trimKept = false,
 ): ManualPreflightContext {
   const branch = ctx.sessionManager.getBranch();
   const msgs = contextMessageEntries(branch);
@@ -85,6 +89,7 @@ export function prepareManualPreflightContext(
   return {
     branch,
     msgs,
+    trims: trimKept ? keptTrims(branch) : [],
     messageTokens: estimateReaderMessageTokens(readerEstimator, msgs),
     readerEstimator,
     totalTokens: usage?.tokens ?? 0,
@@ -101,7 +106,7 @@ export function planPreflightWindow(
   force: boolean,
 ): CompactionWindowPlan | null {
   const { branch, msgs, messageTokens, totalTokens, modelContextWindow } = shared;
-  return msgs.length < 3 ? null : planCompactionWindow({
+  return msgs.length < 3 ? null : planTrimmedWindow({
     msgs,
     branch,
     messageTokens,
@@ -115,5 +120,5 @@ export function planPreflightWindow(
       shared.readerEstimator,
       prepared.providerCaps,
     ),
-  });
+  }, shared.readerEstimator, shared.trims).plan;
 }

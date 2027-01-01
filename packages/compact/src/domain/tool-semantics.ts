@@ -112,11 +112,11 @@ export function isProcessReadTool(toolName: string, input: Args): boolean {
 /**
  * Results a context trim may replace with a digest once old: read-only research,
  * `smart_context read` pages (ephemeral copies of archived text), shell output and
- * `process` output/list.
+ * `process` output/list. Instruction reads stay in context whichever tool made them.
  */
 export function isArchivableToolResult(toolName: string, input: Args): boolean {
-  if (isInstructionSource(input)) return false;
   const name = normalizeToolName(toolName);
+  if (isInstructionSource(input) || (isShellTool(name) && INSTRUCTION_TEXT_RE.test(shellCommandArgument(input) ?? ""))) return false;
   if (name === "smart_context") return input.action === "read";
   return isShellTool(name) || isProcessReadTool(name, input) || isReadOnlyResearchTool(toolName, input);
 }

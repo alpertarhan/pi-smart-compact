@@ -61,7 +61,7 @@ export async function createModelFeasibilityResolver(
   return () => ({ selectable: false, reason: "A session and a locally configured model are required before request sizes can be checked." });
  }
  const services = createProductionServices({ scrubber: new SecretScrubber(config.scrubSecrets, config.scrubPii) });
- const shared = prepareManualPreflightContext(ctx, selectedSummary, services.tokenCalibration);
+ const shared = prepareManualPreflightContext(ctx, selectedSummary, services.tokenCalibration, config.contextHygieneEnabled && config.toolLoading !== "off");
  const recovered = recoverSourceMessages(shared.msgs);
  const { prose, project } = previousProjection(shared.branch);
  const previousCompaction = services.scrubber.scrubText(prose).value;

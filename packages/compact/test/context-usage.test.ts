@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { pendingKeptTrim } from "../src/app/context-operations.ts";
 import { anchoredContextTokens, contextUsage } from "../src/app/context-usage.ts";
 
 // Deterministic estimator: a quarter token per visible character.
@@ -44,6 +45,41 @@ describe("anchoredContextTokens", () => {
     s.appendMessage(measured(100_500)); // measured with the marker in place
     s.appendContextEdit(result, null); // a later rewind omits it
     expect(anchoredContextTokens(s.getBranch(), estimate)).toBe(100_500 - Math.ceil(MARKER.length / 4));
+  });
+
+  it("does not subtract output twice that a compaction had shortened in the measured request", () => {
+    const { s, result } = session();
+    const keptTrim = { version: 1, action: "trim", references: [result], archives: [] };
+    s.appendCompaction("Summary", s.getBranch()[0].id, 110_000, { keptTrim }, true);
+    const marker = pendingKeptTrim(s.getBranch())!.trims[0].marker;
+    s.appendMessage(measured(20_000)); // carried the marker; the edit is stored when its turn ends
+    s.appendContextEdit(result, { content: marker });
+    expect(anchoredContextTokens(s.getBranch(), estimate)).toBe(20_000);
+    s.appendContextEdit(result, null); // a later rewind removes the marker as well
+    expect(anchoredContextTokens(s.getBranch(), estimate)).toBe(20_000 - Math.ceil(marker.length / 4));
+  });
+
+  it("counts another extension's edit against the marker the measured request carried", () => {
+    const { s, result } = session();
+    const keptTrim = { version: 1, action: "trim", references: [result], archives: [] };
+    s.appendCompaction("Summary", s.getBranch()[0].id, 110_000, { keptTrim }, true);
+    const marker = pendingKeptTrim(s.getBranch())!.trims[0].marker;
+    s.appendMessage(measured(20_000));
+    s.appendContextEdit(result, { content: "R".repeat(8_000) });
+    expect(anchoredContextTokens(s.getBranch(), estimate)).toBe(20_000 - Math.ceil(marker.length / 4) + 2_000);
+  });
+
+  it("counts a planned output in full when the measured request carried it in full", () => {
+    const { s, result } = session();
+    s.appendMessage(measured(0, [{ type: "toolCall", id: "second", name: "read", arguments: { path: "b.ts" } }]));
+    const sent = s.appendMessage({ role: "toolResult", toolCallId: "second", toolName: "read", isError: false, timestamp: 2, content: [{ type: "text", text: OUTPUT }] });
+    const record = (references: string[]) => ({ version: 1, action: "trim", references, archives: [] });
+    s.appendCompaction("Summary", s.getBranch()[0].id, 110_000, { keptTrim: record([result, sent]) }, true);
+    const { marker } = pendingKeptTrim(s.getBranch())!.trims.find(item => item.id === sent)!;
+    s.appendMessage(measured(30_000));
+    s.appendContextEdit(sent, { content: marker });
+    s.appendCustomEntry("smart-compact-context", record([sent]));
+    expect(anchoredContextTokens(s.getBranch(), estimate)).toBe(30_000);
   });
 
   it("adds messages that arrived after the measurement", () => {

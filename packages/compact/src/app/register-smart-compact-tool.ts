@@ -36,6 +36,7 @@ interface SmartCompactToolDependencies {
   extensions?: SmartExtensions;
   pendingRef: PendingSlot;
   captureReader?: (ctx: ExtensionContext) => ReaderProof;
+  canTrimKept?: () => boolean;
   runLock: SessionRunLock;
   onNativeApplyError: (runId: string) => boolean;
   policy: SmartCompactPolicy;
@@ -171,6 +172,7 @@ export function registerSmartCompactTool(
         const outcome = await runSmartCompact({
           ctx,
           reader: dependencies.captureReader?.(ctx),
+          trimKept: dependencies.canTrimKept?.(),
           config,
           summaryModel: sumModel,
           segModel: segModel ?? sumModel,

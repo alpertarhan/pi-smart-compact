@@ -5,6 +5,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { ModelCostRates, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import { isPlainObject } from "../../../shared/src/utils/type-guards.ts";
+import type { SmartCompactDetails } from "../../../shared/src/types.ts";
 import { AGENT_MESH_TYPE, AUTO_TRIM_BREAK_EVEN_REQUESTS, TRIM_MARKER_MAX_CHARS, TRIM_MARKER_MAX_LINES, TRIM_RISK_LINE_RE } from "../../../shared/src/constants.ts";
 import {
   CODEMODE_TOOL, extractToolPath, fileOperationPaths, isArchivableToolResult, isProcessReadTool, isReadOnlyResearchTool,
@@ -55,8 +56,10 @@ type ControlData =
   | { version: 1; action: "rewind"; references: string[]; archives?: ArchiveRecord[] };
 
 function controlData(entry: SessionEntry): ControlData | null {
-  if (entry.type !== "custom" || entry.customType !== CONTEXT_CONTROL_TYPE) return null;
-  const data = entry.data as Partial<ControlData> | null;
+  // A compaction carries its own trim record, so the outputs it shortened are readable from the next request on.
+  const source = entry.type === "compaction" ? isPlainObject(entry.details) ? entry.details.keptTrim : null
+    : entry.type === "custom" && entry.customType === CONTEXT_CONTROL_TYPE ? entry.data : null;
+  const data = source as Partial<ControlData> | null | undefined;
   if (!data || data.version !== 1) return null;
   if (data.action === "checkpoint") {
     const cp = data.checkpoint;
@@ -217,10 +220,8 @@ function safeScript(result: ToolResultMessage, admit: (call: FlatToolCall) => bo
       || !isPlainObject(child.arguments)) return false;
     const { name, arguments: args } = child;
     if (normalizeToolName(name) === "read" && !extractToolPath(args)?.trim()) return false;
-    // A shell child can hide a write or instruction read among otherwise harmless results.
-    if (isShellTool(name)) {
-      if (!isRemovableResearchCall(name, args)) return false;
-    } else if (!isArchivableToolResult(name, args) || !admit({ name, arguments: args })) return false;
+    // Trim admits any shell, as for a direct call: only its old output goes. Rewind admits proven reads alone.
+    if (!isArchivableToolResult(name, args) || !admit({ name, arguments: args })) return false;
   }
   return true;
 }
@@ -405,6 +406,15 @@ function archivableNotices(projection: ProjectedSessionEntry[]): Map<string, { t
 type Superseded = "edited" | "reread";
 /** A session entry never changes, so its marker only changes with the superseded note; the plan runs every turn under pressure. */
 const MARKERS = new WeakMap<SessionEntry, { note: string | undefined; marker: string }>();
+function resultMarker(entry: SessionEntry, toolName: string, text: string, call: ToolCall, note?: string): string {
+  let built = MARKERS.get(entry);
+  if (!built || built.note !== note) {
+    const flat = flattenToolCallBlock(call);
+    built = { note, marker: buildTrimMarker({ toolName, entryId: entry.id, text, call: flat.length === 1 ? flat[0] : undefined, note }) };
+    MARKERS.set(entry, built);
+  }
+  return built.marker;
+}
 const SUPERSEDED_NOTE: Record<Superseded, string> = { edited: "(superseded: edited later)", reread: "(superseded: read again in full later)" };
 
 /**
@@ -585,14 +595,7 @@ export function planContextTrim(branch: SessionEntry[], afterId?: string, option
     const reason = superseded.get(sourceEntry.id);
     const text = extractText(message.content);
     if (text.length < (reason ? MIN_SUPERSEDED_TRIM_CHARS : MIN_TRIM_CHARS)) return [];
-    const flat = flattenToolCallBlock(call);
-    const note = reason && SUPERSEDED_NOTE[reason];
-    let built = MARKERS.get(sourceEntry);
-    if (!built || built.note !== note) {
-      built = { note, marker: buildTrimMarker({ toolName: message.toolName, entryId: sourceEntry.id, text, call: flat.length === 1 ? flat[0] : undefined, note }) };
-      MARKERS.set(sourceEntry, built);
-    }
-    const marker = built.marker;
+    const marker = resultMarker(sourceEntry, message.toolName, text, call, reason && SUPERSEDED_NOTE[reason]);
     if (text.length - marker.length <= 0) return [];
     return [{ id: sourceEntry.id, text, marker, savedChars: text.length - marker.length }];
   }).sort((left, right) => rank(left) - rank(right)).slice(0, MAX_TRIM_EDITS);
@@ -621,6 +624,69 @@ export function planContextTrim(branch: SessionEntry[], afterId?: string, option
   const cooldownTurns = lastChange < 0 ? 0 : Math.max(0, AUTO_TRIM_COOLDOWN_TURNS - turnsSinceChange);
   const automatic = savedChars < floorChars ? "insufficient-savings" : cooldownTurns > 0 ? "cooldown" : "ready";
   return { entries, references, archives, savedChars, automatic, cooldownTurns, superseded: supersededCount, blockedReason };
+}
+
+/** A tool result that compaction keeps as a marker. The marker depends on the entry alone, so it can be rebuilt byte for byte. */
+export interface KeptTrim { id: string; key: string; text: string; marker: string }
+
+/** Finds a result in an outgoing request, where entry ids are gone. Some models repeat call ids across turns. */
+export function toolResultKey(message: ToolResultMessage): string {
+  return message.toolCallId + "@" + message.timestamp;
+}
+
+function trimmableResults(branch: SessionEntry[]): KeptTrim[] {
+  const calls = archivableResults(branch);
+  const edited = new Set(branch.flatMap(entry => entry.type === "context_edit" ? [entry.targetId] : []));
+  return buildSessionProjection(branch).entries.flatMap(({ sourceEntry, messages }) => {
+    const message = messages[0];
+    const call = calls.get(sourceEntry.id);
+    if (!call || message?.role !== "toolResult" || edited.has(sourceEntry.id)) return [];
+    const text = extractText(message.content);
+    return text.length < MIN_TRIM_CHARS ? []
+      : [{ id: sourceEntry.id, key: toolResultKey(message), text, marker: resultMarker(sourceEntry, message.toolName, text, call) }];
+  });
+}
+
+/** Old outputs a compaction may shorten if it keeps them, in branch order: the newest MAX_TRIM_EDITS before the recent turns. */
+export function keptTrims(branch: SessionEntry[]): KeptTrim[] {
+  const projection = buildSessionProjection(branch).entries;
+  const cutoff = projection.flatMap((entry, index) => entry.messages[0]?.role === "assistant" ? [index] : []).at(-KEEP_RECENT_TURNS) ?? 0;
+  const old = new Set(projection.slice(0, cutoff).map(entry => entry.sourceEntry.id));
+  return trimmableResults(branch).filter(item => old.has(item.id)).slice(-MAX_TRIM_EDITS);
+}
+
+/** Has no cause: 11.2.1 rejects unknown ones, and the output would be unreadable after a rollback. */
+export function keptTrimRecord(trims: KeptTrim[]): NonNullable<SmartCompactDetails["keptTrim"]> {
+  return {
+    version: 1, action: "trim", references: trims.map(item => item.id),
+    archives: trims.map(item => ({ id: item.id, sha256: digest(item.text), chars: item.text.length })),
+  };
+}
+
+/** What the newest compaction shortened and no turn has stored yet. */
+export function pendingKeptTrim(branch: SessionEntry[]): { compactionId: string; trims: KeptTrim[] } | null {
+  const at = branch.findLastIndex(entry => entry.type === "compaction");
+  const record = at < 0 ? null : controlData(branch[at]);
+  if (record?.action !== "trim") return null;
+  const planned = new Set(record.references);
+  if (branch.slice(at + 1).some(entry => {
+    const later = controlData(entry);
+    return later?.action === "trim" && later.references.some(id => planned.has(id));
+  })) return null;
+  const trims = trimmableResults(branch).filter(item => planned.has(item.id));
+  return trims.length ? { compactionId: branch[at].id, trims } : null;
+}
+
+/** The markers a request at `until` carried. Once its turn ended, the stored record names exactly what was sent. */
+export function carriedKeptTrims(branch: SessionEntry[], until: number): KeptTrim[] {
+  const trims = pendingKeptTrim(branch.slice(0, until))?.trims ?? [];
+  if (!trims.length) return trims;
+  const planned = new Set(trims.map(item => item.id));
+  for (const entry of branch.slice(until)) {
+    const data = controlData(entry);
+    if (data?.action === "trim" && data.references.some(id => planned.has(id))) return trims.filter(item => data.references.includes(item.id));
+  }
+  return trims;
 }
 
 /** Why a trim plan queues nothing, with its numbers, so a skipped cleanup is diagnosable without debug mode. */

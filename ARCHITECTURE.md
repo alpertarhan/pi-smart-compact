@@ -266,8 +266,8 @@ session mutations, tree-navigation hacks, or summarizer calls.
 For `codemode`, the group check uses the result's `nestedCalls`, not the
 script source. Each recorded call must belong to the script, have complete
 arguments, succeed and qualify for archival and the requested operation.
-Nested shell commands require the stricter read-only rewind check even for
-trim. Pi stores no child outputs, so the only retrieval ID is the outer
+Trim admits any nested shell command, as it does for a direct call, because
+only the old output goes. Rewind still requires proven read-only commands. Pi stores no child outputs, so the only retrieval ID is the outer
 result's entry ID. An unsafe script keeps the whole group.
 
 `requestManualTrim` on that controller backs both `/smart-compact trim` and the
@@ -321,6 +321,15 @@ only that dialog: the anchor is saved and its cleanup keeps the agent's
 pressure and readiness gates. Below the compaction gate an agent trim or anchor
 cleanup must also pay back within the break-even limit (unknown prices keep
 today's behavior).
+
+A compaction also shortens old output in the part it keeps, under
+`contextHygieneEnabled` and with `smart_context` reachable. `planTrimmedWindow`
+prices up to 32 of those outputs as their markers, so earlier turns fit in the
+same target. The compaction entry lists them in `details.keptTrim`. The
+`context_with_system` handler sends the markers in the first request after the
+compaction, and `turn_end` stores the same bytes as context edits, so the prompt
+cache is written once. Until that first turn ends, Pi's own size estimate still
+counts the full output.
 
 Instruction and skill sources stay inline through trim, rewind, artifact
 spill and pre-compaction pruning; recovery tool output is not recursively

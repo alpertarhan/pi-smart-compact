@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 - Keep more recent turns after compaction. Tool output often costs the model more tokens than Smart Compact estimated, and the difference was reserved as fixed context. The estimate now follows the active model's own usage in the session. Summary length and preset targets are unchanged. In 165 recorded 11.x compactions, the median error of the size estimate fell from about 28,600 to 5,000 tokens.
+- Shorten old tool output when compacting and use the room for earlier turns. The agent can still read the originals with `smart_context read`. Replanning 182 recorded 11.x compactions kept a median of 84 messages instead of 57 at the same planned size. This follows **Automatic cleanup** and needs **Agent tools** enabled.
+- Clean up old `codemode` output that came from any shell command, as for direct shell calls. Output from commands that name an instruction file, such as `AGENTS.md`, now always stays.
 - Stop saving the placeholder "Continue the current task." as the goal. When no goal is stored, Goal points to the user's latest open request if the summary shows it.
 - Replace more temporary message numbers, such as "received at m171", with session entry IDs, or mark the source unavailable. The same number means a different message after the next compaction.
 
