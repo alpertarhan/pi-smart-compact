@@ -148,7 +148,7 @@ and `undo` for `restore`.
 next. No settings or data migration is required. Memory stays at 0.1.1.
 
 ```sh
-pi install npm:pi-smart-compact     # 11.2.1
+pi install npm:pi-smart-compact     # 11.2.2
 pi install npm:pi-smart-session     # 0.1.3, only if you use navigation
 ```
 

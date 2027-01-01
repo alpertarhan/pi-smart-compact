@@ -150,6 +150,10 @@ stable after the deterministic checks. Six recorded sessions in which 11.2.0
 had declined were also replayed with live summary models. The gaps listed for
 11.2.0 remain open.
 
+**11.2.2 only:** the release owner approved publishing this patch directly to
+stable after the deterministic checks. Recorded compactions were planned again
+offline; no live session was run. The gaps listed for 11.2.0 remain open.
+
 After explicit approval to publish an RC, use the npm `next` tag rather than
 `latest`. Keep `summaryModel` and `segmentationModel` null unless a separate routing decision
 is approved. The release owner decides whether to promote based on the metrics
